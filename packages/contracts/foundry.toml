@@ -19,3 +19,9 @@ fs_permissions = [{ access = "read-write", path = "./deployments" }]
 runs = 512
 [rpc_endpoints]
 base_sepolia = "${BASE_SEPOLIA_RPC_URL}"
+
+# Fork tests against live Base contracts (Coinbase Smart Wallet uses post-paris
+# opcodes). Our own bytecode still targets paris.
+#   FOUNDRY_PROFILE=fork FORK_RPC_BASE=https://mainnet.base.org forge test --match-path 'test/*.fork.t.sol'
+[profile.fork]
+evm_version = "cancun"
