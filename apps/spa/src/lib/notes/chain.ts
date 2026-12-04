@@ -22,23 +22,27 @@ import {
   insuranceFundAbi,
   noteVaultAbi,
   mockUsdtAbi,
-  BASE_SEPOLIA_CHAIN_ID,
+  getChainId,
+  isDevChain,
 } from "@dovizir/sdk";
 import { carverSig65, onchainInvoiceHash, onchainSpendDigest, onchainTranscript } from "./bridge";
 import { CARVER, TRANCHE_ID } from "./personas";
 
 const rpc = () => getRpcUrl();
 const chain = {
-  id: BASE_SEPOLIA_CHAIN_ID,
+  id: getChainId(),
   name: "dovizir-local",
   nativeCurrency: { name: "ETH", symbol: "ETH", decimals: 18 },
   rpcUrls: { default: { http: [rpc()] } },
 } as const;
 
-/** Demo settlement only runs against a local RPC (embedded keys). */
+/**
+ * Demo settlement signs with PUBLIC anvil persona keys, so it only runs on a
+ * throwaway dev chain: localhost, or the qa anvil (NEXT_PUBLIC_DEV_CHAIN=1).
+ * Never on a mainnet — see isDevChain in @dovizir/sdk.
+ */
 export function isLocalChain(): boolean {
-  const url = rpc();
-  return url.includes("127.0.0.1") || url.includes("localhost");
+  return isDevChain();
 }
 
 const publicClient = () => createPublicClient({ chain, transport: http(rpc()) });

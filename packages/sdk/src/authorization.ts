@@ -1,5 +1,5 @@
 import type { Hex } from "./addresses";
-import { BASE_SEPOLIA_CHAIN_ID } from "./chain";
+import { getChainId } from "./chain";
 
 /**
  * EIP-712 typed data for IouToken.transferWithAuthorization, pinned by the
@@ -67,7 +67,7 @@ export function buildTransferAuthorization(params: {
     domain: {
       name: "Dovizir IOU",
       version: "1",
-      chainId: params.chainId ?? BASE_SEPOLIA_CHAIN_ID,
+      chainId: params.chainId ?? getChainId(),
       verifyingContract: params.iouToken,
     },
     types: TRANSFER_AUTH_TYPES,
