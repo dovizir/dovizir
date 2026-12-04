@@ -1,5 +1,5 @@
 import { recoverTypedDataAddress, type Hex } from "viem";
-import { BASE_SEPOLIA_CHAIN_ID } from "./chain";
+import { getChainId } from "./chain";
 
 /**
  * EIP-712 typed data for the fiat-ramp rate model (docs/design/fiat-ramp.md §2).
@@ -21,7 +21,7 @@ import { BASE_SEPOLIA_CHAIN_ID } from "./chain";
 export const RATES_DOMAIN_NAME = "Dovizir Rates";
 export const RATES_DOMAIN_VERSION = "1";
 
-export function ratesDomain(chainId: number = BASE_SEPOLIA_CHAIN_ID) {
+export function ratesDomain(chainId: number = getChainId()) {
   return {
     name: RATES_DOMAIN_NAME,
     version: RATES_DOMAIN_VERSION,
@@ -91,7 +91,7 @@ export function randomQuoteId(): Hex {
 /** Full signTypedData payload for an IndicativeRate. */
 export function buildIndicativeRateTypedData(
   rate: IndicativeRate,
-  chainId: number = BASE_SEPOLIA_CHAIN_ID,
+  chainId: number = getChainId(),
 ) {
   return {
     domain: ratesDomain(chainId),
@@ -104,7 +104,7 @@ export function buildIndicativeRateTypedData(
 /** Full signTypedData payload for a FirmQuote. */
 export function buildFirmQuoteTypedData(
   quote: FirmQuote,
-  chainId: number = BASE_SEPOLIA_CHAIN_ID,
+  chainId: number = getChainId(),
 ) {
   return {
     domain: ratesDomain(chainId),
@@ -118,7 +118,7 @@ export function buildFirmQuoteTypedData(
 export async function recoverIndicativeRateSigner(
   rate: IndicativeRate,
   signature: Hex,
-  chainId: number = BASE_SEPOLIA_CHAIN_ID,
+  chainId: number = getChainId(),
 ): Promise<Hex> {
   return recoverTypedDataAddress({
     ...buildIndicativeRateTypedData(rate, chainId),
@@ -130,7 +130,7 @@ export async function recoverIndicativeRateSigner(
 export async function verifyIndicativeRate(
   rate: IndicativeRate,
   signature: Hex,
-  chainId: number = BASE_SEPOLIA_CHAIN_ID,
+  chainId: number = getChainId(),
 ): Promise<boolean> {
   try {
     const signer = await recoverIndicativeRateSigner(rate, signature, chainId);
@@ -144,7 +144,7 @@ export async function verifyIndicativeRate(
 export async function recoverFirmQuoteSigner(
   quote: FirmQuote,
   signature: Hex,
-  chainId: number = BASE_SEPOLIA_CHAIN_ID,
+  chainId: number = getChainId(),
 ): Promise<Hex> {
   return recoverTypedDataAddress({
     ...buildFirmQuoteTypedData(quote, chainId),
@@ -156,7 +156,7 @@ export async function recoverFirmQuoteSigner(
 export async function verifyFirmQuote(
   quote: FirmQuote,
   signature: Hex,
-  chainId: number = BASE_SEPOLIA_CHAIN_ID,
+  chainId: number = getChainId(),
 ): Promise<boolean> {
   try {
     const signer = await recoverFirmQuoteSigner(quote, signature, chainId);

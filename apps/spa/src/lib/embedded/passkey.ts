@@ -1,13 +1,12 @@
 "use client";
 
 import { createPublicClient, http, type Hex } from "viem";
-import { baseSepolia } from "viem/chains";
 import {
   createWebAuthnCredential,
   toWebAuthnAccount,
   toCoinbaseSmartAccount,
 } from "viem/account-abstraction";
-import { getRpcUrl } from "@dovizir/sdk";
+import { getChain, getRpcUrl } from "@dovizir/sdk";
 
 /**
  * Passkey-owned smart account — the production replacement for the raw key in
@@ -90,7 +89,7 @@ export async function getSmartAccount(credential: StoredCredential) {
     credential: { id: credential.id, publicKey: credential.publicKey },
   });
   const client = createPublicClient({
-    chain: baseSepolia,
+    chain: getChain(),
     transport: http(getRpcUrl()),
   });
   return toCoinbaseSmartAccount({ client, owners: [owner], version: "1.1" });

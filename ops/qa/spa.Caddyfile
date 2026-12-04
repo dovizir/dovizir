@@ -1,0 +1,23 @@
+# User-level static server for the qa SPA (template — stack.sh fills @…@).
+# The root-owned main Caddy terminates TLS for qa.dovizir.com and proxies here.
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+:@WEB_PORT@ {
+	bind 127.0.0.1
+	root * @QA_WWW@
+
+	# Hashed build assets are immutable; everything else (index.html, sw.js,
+	# manifest) must revalidate so deploys propagate instead of stranding
+	# clients on deleted chunk names.
+	@immutable path /assets/*
+	header @immutable Cache-Control "public, max-age=31536000, immutable"
+	@revalidate not path /assets/*
+	header @revalidate Cache-Control "no-cache"
+
+	encode gzip
+	try_files {path} /index.html
+	file_server
+}
