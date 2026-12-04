@@ -42,6 +42,13 @@ test("an unsupported chain id fails loudly instead of signing for the wrong chai
   assert.ok(!SUPPORTED_CHAIN_IDS.includes(1));
 });
 
+test("the qa/dev anvil has its OWN chain id (31337), so its deployments never collide with Base Sepolia's", () => {
+  withEnv({ NEXT_PUBLIC_CHAIN_ID: "31337", NEXT_PUBLIC_RPC_URL: "https://qa.example/_rpc", NEXT_PUBLIC_DEV_CHAIN: undefined }, () => {
+    assert.equal(getChain().id, 31337);
+    assert.equal(isDevChain(), true, "31337 is always a throwaway chain");
+  });
+});
+
 test("dev chain: explicit flag OR a localhost RPC — never a public chain", () => {
   withEnv({ NEXT_PUBLIC_DEV_CHAIN: "1", NEXT_PUBLIC_CHAIN_ID: "84532", NEXT_PUBLIC_RPC_URL: "/_rpc" }, () => {
     assert.equal(isDevChain(), true, "qa anvil behind a relative /_rpc proxy");

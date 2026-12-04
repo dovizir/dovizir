@@ -1,14 +1,15 @@
-import { arbitrum, arbitrumSepolia, base, baseSepolia } from "viem/chains";
+import { arbitrum, arbitrumSepolia, base, baseSepolia, foundry } from "viem/chains";
 import type { Chain } from "viem";
 
 /**
  * The target chain is CONFIG, not code. One build targets the qa anvil, a
  * public testnet, or production by env alone:
- *   NEXT_PUBLIC_CHAIN_ID   84532 (default) | 8453 | 421614 | 42161
+ *   NEXT_PUBLIC_CHAIN_ID   84532 (default) | 8453 | 421614 | 42161 | 31337 (qa/dev anvil)
  *   NEXT_PUBLIC_RPC_URL    the RPC (relative `/_rpc` allowed behind a proxy)
  *   NEXT_PUBLIC_DEV_CHAIN  "1" = a throwaway anvil (unlocks dev-key demos)
  *
- * The qa anvil runs with --chain-id 84532 so it reuses Base Sepolia's params.
+ * The qa anvil runs as 31337 — its OWN id, so its deployments/<id>.json can
+ * never be mistaken for (or overwrite) a public chain's.
  */
 export const BASE_SEPOLIA_CHAIN_ID = 84532;
 
@@ -20,7 +21,11 @@ const CHAINS: Record<number, Chain> = {
   [base.id]: base,
   [arbitrumSepolia.id]: arbitrumSepolia,
   [arbitrum.id]: arbitrum,
+  [foundry.id]: foundry,
 };
+
+/** Always a throwaway chain. */
+const DEV_CHAINS = new Set<number>([foundry.id]);
 
 /** Mainnets: never treated as a dev chain, whatever the flag says. */
 const MAINNETS = new Set<number>([base.id, arbitrum.id]);
@@ -55,6 +60,7 @@ export function getChain(): Chain {
  */
 export function isDevChain(): boolean {
   if (MAINNETS.has(getChainId())) return false;
+  if (DEV_CHAINS.has(getChainId())) return true;
   if (process.env.NEXT_PUBLIC_DEV_CHAIN === "1") return true;
   const url = getRpcUrl();
   return url.includes("127.0.0.1") || url.includes("localhost");
