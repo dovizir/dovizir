@@ -24,6 +24,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import {
   verifyFirmQuote,
+  type TypedDataVerifier,
   verifyIndicativeRate,
   type FirmQuote,
   type IndicativeRate,
@@ -55,7 +56,11 @@ import {
 } from "./ramp-store.js";
 
 const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/, "expected a 20-byte hex address");
-const signature = z.string().regex(/^0x[0-9a-fA-F]{130}$/, "expected a 65-byte signature");
+// 65-byte ECDSA, or a longer ERC-1271 / ERC-6492 blob from a smart-account
+// sarraf (passkey signatures are several hundred bytes). Capped at 4 KiB.
+const signature = z
+  .string()
+  .regex(/^0x(?:[0-9a-fA-F]{2}){65,4096}$/, "expected a hex signature of 65..4096 bytes");
 const direction = z.enum(["on-ramp", "off-ramp"]);
 const fiatCode = z.string().min(1).max(8);
 
@@ -132,8 +137,13 @@ function isParty(order: { sarraf: string; customer: string }, who: string): bool
   return w === order.sarraf || w === order.customer;
 }
 
-export function registerRampRoutes(app: FastifyInstance, deps: { db: DB; chainId: number }): void {
-  const { db, chainId } = deps;
+export function registerRampRoutes(
+  app: FastifyInstance,
+  deps: { db: DB; chainId: number; chain?: TypedDataVerifier },
+): void {
+  // `chain` (a viem PublicClient) verifies smart-account sarraf signatures
+  // (ERC-1271/6492) as well as plain ECDSA; without it, ECDSA only.
+  const { db, chainId, chain } = deps;
   const verifier = new ManualFiatVerifier();
   const now = () => Math.floor(Date.now() / 1000);
 
@@ -153,7 +163,7 @@ export function registerRampRoutes(app: FastifyInstance, deps: { db: DB; chainId
       effectiveFrom: BigInt(rate.effectiveFrom),
       nonce: BigInt(rate.nonce),
     };
-    const ok = await verifyIndicativeRate(typed, sig as `0x${string}`, chainId);
+    const ok = await verifyIndicativeRate(typed, sig as `0x${string}`, chainId, chain);
     if (!ok) return reply.code(401).send({ error: "signature does not match rate.sarraf" });
     upsertIndicativeRate(db, {
       sarraf: rate.sarraf.toLowerCase(),
@@ -228,7 +238,7 @@ export function registerRampRoutes(app: FastifyInstance, deps: { db: DB; chainId
       quoteId: quote.quoteId as `0x${string}`,
       nonce: BigInt(quote.nonce),
     };
-    const ok = await verifyFirmQuote(typed, sig as `0x${string}`, chainId);
+    const ok = await verifyFirmQuote(typed, sig as `0x${string}`, chainId, chain);
     if (!ok) return reply.code(401).send({ error: "signature does not match quote.sarraf" });
     insertFirmQuote(db, {
       quoteId: quote.quoteId,
