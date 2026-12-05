@@ -13,6 +13,7 @@ import {ReservePool, IUsdt} from "../src/ReservePool.sol";
 import {KycRegistry} from "../src/KycRegistry.sol";
 import {HandleRegistry} from "../src/HandleRegistry.sol";
 import {RecoveryModule} from "../src/RecoveryModule.sol";
+import {FeeTreasury} from "../src/FeeTreasury.sol";
 import {ProtocolGuard} from "../src/ProtocolGuard.sol";
 import {DovizirPaymaster, IEntryPointV06, IMembership, ICertification, IRecoveryRequests} from "../src/DovizirPaymaster.sol";
 import {IIouToken} from "dovizir-acceptance/interfaces/IDovizir.sol";
@@ -76,6 +77,7 @@ contract DeployV1 is Script {
         RecoveryModule recoveryModule;
         ProtocolGuard guard;
         DovizirPaymaster paymaster;
+        FeeTreasury treasury;
     }
 
     // ------------------------------------------------------------------ deploy
@@ -94,6 +96,9 @@ contract DeployV1 is Script {
         v.sarrafRegistry = new SarrafRegistry(twabWindow);
         v.memberRegistry = new MemberRegistry(v.sarrafRegistry);
         v.fund = new InsuranceFund(IUsdtLike(usdt));
+        // Review D1: the fund's payer is a 7-day timelocked treasury, never DEAD
+        // (fees locked forever) and never a bare key (fund emptied at once).
+        v.treasury = new FeeTreasury(maintainer);
         v.pool = new ReservePool(
             IUsdt(usdt), IIouToken(address(v.iou)), v.memberRegistry, v.sarrafRegistry, v.fund
         );
@@ -136,11 +141,13 @@ contract DeployV1 is Script {
             targets
         );
 
-        // 5. Wiring. v1 has no NoteVault: DEAD fills every vault/noteVault slot.
+        // 5. Wiring. v1 has no NoteVault: DEAD fills the IouToken vault slot; the
+        //    fund's payer slot is the FeeTreasury.
         v.iou.init(address(v.pool), DEAD);
         v.sarrafRegistry.init(address(v.pool));
         v.memberRegistry.init(address(v.pool));
-        v.fund.init(address(v.pool), DEAD);
+        v.fund.init(address(v.pool), address(v.treasury));
+        v.treasury.setFund(address(v.fund));
         v.iou.initGuard(address(v.guard));
         v.pool.initGuard(address(v.guard));
     }
@@ -211,6 +218,7 @@ contract DeployV1 is Script {
         console2.log("recoveryModule ", address(v.recoveryModule));
         console2.log("protocolGuard  ", address(v.guard));
         console2.log("paymaster      ", address(v.paymaster));
+        console2.log("feeTreasury    ", address(v.treasury));
         console2.log("entryPoint     ", v.entryPoint);
         console2.log("cbFactory      ", v.cbFactory);
         console2.log("maintainer     ", v.maintainer);
@@ -234,6 +242,7 @@ contract DeployV1 is Script {
         vm.serializeAddress(obj, "recoveryModule", address(v.recoveryModule));
         vm.serializeAddress(obj, "protocolGuard", address(v.guard));
         vm.serializeAddress(obj, "paymaster", address(v.paymaster));
+        vm.serializeAddress(obj, "feeTreasury", address(v.treasury));
         vm.serializeAddress(obj, "entryPoint", v.entryPoint);
         vm.serializeAddress(obj, "cbFactory", v.cbFactory);
         string memory json = vm.serializeAddress(obj, "maintainer", v.maintainer);
@@ -254,6 +263,7 @@ contract DeployV1 is Script {
         env = string.concat(env, _line("RECOVERY_MODULE", address(v.recoveryModule)));
         env = string.concat(env, _line("PROTOCOL_GUARD", address(v.guard)));
         env = string.concat(env, _line("PAYMASTER", address(v.paymaster)));
+        env = string.concat(env, _line("FEE_TREASURY", address(v.treasury)));
         env = string.concat(env, _line("ENTRYPOINT", v.entryPoint));
         env = string.concat(env, _line("CB_FACTORY", v.cbFactory));
         env = string.concat(env, _line("MAINTAINER", v.maintainer));
