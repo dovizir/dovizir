@@ -6,22 +6,27 @@ import { useAccount } from "wagmi";
 import { formatIou } from "@dovizir/sdk";
 import { UnitMark } from "@/components/unit-mark";
 import { NotDeployedBanner } from "@/components/not-deployed-banner";
-import { FriendlyTxCard } from "@/components/friendly-tx-card";
 import { useActivity, useIouBalance } from "@/lib/hooks";
 import { useQuery } from "@tanstack/react-query";
 import { indexer } from "@/lib/indexer";
 import { useDovizirWallet } from "@/lib/embedded/use-wallet";
 import { SarrafAvatar } from "@/components/sarraf-avatar";
+import { V1cAwaitingApproval } from "@/components/v1c-awaiting-approval";
+import { V1cHandleCard } from "@/components/v1c-handle-form";
+import { V1cRecoveryBanner } from "@/components/v1c-recovery-banner";
+import { useIsMember } from "@/lib/v1c/hooks";
 
 /** Home: ONE aggregated IOU number (tranches hidden) + recent activity. */
 export default function HomePage() {
   const t = useTranslations("home");
+  const tV1 = useTranslations("v1c");
   const tCommon = useTranslations("common");
   const tRamp = useTranslations("ramp.nav");
   const { isConnected } = useAccount();
   const { total, isLoading } = useIouBalance();
   const activity = useActivity();
   const { joinedSarraf } = useDovizirWallet();
+  const member = useIsMember();
 
   // The party standing behind the money, named where the backing claim is
   // made. The indexer serves a profile only while the sarraf is certified.
@@ -32,9 +37,20 @@ export default function HomePage() {
     staleTime: 5 * 60_000,
   }).data?.profile;
 
+  if (isConnected && !member.isMember && !member.loading) {
+    return (
+      <div className="flex flex-col gap-xl">
+        <V1cRecoveryBanner />
+        <V1cAwaitingApproval />
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-xl">
+      <V1cRecoveryBanner />
       <NotDeployedBanner />
+      <V1cHandleCard />
 
       {/* Two columns when the sarraf has a profile: balance at the start,
           their logo big at the end (right in LTR, left in RTL — flex handles
@@ -63,10 +79,10 @@ export default function HomePage() {
 
       <div className="grid grid-cols-3 gap-md">
         <Link
-          href="/deposit"
+          href="/receive"
           className="rounded-md bg-surface p-lg text-center text-sm font-medium text-foreground shadow-sm"
         >
-          {t("quickDeposit")}
+          {tV1("navReceive")}
         </Link>
         <Link
           href="/send"
@@ -103,7 +119,7 @@ export default function HomePage() {
         </Link>
       </div>
 
-      <FriendlyTxCard />
+      {/* v1: every transfer is sponsored — no daily "friendly transfer" quota card. */}
 
       <section>
         <h2 className="mb-md text-lg font-medium text-foreground">

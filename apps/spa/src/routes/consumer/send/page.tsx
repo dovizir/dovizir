@@ -7,6 +7,7 @@ import { formatIou, parseIou, type Hex } from "@dovizir/sdk";
 import { AmountField } from "@/components/amount-field";
 import { NotDeployedBanner } from "@/components/not-deployed-banner";
 import { useFriendlyTx, useIouBalance, useSend } from "@/lib/hooks";
+import { useResolveTarget } from "@/lib/v1c/hooks";
 import { looksLikeContact, useContactResolve } from "@/lib/hooks/use-contact-resolve";
 
 type Method = "direct" | "courier";
@@ -27,8 +28,9 @@ export default function SendPage() {
   // What actually receives the money: a pasted address as-is, or the wallet
   // the directory resolved a phone/email to. The raw-address path never
   // consults the directory — that is the degradation rule.
+  const handleRes = useResolveTarget(recipient.trim().startsWith("@") ? recipient : "");
   const effectiveRecipient: string =
-    resolution.state === "found" ? resolution.wallet : recipient;
+    handleRes.address ?? (resolution.state === "found" ? resolution.wallet : recipient);
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState<Method>("direct");
   const [status, setStatus] = useState<"idle" | "busy" | "done">("idle");

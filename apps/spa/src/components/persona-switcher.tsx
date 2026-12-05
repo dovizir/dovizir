@@ -2,6 +2,7 @@
 
 import { useRouter, usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { isDevChain } from "@dovizir/sdk";
 
 /**
  * Persona switcher — jumps between the three product surfaces so all are
@@ -24,6 +25,12 @@ function personaFor(pathname: string): (typeof personas)[number]["value"] {
 }
 
 export function PersonaSwitcher() {
+  // Dev tooling only: production users never see a role switcher.
+  if (!isDevChain()) return null;
+  return <PersonaSwitcherInner />;
+}
+
+function PersonaSwitcherInner() {
   const t = useTranslations("persona");
   const router = useRouter();
   const pathname = usePathname();

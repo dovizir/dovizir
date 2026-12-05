@@ -80,6 +80,20 @@ export interface SarrafProfile {
   logo?: string;
 }
 
+/** Queue a signed join request with the sarraf's desk. */
+export async function joinRequest(body: {
+  request: { account: string; sarraf: string; name: string; issuedAt: string };
+  signature: string;
+}) {
+  const res = await fetch(`${INDEXER_URL}/members/join`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`join: ${res.status}`);
+  return (await res.json()) as { ok: true };
+}
+
 export const indexer = {
   health: (signal?: AbortSignal) => get<IndexerHealth>("/health", signal),
   sarrafProfile: (addr: string, signal?: AbortSignal) =>

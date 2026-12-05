@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# deploy-v1.sh [--fresh] — the v1 staging on the qa chain: the SAME DeployV1
+# script that ships to Base mainnet, on a chain carrying Base's real ERC-4337
+# bytecode (install-aa.sh), with our self-hosted Alto bundler in front.
+#
+#   1. anvil (Base-like fees)     2. EntryPoint v0.6 + Coinbase Smart Wallet
+#   3. DeployV1 (maintainer = anvil #2, distinct from the deployer, as on mainnet)
+#   4. maintainer stakes + funds the paymaster
+#   5. tooling seed: the qa sarraf deposits and is certified (time-warp past
+#      the 7-day backing average — the ONE thing a dev chain fakes)
+#   6. Alto simulation contracts, then bundler, guard, indexer
+# Writes $QA_HOME/deployments/31337.{json,env}. --fresh wipes chain + indexer db.
+set -euo pipefail
+source "$(dirname "$0")/env.sh"
+STACK="$REPO/ops/qa/stack.sh"
+C="$REPO/packages/contracts"
+RPC="$ANVIL_RPC"
+MAINTAINER=$(cast wallet address --private-key "$MAINTAINER_KEY")
+SARRAF=$(cast wallet address --private-key "$SARRAF_KEY")
+
+if [ "${1:-}" = "--fresh" ]; then
+  echo "== wiping qa chain + indexer db"
+  "$STACK" stop indexer bundler anvil
+  rm -f "$QA_STATE/anvil.json" "$QA_STATE"/indexer.db* "$QA_DEPLOYMENTS/$CHAIN_ID".*
+fi
+
+"$STACK" start anvil
+for _ in $(seq 1 30); do cast chain-id --rpc-url "$RPC" >/dev/null 2>&1 && break; sleep 0.5; done
+[ "$(cast chain-id --rpc-url "$RPC")" = "$CHAIN_ID" ] || { echo "FAIL: anvil not on chain $CHAIN_ID"; exit 1; }
+
+echo "== 1. ERC-4337 stack (Base mainnet bytecode)"
+"$REPO/ops/qa/install-aa.sh"
+
+dep() { jq -r ".$1" "$QA_DEPLOYMENTS/$CHAIN_ID.json"; }
+if [ -f "$QA_DEPLOYMENTS/$CHAIN_ID.json" ] && [ "$(cast code "$(dep iouToken)" --rpc-url "$RPC")" != "0x" ]; then
+  echo "== 2. v1 already deployed on this chain"
+else
+  echo "== 2. DeployV1"
+  (cd "$C" && PRIVATE_KEY="$DEPLOYER_KEY" MAINTAINER="$MAINTAINER" \
+     forge script script/DeployV1.s.sol:DeployV1 --rpc-url "$RPC" --broadcast \
+     >"$QA_LOGS/deploy.log" 2>&1) || { tail -20 "$QA_LOGS/deploy.log"; exit 1; }
+  cp "$C/deployments/$CHAIN_ID.json" "$C/deployments/$CHAIN_ID.env" "$QA_DEPLOYMENTS/"
+  grep -E "^  (iouToken|reservePool|paymaster|handleRegistry|recoveryModule|protocolGuard) " "$QA_LOGS/deploy.log" || true
+
+  echo "== 3. maintainer stakes + funds the paymaster"
+  PM=$(dep paymaster)
+  cast send "$PM" "addStake(uint32)" 86400 --value 1ether --private-key "$MAINTAINER_KEY" --rpc-url "$RPC" >/dev/null
+  cast send "$PM" "deposit()" --value 10ether --private-key "$MAINTAINER_KEY" --rpc-url "$RPC" >/dev/null
+  echo "   paymaster deposit: $(cast from-wei "$(cast call "$PM" "getDeposit()(uint256)" --rpc-url "$RPC" | cut -d' ' -f1)") ETH"
+fi
+
+echo "== 4. tooling seed: certify the qa sarraf $SARRAF"
+REG=$(dep sarrafRegistry); POOL=$(dep reservePool); USDT=$(dep usdt)
+if [ "$(cast call "$REG" "isCertified(address)(bool)" "$SARRAF" --rpc-url "$RPC")" = "true" ]; then
+  echo "   already certified"
+else
+  cast send "$USDT" "mint(address,uint256)" "$SARRAF" 50000000000 --private-key "$DEPLOYER_KEY" --rpc-url "$RPC" >/dev/null
+  cast send "$USDT" "approve(address,uint256)" "$POOL" 50000000000 --private-key "$SARRAF_KEY" --rpc-url "$RPC" >/dev/null
+  cast send "$POOL" "deposit(uint256)" 50000000000 --private-key "$SARRAF_KEY" --rpc-url "$RPC" >/dev/null
+  cast rpc evm_increaseTime 604801 --rpc-url "$RPC" >/dev/null; cast rpc evm_mine --rpc-url "$RPC" >/dev/null
+  cast send "$REG" "evaluate()" --private-key "$SARRAF_KEY" --rpc-url "$RPC" >/dev/null
+  [ "$(cast call "$REG" "isCertified(address)(bool)" "$SARRAF" --rpc-url "$RPC")" = "true" ] \
+    || { echo "FAIL: sarraf not certified"; exit 1; }
+  echo "   ✓ certified with 50,000 USDT backing"
+fi
+
+echo "== 5. Alto's simulation contracts"
+node "$REPO/ops/qa/alto-sims.mjs"
+
+echo "== 6. (re)start bundler + guard + indexer"
+"$STACK" restart bundler guard indexer
+echo "== done. Build+publish the SPA with: ops/qa/publish-spa.sh"

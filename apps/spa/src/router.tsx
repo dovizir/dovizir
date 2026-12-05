@@ -2,6 +2,7 @@ import { createBrowserRouter } from "react-router-dom";
 import { lazy, Suspense, type ComponentType } from "react";
 import ConsumerLayout from "./routes/consumer/layout";
 import DeskLayout from "./routes/desk/layout";
+import AdminLayout from "./routes/admin/layout";
 import PosLayout from "./routes/pos/layout";
 import NotesLayout from "./routes/consumer/notes/layout";
 import { RouteError } from "./components/route-error";
@@ -27,6 +28,8 @@ export const router = createBrowserRouter([
       { index: true, element: L(() => import("./routes/consumer/page")) },
       { path: "deposit", element: L(() => import("./routes/consumer/deposit/page")) },
       { path: "send", element: L(() => import("./routes/consumer/send/page")) },
+      { path: "receive", element: L(() => import("./routes/consumer/receive/page")) },
+      { path: "security", element: L(() => import("./routes/consumer/security/page")) },
       { path: "pay", element: L(() => import("./routes/consumer/pay/page")) },
       { path: "redeem", element: L(() => import("./routes/consumer/redeem/page")) },
       { path: "rates", element: L(() => import("./routes/consumer/rates/page")) },
@@ -57,8 +60,17 @@ export const router = createBrowserRouter([
       { path: "desk/rates", element: L(() => import("./routes/desk/desk/rates/page")) },
       { path: "desk/rfq", element: L(() => import("./routes/desk/desk/rfq/page")) },
       { path: "desk/orders", element: L(() => import("./routes/desk/desk/orders/page")) },
+      { path: "desk/counter", element: L(() => import("./routes/desk/desk/counter/page")) },
+      { path: "desk/members", element: L(() => import("./routes/desk/desk/members/page")) },
+      { path: "desk/recovery", element: L(() => import("./routes/desk/desk/recovery/page")) },
+      { path: "desk/ledger", element: L(() => import("./routes/desk/desk/ledger/page")) },
       { path: "desk/disputes", element: L(() => import("./routes/desk/desk/disputes/page")) },
     ],
+  },
+  {
+    element: <AdminLayout />,
+    errorElement: <RouteError />,
+    children: [{ path: "admin", element: L(() => import("./routes/admin/page")) }],
   },
   {
     element: <PosLayout />,

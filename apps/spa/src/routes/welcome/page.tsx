@@ -116,6 +116,7 @@ function PrimaryButton({
 export default function WelcomePage() {
   const t = useTranslations("onboarding");
   const tCommon = useTranslations("common");
+  const tV1 = useTranslations("v1c");
   const navigate = useNavigate();
   const { address, isReady, isPending, create, reset, joinedSarraf: storedSarraf } = useDovizirWallet();
 
@@ -185,6 +186,7 @@ export default function WelcomePage() {
             <div className="flex flex-col gap-sm">
               <h1 className="font-heading text-2xl font-extrabold text-primary">{t("join.title")}</h1>
               <p className="text-sm text-muted">{t("join.subtitle")}</p>
+              <a href="/security" className="text-sm font-medium text-primary underline">{tV1("haveAccount")}</a>
             </div>
 
             {joinedSarraf ? (

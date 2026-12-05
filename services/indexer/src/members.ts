@@ -1,0 +1,104 @@
+/**
+ * The desk's approval queue: a new account (passkey smart account) asks its
+ * chosen sarraf to approve it; the desk approves ON-CHAIN (addMember) and the
+ * queue entry then disappears (the UI filters by MemberRegistry.isMember).
+ * Signatures are verified through the chain (ERC-1271 / ERC-6492 / ECDSA).
+ */
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import type { DB } from "./db.js";
+import {
+  buildDeskAccessTypedData,
+  buildJoinRequestTypedData,
+  DESK_ACCESS_TTL_SECONDS,
+  type TypedDataVerifier,
+} from "@dovizir/sdk";
+
+export function initMembersSchema(db: DB): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS join_requests (
+      account   TEXT NOT NULL,
+      sarraf    TEXT NOT NULL,
+      name      TEXT NOT NULL,
+      issued_at INTEGER NOT NULL,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (account, sarraf)
+    );
+  `);
+}
+
+const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
+const signature = z.string().regex(/^0x(?:[0-9a-fA-F]{2}){65,4096}$/);
+const joinBody = z.object({
+  request: z.object({
+    account: address,
+    sarraf: address,
+    name: z.string().trim().min(1).max(64),
+    issuedAt: z.union([z.string().regex(/^\d+$/), z.number().int()]),
+  }),
+  signature,
+});
+const accessBody = z.object({
+  access: z.object({
+    sarraf: address,
+    purpose: z.literal("members-queue"),
+    issuedAt: z.union([z.string().regex(/^\d+$/), z.number().int()]),
+  }),
+  signature,
+  dismiss: address.optional(),
+});
+
+export interface MembersDeps {
+  db: DB;
+  chainId: number;
+  chain: TypedDataVerifier;
+  now?: () => number; // seconds
+}
+
+export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): void {
+  const { db, chainId, chain } = deps;
+  const now = deps.now ?? (() => Math.floor(Date.now() / 1000));
+  const fresh = (t: bigint) => Math.abs(now() - Number(t)) <= DESK_ACCESS_TTL_SECONDS;
+
+  const verify = async (address: string, typed: Record<string, unknown>, sig: string) => {
+    try {
+      return await chain.verifyTypedData({ address, ...typed, signature: sig });
+    } catch {
+      return false; // RPC down → fail closed
+    }
+  };
+
+  app.post("/members/join", async (req, reply) => {
+    const b = joinBody.safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: b.error.issues[0]?.message ?? "bad request" });
+    const r = { ...b.data.request, issuedAt: BigInt(b.data.request.issuedAt) } as const;
+    if (!fresh(r.issuedAt)) return reply.code(400).send({ error: "stale request" });
+    const typed = buildJoinRequestTypedData(r as never, chainId);
+    if (!(await verify(r.account, typed, b.data.signature)))
+      return reply.code(401).send({ error: "signature does not match the account" });
+    db.prepare(
+      `INSERT INTO join_requests (account, sarraf, name, issued_at, created_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(account, sarraf) DO UPDATE SET name=excluded.name, issued_at=excluded.issued_at`,
+    ).run(r.account.toLowerCase(), r.sarraf.toLowerCase(), r.name, Number(r.issuedAt), now());
+    return reply.code(201).send({ ok: true });
+  });
+
+  /** Read (and optionally dismiss one entry of) the caller's own queue. */
+  app.post("/members/queue", async (req, reply) => {
+    const b = accessBody.safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: b.error.issues[0]?.message ?? "bad request" });
+    const a = { ...b.data.access, issuedAt: BigInt(b.data.access.issuedAt) };
+    if (!fresh(a.issuedAt)) return reply.code(401).send({ error: "desk access expired" });
+    const typed = buildDeskAccessTypedData(a as never, chainId);
+    if (!(await verify(a.sarraf, typed, b.data.signature)))
+      return reply.code(401).send({ error: "signature does not match the sarraf" });
+    const sarraf = a.sarraf.toLowerCase();
+    if (b.data.dismiss)
+      db.prepare(`DELETE FROM join_requests WHERE account = ? AND sarraf = ?`).run(b.data.dismiss.toLowerCase(), sarraf);
+    const rows = db
+      .prepare(`SELECT account, name, created_at AS createdAt FROM join_requests WHERE sarraf = ? ORDER BY created_at`)
+      .all(sarraf);
+    return { requests: rows };
+  });
+}
