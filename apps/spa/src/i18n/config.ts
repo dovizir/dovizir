@@ -5,7 +5,8 @@
 export const locales = ["en", "tr", "ar", "fa", "ur", "fa-AF", "ckb", "ps"] as const;
 export type Locale = (typeof locales)[number];
 
-export const defaultLocale: Locale = "en";
+/** v1 launches in Iran: Persian is the default (en stays the merge base). */
+export const defaultLocale: Locale = "fa";
 
 /** Right-to-left locales — drives <html dir> and the Vazirmatn font swap. */
 export const rtlLocales: ReadonlySet<string> = new Set(["fa", "ar", "ur", "fa-AF", "ckb", "ps"]);

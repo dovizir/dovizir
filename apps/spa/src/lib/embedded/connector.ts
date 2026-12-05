@@ -10,10 +10,12 @@ import {
   type EIP1193Provider,
   type Hex,
 } from "viem";
-import { getChain, getRpcUrl } from "@dovizir/sdk";
+import { getChain, getRpcUrl, sendSponsoredUserOperation, SponsorshipError } from "@dovizir/sdk";
+import { parseAbi, encodeFunctionData } from "viem";
 import { createBundlerClient } from "viem/account-abstraction";
 import {
   getEmbeddedAccount,
+  getJoinedSarraf,
   hasEmbeddedWallet,
   peekEmbeddedAddress,
 } from "./account";
@@ -74,6 +76,39 @@ function buildProvider(): EIP1193Provider {
       paymaster: aa.paymasterUrl ? true : undefined,
     });
 
+  // v1: DovizirPaymaster — an on-chain policy, no signing service. When set,
+  // every write is a SPONSORED UserOperation (see @dovizir/sdk sponsor.ts).
+  const paymaster = (process.env.NEXT_PUBLIC_PAYMASTER_ADDRESS || undefined) as Address | undefined;
+  const recovery = (process.env.NEXT_PUBLIC_RECOVERY_MODULE_ADDRESS || undefined) as Address | undefined;
+  const members = (process.env.NEXT_PUBLIC_MEMBER_REGISTRY_ADDRESS || undefined) as Address | undefined;
+  const plainBundler = (account: NonNullable<typeof aaAccount>) =>
+    createBundlerClient({ account, client: pub, transport: http(aa.bundlerUrls[0]) });
+  /** Base-like fees; sponsor.ts clamps them to the paymaster's caps. */
+  const fees = async () => {
+    const block = await pub.getBlock();
+    const tip = 1_000_000n; // 0.001 gwei
+    return { maxFeePerGas: (block.baseFeePerGas ?? 0n) * 2n + tip, maxPriorityFeePerGas: tip };
+  };
+  const recovererSet = new Set<string>();
+  /**
+   * Recovery needs the account's own opt-in (RecoveryModule.setRecoverer).
+   * Batched into the first write once the desk has approved the member — but
+   * ONLY for the sarraf the user chose by its invite link: a sarraf that added
+   * the account unasked must never be auto-chosen (review F4).
+   */
+  async function recovererCall(account: Address) {
+    if (!recovery || !members || recovererSet.has(account)) return null;
+    const chosen = getJoinedSarraf();
+    if (!chosen) return null;
+    const [sponsor, current] = await Promise.all([
+      pub.readContract({ address: members, abi: parseAbi(["function sarrafOf(address) view returns (address)"]), functionName: "sarrafOf", args: [account] }),
+      pub.readContract({ address: recovery, abi: parseAbi(["function recovererOf(address) view returns (address)"]), functionName: "recovererOf", args: [account] }),
+    ]);
+    if (current.toLowerCase() === chosen.toLowerCase()) { recovererSet.add(account); return null; }
+    if (sponsor.toLowerCase() !== chosen.toLowerCase()) return null;
+    return { to: recovery, data: encodeFunctionData({ abi: parseAbi(["function setRecoverer(address)"]), args: [chosen] }), value: 0n };
+  }
+
   const walletFor = () =>
     createWalletClient({ account: getEmbeddedAccount(), chain, transport: http(rpc) });
 
@@ -123,17 +158,28 @@ function buildProvider(): EIP1193Provider {
             // The 4337 path: a UserOperation through the bundler, sponsored
             // when a paymaster is configured. The tx hash handed back is the
             // REAL settlement hash, so receipt-watching code works unchanged.
+            const call = { to: tx.to as Address, data: tx.data ?? ("0x" as Hex), value: tx.value ? BigInt(tx.value) : 0n };
+            if (paymaster) {
+              const b = plainBundler(acct);
+              const opt = await recovererCall(acct.address);
+              const calls = opt ? [opt, call] : [call];
+              let hash: Hex;
+              try {
+                hash = await sendSponsoredUserOperation({ bundler: b, account: acct, calls, paymaster, fees });
+              } catch (e) {
+                // Not sponsorable (e.g. a sarraf topping up backing before it
+                // is certified): self-pay ONLY if the account holds ETH;
+                // otherwise surface the paymaster's reason.
+                const refused = e instanceof SponsorshipError || /AA3\d|Paymaster:/.test(String((e as Error)?.message ?? e));
+                if (!refused || (await pub.getBalance({ address: acct.address })) === 0n) throw e;
+                hash = await b.sendUserOperation({ account: acct, calls, ...(await fees()) });
+              }
+              const receipt = await b.waitForUserOperationReceipt({ hash });
+              if (opt) recovererSet.add(acct.address);
+              return receipt.receipt.transactionHash;
+            }
             const b = bundler();
-            const hash = await b.sendUserOperation({
-              account: acct,
-              calls: [
-                {
-                  to: tx.to as Address,
-                  data: tx.data ?? "0x",
-                  value: tx.value ? BigInt(tx.value) : 0n,
-                },
-              ],
-            });
+            const hash = await b.sendUserOperation({ account: acct, calls: [call] });
             const receipt = await b.waitForUserOperationReceipt({ hash });
             return receipt.receipt.transactionHash;
           }

@@ -7,3 +7,4 @@ export * from "./rates";
 export * from "./tranches";
 export * from "./units";
 export * from "./sponsor";
+export * from "./members";
