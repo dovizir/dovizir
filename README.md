@@ -1,8 +1,8 @@
 # Dovizir
 
-**IOU-first stablecoin protocol & wallet** — Base Sepolia testnet.
+**IOU-first stablecoin protocol & wallet** — runs on **Celo**, backed by Tether's own USDT.
 
-> ⚠️ Security: This is experimental, unaudited code, intended for **testnet only**.
+> ⚠️ Security: unaudited code. Mainnet is a guarded launch with hard caps; see `SECURITY.md`.
 
 ## Packages
 - `contracts/` — Solidity (Foundry). Reserve Pool, IOU, Fees, Stabilization guard.
@@ -28,7 +28,7 @@ pnpm i
 pnpm dev
 
 # Chain
-Base Sepolia (chainId 84532). Use a public RPC and faucet ETH for gas.
+**Celo** mainnet (chainId 42220) in production. The backing token is Tether's own USDT on Celo; Celo has a direct route to Tron through Tether's USDT0 Legacy Mesh. Rehearsals use a local Celo fork (`ops/qa/celo-fork-rehearsal.sh`) or Celo Sepolia (11142220). Staging runs on the qa anvil (31337). Customers never need gas: every write is sponsored. See `ops/prod/README.md`.
 
 # Docs
 See docs/ for protocol stories (US-001..US-016, US-P12) and consumer US-Cxx packs.

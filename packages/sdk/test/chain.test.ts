@@ -14,10 +14,10 @@ const withEnv = (env: Record<string, string | undefined>, fn: () => void) => {
   try { fn(); } finally { process.env = saved; }
 };
 
-test("defaults to Base Sepolia when no chain is configured (back-compat)", () => {
+test("defaults to Celo Sepolia when no chain is configured (production is Celo)", () => {
   withEnv({ NEXT_PUBLIC_CHAIN_ID: undefined, NEXT_PUBLIC_RPC_URL: undefined }, () => {
-    assert.equal(getChainId(), 84532);
-    assert.equal(getChain().id, 84532);
+    assert.equal(getChainId(), 11142220);
+    assert.equal(getChain().id, 11142220);
   });
 });
 
@@ -42,7 +42,7 @@ test("an unsupported chain id fails loudly instead of signing for the wrong chai
   assert.ok(!SUPPORTED_CHAIN_IDS.includes(1));
 });
 
-test("the qa/dev anvil has its OWN chain id (31337), so its deployments never collide with Base Sepolia's", () => {
+test("the qa/dev anvil has its OWN chain id (31337), so its deployments never collide with a public chain's", () => {
   withEnv({ NEXT_PUBLIC_CHAIN_ID: "31337", NEXT_PUBLIC_RPC_URL: "https://qa.example/_rpc", NEXT_PUBLIC_DEV_CHAIN: undefined }, () => {
     assert.equal(getChain().id, 31337);
     assert.equal(isDevChain(), true, "31337 is always a throwaway chain");
@@ -67,4 +67,12 @@ test("dev chain: explicit flag OR a localhost RPC — never a public chain", () 
   withEnv({ NEXT_PUBLIC_DEV_CHAIN: "1", NEXT_PUBLIC_CHAIN_ID: "42161" }, () => {
     assert.equal(isDevChain(), false, "mainnet is never a dev chain");
   });
+});
+
+test("Celo is a supported production chain and never a dev chain", () => {
+  withEnv({ NEXT_PUBLIC_CHAIN_ID: "42220", NEXT_PUBLIC_DEV_CHAIN: "1", NEXT_PUBLIC_RPC_URL: "http://127.0.0.1:8545" }, () => {
+    assert.equal(getChain().id, 42220);
+    assert.equal(isDevChain(), false);
+  });
+  assert.ok(SUPPORTED_CHAIN_IDS.includes(11142220), "Celo Sepolia for rehearsal");
 });

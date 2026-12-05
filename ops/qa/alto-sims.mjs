@@ -2,7 +2,7 @@
 // alto-sims.mjs — pre-deploy Alto's simulation contracts at the deterministic
 // addresses Alto itself computes (CREATE2 via 0x4e59…956C, salt =
 // keccak256(utility address)), so its startup check finds them. Alto's own
-// deploy fails on a Base-like low basefee (it sends a 1 gwei tip over a
+// deploy fails on a very low basefee (it sends a 1 gwei tip over a
 // ~0.002 gwei fee cap). Idempotent.
 import { createRequire } from "node:module";
 const HOME = process.env.QA_HOME ?? `${process.env.HOME}/dovizir-qa`;

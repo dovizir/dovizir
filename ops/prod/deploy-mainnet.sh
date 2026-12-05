@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# deploy-mainnet.sh — deploy Dovizir v1 to Base (8453) or Base Sepolia (84532).
+# deploy-mainnet.sh — deploy Dovizir v1 to Celo (42220, production) or Celo Sepolia
+# (11142220, rehearsal). Base (8453/84532) is still accepted.
 #
 # Required env:
 #   RPC_URL      a reliable RPC for the target chain (paid provider for mainnet)
 #   MAINTAINER   the maintainer address (hardware wallet / Safe) — NOT the deployer
 #   DEPLOYER     how forge signs: e.g. "--ledger" or "--account deployer" (a cast
 #                keystore). Raw private keys are refused for mainnet.
-# Optional: USDT (default: Tether on Base), ETHERSCAN_API_KEY (verifies sources).
+# Optional: USDT (default: Tether's USDT on Celo / Base; REQUIRED on testnets — a 6-dp
+#           test token), ETHERSCAN_API_KEY (Celoscan/Basescan; verifies sources).
 #
 # Flow: preflight checks → simulation against live state → typed confirmation
 # → broadcast → verify-deployment.mjs (ALLOW_UNFUNDED=1) → prints the
@@ -18,8 +20,16 @@ C="$REPO/packages/contracts"
 case "$DEPLOYER" in *--private-key*|0x*) echo "refusing a raw private key for a public chain; use --ledger or a keystore (--account)"; exit 1;; esac
 
 CHAIN=$(cast chain-id --rpc-url "$RPC_URL")
-case "$CHAIN" in 8453) NAME="Base MAINNET";; 84532) NAME="Base Sepolia";; *) echo "chain $CHAIN is not Base/Base Sepolia"; exit 1;; esac
-USDT="${USDT:-0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2}"
+case "$CHAIN" in
+  42220)    NAME="Celo MAINNET"; SYM=CELO; MAINNET=1; USDT="${USDT:-0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e}"
+            MIN_BAL=5000000000000000000; STAKE=100; DEPOSIT=2000;;   # ~11M gas at 200 gwei ≈ 2.2 CELO
+  11142220) NAME="Celo Sepolia"; SYM=CELO; MAINNET=0; MIN_BAL=5000000000000000000; STAKE=10; DEPOSIT=100;;
+  8453)     NAME="Base MAINNET"; SYM=ETH; MAINNET=1; USDT="${USDT:-0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2}"
+            MIN_BAL=3000000000000000; STAKE=0.05; DEPOSIT=0.2;;
+  84532)    NAME="Base Sepolia"; SYM=ETH; MAINNET=0; MIN_BAL=3000000000000000; STAKE=0.01; DEPOSIT=0.05;;
+  *) echo "chain $CHAIN is not Celo / Celo Sepolia / Base / Base Sepolia"; exit 1;;
+esac
+: "${USDT:?set USDT to a 6-decimal test token on $NAME}"
 EP=0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789
 FACTORY=0xBA5ED110eFDBa3D005bfC882d75358ACBbB85842
 
@@ -27,16 +37,14 @@ echo "== preflight on $NAME ($CHAIN)"
 fail() { echo "  ✗ $*"; exit 1; }
 [ "$(cast code $EP --rpc-url "$RPC_URL")" != "0x" ] || fail "no EntryPoint v0.6"
 [ "$(cast code $FACTORY --rpc-url "$RPC_URL")" != "0x" ] || fail "no Coinbase Smart Wallet factory"
-if [ "$CHAIN" = 8453 ]; then
-  [ "$(cast code "$USDT" --rpc-url "$RPC_URL")" != "0x" ] || fail "no code at USDT $USDT"
-  [ "$(cast call "$USDT" "decimals()(uint8)" --rpc-url "$RPC_URL")" = 6 ] || fail "USDT decimals != 6"
-  echo "  ✓ USDT $USDT: $(cast call "$USDT" "symbol()(string)" --rpc-url "$RPC_URL"), 6 decimals"
-fi
+[ "$(cast code "$USDT" --rpc-url "$RPC_URL")" != "0x" ] || fail "no code at USDT $USDT"
+[ "$(cast call "$USDT" "decimals()(uint8)" --rpc-url "$RPC_URL")" = 6 ] || fail "USDT decimals != 6"
+echo "  ✓ USDT $USDT: $(cast call "$USDT" "symbol()(string)" --rpc-url "$RPC_URL"), 6 decimals"
 DEPLOYER_ADDR=$(cd "$C" && cast wallet address $DEPLOYER)
 [ "${DEPLOYER_ADDR,,}" != "${MAINTAINER,,}" ] || fail "MAINTAINER must differ from the deployer"
 BAL=$(cast balance "$DEPLOYER_ADDR" --rpc-url "$RPC_URL")
-echo "  ✓ deployer $DEPLOYER_ADDR balance $(cast from-wei "$BAL") ETH; maintainer $MAINTAINER"
-[ "$BAL" -gt 3000000000000000 ] || fail "deployer needs ≥ 0.003 ETH (≈11M gas on Base)"
+echo "  ✓ deployer $DEPLOYER_ADDR balance $(cast from-wei "$BAL") $SYM; maintainer $MAINTAINER"
+[ "$BAL" -gt "$MIN_BAL" ] || fail "deployer needs ≥ $(cast from-wei $MIN_BAL) $SYM (≈11M gas)"
 
 echo "== simulation against live $NAME state (nothing is sent)"
 (cd "$C" && MAINTAINER="$MAINTAINER" USDT="$USDT" forge script script/DeployV1.s.sol:DeployV1 \
@@ -56,8 +64,9 @@ PM=$(jq -r .paymaster "$C/deployments/$CHAIN.json")
 cat <<NEXT
 
 == maintainer steps (sign with the MAINTAINER wallet, not the deployer):
-  cast send $PM "addStake(uint32)" 86400 --value 0.05ether --rpc-url \$RPC_URL <maintainer signer>
-  cast send $PM "deposit()" --value 0.2ether --rpc-url \$RPC_URL <maintainer signer>
+  cast send $PM "addStake(uint32)" 86400 --value ${STAKE}ether --rpc-url \$RPC_URL <maintainer signer>
+  cast send $PM "deposit()" --value ${DEPOSIT}ether --rpc-url \$RPC_URL <maintainer signer>
+  (amounts in $SYM; on Celo a sponsored op costs ~0.05 CELO, so $DEPOSIT CELO ≈ $((${DEPOSIT%.*} * 20)) ops)
 then re-run:  RPC_URL=\$RPC_URL node ops/prod/verify-deployment.mjs packages/contracts/deployments/$CHAIN.json
 and commit packages/contracts/deployments/$CHAIN.{json,env} (public addresses).
 NEXT

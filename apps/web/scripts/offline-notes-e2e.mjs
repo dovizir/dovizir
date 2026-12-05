@@ -1,4 +1,5 @@
 /**
+// LEGACY demo (Base Sepolia, pre-v1; offline notes are v1.1). Dovizir v1 runs on Celo: see ops/prod/README.md.
  * offline-notes-e2e.mjs — end-to-end proof of the M4 offline-notes flow against
  * a live anvil (chain 84532). Run AFTER `anvil --chain-id 84532` +
  * script/Deploy.s.sol have produced deployments/84532.json.

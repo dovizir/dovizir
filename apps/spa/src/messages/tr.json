@@ -22,9 +22,9 @@
     "unitDescriptor": "USDT teminatlı kredi",
     "notDeployed": {
       "title": "Test ağı henüz yayına alınmadı",
-      "body": "Dovizir sözleşmeleri henüz Base Sepolia üzerinde yayına alınmadı. Adresler yapılandırılana kadar zincir üstü işlemler devre dışıdır."
+      "body": "Dovizir sözleşmeleri henüz Celo üzerinde yayına alınmadı. Adresler yapılandırılana kadar zincir üstü işlemler devre dışıdır."
     },
-    "wrongNetwork": "Lütfen Base Sepolia ağına geçin",
+    "wrongNetwork": "Lütfen Celo ağına geçin",
     "appError": {
       "title": "Bir şeyler ters gitti",
       "body": "Beklenmeyen bir hata oluştu. Yeniden yüklemek genellikle sorunu çözer.",
@@ -682,7 +682,7 @@
       "counter": "Counter"
     },
     "adminTitle": "Dovizir maintainer console",
-    "adminGasNote": "Admin changes are paid from this account, so keep a little ETH in it.",
+    "adminGasNote": "Admin changes are paid from this account, so keep a little {coin} in it.",
     "approve": "Approve",
     "dismiss": "Dismiss",
     "backing": "My backing",
@@ -693,7 +693,7 @@
     "badKey": "The new device key must be x and y, each 0x followed by 64 hex characters.",
     "becomeTitle": "Become a sarraf",
     "becomeHint": "Deposit USDT as backing. Once your 7-day average backing reaches the floor, you can evaluate and become certified.",
-    "noGasNote": "Before certification your transactions are NOT gas-sponsored. Keep a little ETH in this account.",
+    "noGasNote": "Before certification your transactions are NOT gas-sponsored. Keep a little {coin} in this account.",
     "capSarraf": "Sarraf",
     "capWallet": "Wallet",
     "capsHint": "Amounts in USDT (6 decimals).",
@@ -769,7 +769,7 @@
     "usdtBalance": "USDT balance",
     "withdraw": "Withdraw request",
     "you": "You",
-    "yourEth": "Your ETH",
+    "yourEth": "Your {coin}",
     "counterTitle": "Counter: cash in",
     "counterHint": "The customer gives you cash; you issue the same amount to their account.",
     "counterAmount": "Amount (USDT)",

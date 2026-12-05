@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# LEGACY PoC tooling (Base Sepolia, pre-v1). Dovizir v1 runs on Celo: see ops/prod/README.md.
 # seed-purchase-insurance.sh — one insured purchase, end to end, on the REAL
 # deployed system (Base Sepolia): register a shop under the seeded sarraf, have
 # the seeded customer pay it through PurchaseInsurance.payShop, and confirm

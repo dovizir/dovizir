@@ -10,7 +10,7 @@ import {
   type EIP1193Provider,
   type Hex,
 } from "viem";
-import { getChain, getRpcUrl, sendSponsoredUserOperation, SponsorshipError } from "@dovizir/sdk";
+import { getChain, getRpcUrl, readPaymasterCaps, sendSponsoredUserOperation, SponsorshipError, type PaymasterCaps } from "@dovizir/sdk";
 import { parseAbi, encodeFunctionData } from "viem";
 import { createBundlerClient } from "viem/account-abstraction";
 import {
@@ -83,7 +83,10 @@ function buildProvider(): EIP1193Provider {
   const members = (process.env.NEXT_PUBLIC_MEMBER_REGISTRY_ADDRESS || undefined) as Address | undefined;
   const plainBundler = (account: NonNullable<typeof aaAccount>) =>
     createBundlerClient({ account, client: pub, transport: http(aa.bundlerUrls[0]) });
-  /** Base-like fees; sponsor.ts clamps them to the paymaster's caps. */
+  /** The deployed paymaster's caps (immutables; chain-specific), read once. */
+  let capsP: Promise<PaymasterCaps> | undefined;
+  const caps = () => (capsP ??= readPaymasterCaps(pub, paymaster!).catch((e) => { capsP = undefined; throw e; }));
+  /** The chain's fees (2x base + a small tip); sponsor.ts clamps them to the caps. */
   const fees = async () => {
     const block = await pub.getBlock();
     const tip = 1_000_000n; // 0.001 gwei
@@ -165,7 +168,7 @@ function buildProvider(): EIP1193Provider {
               const calls = opt ? [opt, call] : [call];
               let hash: Hex;
               try {
-                hash = await sendSponsoredUserOperation({ bundler: b, account: acct, calls, paymaster, fees });
+                hash = await sendSponsoredUserOperation({ bundler: b, account: acct, calls, paymaster, fees, caps: await caps() });
               } catch (e) {
                 // Not sponsorable (e.g. a sarraf topping up backing before it
                 // is certified): self-pay ONLY if the account holds ETH;

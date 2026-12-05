@@ -1,4 +1,5 @@
 /**
+// LEGACY demo (Base Sepolia, pre-v1; offline notes are v1.1). Dovizir v1 runs on Celo: see ops/prod/README.md.
  * notes-demo-setup.mjs — prepare a fresh anvil for the browser offline-notes
  * demo (apps/web /notes/demo). Idempotent-ish: certifies the sarraf, onboards
  * the carver persona, issues it IOU, and banks insurance reserves via a

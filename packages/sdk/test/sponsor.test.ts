@@ -32,4 +32,18 @@ describe("sponsored gas fields", () => {
     expect(f.verificationGasLimit <= C.maxVerificationGasLimit).toBe(true);
     expect(f.callGasLimit <= C.maxCallGasLimit).toBe(true);
   });
+
+  it("lowers the fee so the prefund fits maxCostPerOp (Celo: CELO-denominated caps)", () => {
+    const celo = { ...C, maxFeePerGas: 1_000_000_000_000n, maxPriorityFeePerGas: 1_000_000_000n, maxCostPerOp: 3n * 10n ** 18n };
+    const f = sponsoredGasFields({ preVerificationGas: 100_000n, verificationGasLimit: 1_200_000n, callGasLimit: 300_000n },
+      { maxFeePerGas: 1_000_000_000_000n, maxPriorityFeePerGas: 1_000_000n }, PM, celo);
+    const gas = f.callGasLimit + 3n * f.verificationGasLimit + f.preVerificationGas;
+    expect(gas * f.maxFeePerGas).toBeLessThanOrEqual(celo.maxCostPerOp);
+    expect(f.maxFeePerGas).toBeLessThan(celo.maxFeePerGas);
+  });
+
+  it("leaves the fee alone when the prefund already fits", () => {
+    const f = sponsoredGasFields(est, fees, PM, { ...C, maxCostPerOp: 10n ** 18n });
+    expect(f.maxFeePerGas).toBe(fees.maxFeePerGas);
+  });
 });

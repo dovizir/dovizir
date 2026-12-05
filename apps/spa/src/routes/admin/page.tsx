@@ -9,6 +9,10 @@ import { Card, Row, TxStatus, Msg, inputCls, btnCls, btn2Cls } from "@/component
 import { guardAbi, paymasterAbi, poolAbi, registryAbi } from "@/lib/v1d/abi";
 import { fmt6, short, useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { indexer } from "@/lib/indexer";
+import { getChain } from "@dovizir/sdk";
+
+/** The chain's gas coin (CELO in production). */
+const COIN = getChain().nativeCurrency.symbol;
 
 function CapSetter({ label, fn, current }: { label: string; fn: "setDefaultWalletCap" | "setDefaultSarrafCap"; current?: bigint }) {
   const t = useTranslations("v1d");
@@ -154,12 +158,12 @@ export default function AdminPage() {
   return (
     <div className="flex flex-col gap-xl">
       <Card title={t("dashboard")}>
-        <Row label={t("paymasterDeposit")} value={`${Number(formatEther(d.deposit)).toFixed(5)} ETH`} />
-        <Row label={t("yourEth")} value={`${Number(formatEther(d.eth)).toFixed(5)} ETH`} />
+        <Row label={t("paymasterDeposit")} value={`${Number(formatEther(d.deposit)).toFixed(5)} ${COIN}`} />
+        <Row label={t("yourEth", { coin: COIN })} value={`${Number(formatEther(d.eth)).toFixed(5)} ${COIN}`} />
         <Row label={t("certifiedSarrafs")} value={stats.data ? stats.data.sarrafCount : "—"} />
         <Row label={t("protocolState")} value={d.paused ? t("paused") : t("running")} />
         {d.until ? <Row label={t("pausedUntil")} value={new Date(d.until * 1000).toLocaleString()} /> : null}
-        <p className="mt-sm text-xs text-muted">{t("adminGasNote")}</p>
+        <p className="mt-sm text-xs text-muted">{t("adminGasNote", { coin: COIN })}</p>
       </Card>
 
       <Card title={t("capsTitle")} hint={t("capsHint")}>
