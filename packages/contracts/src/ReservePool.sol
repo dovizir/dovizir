@@ -24,6 +24,12 @@ interface IUsdt {
 ///  - {migrate} moves a holder from a DE-certified sarraf's tranche to a
 ///    consenting certified one 1:1 (burn old, move backing attribution, mint
 ///    new) and rehomes the holder's membership when sponsored by `fromSarraf`.
+/// v1 guard hook (see ProtocolGuard). View-only: it can veto, never move funds.
+interface IPoolGuardHook {
+    function checkIssue(address sarraf, uint256 newOutstanding) external view;
+    function checkRedeem() external view;
+}
+
 contract ReservePool is IReservePool {
     uint256 public constant FEE_BPS = 90;
     uint256 public constant BPS_DENOMINATOR = 10_000;
@@ -38,6 +44,10 @@ contract ReservePool is IReservePool {
     mapping(address => uint256) internal _outstanding;
     /// Spot sum of all tranche backing — the SarrafRegistry floor input.
     uint256 public totalDeposits;
+
+    /// v1: optional guard rails (caps + bounded pause). Zero = unguarded.
+    address public immutable deployer;
+    IPoolGuardHook public guard;
 
     constructor(
         IUsdt usdt_,
@@ -57,6 +67,15 @@ contract ReservePool is IReservePool {
         memberRegistry = memberRegistry_;
         sarrafRegistry = sarrafRegistry_;
         insuranceFund = insuranceFund_;
+        deployer = msg.sender;
+    }
+
+    /// @notice v1: one-time wiring of the optional ProtocolGuard.
+    function initGuard(address guard_) external {
+        require(msg.sender == deployer, "ReservePool: only deployer");
+        require(address(guard) == address(0), "ReservePool: guard already set");
+        require(guard_ != address(0), "ReservePool: zero address");
+        guard = IPoolGuardHook(guard_);
     }
 
     // ------------------------------------------------------------------ views
@@ -95,6 +114,7 @@ contract ReservePool is IReservePool {
         require(amount > 0, "ReservePool: zero amount");
         uint256 newOutstanding = _outstanding[msg.sender] + amount;
         require(newOutstanding <= _backing[msg.sender], "ReservePool: unfunded issuance");
+        if (address(guard) != address(0)) guard.checkIssue(msg.sender, newOutstanding);
         _outstanding[msg.sender] = newOutstanding;
         iou.mint(to, trancheId(msg.sender), amount);
         emit Issued(msg.sender, to, amount);
@@ -103,6 +123,7 @@ contract ReservePool is IReservePool {
     /// @inheritdoc IReservePool
     function redeem(address sarraf, uint256 amount) external {
         require(amount > 0, "ReservePool: zero amount");
+        if (address(guard) != address(0)) guard.checkRedeem();
         // Burn reverts if the caller's tranche balance is insufficient.
         iou.burn(msg.sender, trancheId(sarraf), amount);
         _outstanding[sarraf] -= amount;
@@ -138,6 +159,8 @@ contract ReservePool is IReservePool {
         // Move backing attribution and mint the new tranche 1:1.
         _backing[toSarraf] += amount;
         _outstanding[toSarraf] += amount;
+        // Review G1: migration is issuance into toSarraf's tranche — its cap applies.
+        if (address(guard) != address(0)) guard.checkIssue(toSarraf, _outstanding[toSarraf]);
         sarrafRegistry.checkpoint(toSarraf, _backing[toSarraf]);
         iou.mint(msg.sender, trancheId(toSarraf), amount);
 

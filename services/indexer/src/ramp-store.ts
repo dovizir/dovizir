@@ -105,8 +105,10 @@ export interface IndicativeRateRecord {
 }
 
 /** Upsert the CURRENT indicative record for (sarraf, fiat) — valid until superseded. */
-export function upsertIndicativeRate(db: DB, r: IndicativeRateRecord): void {
-  db.prepare(
+/** Returns false (nothing written) unless r.nonce is greater than the stored
+ *  nonce for (sarraf, fiat): a replayed old signature cannot roll a rate back. */
+export function upsertIndicativeRate(db: DB, r: IndicativeRateRecord): boolean {
+  const res = db.prepare(
     `INSERT INTO indicative_rates
        (sarraf, fiat, buy_rate, sell_rate, min_usdt, max_usdt, effective_from, nonce, signature, updated_at)
      VALUES (@sarraf, @fiat, @buyRate, @sellRate, @minUsdt, @maxUsdt, @effectiveFrom, @nonce, @signature, @updatedAt)
@@ -114,8 +116,10 @@ export function upsertIndicativeRate(db: DB, r: IndicativeRateRecord): void {
        buy_rate=excluded.buy_rate, sell_rate=excluded.sell_rate,
        min_usdt=excluded.min_usdt, max_usdt=excluded.max_usdt,
        effective_from=excluded.effective_from, nonce=excluded.nonce,
-       signature=excluded.signature, updated_at=excluded.updated_at`,
+       signature=excluded.signature, updated_at=excluded.updated_at
+     WHERE excluded.nonce > indicative_rates.nonce`,
   ).run(r);
+  return res.changes > 0;
 }
 
 function rowToRate(x: Record<string, unknown>): IndicativeRateRecord {

@@ -174,7 +174,8 @@ async function main() {
   });
 
   // Fiat-ramp product layer: rates, RFQ, on/off-ramp orders + receipt evidence.
-  registerRampRoutes(app, { db, chainId: cfg.chainId });
+  // The chain client lets smart-account (passkey) sarrafs sign rates/quotes.
+  registerRampRoutes(app, { db, chainId: cfg.chainId, chain: makeClient(cfg.rpcUrl) });
 
   // P2P escrow order book (fiat-ramp §4): escrow-event mirror + receipt/chat/bank.
   registerP2pRoutes(app, { db });

@@ -1,4 +1,13 @@
 import { recoverTypedDataAddress, type Hex } from "viem";
+
+/**
+ * Anything that can verify typed data against the chain — a viem PublicClient
+ * fits. With one, signatures from smart-account sarrafs verify (ERC-1271 for a
+ * deployed account, ERC-6492 for a counterfactual one); plain ECDSA too.
+ */
+export interface TypedDataVerifier {
+  verifyTypedData(args: any): Promise<boolean>; // eslint-disable-line @typescript-eslint/no-explicit-any
+}
 import { getChainId } from "./chain";
 
 /**
@@ -131,8 +140,16 @@ export async function verifyIndicativeRate(
   rate: IndicativeRate,
   signature: Hex,
   chainId: number = getChainId(),
+  client?: TypedDataVerifier,
 ): Promise<boolean> {
   try {
+    if (client) {
+      return await client.verifyTypedData({
+        address: rate.sarraf,
+        ...buildIndicativeRateTypedData(rate, chainId),
+        signature,
+      });
+    }
     const signer = await recoverIndicativeRateSigner(rate, signature, chainId);
     return signer.toLowerCase() === rate.sarraf.toLowerCase();
   } catch {
@@ -157,8 +174,16 @@ export async function verifyFirmQuote(
   quote: FirmQuote,
   signature: Hex,
   chainId: number = getChainId(),
+  client?: TypedDataVerifier,
 ): Promise<boolean> {
   try {
+    if (client) {
+      return await client.verifyTypedData({
+        address: quote.sarraf,
+        ...buildFirmQuoteTypedData(quote, chainId),
+        signature,
+      });
+    }
     const signer = await recoverFirmQuoteSigner(quote, signature, chainId);
     return signer.toLowerCase() === quote.sarraf.toLowerCase();
   } catch {
