@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # stack.sh {start|stop|restart|status} [component]
-# Components: anvil guard indexer web   (default: all, in that order)
+# Components: anvil guard bundler indexer web   (default: all, in that order)
 #
 # Survives reboots via crontab:  @reboot  <repo>/ops/qa/stack.sh start
 # (the Sept qa stack ran under nohup and died with the Oct reboot).
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
 
-ALL=(anvil guard indexer web)
+ALL=(anvil guard bundler indexer web)
 pidfile() { echo "$QA_STATE/$1.pid"; }
 running() { local p; p="$(cat "$(pidfile "$1")" 2>/dev/null || true)"; [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
 
@@ -16,15 +16,30 @@ start_one() {
   if running "$c"; then echo "  $c already running (pid $(cat "$(pidfile "$c")"))"; return; fi
   case "$c" in
     anvil)
+      # Base-like fees (0.005 gwei basefee, no minimum tip) so the paymaster's
+      # production fee caps apply unchanged on qa.
       # --state loads on start and dumps on exit; --state-interval guards
       # against an unclean stop (reboot) losing the whole demo world.
       setsid anvil --host 127.0.0.1 --port "$ANVIL_PORT" --chain-id "$CHAIN_ID" \
         --state "$QA_STATE/anvil.json" --state-interval 30 \
+        --base-fee 5000000 --no-priority-fee \
         >>"$QA_LOGS/anvil.log" 2>&1 < /dev/null &
       ;;
     guard)
       GUARD_PORT="$GUARD_PORT" UPSTREAM="$ANVIL_RPC" \
         setsid node "$REPO/ops/qa/rpc-guard.mjs" >>"$QA_LOGS/guard.log" 2>&1 < /dev/null &
+      ;;
+    bundler)
+      # Self-hosted Alto (the same bundler production runs). Executor + utility
+      # are anvil dev keys; safe mode off: anvil has no debug_traceCall tracer.
+      [ "$(cast code "$ENTRYPOINT_V06" --rpc-url "$ANVIL_RPC" 2>/dev/null)" != "0x" ] \
+        || { echo "  bundler: no EntryPoint on the chain — run deploy-v1.sh"; return; }
+      setsid "$QA_HOME/alto/node_modules/.bin/alto" \
+        --entrypoints "$ENTRYPOINT_V06" --rpc-url "$ANVIL_RPC" --port "$BUNDLER_PORT" \
+        --executor-private-keys "$BUNDLER_EXECUTOR_KEY" --utility-private-key "$BUNDLER_UTILITY_KEY" \
+        --safe-mode false --min-entity-stake 0 --min-entity-unstake-delay 0 \
+        --block-time 1000 --log-level info \
+        >>"$QA_LOGS/bundler.log" 2>&1 < /dev/null &
       ;;
     indexer)
       [ -f "$QA_DEPLOYMENTS/$CHAIN_ID.env" ] || { echo "  indexer: no deployment yet — run deploy-local.sh"; return; }
@@ -38,7 +53,7 @@ start_one() {
       ) &
       ;;
     web)
-      sed -e "s#@WEB_PORT@#$WEB_PORT#; s#@QA_WWW@#$QA_WWW#" "$REPO/ops/qa/spa.Caddyfile" > "$QA_STATE/spa.Caddyfile"
+      sed -e "s#@WEB_PORT@#$WEB_PORT#; s#@QA_WWW@#$QA_WWW#; s#@BUNDLER_PORT@#$BUNDLER_PORT#" "$REPO/ops/qa/spa.Caddyfile" > "$QA_STATE/spa.Caddyfile"
       XDG_DATA_HOME="$QA_STATE" XDG_CONFIG_HOME="$QA_STATE" \
         setsid caddy run --config "$QA_STATE/spa.Caddyfile" --adapter caddyfile \
         >>"$QA_LOGS/web.log" 2>&1 < /dev/null &
@@ -77,5 +92,5 @@ case "$cmd" in
   restart) for ((i=${#targets[@]}-1; i>=0; i--)); do stop_one "${targets[i]}"; done
            for c in "${targets[@]}"; do start_one "$c"; done ;;
   status)  for c in "${targets[@]}"; do status_one "$c"; done ;;
-  *) echo "usage: $0 {start|stop|restart|status} [anvil guard indexer web]"; exit 2 ;;
+  *) echo "usage: $0 {start|stop|restart|status} [anvil guard bundler indexer web]"; exit 2 ;;
 esac

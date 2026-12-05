@@ -7,17 +7,27 @@
 }
 :@WEB_PORT@ {
 	bind 127.0.0.1
-	root * @QA_WWW@
 
-	# Hashed build assets are immutable; everything else (index.html, sw.js,
-	# manifest) must revalidate so deploys propagate instead of stranding
-	# clients on deleted chunk names.
-	@immutable path /assets/*
-	header @immutable Cache-Control "public, max-age=31536000, immutable"
-	@revalidate not path /assets/*
-	header @revalidate Cache-Control "no-cache"
+	# The ERC-4337 bundler (Alto) — the app sends UserOperations here.
+	handle_path /_bundler* {
+		reverse_proxy 127.0.0.1:@BUNDLER_PORT@
+	}
 
-	encode gzip
-	try_files {path} /index.html
-	file_server
+	# Everything else: the static SPA. (Own handle block: try_files is a
+	# rewrite and would otherwise swallow /_bundler before handle_path runs.)
+	handle {
+		root * @QA_WWW@
+
+		# Hashed build assets are immutable; everything else (index.html, sw.js,
+		# manifest) must revalidate so deploys propagate instead of stranding
+		# clients on deleted chunk names.
+		@immutable path /assets/*
+		header @immutable Cache-Control "public, max-age=31536000, immutable"
+		@revalidate not path /assets/*
+		header @revalidate Cache-Control "no-cache"
+
+		encode gzip
+		try_files {path} /index.html
+		file_server
+	}
 }
