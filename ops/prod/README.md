@@ -71,7 +71,9 @@ Copy backups off the box.
 - [ ] A test sarraf goes through the product's own sign-up: deposit, then the 7-day average, then certified.
 - [ ] A test customer gets through: join link → passkey → desk approval → cash-in at the counter → pay a shop by @handle → cash-out.
 - [ ] Recovery is rehearsed on a throwaway account: initiate → 72 h → execute.
-- [ ] The bug bounty is published, with scope: `packages/contracts/src/{ProtocolGuard,HandleRegistry,RecoveryModule,DovizirPaymaster,FeeTreasury}.sol`, the v1 hooks in `IouToken`/`ReservePool`, and the app's signing paths.
+- [ ] The responsible-disclosure policy is live (`SECURITY.md`, `/.well-known/security.txt`) and `security@dovizir.com` actually reaches a human. Set it up with Cloudflare Email Routing; test it with a real email. **No paid bounty:** Dovizir has no capital to commit.
+- [ ] Free static analysis is clean or triaged: Slither and Aderyn on `packages/contracts/src`.
+- [ ] Guarded launch: consider starting below the v1 caps (for example a $200 wallet and a $10k sarraf cap, set through `/admin`) and raising them once the system has run cleanly.
 - [ ] Health alerts reach a human.
 - [ ] Backups are copied off the box.
 - [ ] The real sarraf is onboarded **through the app**, not a script.
