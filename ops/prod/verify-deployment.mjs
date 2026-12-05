@@ -1,0 +1,89 @@
+#!/usr/bin/env node
+// verify-deployment.mjs <deployments/<chainId>.json> [rpcUrl]
+// The go/no-go gate after a v1 deployment: reads the chain and checks EVERY
+// wiring invariant DeployV1 is supposed to establish. Exits non-zero on any
+// failure. Run it on qa after deploy-v1.sh and on Base before announcing.
+import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
+const require = createRequire(new URL("../../services/indexer/package.json", import.meta.url));
+const { createPublicClient, http, parseAbi, getAddress } = require("viem");
+
+const [file, rpcArg] = process.argv.slice(2);
+if (!file) { console.error("usage: verify-deployment.mjs <deployments/<chainId>.json> [rpcUrl]"); process.exit(2); }
+const d = JSON.parse(readFileSync(file, "utf8"));
+const rpc = rpcArg ?? process.env.RPC_URL ?? "http://127.0.0.1:8645";
+const pub = createPublicClient({ transport: http(rpc) });
+const DEAD = "0x000000000000000000000000000000000000dEaD";
+const CAPS = { wallet: BigInt(process.env.EXPECT_WALLET_CAP ?? 2_000e6), sarraf: BigInt(process.env.EXPECT_SARRAF_CAP ?? 100_000e6) };
+
+let failures = 0;
+const ok = (cond, what) => { console.log(`${cond ? "  ✓" : "  ✗"} ${what}`); if (!cond) failures++; };
+const r = (address, sig, args = []) =>
+  pub.readContract({ address, abi: parseAbi([`function ${sig}`]), functionName: sig.split("(")[0], args });
+const eq = (a, b) => getAddress(a) === getAddress(b);
+
+const chainId = await pub.getChainId();
+ok(chainId === Number(d.chainId), `chain id ${chainId} matches the deployment file (${d.chainId})`);
+
+console.log("code present");
+for (const k of ["usdt", "iouToken", "sarrafRegistry", "memberRegistry", "insuranceFund", "reservePool", "kycRegistry",
+  "handleRegistry", "recoveryModule", "protocolGuard", "paymaster", "entryPoint", "cbFactory", "feeTreasury"]) {
+  if (!d[k]) { ok(k === "feeTreasury" ? true : false, `${k} listed`); continue; }
+  ok((await pub.getCode({ address: d[k] }))?.length > 2, `${k} ${d[k]}`);
+}
+
+console.log("token + pool wiring");
+ok(eq(await r(d.iouToken, "reservePool() view returns (address)"), d.reservePool), "IouToken.reservePool = ReservePool");
+ok(eq(await r(d.iouToken, "noteVault() view returns (address)"), DEAD), "IouToken.noteVault = DEAD (no notes in v1)");
+ok(eq(await r(d.iouToken, "guard() view returns (address)"), d.protocolGuard), "IouToken.guard = ProtocolGuard");
+ok(eq(await r(d.reservePool, "guard() view returns (address)"), d.protocolGuard), "ReservePool.guard = ProtocolGuard");
+ok(eq(await r(d.reservePool, "usdt() view returns (address)"), d.usdt), "ReservePool.usdt = backing token");
+ok(eq(await r(d.reservePool, "iou() view returns (address)"), d.iouToken), "ReservePool.iou = IouToken");
+ok(eq(await r(d.reservePool, "insuranceFund() view returns (address)"), d.insuranceFund), "ReservePool.insuranceFund");
+ok(eq(await r(d.memberRegistry, "reservePool() view returns (address)"), d.reservePool), "MemberRegistry.reservePool");
+ok(eq(await r(d.sarrafRegistry, "reservePool() view returns (address)"), d.reservePool), "SarrafRegistry.reservePool");
+ok(eq(await r(d.insuranceFund, "reservePool() view returns (address)"), d.reservePool), "InsuranceFund.reservePool");
+const payer = await r(d.insuranceFund, "noteVault() view returns (address)");
+if (d.feeTreasury) {
+  ok(eq(payer, d.feeTreasury), "InsuranceFund payer = FeeTreasury (7-day timelock)");
+  ok(eq(await r(d.feeTreasury, "fund() view returns (address)"), d.insuranceFund), "FeeTreasury.fund = InsuranceFund");
+  ok(eq(await r(d.feeTreasury, "maintainer() view returns (address)"), d.maintainer), "FeeTreasury.maintainer");
+} else {
+  ok(false, `InsuranceFund payer is ${payer} — fees would be LOCKED (review D1); no FeeTreasury deployed`);
+}
+
+console.log("guard rails");
+ok(eq(await r(d.protocolGuard, "maintainer() view returns (address)"), d.maintainer), "ProtocolGuard.maintainer");
+ok((await r(d.protocolGuard, "defaultWalletCap() view returns (uint256)")) === CAPS.wallet, `wallet cap = ${CAPS.wallet / 1_000_000n} USDT`);
+ok((await r(d.protocolGuard, "defaultSarrafCap() view returns (uint256)")) === CAPS.sarraf, `sarraf cap = ${CAPS.sarraf / 1_000_000n} USDT`);
+ok((await r(d.protocolGuard, "paused() view returns (bool)")) === false, "not paused");
+
+console.log("accounts");
+ok(eq(await r(d.handleRegistry, "memberRegistry() view returns (address)"), d.memberRegistry), "HandleRegistry.memberRegistry");
+ok(eq(await r(d.recoveryModule, "memberRegistry() view returns (address)"), d.memberRegistry), "RecoveryModule.memberRegistry");
+ok(!eq(d.maintainer, await r(d.iouToken, "deployer() view returns (address)")), "maintainer ≠ deployer (IouToken.deployer)");
+
+console.log("paymaster");
+const P = d.paymaster;
+ok(eq(await r(P, "entryPoint() view returns (address)"), d.entryPoint), "Paymaster.entryPoint");
+ok(eq(await r(P, "owner() view returns (address)"), d.maintainer), "Paymaster.owner = maintainer");
+ok(eq(await r(P, "accountFactory() view returns (address)"), d.cbFactory), "Paymaster.accountFactory = Coinbase factory");
+ok(eq(await r(P, "members() view returns (address)"), d.memberRegistry), "Paymaster.members");
+ok(eq(await r(P, "sarrafs() view returns (address)"), d.sarrafRegistry), "Paymaster.sarrafs");
+ok(eq(await r(P, "recovery() view returns (address)"), d.recoveryModule), "Paymaster.recovery");
+ok(eq(await r(P, "usdt() view returns (address)"), d.usdt), "Paymaster.usdt");
+for (const k of ["iouToken", "reservePool", "memberRegistry", "sarrafRegistry", "kycRegistry", "handleRegistry", "recoveryModule"])
+  ok(await r(P, "isTarget(address) view returns (bool)", [d[k]]), `target: ${k}`);
+ok(!(await r(P, "isTarget(address) view returns (bool)", [d.usdt])), "USDT is NOT a general target");
+for (const k of ["insuranceFund", "protocolGuard", "paymaster"])
+  ok(!(await r(P, "isTarget(address) view returns (bool)", [d[k]])), `not a target: ${k}`);
+const dep = await r(P, "getDeposit() view returns (uint256)");
+const [, , , , info] = [0, 0, 0, 0, await pub.readContract({ address: d.entryPoint, abi: parseAbi(["function getDepositInfo(address) view returns ((uint112 deposit, bool staked, uint112 stake, uint32 unstakeDelaySec, uint48 withdrawTime))"]), functionName: "getDepositInfo", args: [P] })];
+console.log(`  · deposit ${Number(dep) / 1e18} ETH, stake ${Number(info.stake) / 1e18} ETH, unstake delay ${info.unstakeDelaySec}s`);
+const warnOnly = process.env.ALLOW_UNFUNDED === "1";
+const funded = info.staked && dep > 0n;
+if (warnOnly && !funded) console.log("  ! paymaster not yet staked/funded (ALLOW_UNFUNDED=1)");
+else ok(funded, "paymaster staked and funded (maintainer step)");
+
+console.log(failures ? `\n${failures} CHECK(S) FAILED — do not go live` : "\nALL CHECKS PASSED");
+process.exit(failures ? 1 : 0);

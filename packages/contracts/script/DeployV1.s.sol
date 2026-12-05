@@ -155,9 +155,10 @@ contract DeployV1 is Script {
     // --------------------------------------------------------------------- run
 
     function run() external returns (V1 memory v) {
+        // Dev/qa: PRIVATE_KEY. Public chains: a hardware wallet or keystore via
+        // forge's --ledger / --account plus --sender (msg.sender here).
         uint256 pk = vm.envOr("PRIVATE_KEY", uint256(0));
-        require(pk != 0, "DeployV1: PRIVATE_KEY not set");
-        address deployer = vm.addr(pk);
+        address deployer = pk != 0 ? vm.addr(pk) : msg.sender;
 
         twabWindow = vm.envOr("TWAB_WINDOW", twabWindow);
         entryPoint = vm.envOr("ENTRYPOINT", entryPoint);
@@ -180,7 +181,8 @@ contract DeployV1 is Script {
             maintainer = deployer;
         }
 
-        vm.startBroadcast(pk);
+        if (pk != 0) vm.startBroadcast(pk);
+        else vm.startBroadcast();
 
         address usdt = vm.envOr("USDT", address(0));
         if (usdt == address(0)) {
