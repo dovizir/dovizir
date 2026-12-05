@@ -31,6 +31,7 @@ contract MockSmartAccount {
     }
 
     function addOwnerPublicKey(bytes32 x, bytes32 y) external onlyOwner { _add(abi.encode(x, y)); }
+    function addOwnerAddress(address a) external onlyOwner { _add(abi.encode(a)); }
 
     function removeOwnerAtIndex(uint256 index, bytes calldata owner) external onlyOwner {
         require(ownerCount > 1, "LastOwner");
@@ -63,6 +64,8 @@ contract RecoveryModuleTest is ArmBase {
         acct = new MockSmartAccount(owners);
         _certify(sarrafA);
         _addMember(sarrafA, address(acct));
+        vm.prank(address(acct));
+        rec.setRecoverer(sarrafA); // the account's opt-in (onboarding batch)
     }
 
     function _initiate() internal returns (uint256 t0) {
@@ -155,6 +158,8 @@ contract RecoveryModuleTest is ArmBase {
         owners[1] = abi.encode(address(rec));
         MockSmartAccount solo = new MockSmartAccount(owners);
         _addMember(sarrafA, address(solo));
+        vm.prank(address(solo));
+        rec.setRecoverer(sarrafA);
         uint256 t0 = vm.getBlockTimestamp();
         vm.prank(sarrafA);
         rec.initiate(address(solo), NEW_X, NEW_Y);
@@ -172,11 +177,70 @@ contract RecoveryModuleTest is ArmBase {
         owners[0] = abi.encode(OLD_X, OLD_Y);
         MockSmartAccount plain = new MockSmartAccount(owners);
         _addMember(sarrafA, address(plain));
+        vm.prank(address(plain));
+        rec.setRecoverer(sarrafA);
         uint256 t0 = vm.getBlockTimestamp();
         vm.prank(sarrafA);
         rec.initiate(address(plain), NEW_X, NEW_Y);
         vm.warp(t0 + 72 hours);
         vm.expectRevert(bytes("Unauthorized"));
         rec.execute(address(plain));
+    }
+
+    // ------------------------------------------- review B (2026-12-05) regressions
+
+    /// F4: being the account's MemberRegistry sarraf is not enough — the
+    /// account must have chosen it (a rival that sponsors an unsponsored
+    /// account cannot start a takeover).
+    function test_F4_sarrafNotChosenByAccount_cannotInitiate() public {
+        bytes[] memory owners = new bytes[](2);
+        owners[0] = abi.encode(OLD_X, OLD_Y);
+        owners[1] = abi.encode(address(rec));
+        MockSmartAccount victim = new MockSmartAccount(owners);
+        _addMember(sarrafA, address(victim)); // no setRecoverer
+        vm.prank(sarrafA);
+        vm.expectRevert(bytes("Recovery: not chosen by the account"));
+        rec.initiate(address(victim), NEW_X, NEW_Y);
+    }
+
+    /// F2: a planted ADDRESS owner does not survive recovery; only the
+    /// module and the new passkey remain.
+    function test_F2_addressOwnerBackdoor_removedByRecovery() public {
+        address thief = makeAddr("thief");
+        vm.prank(address(acct));
+        acct.addOwnerAddress(thief);
+        uint256 t0 = _initiate();
+        vm.warp(t0 + 72 hours);
+        rec.execute(address(acct));
+        assertFalse(acct.isOwnerBytes(abi.encode(thief)), "backdoor address owner removed");
+        assertTrue(acct.isOwnerBytes(abi.encode(address(rec))), "module kept");
+        assertTrue(acct.isOwnerPublicKey(NEW_X, NEW_Y));
+        assertEq(acct.ownerCount(), 2);
+    }
+
+    /// F3: owner-index inflation cannot brick recovery — execute is chunked
+    /// and resumable, and cancel is closed once execution has begun.
+    function test_F3_manyOwnerSlots_executeIsResumable() public {
+        uint256 extra = rec.CHUNK() * 2 + 10;
+        vm.startPrank(address(acct));
+        for (uint256 i; i < extra; ++i) acct.addOwnerAddress(address(uint160(0x10000 + i)));
+        vm.stopPrank();
+        uint256 t0 = _initiate();
+        vm.warp(t0 + 72 hours);
+        assertFalse(rec.execute(address(acct)), "first chunk");
+        vm.prank(address(acct));
+        vm.expectRevert(bytes("Recovery: executing"));
+        rec.cancel(address(acct));
+        uint256 calls = 1;
+        while (!rec.execute(address(acct))) calls++;
+        assertEq(calls + 1, 3, "three chunks");
+        assertEq(acct.ownerCount(), 2, "only module + new key remain");
+        assertEq(rec.requestOf(address(acct)).readyAt, 0, "request cleared");
+    }
+
+    function test_F4_setRecoverer_isPerAccount() public {
+        vm.prank(sarrafA);
+        rec.setRecoverer(sarrafB); // sets sarrafA's OWN recoverer, not acct's
+        assertEq(rec.recovererOf(address(acct)), sarrafA);
     }
 }

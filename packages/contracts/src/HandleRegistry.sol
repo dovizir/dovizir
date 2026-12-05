@@ -23,8 +23,11 @@ contract HandleRegistry {
         memberRegistry = memberRegistry_;
     }
 
+    /// Resolves only to a CURRENT member: a handle orphaned by removeMember
+    /// (which no sarraf can then revoke) stops taking payments (review F6).
     function resolve(string calldata handle) external view returns (address) {
-        return _owner[keccak256(bytes(handle))];
+        address a = _owner[keccak256(bytes(handle))];
+        return a != address(0) && memberRegistry.isMember(a) ? a : address(0);
     }
 
     function handleOf(address account) external view returns (string memory) {

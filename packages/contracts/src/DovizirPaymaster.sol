@@ -40,6 +40,8 @@ interface IRecoveryRequests {
         bytes32 y;
         uint64 readyAt;
         address initiatedBy;
+        uint64 cursor;
+        bool started;
     }
 
     function requestOf(address account) external view returns (Request memory);
@@ -53,13 +55,15 @@ interface IRecoveryRequests {
 ///     pockets the difference as the beneficiary);
 ///   - sender is a Dovizir member or a certified sarraf;
 ///   - every call goes to a protocol contract with zero ETH value, or to the
-///     account itself for OWNER MANAGEMENT ONLY (adding a second device);
+///     account itself for PASSKEY management only (adding a second device);
 ///     USDT is a target only for certified sarrafs (topping up backing);
 ///   - initCode (first use) deploys through the Coinbase Smart Wallet factory;
 ///   - the sender's and its sarraf's daily op budgets are not exhausted.
-/// Exception — the recovery veto: an account with a pending recovery is ALWAYS
-/// sponsored to cancel it (member or not, quota or not), so a sarraf cannot
-/// block the veto by removing the member.
+/// Exception — the recovery veto: an account with a pending recovery is
+/// sponsored to cancel it whether or not it is still a member and whatever
+/// its op quota, so a sarraf cannot block the veto by removing the member.
+/// The veto has its own small per-account budget (CANCELS_PER_DAY, reserved
+/// in validation like the quotas — review F1) and a tight call-gas cap.
 ///
 /// Quotas are RESERVED in validation (v0.6 validates a whole bundle before
 /// any postOp, so counting in postOp alone is bypassable) and the day rolls
@@ -75,11 +79,12 @@ contract DovizirPaymaster {
     bytes4 internal constant EXECUTE = 0xb61d27f6; // execute(address,uint256,bytes)
     bytes4 internal constant EXECUTE_BATCH = 0x34fcd5be; // executeBatch((address,uint256,bytes)[])
     // Owner management on Coinbase Smart Wallet — the only self-calls sponsored.
-    bytes4 internal constant ADD_OWNER_ADDRESS = 0x0f0f3f24;
     bytes4 internal constant ADD_OWNER_PUBLIC_KEY = 0x29565e3b;
     bytes4 internal constant REMOVE_OWNER_AT_INDEX = 0x89625b57;
     bytes4 internal constant REMOVE_LAST_OWNER = 0xb8197367;
     bytes4 internal constant RECOVERY_CANCEL = 0x4c33fe94; // cancel(address)
+    uint256 public constant CANCELS_PER_DAY = 3;
+    uint256 public constant CANCEL_CALL_GAS = 100_000;
 
     struct Config {
         IEntryPointV06 entryPoint;
@@ -126,6 +131,7 @@ contract DovizirPaymaster {
     }
     mapping(address => Usage) public usageOf; // per sender
     mapping(address => Usage) public sarrafUsageOf; // per sarraf
+    mapping(address => Usage) public cancelUsageOf; // per account, the veto
 
     event Sponsored(address indexed sender, address indexed sarraf, uint256 actualGasCost);
 
@@ -181,7 +187,10 @@ contract DovizirPaymaster {
 
         // The recovery veto is always sponsored (no membership, no quota).
         if (_isRecoveryCancel(op.sender, op.callData)) {
-            return (abi.encode(op.sender, address(0)), 0);
+            require(op.callGasLimit <= CANCEL_CALL_GAS, "Paymaster: gas over cap");
+            (bool deferC, uint64 dayC) = _reserve(cancelUsageOf[op.sender], CANCELS_PER_DAY);
+            if (deferC) validationData = ((uint256(dayC) + 1) * 1 days) << 208;
+            return (abi.encode(op.sender, address(0)), validationData);
         }
 
         bool certified = sarrafs.isCertified(op.sender);
@@ -208,8 +217,12 @@ contract DovizirPaymaster {
         require(msg.sender == address(entryPoint), "Paymaster: not entrypoint");
         (address sender, address sarraf) = abi.decode(context, (address, address));
         uint64 today = uint64(block.timestamp / 1 days);
-        if (sender != sarraf) _roll(usageOf[sender], today);
-        if (sarraf != address(0)) _roll(sarrafUsageOf[sarraf], today);
+        if (sarraf == address(0)) {
+            _roll(cancelUsageOf[sender], today); // the veto path
+        } else {
+            if (sender != sarraf) _roll(usageOf[sender], today);
+            _roll(sarrafUsageOf[sarraf], today);
+        }
         emit Sponsored(sender, sarraf, actualGasCost);
     }
 
@@ -254,7 +267,8 @@ contract DovizirPaymaster {
         (address target, uint256 value, bytes memory data) = abi.decode(callData[4:], (address, uint256, bytes));
         if (target != address(recovery) || value != 0) return false;
         if (keccak256(data) != keccak256(abi.encodeWithSelector(RECOVERY_CANCEL, sender))) return false;
-        return recovery.requestOf(sender).readyAt != 0;
+        IRecoveryRequests.Request memory r = recovery.requestOf(sender);
+        return r.readyAt != 0 && !r.started;
     }
 
     function _checkCalls(address sender, bytes calldata callData, bool certified) internal view {
@@ -285,8 +299,8 @@ contract DovizirPaymaster {
             require(data.length >= 4, "Paymaster: target not allowed");
             bytes4 s = bytes4(data);
             require(
-                s == ADD_OWNER_ADDRESS || s == ADD_OWNER_PUBLIC_KEY || s == REMOVE_OWNER_AT_INDEX
-                    || s == REMOVE_LAST_OWNER,
+                // passkeys only: no sponsored address owners (review F2/F3)
+                s == ADD_OWNER_PUBLIC_KEY || s == REMOVE_OWNER_AT_INDEX || s == REMOVE_LAST_OWNER,
                 "Paymaster: target not allowed"
             );
             return;

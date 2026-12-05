@@ -43,6 +43,8 @@ contract RecoveryForkTest is ArmBase {
         owners[1] = abi.encode(address(rec));
         address acct = FACTORY.createAccount(owners, 0);
         _addMember(sarrafA, acct);
+        vm.prank(acct);
+        rec.setRecoverer(sarrafA);
 
         uint256 t0 = vm.getBlockTimestamp();
         vm.prank(sarrafA);
@@ -63,6 +65,8 @@ contract RecoveryForkTest is ArmBase {
         owners[0] = abi.encode(OLD_X, OLD_Y);
         address acct = FACTORY.createAccount(owners, 1);
         _addMember(sarrafA, acct);
+        vm.prank(acct);
+        rec.setRecoverer(sarrafA);
         uint256 t0 = vm.getBlockTimestamp();
         vm.prank(sarrafA);
         rec.initiate(acct, NEW_X, NEW_Y);

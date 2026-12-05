@@ -180,6 +180,8 @@ contract ReviewMoneyForkTest is Test {
         vm.prank(sarraf);
         v.memberRegistry.addMember(acct);
 
+        vm.prank(acct);
+        v.recoveryModule.setRecoverer(sarraf);
         bytes32 ax = keccak256("sarraf-x");
         bytes32 ay = keccak256("sarraf-y");
         vm.startPrank(sarraf);

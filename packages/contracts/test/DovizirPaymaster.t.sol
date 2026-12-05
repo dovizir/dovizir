@@ -256,6 +256,8 @@ contract DovizirPaymasterTest is ArmBase {
         address acct = makeAddr("victimAccount");
         vm.prank(sarrafA);
         registry.addMember(acct);
+        vm.prank(acct);
+        rec.setRecoverer(sarrafA);
         vm.prank(sarrafA);
         rec.initiate(acct, bytes32(uint256(7)), bytes32(uint256(8)));
         vm.prank(sarrafA);
@@ -263,9 +265,38 @@ contract DovizirPaymasterTest is ArmBase {
 
         bytes memory cancel = abi.encodeWithSelector(bytes4(0xb61d27f6), address(rec), 0,
             abi.encodeCall(RecoveryModule.cancel, (acct)));
-        for (uint256 i; i < 3 * OPS; ++i) {
-            assertEq(_validate(_op(acct, cancel)), 0, "veto sponsored, no quota");
-        }
+        // its own small veto budget: 3 now, 3 deferred to tomorrow, then refused
+        for (uint256 i; i < 3; ++i) assertEq(_validate(_op(acct, cancel)), 0, "veto sponsored");
+        for (uint256 i; i < 3; ++i) assertGt(_validate(_op(acct, cancel)) >> 208, 0, "deferred");
+        vm.prank(ep);
+        vm.expectRevert(bytes("Paymaster: daily quota"));
+        pm.validatePaymasterUserOp(_op(acct, cancel), bytes32(0), MAXCOST);
+    }
+
+    /// Review F1: the veto exemption carries a tight call-gas cap.
+    function test_recoveryCancel_callGasCapped() public {
+        address acct = makeAddr("victimAccount3");
+        vm.prank(sarrafA);
+        registry.addMember(acct);
+        vm.prank(acct);
+        rec.setRecoverer(sarrafA);
+        vm.prank(sarrafA);
+        rec.initiate(acct, bytes32(uint256(7)), bytes32(uint256(8)));
+        UserOperation memory op = _op(acct, abi.encodeWithSelector(bytes4(0xb61d27f6), address(rec), 0,
+            abi.encodeCall(RecoveryModule.cancel, (acct))));
+        op.callGasLimit = 100_001;
+        vm.prank(ep);
+        vm.expectRevert(bytes("Paymaster: gas over cap"));
+        pm.validatePaymasterUserOp(op, bytes32(0), MAXCOST);
+    }
+
+    /// Review F2: no sponsored address owners.
+    function test_selfCall_addOwnerAddress_refused() public {
+        bytes memory add = abi.encodeWithSelector(bytes4(0x0f0f3f24), attacker);
+        vm.prank(ep);
+        vm.expectRevert(bytes("Paymaster: target not allowed"));
+        pm.validatePaymasterUserOp(_op(memberA1, abi.encodeWithSelector(bytes4(0xb61d27f6), memberA1, 0, add)),
+            bytes32(0), MAXCOST);
     }
 
     function test_recoveryCancel_withoutPendingRequest_isNotFree() public {
@@ -281,6 +312,8 @@ contract DovizirPaymasterTest is ArmBase {
         address acct = makeAddr("victimAccount2");
         vm.prank(sarrafA);
         registry.addMember(acct);
+        vm.prank(acct);
+        rec.setRecoverer(sarrafA);
         vm.prank(sarrafA);
         rec.initiate(acct, bytes32(uint256(7)), bytes32(uint256(8)));
         // outsider tries to ride the exemption cancelling acct's request

@@ -165,7 +165,7 @@ export function registerRampRoutes(
     };
     const ok = await verifyIndicativeRate(typed, sig as `0x${string}`, chainId, chain);
     if (!ok) return reply.code(401).send({ error: "signature does not match rate.sarraf" });
-    upsertIndicativeRate(db, {
+    const fresh = upsertIndicativeRate(db, {
       sarraf: rate.sarraf.toLowerCase(),
       fiat: rate.fiat,
       buyRate: rate.buyRate,
@@ -177,6 +177,7 @@ export function registerRampRoutes(
       signature: sig,
       updatedAt: now(),
     });
+    if (!fresh) return reply.code(409).send({ error: "stale rate: nonce must increase" });
     return reply.code(201).send({ ok: true, sarraf: rate.sarraf.toLowerCase(), fiat: rate.fiat });
   });
 

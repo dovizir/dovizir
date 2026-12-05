@@ -98,4 +98,17 @@ contract HandleRegistryTest is ArmBase {
         vm.expectRevert(bytes("Handle: none"));
         handles.release();
     }
+
+    /// Review F6: a handle orphaned by removeMember (no sarraf can revoke it)
+    /// stops resolving, so payments cannot go to a removed account.
+    function test_F6_orphanedHandle_stopsResolving() public {
+        vm.prank(shop);
+        handles.claim("golestan");
+        vm.prank(sarrafA);
+        registry.removeMember(shop);
+        assertEq(handles.resolve("golestan"), address(0));
+        vm.prank(sarrafA);
+        registry.addMember(shop); // re-added: resolves again, and is revocable again
+        assertEq(handles.resolve("golestan"), shop);
+    }
 }
