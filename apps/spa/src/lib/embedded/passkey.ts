@@ -1,6 +1,6 @@
 "use client";
 
-import { createPublicClient, http, type Hex } from "viem";
+import { createPublicClient, http, encodeAbiParameters, parseAbi, parseAbiParameters, type Hex } from "viem";
 import {
   createWebAuthnCredential,
   toWebAuthnAccount,
@@ -92,7 +92,55 @@ export async function getSmartAccount(credential: StoredCredential) {
     chain: getChain(),
     transport: http(getRpcUrl()),
   });
+  // A device added to an EXISTING account (second phone, or after recovery)
+  // does not derive that account's address from its own key: it uses the
+  // linked address and its owner index there.
+  const linked = peekLinkedAccount();
+  if (linked && linked.credentialId === credential.id) {
+    return toCoinbaseSmartAccount({
+      client, owners: [owner], version: "1.1", address: linked.address, ownerIndex: linked.ownerIndex,
+    });
+  }
   return toCoinbaseSmartAccount({ client, owners: [owner], version: "1.1" });
+}
+
+const LINKED_STORAGE = "dovizir.passkey.linked-account";
+const PENDING_STORAGE = "dovizir.v1c.pending-key"; // written by lib/v1c/device-key.ts
+
+interface LinkedAccount { address: `0x${string}`; ownerIndex: number; credentialId: string }
+
+export function peekLinkedAccount(): LinkedAccount | null {
+  try { const raw = ls()?.getItem(LINKED_STORAGE); return raw ? (JSON.parse(raw) as LinkedAccount) : null; }
+  catch { return null; }
+}
+
+/**
+ * Bind THIS device's pending passkey (lib/v1c/device-key.ts) to an existing
+ * account, once that account has added it as an owner (from the old phone,
+ * or by a completed sarraf recovery). Verifies on-chain and records the key's
+ * owner index; only then does the pending key become the active credential.
+ * Throws "not-an-owner-yet" if the account hasn't added this key.
+ */
+export async function linkExistingAccount(account: `0x${string}`): Promise<void> {
+  const raw = ls()?.getItem(PENDING_STORAGE);
+  if (!raw) throw new Error("no-pending-key");
+  const pending = JSON.parse(raw) as StoredCredential;
+  const xy = (pending.publicKey as string).replace(/^0x/, "").slice(-128);
+  const ownerBytes = encodeAbiParameters(parseAbiParameters("bytes32, bytes32"), [`0x${xy.slice(0, 64)}`, `0x${xy.slice(64)}`]);
+  const client = createPublicClient({ chain: getChain(), transport: http(getRpcUrl()) });
+  const abi = parseAbi(["function nextOwnerIndex() view returns (uint256)", "function ownerAtIndex(uint256) view returns (bytes)"]);
+  const n = Number(await client.readContract({ address: account, abi, functionName: "nextOwnerIndex" }));
+  for (let i = n - 1; i >= 0; i--) {
+    const o = await client.readContract({ address: account, abi, functionName: "ownerAtIndex", args: [BigInt(i)] });
+    if (o.toLowerCase() === ownerBytes.toLowerCase()) {
+      const linked: LinkedAccount = { address: account, ownerIndex: i, credentialId: pending.id };
+      ls()?.setItem(LINKED_STORAGE, JSON.stringify(linked));
+      ls()?.setItem(CREDENTIAL_STORAGE, JSON.stringify(pending));
+      ls()?.removeItem(PENDING_STORAGE);
+      return;
+    }
+  }
+  throw new Error("not-an-owner-yet");
 }
 
 export function clearCredential(): void {

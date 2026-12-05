@@ -7,14 +7,17 @@ import { useTranslations } from "next-intl";
 const items = [
   { href: "/desk", key: "book" },
   { href: "/desk/rates", key: "rates" },
-  { href: "/desk/rfq", key: "rfq" },
   { href: "/desk/orders", key: "orders" },
-  { href: "/desk/disputes", key: "disputes" },
+  { href: "/desk/counter", key: "counter", v1d: true },
+  { href: "/desk/members", key: "members", v1d: true },
+  { href: "/desk/recovery", key: "recovery", v1d: true },
+  { href: "/desk/ledger", key: "ledger", v1d: true },
 ] as const;
 
 /** Sarraf desk section nav (book / rates / RFQ inbox / orders). */
 export function DeskNav() {
   const t = useTranslations("deskRamp.nav");
+  const tv = useTranslations("v1d.nav");
   const pathname = usePathname();
 
   return (
@@ -30,7 +33,7 @@ export function DeskNav() {
               active ? "bg-primary/10 text-primary" : "text-muted hover:text-foreground"
             }`}
           >
-            {t(item.key)}
+            {"v1d" in item ? tv(item.key) : t(item.key)}
           </Link>
         );
       })}

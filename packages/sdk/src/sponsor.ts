@@ -109,5 +109,11 @@ export async function sendSponsoredUserOperation(args: {
     ...sponsoredGasFields(draft, fees, paymaster, args.caps),
   };
   op.signature = await account.signUserOperation(op);
-  return bundler.sendUserOperation({ ...op, account });
+  // Send EXACTLY the signed op. viem's sendUserOperation re-prepares when given
+  // an account, which can re-estimate gas after signing and void the signature.
+  const { formatUserOperationRequest } = await import("viem/account-abstraction");
+  return bundler.request({
+    method: "eth_sendUserOperation",
+    params: [formatUserOperationRequest(op), account.entryPoint.address],
+  });
 }

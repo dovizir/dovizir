@@ -7,6 +7,8 @@ import { useAccount } from "wagmi";
 import { formatIou, type Hex } from "@dovizir/sdk";
 import { UnitMark } from "@/components/unit-mark";
 import { usePayShop } from "@/lib/hooks/use-pay-shop";
+import { V1cPay } from "@/components/v1c-pay";
+import { parsePayInput } from "@/lib/v1c/pay-link";
 
 const isAddress = (v: string | null): v is Hex => !!v && /^0x[0-9a-fA-F]{40}$/.test(v);
 
@@ -16,7 +18,15 @@ const isAddress = (v: string | null): v is Hex => !!v && /^0x[0-9a-fA-F]{40}$/.t
  * After paying, one more tap confirms receipt at the counter, which closes the
  * coverage window and finalises the sale for the seller.
  */
+/** v1: /pay?to=<address|@handle>&amount=<decimal>&memo=…  Legacy: /pay?shop=0x…&amount=<raw units>. */
 export default function PayPage() {
+  const [params] = useSearchParams();
+  if (params.get("shop")) return <LegacyShopPay />;
+  const initial = parsePayInput(`/pay?${params.toString()}`);
+  return <V1cPay initial={initial} />;
+}
+
+function LegacyShopPay() {
   const t = useTranslations("pay");
   const [params] = useSearchParams();
   const { isConnected } = useAccount();

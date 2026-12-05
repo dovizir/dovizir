@@ -1,0 +1,48 @@
+"use client";
+
+import { useState } from "react";
+import { useTranslations } from "next-intl";
+import { parseAbi, parseUnits } from "viem";
+import { Card, TxStatus, Msg, inputCls, btnCls } from "@/components/v1d-ui";
+import { ScanButton } from "@/components/v1d-scan";
+import { parsePayInput } from "@/lib/v1c/pay-link";
+import { useResolveTarget } from "@/lib/v1c/hooks";
+import { useTx, useV1 } from "@/lib/v1d/use-v1d";
+
+const issueAbi = parseAbi(["function issue(address member, uint256 amount)"]);
+
+/**
+ * Counter cash-in: the customer hands over cash, the desk issues the same
+ * amount of its Dovizir-marked USDT to them (ReservePool.issue — needs a
+ * member, the desk's free backing and the per-wallet cap). Cash-out is the
+ * mirror: the customer pays the desk (@handle or address) and takes cash.
+ */
+export default function CounterPage() {
+  const t = useTranslations("v1d");
+  const a = useV1();
+  const tx = useTx();
+  const [to, setTo] = useState("");
+  const [amount, setAmount] = useState("");
+  const target = useResolveTarget(to);
+  const units = /^\d+(\.\d{1,6})?$/.test(amount) ? parseUnits(amount, 6) : 0n;
+
+  return (
+    <div className="flex flex-col gap-xl">
+      <Card title={t("counterTitle")} hint={t("counterHint")}>
+        <ScanButton onText={(txt) => { const p = parsePayInput(txt); setTo(p.to); if (p.amount) setAmount(p.amount); }} />
+        <input dir="ltr" className={inputCls} value={to} onChange={(e) => setTo(e.target.value)} placeholder="@handle / 0x…" aria-label={t("customerAccount")} />
+        {target.state === "notFound" && <Msg tone="danger">{t("badAddress")}</Msg>}
+        <input dir="ltr" inputMode="decimal" className={inputCls} value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" aria-label={t("counterAmount")} />
+        <button type="button" className={btnCls}
+          disabled={target.state !== "found" || units === 0n || tx.state.status === "pending"}
+          onClick={() => tx.send({ address: a.reservePool, abi: issueAbi, functionName: "issue", args: [target.address!, units] })}>
+          {t("counterIssue")}
+        </button>
+        <TxStatus state={tx.state} />
+      </Card>
+      <Card title={t("counterOutTitle")}>
+        <Msg>{t("counterOutHint")}</Msg>
+      </Card>
+    </div>
+  );
+}

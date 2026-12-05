@@ -6,20 +6,32 @@ import { useAccount } from "wagmi";
 import { formatIou } from "@dovizir/sdk";
 import { KpiTile } from "@/components/desk/kpi-tile";
 import { CoverageMeter } from "@/components/desk/coverage-meter";
-import { GasTank } from "@/components/desk/gas-tank";
 import { InsurancePanel } from "@/components/desk/insurance-panel";
 import { useSarrafBook } from "@/lib/hooks";
+import { LedgerPanel, SignupPanel } from "@/components/v1d-ledger";
 import { indexer, type NetworkStats } from "@/lib/indexer";
 
 const fmt = (v: string) => formatIou(BigInt(v));
 
-function coverageLabel(ratio: number): string {
-  if (!isFinite(ratio)) return "∞";
+function coverageLabel(ratio: number | null): string {
+  // The indexer sends null for "nothing outstanding" (JSON has no Infinity).
+  if (ratio == null || !isFinite(ratio)) return "∞";
   return ratio >= 100 ? `${Math.round(ratio)}` : ratio.toFixed(2);
 }
 
 /** Sarraf desk: live book, yardstick P&L, and the paymaster gas tank. */
 export default function DeskPage() {
+  return (
+    <div className="flex flex-col gap-xl">
+      <SignupPanel />
+      <LedgerPanel />
+      {/* v1: the legacy book (insurance, act-2 P&L, credit rate) is out of scope;
+          LedgerPanel shows backing / outstanding / cap. DeskBook kept for later acts. */}
+    </div>
+  );
+}
+
+export function DeskBook() {
   const t = useTranslations("desk");
   const tCommon = useTranslations("common");
   const { isConnected } = useAccount();
@@ -84,7 +96,7 @@ export default function DeskPage() {
           label={t("coverage")}
           value={coverageLabel(b.coverageRatio)}
           unit="×"
-          tone={b.coverageRatio >= 1 ? "success" : "danger"}
+          tone={b.coverageRatio == null || b.coverageRatio >= 1 ? "success" : "danger"}
           hint={t("coverageHint")}
         />
         <KpiTile
@@ -138,7 +150,7 @@ export default function DeskPage() {
             <p className="text-[10px] text-muted">{t("creditRateDormant")}</p>
           </div>
           <span className="font-heading text-lg font-bold text-muted" dir="ltr">
-            {(b.creditRateBps / 100).toFixed(2)}%
+            {((b.creditRateBps ?? 0) / 100).toFixed(2)}%
           </span>
         </div>
       </section>
@@ -154,7 +166,7 @@ export default function DeskPage() {
           <KpiTile label={t("issuedVolume")} value={fmt(b.pnl.issuedVolume)} unit={tCommon("iou")} />
           <KpiTile label={t("redemptionVolume")} value={fmt(b.pnl.redemptionVolume)} unit={tCommon("iou")} />
           <KpiTile label={t("feesEarned")} value={fmt(b.pnl.feesGenerated)} unit={tCommon("usdt")} />
-          <KpiTile label={t("spread")} value={(b.pnl.spreadBps / 100).toFixed(2)} unit="%" />
+          <KpiTile label={t("spread")} value={((b.pnl.spreadBps ?? 0) / 100).toFixed(2)} unit="%" />
           <KpiTile
             label={t("claimsPaid")}
             value={stats.data ? fmt(stats.data.claimsPaid) : "…"}
@@ -203,7 +215,7 @@ export default function DeskPage() {
           )}
         </section>
 
-        <GasTank />
+        {/* v1: no gas tank — the maintainer sponsors all gas (DovizirPaymaster). */}
         <InsurancePanel sarraf={sarraf!} />
       </div>
     </div>

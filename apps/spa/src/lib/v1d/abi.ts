@@ -1,0 +1,50 @@
+import { parseAbi } from "viem";
+
+export const memberAbi = parseAbi([
+  "function addMember(address member)",
+  "function isMember(address member) view returns (bool)",
+  "function sarrafOf(address member) view returns (address)",
+]);
+export const kycAbi = parseAbi([
+  "function attest(address member, uint8 tier)",
+  "function tierOf(address member) view returns (uint8)",
+]);
+export const recoveryAbi = parseAbi([
+  "function initiate(address account, bytes32 x, bytes32 y)",
+  "function cancel(address account)",
+  "function execute(address account) returns (bool done)",
+  "function recovererOf(address account) view returns (address)",
+  "function requestOf(address account) view returns ((bytes32 x, bytes32 y, uint64 readyAt, address initiatedBy, uint64 cursor, bool started))",
+]);
+export const guardAbi = parseAbi([
+  "function maintainer() view returns (address)",
+  "function paused() view returns (bool)",
+  "function pausedUntil() view returns (uint64)",
+  "function defaultWalletCap() view returns (uint256)",
+  "function defaultSarrafCap() view returns (uint256)",
+  "function walletCapOf(address account) view returns (uint256)",
+  "function sarrafCapOf(address sarraf) view returns (uint256)",
+  "function setDefaultWalletCap(uint256 cap)",
+  "function setDefaultSarrafCap(uint256 cap)",
+  "function setWalletCap(address account, uint256 cap)",
+  "function setSarrafCap(address sarraf, uint256 cap)",
+  "function pause()",
+  "function unpause()",
+]);
+export const poolAbi = parseAbi([
+  "function backingOf(address sarraf) view returns (uint256)",
+  "function outstandingOf(address sarraf) view returns (uint256)",
+  "function deposit(uint256 usdtAmount)",
+]);
+export const registryAbi = parseAbi([
+  "function isCertified(address sarraf) view returns (bool)",
+  "function twabOf(address sarraf) view returns (uint256)",
+  "function floor() view returns (uint256)",
+  "function lastEvaluatedAt(address sarraf) view returns (uint64)",
+  "function evaluate()",
+]);
+export const erc20Abi = parseAbi([
+  "function approve(address spender, uint256 amount) returns (bool)",
+  "function balanceOf(address who) view returns (uint256)",
+]);
+export const paymasterAbi = parseAbi(["function getDeposit() view returns (uint256)"]);

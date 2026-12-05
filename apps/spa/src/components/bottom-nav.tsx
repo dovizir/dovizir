@@ -4,24 +4,25 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 
+// v1 nav. Market / notes / P2P entries are hidden (routes stay).
 const items = [
-  { href: "/", key: "home", icon: "⌂" },
-  { href: "/market", key: "market", icon: "⇌" },
-  { href: "/send", key: "send", icon: "↗" },
-  { href: "/notes", key: "notes", icon: "✎" },
-  { href: "/redeem", key: "redeem", icon: "⇄" },
+  { href: "/", key: "navHome", icon: "⌂" },
+  { href: "/pay", key: "navPay", icon: "↗" },
+  { href: "/receive", key: "navReceive", icon: "⇙" },
+  { href: "/cash-in", key: "navCash", icon: "⇄" },
+  { href: "/security", key: "navSecurity", icon: "⛨" },
 ] as const;
 
 /** Consumer bottom navigation (design system: BottomNavigation). */
 export function BottomNav() {
-  const t = useTranslations("nav");
+  const t = useTranslations("v1c");
   const pathname = usePathname();
 
   return (
     <nav className="fixed inset-x-0 bottom-0 border-t border-border bg-background shadow-top">
       <div className="mx-auto flex max-w-[28rem]">
         {items.map((item) => {
-          const active = pathname === item.href;
+          const active = pathname === item.href || (item.href === "/cash-in" && pathname === "/cash-out");
           return (
             <Link
               key={item.href}
