@@ -25,7 +25,7 @@ contract RecoveryForkTest is ArmBase {
     bool internal forked;
 
     function setUp() public override {
-        string memory rpc = vm.envOr("FORK_RPC_BASE", string(""));
+        string memory rpc = vm.envOr("FORK_RPC", vm.envOr("FORK_RPC_BASE", string("")));
         if (bytes(rpc).length == 0) return;
         uint256 forkBlock = vm.envOr("FORK_BLOCK", uint256(0)); // pin to dodge public-RPC tip glitches
         if (forkBlock == 0) vm.createSelectFork(rpc);

@@ -35,7 +35,7 @@ contract PaymasterForkTest is ArmBase {
     }
 
     function setUp() public override {
-        string memory rpc = vm.envOr("FORK_RPC_BASE", string(""));
+        string memory rpc = vm.envOr("FORK_RPC", vm.envOr("FORK_RPC_BASE", string("")));
         if (bytes(rpc).length == 0) return;
         uint256 forkBlock = vm.envOr("FORK_BLOCK", uint256(0)); // pin to dodge public-RPC tip glitches
         if (forkBlock == 0) vm.createSelectFork(rpc);
@@ -58,18 +58,18 @@ contract PaymasterForkTest is ArmBase {
                 usdt: address(usdt),
                 opsPerDay: 30,
                 sarrafOpsPerDay: 1_500,
-                maxCostPerOp: 0.01 ether,
+                maxCostPerOp: 3 ether, // Celo prefund at 200 gwei is ~0.7 CELO
                 maxPreVerificationGas: 400_000,
                 maxVerificationGasLimit: 1_500_000,
                 maxCallGasLimit: 1_000_000,
-                maxFeePerGas: 0.5 gwei,
-                maxPriorityFeePerGas: 0.01 gwei
+                maxFeePerGas: block.basefee * 5 + 0.5 gwei, // fits the forked chain (Base ~0.005 gwei, Celo 200 gwei)
+                maxPriorityFeePerGas: 1 gwei
             }),
             targets
         );
-        vm.deal(maintainer, 2 ether);
+        vm.deal(maintainer, 10 ether);
         vm.startPrank(maintainer);
-        pm.deposit{value: 1 ether}();
+        pm.deposit{value: 5 ether}();
         pm.addStake{value: 0.1 ether}(1 days);
         vm.stopPrank();
         _certify(sarrafA);

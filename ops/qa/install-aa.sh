@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Install the ERC-4337 stack v1 runs on — EntryPoint v0.6 and Coinbase Smart
 # Wallet v1.1 (factory + implementation) — onto the qa anvil, BYTE-FOR-BYTE
-# from Base mainnet and at the SAME addresses, so the app, the paymaster and
+# from Celo mainnet (production; byte-identical to Base) and at the SAME addresses, so the app, the paymaster and
 # the bundler run against exactly the code they will meet in production.
 # Idempotent: skips any address that already has code.
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
-SRC_RPC="${AA_SOURCE_RPC:-https://mainnet.base.org}"
+SRC_RPC="${AA_SOURCE_RPC:-https://forno.celo.org}"
 RPC="http://127.0.0.1:$ANVIL_PORT"
 
 declare -A AA=(

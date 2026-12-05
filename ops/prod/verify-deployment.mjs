@@ -16,6 +16,8 @@ const pub = createPublicClient({ transport: http(rpc) });
 const DEAD = "0x000000000000000000000000000000000000dEaD";
 const CAPS = { wallet: BigInt(process.env.EXPECT_WALLET_CAP ?? 2_000e6), sarraf: BigInt(process.env.EXPECT_SARRAF_CAP ?? 100_000e6) };
 
+// Production backing token per chain (Tether's own USDT; Celo = production).
+const TETHER = { 42220: "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e", 8453: "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2" };
 let failures = 0;
 const ok = (cond, what) => { console.log(`${cond ? "  ✓" : "  ✗"} ${what}`); if (!cond) failures++; };
 const r = (address, sig, args = []) =>
@@ -24,6 +26,8 @@ const eq = (a, b) => getAddress(a) === getAddress(b);
 
 const chainId = await pub.getChainId();
 ok(chainId === Number(d.chainId), `chain id ${chainId} matches the deployment file (${d.chainId})`);
+const SYM = [42220, 11142220].includes(chainId) ? "CELO" : "ETH";
+if (TETHER[chainId]) ok(getAddress(d.usdt) === getAddress(TETHER[chainId]), `backing token is Tether's USDT on chain ${chainId}`);
 
 console.log("code present");
 for (const k of ["usdt", "iouToken", "sarrafRegistry", "memberRegistry", "insuranceFund", "reservePool", "kycRegistry",
@@ -79,7 +83,11 @@ for (const k of ["insuranceFund", "protocolGuard", "paymaster"])
   ok(!(await r(P, "isTarget(address) view returns (bool)", [d[k]])), `not a target: ${k}`);
 const dep = await r(P, "getDeposit() view returns (uint256)");
 const [, , , , info] = [0, 0, 0, 0, await pub.readContract({ address: d.entryPoint, abi: parseAbi(["function getDepositInfo(address) view returns ((uint112 deposit, bool staked, uint112 stake, uint32 unstakeDelaySec, uint48 withdrawTime))"]), functionName: "getDepositInfo", args: [P] })];
-console.log(`  · deposit ${Number(dep) / 1e18} ETH, stake ${Number(info.stake) / 1e18} ETH, unstake delay ${info.unstakeDelaySec}s`);
+console.log(`  · deposit ${Number(dep) / 1e18} ${SYM}, stake ${Number(info.stake) / 1e18} ${SYM}, unstake delay ${info.unstakeDelaySec}s`);
+// The caps are immutable: they must fit this chain's fee market (Celo base fee 200 gwei).
+const block = await pub.getBlock();
+const capFee = await r(P, "maxFeePerGas() view returns (uint256)");
+ok(capFee >= (block.baseFeePerGas ?? 0n) * 2n, `paymaster maxFeePerGas ${Number(capFee) / 1e9} gwei ≥ 2× current base fee (${Number(block.baseFeePerGas ?? 0n) / 1e9} gwei)`);
 const warnOnly = process.env.ALLOW_UNFUNDED === "1";
 const funded = info.staked && dep > 0n;
 if (warnOnly && !funded) console.log("  ! paymaster not yet staked/funded (ALLOW_UNFUNDED=1)");

@@ -1,10 +1,11 @@
-import { arbitrum, arbitrumSepolia, base, baseSepolia, foundry } from "viem/chains";
+import { arbitrum, arbitrumSepolia, base, baseSepolia, celo, celoSepolia, foundry } from "viem/chains";
 import type { Chain } from "viem";
 
 /**
  * The target chain is CONFIG, not code. One build targets the qa anvil, a
  * public testnet, or production by env alone:
- *   NEXT_PUBLIC_CHAIN_ID   84532 (default) | 8453 | 421614 | 42161 | 31337 (qa/dev anvil)
+ *   NEXT_PUBLIC_CHAIN_ID   42220 (Celo — production) | 11142220 (Celo Sepolia) |
+ *                          84532 (default) | 8453 | 421614 | 42161 | 31337 (qa/dev anvil)
  *   NEXT_PUBLIC_RPC_URL    the RPC (relative `/_rpc` allowed behind a proxy)
  *   NEXT_PUBLIC_DEV_CHAIN  "1" = a throwaway anvil (unlocks dev-key demos)
  *
@@ -21,6 +22,8 @@ const CHAINS: Record<number, Chain> = {
   [base.id]: base,
   [arbitrumSepolia.id]: arbitrumSepolia,
   [arbitrum.id]: arbitrum,
+  [celoSepolia.id]: celoSepolia,
+  [celo.id]: celo,
   [foundry.id]: foundry,
 };
 
@@ -28,7 +31,7 @@ const CHAINS: Record<number, Chain> = {
 const DEV_CHAINS = new Set<number>([foundry.id]);
 
 /** Mainnets: never treated as a dev chain, whatever the flag says. */
-const MAINNETS = new Set<number>([base.id, arbitrum.id]);
+const MAINNETS = new Set<number>([base.id, arbitrum.id, celo.id]);
 
 export const SUPPORTED_CHAIN_IDS: readonly number[] = Object.keys(CHAINS).map(Number);
 

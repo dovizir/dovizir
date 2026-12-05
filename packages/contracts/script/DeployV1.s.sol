@@ -34,12 +34,16 @@ import {IIouToken} from "dovizir-acceptance/interfaces/IDovizir.sol";
 ///   Local simulation (chain 31337, no broadcast):
 ///     PRIVATE_KEY=<key> forge script script/DeployV1.s.sol:DeployV1
 ///
-///   Live broadcast (Base mainnet / Base Sepolia require MAINTAINER):
+///   Live broadcast (public chains require MAINTAINER; production = Celo 42220):
 ///     PRIVATE_KEY=$PK MAINTAINER=$MAINT \
 ///       forge script script/DeployV1.s.sol:DeployV1 --rpc-url $RPC --broadcast
 contract DeployV1 is Script {
     address internal constant DEAD = 0x000000000000000000000000000000000000dEaD;
     address internal constant TETHER_BASE = 0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2;
+    /// Tether's own USDT on Celo (6 dp) — on the USDT0 Legacy Mesh with a direct Tron route.
+    address internal constant TETHER_CELO = 0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e;
+    uint256 internal constant CELO = 42220;
+    uint256 internal constant CELO_SEPOLIA = 11142220;
     address internal constant ENTRYPOINT_DEFAULT = 0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789;
     address internal constant CB_FACTORY_DEFAULT = 0xBA5ED110eFDBa3D005bfC882d75358ACBbB85842;
 
@@ -60,6 +64,24 @@ contract DeployV1 is Script {
     uint256 public maxCallGasLimit = 1_000_000;
     uint256 public maxFeePerGas = 0.5 gwei;
     uint256 public maxPriorityFeePerGas = 0.01 gwei;
+
+    /// The paymaster's caps are IMMUTABLE, so they must fit the target chain's
+    /// fee market at deploy time. Celo prices gas in CELO with a 200 gwei base
+    /// fee (flat in 2026-12) and ~0 priority: allow 5x headroom on the base fee
+    /// (a governance raise must not brick sponsorship) and bound the prefund.
+    /// Prefund (v0.6, with paymaster) = (call + 3*verification + PVG) * maxFee;
+    /// a typical op at ~240 gwei is ~0.4 CELO, a first (deploying) op ~0.8 CELO.
+    constructor() {
+        if (block.chainid == CELO || block.chainid == CELO_SEPOLIA) {
+            maxFeePerGas = 1_000 gwei;
+            maxPriorityFeePerGas = 1 gwei;
+            maxCostPerOp = 3 ether; // 3 CELO (~$0.13); the actual charge is gasUsed * price
+        }
+    }
+
+    function _isPublic(uint256 id) internal pure returns (bool) {
+        return id == CELO || id == CELO_SEPOLIA || id == 8453 || id == 84532 || id == 42161;
+    }
 
     struct V1 {
         address deployer;
@@ -172,7 +194,7 @@ contract DeployV1 is Script {
         maxPriorityFeePerGas = vm.envOr("MAX_PRIORITY_FEE_PER_GAS", maxPriorityFeePerGas);
 
         address maintainer = vm.envOr("MAINTAINER", address(0));
-        if (block.chainid == 8453 || block.chainid == 84532) {
+        if (_isPublic(block.chainid)) {
             require(
                 maintainer != address(0) && maintainer != deployer,
                 "DeployV1: MAINTAINER must be set and differ from deployer"
@@ -186,7 +208,10 @@ contract DeployV1 is Script {
 
         address usdt = vm.envOr("USDT", address(0));
         if (usdt == address(0)) {
-            usdt = block.chainid == 31337 ? address(new MockUsdt()) : TETHER_BASE;
+            if (block.chainid == CELO) usdt = TETHER_CELO;
+            else if (block.chainid == 8453) usdt = TETHER_BASE;
+            else if (block.chainid == 31337) usdt = address(new MockUsdt());
+            else revert("DeployV1: set USDT for this chain (testnets: a 6-dp test token)");
         }
 
         v = deploy(deployer, maintainer, usdt);

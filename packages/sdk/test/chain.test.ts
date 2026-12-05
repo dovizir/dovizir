@@ -68,3 +68,11 @@ test("dev chain: explicit flag OR a localhost RPC — never a public chain", () 
     assert.equal(isDevChain(), false, "mainnet is never a dev chain");
   });
 });
+
+test("Celo is a supported production chain and never a dev chain", () => {
+  withEnv({ NEXT_PUBLIC_CHAIN_ID: "42220", NEXT_PUBLIC_DEV_CHAIN: "1", NEXT_PUBLIC_RPC_URL: "http://127.0.0.1:8545" }, () => {
+    assert.equal(getChain().id, 42220);
+    assert.equal(isDevChain(), false);
+  });
+  assert.ok(SUPPORTED_CHAIN_IDS.includes(11142220), "Celo Sepolia for rehearsal");
+});
