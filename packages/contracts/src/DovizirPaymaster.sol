@@ -27,76 +27,133 @@ interface IEntryPointV06 {
 
 interface IMembership {
     function isMember(address account) external view returns (bool);
+    function sarrafOf(address account) external view returns (address);
 }
 
 interface ICertification {
     function isCertified(address sarraf) external view returns (bool);
 }
 
+interface IRecoveryRequests {
+    struct Request {
+        bytes32 x;
+        bytes32 y;
+        uint64 readyAt;
+        address initiatedBy;
+    }
+
+    function requestOf(address account) external view returns (Request memory);
+}
+
 /// @title DovizirPaymaster — the maintainer sponsors every member's gas (v1)
 /// @notice On-chain policy, no signing service. A UserOperation is sponsored
 /// iff ALL of:
+///   - every gas field and both fee fields are under fixed caps (bounds what
+///     one op can extract: a submitter who sets fees above the real gas price
+///     pockets the difference as the beneficiary);
 ///   - sender is a Dovizir member or a certified sarraf;
-///   - every call goes to a protocol contract or to the account itself
-///     (owner management, e.g. adding a second device), with zero ETH value;
+///   - every call goes to a protocol contract with zero ETH value, or to the
+///     account itself for OWNER MANAGEMENT ONLY (adding a second device);
 ///     USDT is a target only for certified sarrafs (topping up backing);
 ///   - initCode (first use) deploys through the Coinbase Smart Wallet factory;
-///   - maxCost is under the per-op ceiling.
-/// Abuse limit: OPS_PER_DAY per sender, counted in postOp. Validation never
-/// reads the clock (ERC-7562 bans TIMESTAMP there): an exhausted sender's op is
-/// returned as "valid after next midnight" and the bundler simply holds it.
-/// Must be staked at the EntryPoint (it uses postOp context).
+///   - the sender's and its sarraf's daily op budgets are not exhausted.
+/// Exception — the recovery veto: an account with a pending recovery is ALWAYS
+/// sponsored to cancel it (member or not, quota or not), so a sarraf cannot
+/// block the veto by removing the member.
+///
+/// Quotas are RESERVED in validation (v0.6 validates a whole bundle before
+/// any postOp, so counting in postOp alone is bypassable) and the day rolls
+/// in postOp: validation never reads the clock (ERC-7562 bans TIMESTAMP). An
+/// op beyond today's budget is reserved against TOMORROW and returned with
+/// validAfter = next midnight (the EntryPoint refuses it until then); the
+/// tomorrow-budget is capped too, so even the first bundle after midnight is
+/// bounded: on an idle account the stored day is stale, so its first bundle
+/// may spend today's AND the "tomorrow" budget (≤ 2× quota); the postOp roll
+/// then pins the day and later bundles get at most the quota. Must be staked (uses context, and its own storage for sarraf
+/// budgets).
 contract DovizirPaymaster {
-    // Coinbase Smart Wallet entry points.
     bytes4 internal constant EXECUTE = 0xb61d27f6; // execute(address,uint256,bytes)
     bytes4 internal constant EXECUTE_BATCH = 0x34fcd5be; // executeBatch((address,uint256,bytes)[])
+    // Owner management on Coinbase Smart Wallet — the only self-calls sponsored.
+    bytes4 internal constant ADD_OWNER_ADDRESS = 0x0f0f3f24;
+    bytes4 internal constant ADD_OWNER_PUBLIC_KEY = 0x29565e3b;
+    bytes4 internal constant REMOVE_OWNER_AT_INDEX = 0x89625b57;
+    bytes4 internal constant REMOVE_LAST_OWNER = 0xb8197367;
+    bytes4 internal constant RECOVERY_CANCEL = 0x4c33fe94; // cancel(address)
+
+    struct Config {
+        IEntryPointV06 entryPoint;
+        address owner; // the maintainer
+        address accountFactory;
+        IMembership members;
+        ICertification sarrafs;
+        IRecoveryRequests recovery;
+        address usdt;
+        uint256 opsPerDay; // per sender
+        uint256 sarrafOpsPerDay; // per sarraf, summed over its members + itself
+        uint256 maxCostPerOp;
+        uint256 maxPreVerificationGas;
+        uint256 maxVerificationGasLimit;
+        uint256 maxCallGasLimit;
+        uint256 maxFeePerGas;
+        uint256 maxPriorityFeePerGas;
+    }
 
     IEntryPointV06 public immutable entryPoint;
-    address public immutable owner; // the maintainer
+    address public immutable owner;
     address public immutable accountFactory;
     IMembership public immutable members;
     ICertification public immutable sarrafs;
+    IRecoveryRequests public immutable recovery;
     address public immutable usdt;
     uint256 public immutable opsPerDay;
+    uint256 public immutable sarrafOpsPerDay;
     uint256 public immutable maxCostPerOp;
+    uint256 public immutable maxPreVerificationGas;
+    uint256 public immutable maxVerificationGasLimit;
+    uint256 public immutable maxCallGasLimit;
+    uint256 public immutable maxFeePerGas;
+    uint256 public immutable maxPriorityFeePerGas;
 
     /// Protocol contracts a member's calls may target.
     mapping(address => bool) public isTarget;
 
+    /// `count` ops reserved for `day`; `ahead` ops reserved for day + 1.
     struct Usage {
         uint64 day;
         uint64 count;
+        uint64 ahead;
     }
-    mapping(address => Usage) public usageOf;
+    mapping(address => Usage) public usageOf; // per sender
+    mapping(address => Usage) public sarrafUsageOf; // per sarraf
 
-    event Sponsored(address indexed sender, uint64 day, uint64 count, uint256 actualGasCost);
+    event Sponsored(address indexed sender, address indexed sarraf, uint256 actualGasCost);
 
-    constructor(
-        IEntryPointV06 entryPoint_,
-        address owner_,
-        address accountFactory_,
-        IMembership members_,
-        ICertification sarrafs_,
-        address usdt_,
-        address[] memory targets,
-        uint256 opsPerDay_,
-        uint256 maxCostPerOp_
-    ) {
+    constructor(Config memory c, address[] memory targets) {
         require(
-            address(entryPoint_) != address(0) && owner_ != address(0) && accountFactory_ != address(0)
-                && address(members_) != address(0) && address(sarrafs_) != address(0),
+            address(c.entryPoint) != address(0) && c.owner != address(0) && c.accountFactory != address(0)
+                && address(c.members) != address(0) && address(c.sarrafs) != address(0)
+                && address(c.recovery) != address(0),
             "Paymaster: zero address"
         );
-        entryPoint = entryPoint_;
-        owner = owner_;
-        accountFactory = accountFactory_;
-        members = members_;
-        sarrafs = sarrafs_;
-        usdt = usdt_;
-        opsPerDay = opsPerDay_;
-        maxCostPerOp = maxCostPerOp_;
+        require(c.opsPerDay > 0 && c.sarrafOpsPerDay > 0, "Paymaster: zero quota");
+        entryPoint = c.entryPoint;
+        owner = c.owner;
+        accountFactory = c.accountFactory;
+        members = c.members;
+        sarrafs = c.sarrafs;
+        recovery = c.recovery;
+        usdt = c.usdt;
+        opsPerDay = c.opsPerDay;
+        sarrafOpsPerDay = c.sarrafOpsPerDay;
+        maxCostPerOp = c.maxCostPerOp;
+        maxPreVerificationGas = c.maxPreVerificationGas;
+        maxVerificationGasLimit = c.maxVerificationGasLimit;
+        maxCallGasLimit = c.maxCallGasLimit;
+        maxFeePerGas = c.maxFeePerGas;
+        maxPriorityFeePerGas = c.maxPriorityFeePerGas;
         for (uint256 i; i < targets.length; ++i) {
-            require(targets[i] != address(0) && targets[i] != usdt_, "Paymaster: bad target");
+            require(targets[i] != address(0) && targets[i] != c.usdt, "Paymaster: bad target");
             isTarget[targets[i]] = true;
         }
     }
@@ -105,63 +162,86 @@ contract DovizirPaymaster {
 
     function validatePaymasterUserOp(UserOperation calldata op, bytes32, uint256 maxCost)
         external
-        view
         returns (bytes memory context, uint256 validationData)
     {
         require(msg.sender == address(entryPoint), "Paymaster: not entrypoint");
         require(maxCost <= maxCostPerOp, "Paymaster: too expensive");
+        require(
+            op.preVerificationGas <= maxPreVerificationGas && op.verificationGasLimit <= maxVerificationGasLimit
+                && op.callGasLimit <= maxCallGasLimit && op.maxFeePerGas <= maxFeePerGas
+                && op.maxPriorityFeePerGas <= maxPriorityFeePerGas,
+            "Paymaster: gas over cap"
+        );
+        if (op.initCode.length != 0) {
+            require(
+                op.initCode.length >= 20 && address(bytes20(op.initCode[0:20])) == accountFactory,
+                "Paymaster: unknown factory"
+            );
+        }
+
+        // The recovery veto is always sponsored (no membership, no quota).
+        if (_isRecoveryCancel(op.sender, op.callData)) {
+            return (abi.encode(op.sender, address(0)), 0);
+        }
 
         bool certified = sarrafs.isCertified(op.sender);
         require(certified || members.isMember(op.sender), "Paymaster: not a member");
-
-        if (op.initCode.length != 0) {
-            require(op.initCode.length >= 20 && address(bytes20(op.initCode[0:20])) == accountFactory, "Paymaster: unknown factory");
-        }
         _checkCalls(op.sender, op.callData, certified);
 
-        Usage memory u = usageOf[op.sender];
-        if (u.count >= opsPerDay) {
-            // validAfter = start of the next day after the last counted one;
-            // validUntil = 0 (no expiry). Layout (v0.6): aggregator | until | after.
-            uint256 validAfter = (uint256(u.day) + 1) * 1 days;
-            validationData = validAfter << 208;
+        // A certified sarraf's own ops (the desk: issuing, approving members)
+        // count once, against its sarraf budget; a member's count against its
+        // own budget AND its sarraf's (bounds Sybil members).
+        address sarraf = certified ? op.sender : members.sarrafOf(op.sender);
+        (bool deferA, uint64 dayA) = certified ? (false, 0) : _reserve(usageOf[op.sender], opsPerDay);
+        (bool deferB, uint64 dayB) = _reserve(sarrafUsageOf[sarraf], sarrafOpsPerDay);
+        if (deferA || deferB) {
+            // validAfter = next midnight after the budget's day; validUntil 0 =
+            // no expiry. v0.6 layout: aggregator | validUntil<<160 | validAfter<<208.
+            uint256 day = deferA && deferB ? (dayA > dayB ? dayA : dayB) : (deferA ? dayA : dayB);
+            validationData = ((day + 1) * 1 days) << 208;
         }
-        context = abi.encode(op.sender);
+        context = abi.encode(op.sender, sarraf);
     }
 
-    /// Counts the op. Never reverts (a reverting postOp would charge the
-    /// paymaster for a failed op anyway).
+    /// Rolls the day for sender and sarraf. Never reverts.
     function postOp(uint8, bytes calldata context, uint256 actualGasCost) external {
         require(msg.sender == address(entryPoint), "Paymaster: not entrypoint");
-        address sender = abi.decode(context, (address));
+        (address sender, address sarraf) = abi.decode(context, (address, address));
         uint64 today = uint64(block.timestamp / 1 days);
-        Usage memory u = usageOf[sender];
-        if (u.day != today) u = Usage(today, 0);
-        unchecked {
-            u.count += 1;
+        if (sender != sarraf) _roll(usageOf[sender], today);
+        if (sarraf != address(0)) _roll(sarrafUsageOf[sarraf], today);
+        emit Sponsored(sender, sarraf, actualGasCost);
+    }
+
+    /// Reserve one op. Returns (deferred, budgetDay). Reverts when both
+    /// today's and tomorrow's budgets are spent.
+    function _reserve(Usage storage u, uint256 limit) internal returns (bool, uint64) {
+        if (u.count < limit) {
+            unchecked {
+                u.count += 1;
+            }
+            return (false, u.day);
         }
-        usageOf[sender] = u;
-        emit Sponsored(sender, u.day, u.count, actualGasCost);
+        require(u.ahead < limit, "Paymaster: daily quota");
+        unchecked {
+            u.ahead += 1;
+        }
+        return (true, u.day);
+    }
+
+    /// First op seen on a new day: "ahead" reservations become today's. A
+    /// deferred op only runs at/after its validAfter, which is never in the
+    /// future of `today` — so whether the old day was yesterday or stale,
+    /// those ops are today's and must be carried (review: dropping them on a
+    /// stale roll let an idle account spend 3× the quota on its first day).
+    function _roll(Usage storage u, uint64 today) internal {
+        if (u.day == today) return;
+        u.count = u.ahead;
+        u.ahead = 0;
+        u.day = today;
     }
 
     // ----------------------------------------------------------- call policy
-
-    function _checkCalls(address sender, bytes calldata callData, bool certified) internal view {
-        require(callData.length >= 4, "Paymaster: no call");
-        bytes4 sel = bytes4(callData[0:4]);
-        if (sel == EXECUTE) {
-            (address target, uint256 value,) = abi.decode(callData[4:], (address, uint256, bytes));
-            _checkCall(sender, target, value, certified);
-        } else if (sel == EXECUTE_BATCH) {
-            (Call[] memory calls) = abi.decode(callData[4:], (Call[]));
-            require(calls.length > 0, "Paymaster: empty batch");
-            for (uint256 i; i < calls.length; ++i) {
-                _checkCall(sender, calls[i].target, calls[i].value, certified);
-            }
-        } else {
-            revert("Paymaster: unsupported call");
-        }
-    }
 
     struct Call {
         address target;
@@ -169,9 +249,49 @@ contract DovizirPaymaster {
         bytes data;
     }
 
-    function _checkCall(address sender, address target, uint256 value, bool certified) internal view {
+    function _isRecoveryCancel(address sender, bytes calldata callData) internal view returns (bool) {
+        if (callData.length < 4 || bytes4(callData[0:4]) != EXECUTE) return false;
+        (address target, uint256 value, bytes memory data) = abi.decode(callData[4:], (address, uint256, bytes));
+        if (target != address(recovery) || value != 0) return false;
+        if (keccak256(data) != keccak256(abi.encodeWithSelector(RECOVERY_CANCEL, sender))) return false;
+        return recovery.requestOf(sender).readyAt != 0;
+    }
+
+    function _checkCalls(address sender, bytes calldata callData, bool certified) internal view {
+        require(callData.length >= 4, "Paymaster: no call");
+        bytes4 sel = bytes4(callData[0:4]);
+        if (sel == EXECUTE) {
+            (address target, uint256 value, bytes memory data) = abi.decode(callData[4:], (address, uint256, bytes));
+            _checkCall(sender, target, value, data, certified);
+        } else if (sel == EXECUTE_BATCH) {
+            Call[] memory calls = abi.decode(callData[4:], (Call[]));
+            require(calls.length > 0, "Paymaster: empty batch");
+            for (uint256 i; i < calls.length; ++i) {
+                _checkCall(sender, calls[i].target, calls[i].value, calls[i].data, certified);
+            }
+        } else {
+            revert("Paymaster: unsupported call");
+        }
+    }
+
+    function _checkCall(address sender, address target, uint256 value, bytes memory data, bool certified)
+        internal
+        view
+    {
         require(value == 0, "Paymaster: value transfer");
-        bool ok = isTarget[target] || target == sender || (certified && target == usdt && usdt != address(0));
+        if (target == sender) {
+            // Self-calls re-enter execute() as the account itself; allow ONLY
+            // owner management, never a nested execute to anywhere.
+            require(data.length >= 4, "Paymaster: target not allowed");
+            bytes4 s = bytes4(data);
+            require(
+                s == ADD_OWNER_ADDRESS || s == ADD_OWNER_PUBLIC_KEY || s == REMOVE_OWNER_AT_INDEX
+                    || s == REMOVE_LAST_OWNER,
+                "Paymaster: target not allowed"
+            );
+            return;
+        }
+        bool ok = isTarget[target] || (certified && target == usdt && usdt != address(0));
         require(ok, "Paymaster: target not allowed");
     }
 

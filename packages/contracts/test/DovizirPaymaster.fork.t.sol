@@ -3,7 +3,8 @@ pragma solidity ^0.8.24;
 
 import {ArmBase} from "./ArmBase.sol";
 import {HandleRegistry} from "../src/HandleRegistry.sol";
-import {DovizirPaymaster, UserOperation, IEntryPointV06, IMembership, ICertification} from "../src/DovizirPaymaster.sol";
+import {DovizirPaymaster, UserOperation, IEntryPointV06, IMembership, ICertification, IRecoveryRequests} from "../src/DovizirPaymaster.sol";
+import {RecoveryModule} from "../src/RecoveryModule.sol";
 
 interface IEntryPointFull {
     function handleOps(UserOperation[] calldata ops, address payable beneficiary) external;
@@ -47,8 +48,24 @@ contract PaymasterForkTest is ArmBase {
         targets[1] = address(pool);
         targets[2] = address(handles);
         pm = new DovizirPaymaster(
-            IEntryPointV06(address(EP)), maintainer, address(FACTORY), IMembership(address(registry)),
-            ICertification(address(sarrafRegistry)), address(usdt), targets, 50, 0.01 ether
+            DovizirPaymaster.Config({
+                entryPoint: IEntryPointV06(address(EP)),
+                owner: maintainer,
+                accountFactory: address(FACTORY),
+                members: IMembership(address(registry)),
+                sarrafs: ICertification(address(sarrafRegistry)),
+                recovery: IRecoveryRequests(address(new RecoveryModule(registry))),
+                usdt: address(usdt),
+                opsPerDay: 30,
+                sarrafOpsPerDay: 1_500,
+                maxCostPerOp: 0.01 ether,
+                maxPreVerificationGas: 400_000,
+                maxVerificationGasLimit: 1_500_000,
+                maxCallGasLimit: 1_000_000,
+                maxFeePerGas: 0.5 gwei,
+                maxPriorityFeePerGas: 0.01 gwei
+            }),
+            targets
         );
         vm.deal(maintainer, 2 ether);
         vm.startPrank(maintainer);
@@ -70,8 +87,8 @@ contract PaymasterForkTest is ArmBase {
         op.callGasLimit = 300_000;
         op.verificationGasLimit = 1_000_000;
         op.preVerificationGas = 60_000;
-        op.maxFeePerGas = block.basefee + 1 gwei;
-        op.maxPriorityFeePerGas = 1 gwei;
+        op.maxPriorityFeePerGas = 0.001 gwei; // within the paymaster's fee caps
+        op.maxFeePerGas = block.basefee + 0.001 gwei;
         op.paymasterAndData = abi.encodePacked(address(pm));
     }
 
@@ -110,8 +127,8 @@ contract PaymasterForkTest is ArmBase {
         assertEq(handles.resolve("golestan-bakery"), acct, "the sponsored call executed");
         assertEq(acct.balance, 0, "the customer never held or paid ETH");
         assertLt(EP.balanceOf(address(pm)), depositBefore, "maintainer's deposit paid the gas");
-        (, uint64 count) = pm.usageOf(acct);
-        assertEq(count, 1, "postOp counted the op");
+        (uint64 day,,) = pm.usageOf(acct);
+        assertEq(day, vm.getBlockTimestamp() / 1 days, "postOp rolled the sender's budget day");
     }
 
     function test_fork_nonMember_isRefusedByTheRealEntryPoint() public {

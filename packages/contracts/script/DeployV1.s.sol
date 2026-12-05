@@ -14,7 +14,7 @@ import {KycRegistry} from "../src/KycRegistry.sol";
 import {HandleRegistry} from "../src/HandleRegistry.sol";
 import {RecoveryModule} from "../src/RecoveryModule.sol";
 import {ProtocolGuard} from "../src/ProtocolGuard.sol";
-import {DovizirPaymaster, IEntryPointV06, IMembership, ICertification} from "../src/DovizirPaymaster.sol";
+import {DovizirPaymaster, IEntryPointV06, IMembership, ICertification, IRecoveryRequests} from "../src/DovizirPaymaster.sol";
 import {IIouToken} from "dovizir-acceptance/interfaces/IDovizir.sol";
 
 /// @title DeployV1 — the v1 guard-railed deploy (no NoteVault, Escrow or PurchaseInsurance)
@@ -49,8 +49,16 @@ contract DeployV1 is Script {
     address public cbFactory = CB_FACTORY_DEFAULT;
     uint256 public walletCap = 2_000e6;
     uint256 public sarrafCap = 100_000e6;
-    uint256 public opsPerDay = 50;
+    // Paymaster policy (review P1: gas caps bound what one op can extract;
+    // quotas bound how many). Base: basefee ~0.005 gwei, PVG incl. L1 data ~100k.
+    uint256 public opsPerDay = 30; // per customer
+    uint256 public sarrafOpsPerDay = 1_500; // per sarraf, its members + desk
     uint256 public maxCostPerOp = 0.002 ether;
+    uint256 public maxPreVerificationGas = 400_000;
+    uint256 public maxVerificationGasLimit = 1_500_000; // first op deploys the account
+    uint256 public maxCallGasLimit = 1_000_000;
+    uint256 public maxFeePerGas = 0.5 gwei;
+    uint256 public maxPriorityFeePerGas = 0.01 gwei;
 
     struct V1 {
         address deployer;
@@ -108,15 +116,24 @@ contract DeployV1 is Script {
         targets[5] = address(v.handleRegistry);
         targets[6] = address(v.recoveryModule);
         v.paymaster = new DovizirPaymaster(
-            IEntryPointV06(entryPoint),
-            maintainer,
-            cbFactory,
-            IMembership(address(v.memberRegistry)),
-            ICertification(address(v.sarrafRegistry)),
-            usdt,
-            targets,
-            opsPerDay,
-            maxCostPerOp
+            DovizirPaymaster.Config({
+                entryPoint: IEntryPointV06(entryPoint),
+                owner: maintainer,
+                accountFactory: cbFactory,
+                members: IMembership(address(v.memberRegistry)),
+                sarrafs: ICertification(address(v.sarrafRegistry)),
+                recovery: IRecoveryRequests(address(v.recoveryModule)),
+                usdt: usdt,
+                opsPerDay: opsPerDay,
+                sarrafOpsPerDay: sarrafOpsPerDay,
+                maxCostPerOp: maxCostPerOp,
+                maxPreVerificationGas: maxPreVerificationGas,
+                maxVerificationGasLimit: maxVerificationGasLimit,
+                maxCallGasLimit: maxCallGasLimit,
+                maxFeePerGas: maxFeePerGas,
+                maxPriorityFeePerGas: maxPriorityFeePerGas
+            }),
+            targets
         );
 
         // 5. Wiring. v1 has no NoteVault: DEAD fills every vault/noteVault slot.
@@ -142,6 +159,9 @@ contract DeployV1 is Script {
         sarrafCap = vm.envOr("SARRAF_CAP", sarrafCap);
         opsPerDay = vm.envOr("OPS_PER_DAY", opsPerDay);
         maxCostPerOp = vm.envOr("MAX_COST_PER_OP", maxCostPerOp);
+        sarrafOpsPerDay = vm.envOr("SARRAF_OPS_PER_DAY", sarrafOpsPerDay);
+        maxFeePerGas = vm.envOr("MAX_FEE_PER_GAS", maxFeePerGas);
+        maxPriorityFeePerGas = vm.envOr("MAX_PRIORITY_FEE_PER_GAS", maxPriorityFeePerGas);
 
         address maintainer = vm.envOr("MAINTAINER", address(0));
         if (block.chainid == 8453 || block.chainid == 84532) {

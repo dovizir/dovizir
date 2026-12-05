@@ -159,6 +159,8 @@ contract ReservePool is IReservePool {
         // Move backing attribution and mint the new tranche 1:1.
         _backing[toSarraf] += amount;
         _outstanding[toSarraf] += amount;
+        // Review G1: migration is issuance into toSarraf's tranche — its cap applies.
+        if (address(guard) != address(0)) guard.checkIssue(toSarraf, _outstanding[toSarraf]);
         sarrafRegistry.checkpoint(toSarraf, _backing[toSarraf]);
         iou.mint(msg.sender, trancheId(toSarraf), amount);
 
