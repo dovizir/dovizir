@@ -9,8 +9,8 @@ Caddy terminates TLS and routes:
 | `/_indexer/*` | 4000 | indexer (Fastify + sqlite) |
 | everything else | 3000 | user-level caddy serving `~/dovizir-qa/www` |
 
-The qa chain is a **local anvil with its own chain id, 31337**. It is not Base
-Sepolia, and never shares `deployments/84532.*` with it. The chain is persisted
+The qa chain is a **local anvil with its own chain id, 31337**. It is not a public
+chain (production is Celo, 42220), and never shares a public chain's `deployments/` files. The chain is persisted
 in `~/dovizir-qa/state/anvil.json` (`--state`, dumped every 30 s and on stop).
 
 ## Commands

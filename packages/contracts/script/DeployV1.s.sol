@@ -55,7 +55,8 @@ contract DeployV1 is Script {
     uint256 public walletCap = 2_000e6;
     uint256 public sarrafCap = 100_000e6;
     // Paymaster policy (review P1: gas caps bound what one op can extract;
-    // quotas bound how many). Base: basefee ~0.005 gwei, PVG incl. L1 data ~100k.
+    // quotas bound how many). These defaults fit a low-fee L2 (qa anvil, Base);
+    // Celo (production) gets its own caps in the constructor below.
     uint256 public opsPerDay = 30; // per customer
     uint256 public sarrafOpsPerDay = 1_500; // per sarraf, its members + desk
     uint256 public maxCostPerOp = 0.002 ether;

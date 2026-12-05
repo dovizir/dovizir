@@ -16,7 +16,7 @@ start_one() {
   if running "$c"; then echo "  $c already running (pid $(cat "$(pidfile "$c")"))"; return; fi
   case "$c" in
     anvil)
-      # Base-like fees (0.005 gwei basefee, no minimum tip) so the paymaster's
+      # low L2 fees (0.005 gwei basefee, no minimum tip; Celo itself is 200 gwei — rehearse that with celo-fork-rehearsal.sh) so the paymaster's
       # production fee caps apply unchanged on qa.
       # --state loads on start and dumps on exit; --state-interval guards
       # against an unclean stop (reboot) losing the whole demo world.

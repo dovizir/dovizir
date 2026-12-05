@@ -20,6 +20,7 @@ import {IIouToken} from "dovizir-acceptance/interfaces/IDovizir.sol";
 /// initializer for every contract (its address is `deployer` inside each
 /// contract), so the four `init()` calls below must run from the SAME key.
 ///
+/// LEGACY (PoC, pre-v1): v1 production deploys to Celo with DeployV1 + ops/prod/deploy-mainnet.sh.
 /// Parameterization — the SAME script deploys to anvil OR Base Sepolia; only
 /// the RPC url and key differ:
 ///

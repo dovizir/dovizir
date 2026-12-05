@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# LEGACY PoC tooling (Base Sepolia, pre-v1). Dovizir v1 runs on Celo: see ops/prod/README.md.
 #
 # deploy-base-sepolia.sh — one-shot: deploy the Dovizir M1 system to Base
 # Sepolia, distribute gas to the test wallets, and seed the money loop so the

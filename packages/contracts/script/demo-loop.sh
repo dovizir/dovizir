@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# LEGACY PoC tooling (Base Sepolia, pre-v1). Dovizir v1 runs on Celo: see ops/prod/README.md.
 #
 # demo-loop.sh — prove the Dovizir M1 money loop end-to-end against a LIVE chain.
 #

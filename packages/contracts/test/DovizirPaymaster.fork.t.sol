@@ -17,10 +17,10 @@ interface ICbFactory {
     function getAddress(bytes[] calldata owners, uint256 nonce) external view returns (address);
 }
 
-/// End to end on a Base mainnet fork: a brand-new Coinbase Smart Wallet with
+/// End to end on a mainnet fork (Celo in production): a brand-new Coinbase Smart Wallet with
 /// ZERO ETH is deployed by its first UserOperation and claims a handle — gas
 /// paid by DovizirPaymaster through the real EntryPoint v0.6.
-///   FOUNDRY_PROFILE=fork FORK_RPC_BASE=https://mainnet.base.org forge test --match-path 'test/*.fork.t.sol'
+///   FOUNDRY_PROFILE=fork FORK_RPC=https://forno.celo.org forge test --match-path 'test/*.fork.t.sol'
 contract PaymasterForkTest is ArmBase {
     IEntryPointFull constant EP = IEntryPointFull(0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789);
     ICbFactory constant FACTORY = ICbFactory(0xBA5ED110eFDBa3D005bfC882d75358ACBbB85842);

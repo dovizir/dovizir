@@ -14,9 +14,9 @@ interface ICoinbaseAccount {
     function ownerCount() external view returns (uint256);
 }
 
-/// The RecoveryModule against the REAL Coinbase Smart Wallet v1.1 on a Base
+/// The RecoveryModule against the REAL Coinbase Smart Wallet v1.1 on a Celo
 /// fork — the mock in RecoveryModule.t.sol only mirrors its semantics.
-///   FORK_RPC_BASE=https://mainnet.base.org forge test --match-contract RecoveryFork
+///   FORK_RPC=https://forno.celo.org forge test --match-contract RecoveryFork
 contract RecoveryForkTest is ArmBase {
     ICoinbaseFactory constant FACTORY = ICoinbaseFactory(0xBA5ED110eFDBa3D005bfC882d75358ACBbB85842);
     RecoveryModule internal rec;

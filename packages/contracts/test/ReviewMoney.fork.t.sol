@@ -27,7 +27,7 @@ contract Witness {
     function poke() external { hits++; }
 }
 
-/// FORK_BLOCK=<tip-50> FOUNDRY_PROFILE=fork FORK_RPC_BASE=https://mainnet.base.org forge test --match-path 'test/*.fork.t.sol'
+/// FORK_BLOCK=<tip-50> FOUNDRY_PROFILE=fork FORK_RPC=https://forno.celo.org forge test --match-path 'test/*.fork.t.sol'
 /// Regressions for the 2026-12-05 adversarial review (money lens), against
 /// the real EntryPoint v0.6 + Coinbase factory with DeployV1 parameters.
 contract ReviewMoneyForkTest is Test {

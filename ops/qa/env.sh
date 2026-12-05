@@ -13,7 +13,7 @@ export QA_STATE="$QA_HOME/state" QA_LOGS="$QA_HOME/logs" QA_WWW="$QA_HOME/www"
 export QA_DEPLOYMENTS="$QA_HOME/deployments"
 export PATH="$HOME/.foundry/bin:$PATH"
 
-export CHAIN_ID=31337                       # the qa chain's OWN id — never 84532
+export CHAIN_ID=31337                       # the qa chain's OWN id — never a public chain's (Celo is 42220)
 export ANVIL_PORT="${ANVIL_PORT:-8645}"     # private: operators + bundler only
 export GUARD_PORT="${GUARD_PORT:-8545}"     # public via Caddy /_rpc
 export INDEXER_PORT="${INDEXER_PORT:-4000}"

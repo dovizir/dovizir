@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# LEGACY PoC tooling (Base Sepolia, pre-v1). Dovizir v1 runs on Celo: see ops/prod/README.md.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"; cd "$HERE"
 set -a; source "$HERE/.env.testnet"; source "$HERE/deployments/84532.env"; set +a

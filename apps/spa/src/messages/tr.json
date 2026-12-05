@@ -22,9 +22,9 @@
     "unitDescriptor": "USDT teminatlı kredi",
     "notDeployed": {
       "title": "Test ağı henüz yayına alınmadı",
-      "body": "Dovizir sözleşmeleri henüz Base Sepolia üzerinde yayına alınmadı. Adresler yapılandırılana kadar zincir üstü işlemler devre dışıdır."
+      "body": "Dovizir sözleşmeleri henüz Celo üzerinde yayına alınmadı. Adresler yapılandırılana kadar zincir üstü işlemler devre dışıdır."
     },
-    "wrongNetwork": "Lütfen Base Sepolia ağına geçin",
+    "wrongNetwork": "Lütfen Celo ağına geçin",
     "appError": {
       "title": "Bir şeyler ters gitti",
       "body": "Beklenmeyen bir hata oluştu. Yeniden yüklemek genellikle sorunu çözer.",

@@ -10,8 +10,7 @@ import {
   type EIP1193Provider,
   type Hex,
 } from "viem";
-import { baseSepolia } from "viem/chains";
-import { getRpcUrl } from "@dovizir/sdk";
+import { getChain, getRpcUrl } from "@dovizir/sdk";
 import {
   getEmbeddedAccount,
   hasEmbeddedWallet,
@@ -28,7 +27,7 @@ import {
  * connector (WebAuthn owner + Pimlico paymaster) leaves the whole app untouched.
  */
 function buildProvider(): EIP1193Provider {
-  const chain = baseSepolia;
+  const chain = getChain(); // Celo in production (NEXT_PUBLIC_CHAIN_ID)
   const rpc = getRpcUrl();
   const pub = createPublicClient({ chain, transport: http(rpc) });
   // Wallet client is built per-write from the CURRENT key. Building the provider
@@ -93,8 +92,8 @@ export function embeddedWallet() {
       const accounts = (await p.request({
         method: "eth_requestAccounts",
       })) as readonly Address[];
-      config.emitter.emit("connect", { accounts, chainId: baseSepolia.id });
-      return { accounts, chainId: baseSepolia.id };
+      config.emitter.emit("connect", { accounts, chainId: getChain().id });
+      return { accounts, chainId: getChain().id };
     },
 
     async disconnect() {
@@ -107,7 +106,7 @@ export function embeddedWallet() {
     },
 
     async getChainId() {
-      return baseSepolia.id;
+      return getChain().id;
     },
 
     async getProvider() {

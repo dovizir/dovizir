@@ -3,7 +3,7 @@
  *
  * Addresses come from NEXT_PUBLIC_*_ADDRESS env vars (inlined at build time by
  * Next.js) and default to the zero address until the M1 contracts are deployed
- * to Base Sepolia. `isDeployed()` gates every on-chain feature so the app
+ * to Celo. `isDeployed()` gates every on-chain feature so the app
  * renders a "not deployed yet" state instead of crashing.
  */
 
@@ -70,7 +70,7 @@ export function isDeployed(addresses: DovizirAddresses = getAddresses()): boolea
     warned = true;
     console.warn(
       "@dovizir/sdk: contract addresses are unset (0x0). Deploy the M1 contracts " +
-        "to Base Sepolia first, then set NEXT_PUBLIC_IOU_TOKEN_ADDRESS, " +
+        "to Celo first (ops/prod/deploy-mainnet.sh), then set NEXT_PUBLIC_IOU_TOKEN_ADDRESS, " +
         "NEXT_PUBLIC_RESERVE_POOL_ADDRESS, NEXT_PUBLIC_MEMBER_REGISTRY_ADDRESS, " +
         "NEXT_PUBLIC_USDT_ADDRESS, ... On-chain features are disabled until then.",
     );

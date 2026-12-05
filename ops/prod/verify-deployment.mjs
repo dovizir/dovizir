@@ -2,7 +2,7 @@
 // verify-deployment.mjs <deployments/<chainId>.json> [rpcUrl]
 // The go/no-go gate after a v1 deployment: reads the chain and checks EVERY
 // wiring invariant DeployV1 is supposed to establish. Exits non-zero on any
-// failure. Run it on qa after deploy-v1.sh and on Base before announcing.
+// failure. Run it on qa after deploy-v1.sh and on Celo before announcing.
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 const require = createRequire(new URL("../../services/indexer/package.json", import.meta.url));

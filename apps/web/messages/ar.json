@@ -22,9 +22,9 @@
     "unitDescriptor": "رصيد مغطى بـ USDT",
     "notDeployed": {
       "title": "لم يتم نشر الشبكة التجريبية بعد",
-      "body": "لم تُنشر عقود Dovizir على Base Sepolia بعد. الإجراءات على السلسلة معطّلة حتى تُضبط العناوين."
+      "body": "لم تُنشر عقود Dovizir على Celo بعد. الإجراءات على السلسلة معطّلة حتى تُضبط العناوين."
     },
-    "wrongNetwork": "يرجى التبديل إلى Base Sepolia"
+    "wrongNetwork": "يرجى التبديل إلى Celo"
   },
   "locale": {
     "label": "اللغة",

@@ -4,18 +4,21 @@ import type { Chain } from "viem";
 /**
  * The target chain is CONFIG, not code. One build targets the qa anvil, a
  * public testnet, or production by env alone:
- *   NEXT_PUBLIC_CHAIN_ID   42220 (Celo — production) | 11142220 (Celo Sepolia) |
- *                          84532 (default) | 8453 | 421614 | 42161 | 31337 (qa/dev anvil)
+ *   NEXT_PUBLIC_CHAIN_ID   42220 (Celo — production) | 11142220 (Celo Sepolia, default) |
+ *                          31337 (qa/dev anvil) | 8453 / 84532 / 42161 / 421614 (still accepted)
  *   NEXT_PUBLIC_RPC_URL    the RPC (relative `/_rpc` allowed behind a proxy)
  *   NEXT_PUBLIC_DEV_CHAIN  "1" = a throwaway anvil (unlocks dev-key demos)
  *
  * The qa anvil runs as 31337 — its OWN id, so its deployments/<id>.json can
  * never be mistaken for (or overwrite) a public chain's.
  */
+/** The default when nothing is configured: Celo's testnet (production is Celo, 42220). */
+export const DEFAULT_CHAIN_ID = celoSepolia.id; // 11142220
+/** @deprecated kept for imports; Dovizir runs on Celo. */
 export const BASE_SEPOLIA_CHAIN_ID = 84532;
 
 /** Public RPC; override with NEXT_PUBLIC_RPC_URL for a dedicated endpoint. */
-export const DEFAULT_RPC_URL = "https://sepolia.base.org";
+export const DEFAULT_RPC_URL = celoSepolia.rpcUrls.default.http[0];
 
 const CHAINS: Record<number, Chain> = {
   [baseSepolia.id]: baseSepolia,
@@ -41,7 +44,7 @@ export function getRpcUrl(): string {
 
 export function getChainId(): number {
   const raw = process.env.NEXT_PUBLIC_CHAIN_ID;
-  return raw ? Number(raw) : BASE_SEPOLIA_CHAIN_ID;
+  return raw ? Number(raw) : DEFAULT_CHAIN_ID;
 }
 
 /** The configured chain, with the configured RPC as its default transport. */
