@@ -40,7 +40,8 @@ async function persona(browser, name) {
 }
 async function accountOf(page) {
   const cred = JSON.parse(await page.evaluate(() => localStorage.getItem("dovizir.passkey.credential")));
-  const acct = await toCoinbaseSmartAccount({ client: pub, owners: [toWebAuthnAccount({ credential: cred })], version: "1.1" });
+  const dep = JSON.parse(execFileSync("cat", [`${process.env.HOME}/dovizir-qa/deployments/31337.json`], { encoding: "utf8" }));
+  const acct = await toCoinbaseSmartAccount({ client: pub, owners: [toWebAuthnAccount({ credential: cred }), dep.recoveryModule], version: "1.1" });
   return acct.address;
 }
 async function createWallet(page, url, joinLabel) {
@@ -58,17 +59,22 @@ try {
   const desk = await persona(browser, "desk");
   const deskAddr = await createWallet(desk, "/welcome", "Continue without an invite");
   console.log(`  desk account ${deskAddr}`);
-  console.log("  " + sh("fund.sh", deskAddr, "0.01", "200000"));
+  // The floor is min(TVL/5, $1M) and includes our own deposit: d ≥ TVL/4 ≈ 1.25 × floor.
+  const DEP = JSON.parse(execFileSync("cat", [`${process.env.HOME}/dovizir-qa/deployments/31337.json`], { encoding: "utf8" }));
+  const floor0 = await pub.readContract({ address: DEP.sarrafRegistry, abi: [{ type: "function", name: "floor", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] }], functionName: "floor" });
+  const depositUsdt = Math.max(50_000, Math.ceil((Number(floor0) / 1e6) * 1.5 / 1000) * 1000 + 1000);
+  console.log(`  floor now ${Number(floor0) / 1e6} → depositing ${depositUsdt}`);
+  console.log("  " + sh("fund.sh", deskAddr, "0.01", String(depositUsdt + 10_000)));
   await desk.goto(`${BASE}/desk`);
   await desk.getByText("Become a sarraf").waitFor();
-  await desk.getByPlaceholder("0.00").first().fill("150000");
+  await desk.getByPlaceholder("0.00").first().fill(String(depositUsdt));
   await shot(desk, "desk-become-sarraf");
   await desk.getByRole("button", { name: "Deposit backing" }).click();
   await desk.waitForFunction(() => !document.body.innerText.includes("Waiting") , null, { timeout: 120_000 }).catch(() => {});
   for (let i = 0; i < 60; i++) {
     const backing = await pub.readContract({ address: JSON.parse(execFileSync("cat", [`${process.env.HOME}/dovizir-qa/deployments/31337.json`], { encoding: "utf8" })).reservePool,
       abi: [{ type: "function", name: "backingOf", stateMutability: "view", inputs: [{ type: "address" }], outputs: [{ type: "uint256" }] }], functionName: "backingOf", args: [deskAddr] });
-    if (backing >= 150_000_000_000n) { console.log(`  ✓ backing on-chain: ${backing / 1_000_000n} USDT`); break; }
+    if (backing >= BigInt(depositUsdt) * 1_000_000n) { console.log(`  ✓ backing on-chain: ${backing / 1_000_000n} USDT`); break; }
     if (i === 59) throw new Error("deposit never landed");
     await desk.waitForTimeout(2000);
   }
@@ -131,8 +137,50 @@ try {
   const eth = await pub.getBalance({ address: custAddr });
   console.log(`  customer balance ${Number(bal) / 1e6} USDT (expect 130), recoverer ${rec}, @${handle} → ${res}, customer ETH ${eth}`);
   const ok = bal === 130_000_000n && rec.toLowerCase() === deskAddr.toLowerCase() && res.toLowerCase() === custAddr.toLowerCase() && eth === 0n;
-  console.log(ok ? "\nBROWSER E2E OK" : "\nBROWSER E2E FAILED");
-  process.exitCode = ok ? 0 : 1;
+  const modOwner = await r(custAddr, ["isOwnerAddress", ["address"], "bool"], [dep.recoveryModule]);
+  console.log(`  RecoveryModule is an owner of the customer account: ${modOwner}`);
+  if (!ok || !modOwner) throw new Error("on-chain state after step 6 is wrong");
+
+  step("8. lost phone: a NEW phone gets the SAME account through the desk (72 h)");
+  const phone2 = await persona(browser, "new-phone");
+  await phone2.goto(`${BASE}/security`);
+  await phone2.getByRole("button", { name: "Create a key on this phone" }).click();
+  const keyText = (await phone2.getByText(/^dvzkey:0x[0-9a-f]{64}:0x[0-9a-f]{64}$/).first().textContent()).trim();
+  await shot(phone2, "new-phone-key");
+  await desk.goto(`${BASE}/desk/recovery`);
+  await desk.getByPlaceholder("0x…").first().fill(custAddr);
+  await desk.getByPlaceholder("dvzkey:0x…:0x…").fill(keyText);
+  await desk.getByRole("button", { name: /Start recovery/ }).click();
+  await desk.getByRole("button", { name: "Withdraw request" }).waitFor({ timeout: 120_000 });
+  await shot(desk, "desk-recovery-started");
+  await cust.goto(`${BASE}/`);
+  await cust.getByText(/Someone started a recovery/).waitFor();
+  await shot(cust, "old-phone-recovery-banner");
+  console.log("  " + sh("warp.sh", "73h"));
+  await desk.reload();
+  await desk.getByPlaceholder("0x…").first().fill(custAddr);
+  await desk.getByRole("button", { name: "Complete recovery" }).click();
+  for (let i = 0; ; i++) {
+    const req = await pub.readContract({ address: dep.recoveryModule, abi: [{ type: "function", name: "requestOf", stateMutability: "view", inputs: [{ type: "address" }],
+      outputs: [{ type: "tuple", components: [{ name: "x", type: "bytes32" }, { name: "y", type: "bytes32" }, { name: "readyAt", type: "uint64" }, { name: "initiatedBy", type: "address" }, { name: "cursor", type: "uint64" }, { name: "started", type: "bool" }] }] }], functionName: "requestOf", args: [custAddr] });
+    if (req.readyAt === 0n) break;
+    if (i > 60) throw new Error("recovery never completed");
+    await desk.waitForTimeout(2000);
+  }
+  console.log("  ✓ recovery executed on-chain");
+  await phone2.goto(`${BASE}/security`);
+  await phone2.getByPlaceholder("0x…").last().fill(custAddr);
+  await phone2.getByRole("button", { name: "Use my account on this phone" }).click();
+  await phone2.getByText(`@${handle}`).first().waitFor({ timeout: 60_000 });
+  await shot(phone2, "new-phone-same-account");
+  await phone2.goto(`${BASE}/pay?to=${deskAddr}&amount=5`);
+  await phone2.getByRole("button", { name: "Pay now" }).click();
+  await phone2.getByText("Paid").first().waitFor({ timeout: 120_000 });
+  const bal2 = await r(dep.iouToken, ["totalBalanceOf", ["address"], "uint256"], [custAddr]);
+  console.log(`  new phone paid 5 from the recovered account → balance ${Number(bal2) / 1e6} USDT (expect 125)`);
+  const ok2 = bal2 === 125_000_000n;
+  console.log(ok2 ? "\nBROWSER E2E OK" : "\nBROWSER E2E FAILED");
+  process.exitCode = ok2 ? 0 : 1;
 } catch (e) {
   console.log(`\nFAILED: ${e.message.split("\n").slice(0, 4).join(" / ")}`);
   for (const p of browser.contexts().flatMap((c) => c.pages())) await shot(p, "failure").catch(() => {});

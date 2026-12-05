@@ -9,6 +9,7 @@ import { Card, TxStatus, Msg, Row, inputCls, btnCls, btn2Cls } from "@/component
 import { ScanButton } from "@/components/v1d-scan";
 import { memberAbi, recoveryAbi } from "@/lib/v1d/abi";
 import { parseAccount, short, useTx, useV1 } from "@/lib/v1d/use-v1d";
+import { parseDeviceKey } from "@/lib/v1c/device-key";
 
 const b32 = (v: unknown): Hex | null => (typeof v === "string" && isHex(v) && v.length === 66 ? v : null);
 
@@ -18,7 +19,9 @@ function parseKey(raw: string): { x: Hex; y: Hex } | null {
     const x = b32(j.x), y = b32(j.y);
     return x && y ? { x, y } : null;
   } catch {
-    return null;
+    // The customer's phone shows "dvzkey:0x<x>:0x<y>" (lib/v1c/device-key) —
+    // accept that and the other plain shapes too.
+    return parseDeviceKey(raw);
   }
 }
 
@@ -53,12 +56,15 @@ export default function RecoveryPage() {
     enabled: !!account && !!address,
     refetchInterval: 15_000,
     queryFn: async () => {
-      const [recoverer, sarraf, req] = await Promise.all([
+      const [recoverer, sarraf, req, block] = await Promise.all([
         pc!.readContract({ address: a.recoveryModule, abi: recoveryAbi, functionName: "recovererOf", args: [account!] }),
         pc!.readContract({ address: a.memberRegistry, abi: memberAbi, functionName: "sarrafOf", args: [account!] }),
         pc!.readContract({ address: a.recoveryModule, abi: recoveryAbi, functionName: "requestOf", args: [account!] }),
+        pc!.getBlock(),
       ]);
-      return { recoverer, sarraf, req };
+      // The 72 h wait is measured in CHAIN time; keep the offset to this device's clock.
+      const skew = Number(block.timestamp) - Math.floor(Date.now() / 1000);
+      return { recoverer, sarraf, req, skew };
     },
   });
   const refresh = () => qc.invalidateQueries({ queryKey: ["v1d-recovery"] });
@@ -68,7 +74,8 @@ export default function RecoveryPage() {
   const notChosen = d && !notMine && d.recoverer.toLowerCase() !== me;
   const pending = d && d.req.readyAt !== 0n;
   const readyAt = d ? Number(d.req.readyAt) : 0;
-  const ready = pending && now >= readyAt;
+  const chainNow = now + (d?.skew ?? 0);
+  const ready = pending && chainNow >= readyAt;
   const mine = pending && d!.req.initiatedBy.toLowerCase() === me;
 
   async function complete() {
@@ -99,7 +106,7 @@ export default function RecoveryPage() {
           {acctRaw && !account ? <p className="text-xs text-danger">{t("badAddress")}</p> : null}
           <label className="mt-sm text-xs text-muted">{t("newKeyJson")}</label>
           <div className="flex flex-wrap gap-sm">
-            <textarea dir="ltr" rows={2} className={`${inputCls} flex-1 font-mono`} placeholder='{"x":"0x…","y":"0x…"}' value={keyRaw} onChange={(e) => setKeyRaw(e.target.value)} />
+            <textarea dir="ltr" rows={2} className={`${inputCls} flex-1 font-mono`} placeholder='dvzkey:0x…:0x…' value={keyRaw} onChange={(e) => setKeyRaw(e.target.value)} />
             <ScanButton onText={setKeyRaw} />
           </div>
           <p className="text-xs text-muted">{t("orTwoFields")}</p>
@@ -131,7 +138,7 @@ export default function RecoveryPage() {
         <Card title={t("pendingTitle")}>
           <Row label={t("customerAccount")} value={short(account!)} />
           <Row label={t("readyAt")} value={new Date(readyAt * 1000).toLocaleString()} />
-          <Row label={t("timeLeft")} value={ready ? t("ready") : fmtLeft(readyAt - now)} />
+          <Row label={t("timeLeft")} value={ready ? t("ready") : fmtLeft(readyAt - chainNow)} />
           <Row label={t("startedBy")} value={mine ? t("you") : short(d!.req.initiatedBy)} />
           <div className="mt-md flex gap-sm">
             {!d!.req.started ? (

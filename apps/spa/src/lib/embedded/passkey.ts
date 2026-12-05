@@ -1,6 +1,6 @@
 "use client";
 
-import { createPublicClient, http, encodeAbiParameters, parseAbi, parseAbiParameters, type Hex } from "viem";
+import { createPublicClient, http, encodeAbiParameters, parseAbi, parseAbiParameters, type Hex, type Address } from "viem";
 import {
   createWebAuthnCredential,
   toWebAuthnAccount,
@@ -97,11 +97,25 @@ export async function getSmartAccount(credential: StoredCredential) {
   // linked address and its owner index there.
   const linked = peekLinkedAccount();
   if (linked && linked.credentialId === credential.id) {
-    return toCoinbaseSmartAccount({
+    const acct = await toCoinbaseSmartAccount({
       client, owners: [owner], version: "1.1", address: linked.address, ownerIndex: linked.ownerIndex,
     });
+    // viem's WebAuthn stub signature hardcodes owner index 0 (word 1 of the
+    // SignatureWrapper). After recovery slot 0 is empty, so gas estimation
+    // would revert AA23: put the real index in the stub.
+    const getStubSignature = async () => {
+      const stub = await acct.getStubSignature();
+      const idx = BigInt(linked.ownerIndex).toString(16).padStart(64, "0");
+      return `${stub.slice(0, 66)}${idx}${stub.slice(130)}` as Hex;
+    };
+    return { ...acct, getStubSignature };
   }
-  return toCoinbaseSmartAccount({ client, owners: [owner], version: "1.1" });
+  // The RecoveryModule is an owner FROM CREATION: it is how the sarraf can
+  // later bind a new phone's key to this same account (it only ever adds and
+  // removes owners). Without it, recovery's execute reverts Unauthorized().
+  const module = process.env.NEXT_PUBLIC_RECOVERY_MODULE_ADDRESS;
+  const owners = module && /^0x[0-9a-fA-F]{40}$/.test(module) ? [owner, module as Address] : [owner];
+  return toCoinbaseSmartAccount({ client, owners, version: "1.1" });
 }
 
 const LINKED_STORAGE = "dovizir.passkey.linked-account";
