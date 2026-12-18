@@ -19,6 +19,7 @@ import { MAX_OPEN_RFQS, OPEN_RFQ_WINDOW_SECONDS, registerRampRoutes } from "../s
 import { registerTradeRoutes } from "../src/trade-routes.js";
 
 const CHAIN = 31337;
+const GUARD = "0x3333333333333333333333333333333333333333";
 const NOW = 1_800_000_000;
 const sarraf = privateKeyToAccount("0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a");
 const customer = privateKeyToAccount("0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d");
@@ -54,7 +55,7 @@ function setup(
   dbOf.set(app, db);
   const certified = opts.certified ?? new Set([sarraf.address.toLowerCase()]);
   registerRampRoutes(app, {
-    db, chainId: CHAIN, chain, now: () => clock.t,
+    db, chainId: CHAIN, guard: GUARD, chain, now: () => clock.t,
     sessionRate: opts.sessionRate,
     isCertified: (a) => certified.has(a.toLowerCase()),
     verifyIouTransfer: opts.verifyIouTransfer,
@@ -68,7 +69,7 @@ function setup(
       sarraf: sarraf.address, customer: customerAddr as `0x${string}`, direction,
       usdtAmount: "1000000", fiatAmount: "1000", validUntil: BigInt(NOW + 600), quoteId: randomQuoteId(), nonce: 1n,
     };
-    const signature = await sarraf.signTypedData(buildFirmQuoteTypedData(quote, CHAIN));
+    const signature = await sarraf.signTypedData(buildFirmQuoteTypedData(quote, CHAIN, GUARD));
     const q = await app.inject({
       method: "POST", url: `/rfq/${rfq.json().id}/quote`,
       payload: { quote: { ...quote, validUntil: NOW + 600, nonce: 1 }, signature },
@@ -89,7 +90,7 @@ function setup(
 async function login(app: ReturnType<typeof setup>["app"], signer: PrivateKeyAccount, party = signer.address, ip?: string) {
   const { nonce } = (await app.inject({ method: "POST", url: "/session/challenge", remoteAddress: ip })).json();
   const signature = await signer.signTypedData(
-    buildRampSessionTypedData({ party, purpose: "ramp-read", nonce }, CHAIN) as never,
+    buildRampSessionTypedData({ party, purpose: "ramp-read", nonce }, CHAIN, GUARD) as never,
   );
   return app.inject({ method: "POST", url: "/session", payload: { party, nonce, signature }, remoteAddress: ip });
 }
@@ -101,7 +102,7 @@ async function auth(
   const party = opts.party ?? signer.address;
   const expiresAt = opts.expiresAt ?? NOW + 300;
   const signature = await signer.signTypedData(
-    buildRampActionTypedData({ party, orderId, action, payload, expiresAt: BigInt(expiresAt) }, CHAIN) as never,
+    buildRampActionTypedData({ party, orderId, action, payload, expiresAt: BigInt(expiresAt) }, CHAIN, GUARD) as never,
   );
   return { party, expiresAt, signature };
 }
@@ -352,14 +353,14 @@ describe("private reads (session token)", () => {
     expect((await login(app, stranger, sarraf.address)).statusCode).toBe(401);
     const { nonce } = (await app.inject({ method: "POST", url: "/session/challenge" })).json();
     const signature = await sarraf.signTypedData(
-      buildRampSessionTypedData({ party: sarraf.address, purpose: "ramp-read", nonce }, CHAIN) as never,
+      buildRampSessionTypedData({ party: sarraf.address, purpose: "ramp-read", nonce }, CHAIN, GUARD) as never,
     );
     const body = { party: sarraf.address, nonce, signature };
     expect((await app.inject({ method: "POST", url: "/session", payload: body })).statusCode).toBe(200);
     expect((await app.inject({ method: "POST", url: "/session", payload: body })).statusCode).toBe(401);
     const foreign = (await setup().app.inject({ method: "POST", url: "/session/challenge" })).json().nonce; // another indexer's
     const sig2 = await sarraf.signTypedData(
-      buildRampSessionTypedData({ party: sarraf.address, purpose: "ramp-read", nonce: foreign }, CHAIN) as never,
+      buildRampSessionTypedData({ party: sarraf.address, purpose: "ramp-read", nonce: foreign }, CHAIN, GUARD) as never,
     );
     expect((await app.inject({ method: "POST", url: "/session", payload: { party: sarraf.address, nonce: foreign, signature: sig2 } })).statusCode).toBe(401);
   });
@@ -374,7 +375,7 @@ describe("private reads (session token)", () => {
     const { nonce } = (await app.inject({ method: "POST", url: "/session/challenge" })).json();
     clock.t += 301;
     const signature = await sarraf.signTypedData(
-      buildRampSessionTypedData({ party: sarraf.address, purpose: "ramp-read", nonce }, CHAIN) as never,
+      buildRampSessionTypedData({ party: sarraf.address, purpose: "ramp-read", nonce }, CHAIN, GUARD) as never,
     );
     expect((await app.inject({ method: "POST", url: "/session", payload: { party: sarraf.address, nonce, signature } })).statusCode).toBe(401);
   });
@@ -431,7 +432,7 @@ describe("POST /rfq needs the customer's session", () => {
       sarraf: sarraf.address, customer: customer.address, direction: "on-ramp" as const,
       usdtAmount: "1000000", fiatAmount: "1000", validUntil: BigInt(NOW + 600), quoteId: randomQuoteId(), nonce: 1n,
     };
-    const signature = await sarraf.signTypedData(buildFirmQuoteTypedData(quote, CHAIN));
+    const signature = await sarraf.signTypedData(buildFirmQuoteTypedData(quote, CHAIN, GUARD));
     const q = await app.inject({
       method: "POST", url: `/rfq/${ids[0]}/quote`,
       payload: { quote: { ...quote, validUntil: NOW + 600, nonce: 1 }, signature },
@@ -482,7 +483,7 @@ describe("P2P routes are not served (cut from v1)", () => {
     const db = openDb(":memory:");
     initRampSchema(db);
     const app = Fastify();
-    registerTradeRoutes(app, { db, chainId: CHAIN, p2p, isCertified: () => true });
+    registerTradeRoutes(app, { db, chainId: CHAIN, guard: GUARD, p2p, isCertified: () => true });
     return app;
   }
   const probes = [
@@ -523,7 +524,7 @@ describe("phishing desk: uncertified keys get nowhere", () => {
       effectiveFrom: BigInt(NOW), nonce: 1n,
     };
     const { buildIndicativeRateTypedData } = await import("@dovizir/sdk");
-    const rsig = await attacker.signTypedData(buildIndicativeRateTypedData(rate, CHAIN) as never);
+    const rsig = await attacker.signTypedData(buildIndicativeRateTypedData(rate, CHAIN, GUARD) as never);
     const posted = await app.inject({
       method: "POST", url: "/rates",
       payload: { rate: { ...rate, effectiveFrom: NOW, nonce: 1 }, signature: rsig },
@@ -550,7 +551,7 @@ describe("phishing desk: uncertified keys get nowhere", () => {
       sarraf: attacker.address, customer: customer.address, direction: "on-ramp" as const,
       usdtAmount: "1000000", fiatAmount: "1000", validUntil: BigInt(NOW + 600), quoteId: randomQuoteId(), nonce: 1n,
     };
-    const qsig = await attacker.signTypedData(buildFirmQuoteTypedData(quote, CHAIN));
+    const qsig = await attacker.signTypedData(buildFirmQuoteTypedData(quote, CHAIN, GUARD));
     const q = await app.inject({
       method: "POST", url: `/rfq/${seeded.id}/quote`,
       payload: { quote: { ...quote, validUntil: NOW + 600, nonce: 1 }, signature: qsig },
@@ -573,7 +574,7 @@ describe("phishing desk: uncertified keys get nowhere", () => {
       sarraf: sarraf.address, customer: customer.address, direction: "on-ramp" as const,
       usdtAmount: "1000000", fiatAmount: "1000", validUntil: BigInt(NOW + 600), quoteId: randomQuoteId(), nonce: 1n,
     };
-    const qsig = await sarraf.signTypedData(buildFirmQuoteTypedData(quote, CHAIN));
+    const qsig = await sarraf.signTypedData(buildFirmQuoteTypedData(quote, CHAIN, GUARD));
     expect((await app.inject({
       method: "POST", url: `/rfq/${rfq.json().id}/quote`,
       payload: { quote: { ...quote, validUntil: NOW + 600, nonce: 1 }, signature: qsig },
@@ -596,7 +597,7 @@ describe("phishing desk: uncertified keys get nowhere", () => {
       effectiveFrom: BigInt(NOW), nonce: 1n,
     };
     const { buildIndicativeRateTypedData } = await import("@dovizir/sdk");
-    const sig = await sarraf.signTypedData(buildIndicativeRateTypedData(rate, CHAIN) as never);
+    const sig = await sarraf.signTypedData(buildIndicativeRateTypedData(rate, CHAIN, GUARD) as never);
     expect((await app.inject({ method: "POST", url: "/rates", payload: { rate: { ...rate, effectiveFrom: NOW, nonce: 1 }, signature: sig } })).statusCode).toBe(201);
     expect((await app.inject({ method: "GET", url: "/rates" })).json().rates).toHaveLength(1);
     certified.clear();

@@ -209,6 +209,8 @@ export function registerRampRoutes(
   deps: {
     db: DB;
     chainId: number;
+    /** The deployment's ProtocolGuard: verifyingContract of every signed domain. */
+    guard: string;
     chain?: TypedDataVerifier;
     now?: () => number;
     sessionRate?: { burst: number; perSecond: number };
@@ -230,6 +232,7 @@ export function registerRampRoutes(
   // `chain` (a viem PublicClient) verifies smart-account sarraf signatures
   // (ERC-1271/6492) as well as plain ECDSA; without it, ECDSA only.
   const { db, chainId, chain } = deps;
+  const guard = deps.guard as `0x${string}`;
   const verifier = new ManualFiatVerifier();
   const now = deps.now ?? (() => Math.floor(Date.now() / 1000));
   const sigVerifier = verifierOf(chain);
@@ -272,6 +275,7 @@ export function registerRampRoutes(
     const typed = buildRampActionTypedData(
       { party: raw.party as `0x${string}`, orderId, action, payload, expiresAt: BigInt(expiresAt) },
       chainId,
+      guard,
     );
     if (!(await verifySigned(sigVerifier, raw.party, typed, raw.signature)))
       return { ok: false, code: 401, error: "signature does not match the party" };
@@ -339,6 +343,7 @@ export function registerRampRoutes(
     const typed = buildRampSessionTypedData(
       { party: party as `0x${string}`, purpose: "ramp-read", nonce },
       chainId,
+      guard,
     );
     if (!(await verifySigned(sigVerifier, party, typed, sig)))
       return reply.code(401).send({ error: "signature does not match the party" });
@@ -385,7 +390,7 @@ export function registerRampRoutes(
       effectiveFrom: BigInt(rate.effectiveFrom),
       nonce: BigInt(rate.nonce),
     };
-    const ok = await verifyIndicativeRate(typed, sig as `0x${string}`, chainId, chain);
+    const ok = await verifyIndicativeRate(typed, sig as `0x${string}`, chainId, guard, chain);
     if (!ok) return reply.code(401).send({ error: "signature does not match rate.sarraf" });
     if (!(await certified(rate.sarraf))) return reply.code(403).send(notCertified);
     const fresh = upsertIndicativeRate(db, {
@@ -479,6 +484,10 @@ export function registerRampRoutes(
     if (quote.sarraf.toLowerCase() !== rfq.sarraf || quote.customer.toLowerCase() !== rfq.customer) {
       return reply.code(400).send({ error: "quote parties do not match the RFQ" });
     }
+    // The signed quote names no RFQ: bind it here to the RFQ's direction, and
+    // make its quoteId single-use (one signed price answers one RFQ only).
+    if (quote.direction !== rfq.direction) return reply.code(400).send({ error: "quote direction does not match the RFQ" });
+    if (getFirmQuote(db, quote.quoteId)) return reply.code(409).send({ error: "quote id already used" });
     const typed: FirmQuote = {
       sarraf: quote.sarraf as `0x${string}`,
       customer: quote.customer as `0x${string}`,
@@ -489,7 +498,7 @@ export function registerRampRoutes(
       quoteId: quote.quoteId as `0x${string}`,
       nonce: BigInt(quote.nonce),
     };
-    const ok = await verifyFirmQuote(typed, sig as `0x${string}`, chainId, chain);
+    const ok = await verifyFirmQuote(typed, sig as `0x${string}`, chainId, guard, chain);
     if (!ok) return reply.code(401).send({ error: "signature does not match quote.sarraf" });
     if (!(await certified(rfq.sarraf))) return reply.code(403).send(notCertified);
     insertFirmQuote(db, {
