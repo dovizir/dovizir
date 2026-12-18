@@ -669,17 +669,17 @@
     "recoveryBannerTitle": "بدأ شخص ما استرداد حسابك",
     "recoveryBannerBody": "إن كنت أنت فلا تفعل شيئاً: ستكتمل بعد {when}. وإلا فألغِ الآن.",
     "recoveryCancel": "إلغاء — لم أكن أنا",
-    "linkBody": "Once your other phone has added this key — or your sarraf has completed your recovery — enter your account address to use it on this phone.",
-    "linkButton": "Use my account on this phone",
-    "linkNotYet": "This key has not been added to that account yet.",
-    "haveAccount": "Already have an account? Add this phone"
+    "linkBody": "بعد أن يضيف هاتفك الآخر هذا المفتاح — أو يُكمل الصرّاف استرداد حسابك — أدخل عنوان حسابك لاستخدامه على هذا الهاتف.",
+    "linkButton": "استخدم حسابي على هذا الهاتف",
+    "linkNotYet": "لم يُضَف هذا المفتاح إلى ذلك الحساب بعد.",
+    "haveAccount": "لديك حساب بالفعل؟ أضف هذا الهاتف"
   },
   "v1d": {
     "nav": {
       "members": "الأعضاء",
       "recovery": "الاسترداد",
       "ledger": "السجل",
-      "counter": "Counter"
+      "counter": "الشبّاك"
     },
     "adminTitle": "وحدة تحكم المشرف في دوفيزير",
     "adminGasNote": "تُدفع تغييرات الإدارة من هذا الحساب، فأبقِ فيه قليلاً من {coin}.",
@@ -770,12 +770,12 @@
     "withdraw": "سحب الطلب",
     "you": "أنت",
     "yourEth": "{coin} لديك",
-    "counterTitle": "Counter: cash in",
-    "counterHint": "The customer gives you cash; you issue the same amount to their account.",
-    "counterAmount": "Amount (USDT)",
-    "counterIssue": "Issue to customer",
-    "counterOutTitle": "Counter: cash out",
-    "counterOutHint": "The customer pays your desk from their phone (your @handle or address); when it arrives, hand over the cash.",
+    "counterTitle": "الشبّاك: شحن رصيد",
+    "counterHint": "يسلّمك العميل نقداً، وتُصدر المبلغ نفسه إلى حسابه.",
+    "counterAmount": "المبلغ (USDT)",
+    "counterIssue": "إصدار للعميل",
+    "counterOutTitle": "الشبّاك: سحب نقدي",
+    "counterOutHint": "يدفع العميل لمكتبك من هاتفه (إلى @معرّفك أو عنوانك)؛ وعند وصول المبلغ سلّمه النقد.",
     "connectBrowserWallet": "استخدم محفظة المتصفح / الجهاز"
   }
 }
