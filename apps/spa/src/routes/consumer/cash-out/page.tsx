@@ -2,6 +2,7 @@
 
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
@@ -48,6 +49,7 @@ function CashOutInner() {
   const tStatus = useTranslations("ramp.status");
   const tCommon = useTranslations("common");
   const tG = useTranslations("v1g1");
+  const tO = useTranslations("v1orders");
   const params = useSearchParams();
   const { address, isConnected } = useAccount();
   const sign = useRampAuth();
@@ -147,7 +149,16 @@ function CashOutInner() {
       <header>
         <h1 className="text-xl font-medium text-foreground">{t("title")}</h1>
         <p className="mt-xs text-sm text-muted">{t("subtitle", { unit })}</p>
+        <Link href="/orders" data-testid="my-orders-link" className="mt-xs inline-block text-sm text-primary underline">
+          {tO("myOrders")}
+        </Link>
       </header>
+
+      {my.overrideRejected && (
+        <p data-testid="override-rejected" role="alert" className="rounded-md border border-warning/40 bg-warning/10 p-md text-sm text-foreground">
+          {tO("overrideRejected")}
+        </p>
+      )}
 
       {!sarraf ? (
         <NoSarraf loading={my.sarrafLoading} text={tG("noSarrafYet")} />
