@@ -260,7 +260,7 @@ try {
   await cust.getByRole("button", { name: "Request firm quote" }).click();
   await desk.goto(`${BASE}/desk/rfq`);
   await desk.getByRole("button", { name: "Sign & send quote" }).first().click({ timeout: 90_000 });
-  await desk.getByText(/Quote sent/).first().waitFor({ timeout: 60_000 });
+  // "Quote sent" flashes only until the inbox refetch moves the RFQ to Quoted: wait on the customer instead.
   await cust.getByRole("button", { name: "Accept quote" }).click({ timeout: 90_000 });
   await desk.goto(`${BASE}/desk/orders`);
   await desk.getByPlaceholder("Bank / card number, account name").first().fill("Bank Melli · 6037 9911 2233 4455 · Golestan Exchange", { timeout: 90_000 });
@@ -292,7 +292,7 @@ try {
   await cust.getByRole("button", { name: "Request firm quote" }).click();
   await desk.goto(`${BASE}/desk/rfq`);
   await desk.getByRole("button", { name: "Sign & send quote" }).first().click({ timeout: 90_000 });
-  await desk.getByText(/Quote sent/).first().waitFor({ timeout: 60_000 });
+  // "Quote sent" flashes only until the inbox refetch moves the RFQ to Quoted: wait on the customer instead.
   await cust.getByRole("button", { name: "Accept quote" }).waitFor({ timeout: 90_000 });
   const firm = digits(await cust.getByText("You receive").locator("xpath=following-sibling::span").first().textContent());
   console.log(firm === indicative
