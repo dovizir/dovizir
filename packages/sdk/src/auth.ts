@@ -113,3 +113,33 @@ export function buildShopMarkTypedData(m: ShopMark, chainId: number = getChainId
     message: m,
   };
 }
+
+/**
+ * RampSession: one signature per session for the ramp's PRIVATE READS
+ * (orders, RFQs, receipts). The indexer hands out a single-use `nonce`
+ * (POST /session/challenge), so the signature is bound to that indexer and
+ * cannot be replayed; it answers with an opaque bearer token (30 min,
+ * in memory) bound to `party`. Mutations still need a RampAction each.
+ */
+export interface RampSession {
+  party: Address;
+  purpose: "ramp-read";
+  nonce: string;
+}
+
+export const RAMP_SESSION_TTL_SECONDS = 1800;
+
+export function buildRampSessionTypedData(s: RampSession, chainId: number = getChainId()) {
+  return {
+    domain: { name: "Dovizir Ramp Auth", version: "1", chainId },
+    types: {
+      RampSession: [
+        { name: "party", type: "address" },
+        { name: "purpose", type: "string" },
+        { name: "nonce", type: "string" },
+      ],
+    },
+    primaryType: "RampSession" as const,
+    message: s,
+  };
+}
