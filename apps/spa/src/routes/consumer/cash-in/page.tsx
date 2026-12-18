@@ -8,13 +8,15 @@ import { useAccount } from "wagmi";
 import { formatIou, parseIou } from "@dovizir/sdk";
 import { AmountField } from "@/components/amount-field";
 import { NotDeployedBanner } from "@/components/not-deployed-banner";
+import { NoSarraf, PayMethodPicker, SarrafLine } from "@/components/v1g1-ramp-bits";
+import { useMyRate } from "@/lib/hooks/use-my-rate";
 import {
   fileToBase64,
   formatFiat,
   indicativeFiat,
   ramp,
-  type IndicativeRateRecord,
   type OrderRecord,
+  type PayMethod,
 } from "@/lib/ramp";
 
 function useNowSec(): number {
@@ -31,27 +33,24 @@ function CashInInner() {
   const tc = useTranslations("ramp.common");
   const tStatus = useTranslations("ramp.status");
   const tCommon = useTranslations("common");
+  const tG = useTranslations("v1g1");
   const params = useSearchParams();
   const { address, isConnected } = useAccount();
   const unit = tCommon("unit");
   const nowSec = useNowSec();
 
-  const sarraf = params.get("sarraf") ?? "";
   const fiat = params.get("fiat") ?? "IRR";
+  // Default to the member's own sarraf; ?sarraf= (picked on /rates) overrides.
+  const my = useMyRate(fiat, params.get("sarraf"));
+  const sarraf = my.sarraf;
 
   const [amount, setAmount] = useState("");
+  const [method, setMethod] = useState<PayMethod>("card");
   const [rfqId, setRfqId] = useState<string | null>(null);
   const [orderId, setOrderId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
-
-  const rate = useQuery<IndicativeRateRecord | null>({
-    queryKey: ["ramp", "rate", sarraf, fiat],
-    enabled: !!sarraf,
-    retry: 0,
-    queryFn: () => ramp.getRate(sarraf, fiat).catch(() => null),
-  });
 
   const rfq = useQuery({
     queryKey: ["ramp", "rfq", rfqId],
@@ -98,7 +97,7 @@ function CashInInner() {
     setError(null);
     try {
       setBusy(true);
-      const created = await ramp.acceptQuote(quote.quoteId);
+      const created = await ramp.acceptQuote(quote.quoteId, undefined, method);
       setOrderId(created.id);
     } catch (e) {
       setError((e as Error).message);
@@ -123,7 +122,7 @@ function CashInInner() {
   }
 
   const suggested =
-    rate.data && amount ? indicativeFiat(parseIouSafe(amount), rate.data.sellRate) : null;
+    my.rate && amount ? indicativeFiat(parseIouSafe(amount), my.rate.sellRate) : null;
 
   return (
     <div className="flex flex-col gap-xl">
@@ -134,18 +133,27 @@ function CashInInner() {
       </header>
 
       {!sarraf ? (
-        <p className="rounded-md bg-surface p-lg text-sm text-muted">{tc("noSarrafRate")}</p>
+        <NoSarraf loading={my.sarrafLoading} text={tG("noSarrafYet")} />
       ) : !orderId ? (
         <section className="rounded-lg bg-surface p-xl shadow-card">
-          <p className="mb-sm text-xs text-muted" dir="ltr">
-            {tc("chooseCorridor")}: {fiat} · {sarraf.slice(0, 10)}…
-          </p>
+          <SarrafLine sarraf={sarraf} source={my.source} fiat={fiat} resetHref="/cash-in" />
           <AmountField value={amount} onChange={setAmount} id="cashin-amount" />
-          {suggested !== null && (
+          {suggested !== null ? (
             <p className="mt-sm text-xs text-muted">
               {t("indicativeQuote", { fiat: formatFiat(suggested), fiatCode: fiat })}
             </p>
+          ) : (
+            !my.rateLoading && (
+              <p className="mt-sm text-xs text-muted">{tc("noSarrafRate")}</p>
+            )
           )}
+
+          <PayMethodPicker
+            value={method}
+            onChange={setMethod}
+            disabled={!!rfqId}
+            label={tG("payMethodIn")}
+          />
 
           {!quote ? (
             <button
@@ -203,6 +211,9 @@ function CashInInner() {
           ) : (
             <>
               <p className="text-sm text-muted">{t("payHint")}</p>
+              <p data-testid="order-pay-method" className="mt-sm text-xs text-muted">
+                {tG("payMethodIn")}: {tG(`method_${o?.payMethod ?? method}`)}
+              </p>
               <div className="mt-md rounded-md bg-surface-alt p-md">
                 <p className="text-xs font-medium text-muted">{t("bankDetails")}</p>
                 {o?.sarrafBank ? (

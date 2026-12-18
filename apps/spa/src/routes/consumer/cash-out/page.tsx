@@ -9,40 +9,61 @@ import { formatIou, parseIou, type Hex } from "@dovizir/sdk";
 import { AmountField } from "@/components/amount-field";
 import { NotDeployedBanner } from "@/components/not-deployed-banner";
 import { useSend } from "@/lib/hooks";
+import { NoSarraf, PayMethodPicker, SarrafLine } from "@/components/v1g1-ramp-bits";
+import { useMyRate } from "@/lib/hooks/use-my-rate";
 import {
+  cashOutBreakdown,
   formatFiat,
-  indicativeFiat,
   ramp,
-  type IndicativeRateRecord,
+  type CashOutBreakdown,
   type OrderRecord,
+  type PayMethod,
 } from "@/lib/ramp";
+
+/** Gross → 0.9% fee → net, the same math ReservePool.redeem applies. */
+function FeeRows({ b, unit, testid }: { b: CashOutBreakdown; unit: string; testid?: string }) {
+  const tG = useTranslations("v1g1");
+  return (
+    <dl data-testid={testid} className="mt-sm flex flex-col gap-xs rounded-md bg-surface-alt p-md text-sm">
+      <div className="flex items-center justify-between">
+        <dt className="text-muted">{tG("feeLabel", { feePct: "0.9%" })}</dt>
+        <dd data-testid="cashout-fee" dir="ltr" className="font-medium text-danger">
+          −{formatIou(b.fee)} {unit}
+        </dd>
+      </div>
+      <div className="flex items-center justify-between border-t border-border pt-xs">
+        <dt className="font-medium text-foreground">{tG("netLabel")}</dt>
+        <dd data-testid="cashout-net" dir="ltr" className="font-bold text-foreground">
+          {formatIou(b.net)} {unit}
+        </dd>
+      </div>
+    </dl>
+  );
+}
 
 function CashOutInner() {
   const t = useTranslations("ramp.cashOut");
   const tc = useTranslations("ramp.common");
   const tStatus = useTranslations("ramp.status");
   const tCommon = useTranslations("common");
+  const tG = useTranslations("v1g1");
   const params = useSearchParams();
   const { address, isConnected } = useAccount();
   const { sendDirect } = useSend();
   const unit = tCommon("unit");
 
-  const sarraf = params.get("sarraf") ?? "";
   const fiat = params.get("fiat") ?? "IRR";
+  // Default to the member's own sarraf; ?sarraf= (picked on /rates) overrides.
+  const my = useMyRate(fiat, params.get("sarraf"));
+  const sarraf = my.sarraf;
 
   const [amount, setAmount] = useState("");
   const [bank, setBank] = useState("");
+  const [method, setMethod] = useState<PayMethod>("card");
   const [rfqId, setRfqId] = useState<string | null>(null);
   const [orderId, setOrderId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-
-  const rate = useQuery<IndicativeRateRecord | null>({
-    queryKey: ["ramp", "rate", sarraf, fiat],
-    enabled: !!sarraf,
-    retry: 0,
-    queryFn: () => ramp.getRate(sarraf, fiat).catch(() => null),
-  });
 
   const rfq = useQuery({
     queryKey: ["ramp", "rfq", rfqId],
@@ -87,7 +108,7 @@ function CashOutInner() {
     setError(null);
     try {
       setBusy(true);
-      const created = await ramp.acceptQuote(quote.quoteId, bank);
+      const created = await ramp.acceptQuote(quote.quoteId, bank, method);
       setOrderId(created.id);
     } catch (e) {
       setError((e as Error).message);
@@ -111,8 +132,9 @@ function CashOutInner() {
     }
   }
 
-  const suggested =
-    rate.data && amount ? indicativeFiat(parseIouSafe(amount), rate.data.buyRate) : null;
+  // The fee comes off what is cashed out; the indicative fiat is for the net.
+  const breakdown = amount ? cashOutBreakdown(parseIouSafe(amount), my.rate?.buyRate) : null;
+  const suggested = breakdown?.fiatNet ?? null;
 
   return (
     <div className="flex flex-col gap-xl">
@@ -123,30 +145,47 @@ function CashOutInner() {
       </header>
 
       {!sarraf ? (
-        <p className="rounded-md bg-surface p-lg text-sm text-muted">{tc("noSarrafRate")}</p>
+        <NoSarraf loading={my.sarrafLoading} text={tG("noSarrafYet")} />
       ) : !orderId ? (
         <section className="rounded-lg bg-surface p-xl shadow-card">
-          <p className="mb-sm text-xs text-muted" dir="ltr">
-            {tc("chooseCorridor")}: {fiat} · {sarraf.slice(0, 10)}…
-          </p>
+          <SarrafLine sarraf={sarraf} source={my.source} fiat={fiat} resetHref="/cash-out" />
           <AmountField value={amount} onChange={setAmount} id="cashout-amount" />
-          {suggested !== null && (
+          {breakdown && breakdown.gross > 0n && (
+            <FeeRows b={breakdown} unit={unit} testid="cashout-breakdown" />
+          )}
+          {suggested !== null ? (
             <p className="mt-sm text-xs text-muted">
               {t("indicativeQuote", { fiat: formatFiat(suggested), fiatCode: fiat })}
             </p>
+          ) : (
+            !my.rateLoading && (
+              <p className="mt-sm text-xs text-muted">{tc("noSarrafRate")}</p>
+            )
           )}
+          <p className="mt-xs text-xs text-muted">{tG("feeNote", { feePct: "0.9%" })}</p>
 
-          <label className="mt-lg block text-sm font-medium text-muted" htmlFor="cashout-bank">
-            {t("yourBank")}
+          <PayMethodPicker
+            value={method}
+            onChange={setMethod}
+            disabled={!!rfqId}
+            label={tG("payMethodOut")}
+          />
+
+          <label className="mt-md block text-sm font-medium text-muted" htmlFor="cashout-bank">
+            {method === "card" ? tG("cardLabel") : tG("ibanLabel")}
           </label>
           <p className="text-xs text-muted">{t("yourBankHint")}</p>
+          <p className="text-xs text-muted">
+            {method === "card" ? tG("cardPlaceholder") : tG("ibanPlaceholder")}
+          </p>
           <textarea
             id="cashout-bank"
             dir="ltr"
             rows={2}
             value={bank}
             onChange={(e) => setBank(e.target.value)}
-            placeholder={t("yourBankPlaceholder")}
+            // A format example, not prose: prose in an LTR box scrambles in RTL locales.
+            placeholder={method === "card" ? "6037 0000 0000 0000" : "IR00 0000 0000 0000 0000 0000 00"}
             className="mt-xs w-full rounded-md border border-border bg-surface-alt p-md text-sm text-foreground outline-none focus:border-focus"
           />
 
@@ -168,12 +207,16 @@ function CashOutInner() {
                   {formatIou(BigInt(quote.usdtAmount))} {unit}
                 </span>
               </div>
+              <FeeRows b={cashOutBreakdown(BigInt(quote.usdtAmount))} unit={unit} testid="quote-breakdown" />
               <div className="mt-xs flex items-center justify-between text-sm">
                 <span className="text-muted">{t("youReceive")}</span>
                 <span dir="ltr" className="font-bold text-foreground">
                   {formatFiat(quote.fiatAmount)} {fiat}
                 </span>
               </div>
+              <p className="mt-xs text-xs text-muted">
+                {tG("payMethodOut")}: {tG(`method_${method}`)}
+              </p>
               <button
                 type="button"
                 disabled={busy}
@@ -200,12 +243,16 @@ function CashOutInner() {
             <p className="rounded-md bg-primary/5 p-lg text-sm text-muted">{t("iouSent")}</p>
           ) : (
             <>
-              <div className="mb-md flex items-center justify-between text-sm">
+              <div className="flex items-center justify-between text-sm">
                 <span className="text-muted">{t("youSend")}</span>
                 <span dir="ltr" className="font-bold text-foreground">
                   {o ? formatIou(BigInt(o.usdtAmount)) : "…"} {unit}
                 </span>
               </div>
+              {o && <FeeRows b={cashOutBreakdown(BigInt(o.usdtAmount))} unit={unit} />}
+              <p data-testid="order-pay-method" className="mb-md mt-xs text-xs text-muted">
+                {tG("payMethodOut")}: {tG(`method_${o?.payMethod ?? method}`)}
+              </p>
               <button
                 type="button"
                 disabled={busy}
