@@ -13,10 +13,10 @@ if [ "$QA_TARGET" = anvil ]; then
 elif [ "$ETH" != 0 ]; then
   # Public testnet: a real transfer from the qa deployer (faucet-funded). A desk
   # that is not yet a sarraf pays its own gas for its first deposit, as on mainnet.
-  cast send "$ADDR" --value "$(cast to-wei "$ETH")" --private-key "$DEPLOYER_KEY" --rpc-url "$ANVIL_RPC" >/dev/null
+  qa_send "$ADDR" --value "$(cast to-wei "$ETH")" --private-key "$DEPLOYER_KEY"
 fi
 if [ "$USDT_AMT" != 0 ]; then
   USDT=$(jq -r .usdt "$QA_DEPLOYMENTS/$CHAIN_ID.json")
-  cast send "$USDT" "mint(address,uint256)" "$ADDR" "$(( USDT_AMT * 1000000 ))" --private-key "$DEPLOYER_KEY" --rpc-url "$ANVIL_RPC" >/dev/null
+  qa_send "$USDT" "mint(address,uint256)" "$ADDR" "$(( USDT_AMT * 1000000 ))" --private-key "$DEPLOYER_KEY"
 fi
 echo "$ADDR: $(cast from-wei "$(cast balance "$ADDR" --rpc-url "$ANVIL_RPC")") ETH, $USDT_AMT USDT minted"

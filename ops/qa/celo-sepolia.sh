@@ -37,7 +37,7 @@ DEP_JSON="$QA_DEPLOYMENTS/$CHAIN_ID.json"
 need_keys() { [ -n "${DEPLOYER_KEY:-}" ] && [ -f "$QA_KEYS" ] || { echo "no testnet keys: run $0 keys"; exit 1; }; }
 addr() { cast wallet address --private-key "$1"; }
 bal() { cast balance "$1" --ether --rpc-url "$RPC"; }
-send() { cast send "$@" --private-key "$DEPLOYER_KEY" --rpc-url "$RPC" >/dev/null; }
+send() { qa_send "$@" --private-key "$DEPLOYER_KEY"; }
 dep() { jq -r ".$1" "$DEP_JSON"; }
 # top_up <address> <CELO>: bring an address up to at least <CELO> from the deployer
 top_up() {
@@ -121,17 +121,17 @@ deploy)
   PM=$(dep paymaster)
   cur=$(cast call "$PM" 'getDeposit()(uint256)' --rpc-url "$RPC" | cut -d' ' -f1)
   if [ "$cur" = 0 ]; then
-    cast send "$PM" "addStake(uint32)" 86400 --value "${STAKE}ether" --private-key "$MAINTAINER_KEY" --rpc-url "$RPC" >/dev/null
-    cast send "$PM" "deposit()" --value "${DEPOSIT}ether" --private-key "$MAINTAINER_KEY" --rpc-url "$RPC" >/dev/null
+    qa_send "$PM" "addStake(uint32)" 86400 --value "${STAKE}ether" --private-key "$MAINTAINER_KEY"
+    qa_send "$PM" "deposit()" --value "${DEPOSIT}ether" --private-key "$MAINTAINER_KEY"
   fi
   echo "  deposit $(cast from-wei "$(cast call "$PM" 'getDeposit()(uint256)' --rpc-url "$RPC" | cut -d' ' -f1)") CELO"
 
   echo "== 6. qa sarraf $SARRAF backs 50,000 test USDT"
   POOL=$(dep reservePool); USDT=$(dep usdt)
   if [ "$(cast call "$POOL" 'backingOf(address)(uint256)' "$SARRAF" --rpc-url "$RPC" | cut -d' ' -f1)" = 0 ]; then
-    cast send "$USDT" "mint(address,uint256)" "$SARRAF" 50000000000 --private-key "$SARRAF_KEY" --rpc-url "$RPC" >/dev/null
-    cast send "$USDT" "approve(address,uint256)" "$POOL" 50000000000 --private-key "$SARRAF_KEY" --rpc-url "$RPC" >/dev/null
-    cast send "$POOL" "deposit(uint256)" 50000000000 --private-key "$SARRAF_KEY" --rpc-url "$RPC" >/dev/null
+    qa_send "$USDT" "mint(address,uint256)" "$SARRAF" 50000000000 --private-key "$SARRAF_KEY"
+    qa_send "$USDT" "approve(address,uint256)" "$POOL" 50000000000 --private-key "$SARRAF_KEY"
+    qa_send "$POOL" "deposit(uint256)" 50000000000 --private-key "$SARRAF_KEY"
   fi
   echo "  backing $(cast call "$POOL" 'backingOf(address)(uint256)' "$SARRAF" --rpc-url "$RPC" | awk '{print $1/1e6}') USDT — run '$0 certify' after ${TWAB_WINDOW}s"
 
@@ -143,7 +143,7 @@ certify)
   need_keys
   SARRAF=$(addr "$SARRAF_KEY"); REG=$(dep sarrafRegistry)
   if [ "$(cast call "$REG" 'isCertified(address)(bool)' "$SARRAF" --rpc-url "$RPC")" != true ]; then
-    cast send "$REG" "evaluate()" --private-key "$SARRAF_KEY" --rpc-url "$RPC" >/dev/null || true
+    qa_send "$REG" "evaluate()" --private-key "$SARRAF_KEY" || true
   fi
   echo "qa sarraf $SARRAF certified: $(cast call "$REG" 'isCertified(address)(bool)' "$SARRAF" --rpc-url "$RPC")"
   ;;

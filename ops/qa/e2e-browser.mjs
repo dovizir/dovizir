@@ -124,7 +124,13 @@ try {
   await desk.getByPlaceholder("@handle / 0x…").fill(`@${handle}`);
   await desk.getByPlaceholder("0.00").fill("150");
   await desk.getByRole("button", { name: "Issue to customer" }).click();
-  await desk.waitForTimeout(1500);
+  for (let i = 0; ; i++) { // a live chain takes seconds: wait for the issuance on-chain
+    const d = JSON.parse(execFileSync("cat", [DEP_FILE], { encoding: "utf8" }));
+    const b = await pub.readContract({ address: d.iouToken, abi: [{ type: "function", name: "totalBalanceOf", stateMutability: "view", inputs: [{ type: "address" }], outputs: [{ type: "uint256" }] }], functionName: "totalBalanceOf", args: [custAddr] });
+    if (b >= 150_000_000n) break;
+    if (i > 60) throw new Error("cash-in never landed");
+    await desk.waitForTimeout(2000);
+  }
   await shot(desk, "desk-counter-issue");
 
   step("6. the customer sees the balance and pays 20 USDT back to the desk (cash-out)");

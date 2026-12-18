@@ -112,6 +112,20 @@ function buildProvider(): EIP1193Provider {
     return { to: recovery, data: encodeFunctionData({ abi: parseAbi(["function setRecoverer(address)"]), args: [chosen] }), value: 0n };
   }
 
+  /**
+   * After a confirmed op, wait (bounded) until OUR RPC also sees the account
+   * deployed. Public RPCs (Celo's forno) load-balance over replicas that can lag
+   * a block: the next op would otherwise be built with initCode again and fail
+   * AA10 "sender already constructed". viem caches isDeployed once true.
+   */
+  async function settled(acct: { isDeployed: () => Promise<boolean> }, block: bigint) {
+    const nap = () => new Promise((r) => setTimeout(r, 500));
+    for (let i = 0; i < 30 && !(await acct.isDeployed()); i++) await nap();
+    // …and one block past the op, so reads (allowances, balances) and the
+    // bundler's simulation of a follow-up op see its effects.
+    for (let i = 0; i < 30 && (await pub.getBlockNumber({ cacheTime: 0 })) <= block; i++) await nap();
+  }
+
   const walletFor = () =>
     createWalletClient({ account: getEmbeddedAccount(), chain, transport: http(rpc) });
 
@@ -179,11 +193,13 @@ function buildProvider(): EIP1193Provider {
               }
               const receipt = await b.waitForUserOperationReceipt({ hash });
               if (opt) recovererSet.add(acct.address);
+              await settled(acct, receipt.receipt.blockNumber);
               return receipt.receipt.transactionHash;
             }
             const b = bundler();
             const hash = await b.sendUserOperation({ account: acct, calls: [call] });
             const receipt = await b.waitForUserOperationReceipt({ hash });
+            await settled(acct, receipt.receipt.blockNumber);
             return receipt.receipt.transactionHash;
           }
           return walletFor().sendTransaction({

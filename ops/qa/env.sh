@@ -59,3 +59,15 @@ if [ ! -f "$QA_HOME/secrets.env" ]; then
     echo "DIRECTORY_ADMIN_TOKEN=$(openssl rand -hex 24)"
   } > "$QA_HOME/secrets.env"
 fi
+
+# qa_send <cast send args…>: cast send that retries ONLY a stale-nonce refusal.
+# Public RPCs (forno) load-balance over replicas that can lag a block, so a fresh
+# nonce read may be stale; the refused tx was never sent, so a retry is safe.
+qa_send() {
+  local i err
+  for i in 1 2 3 4 5 6; do
+    if err=$(cast send "$@" --rpc-url "$ANVIL_RPC" 2>&1 >/dev/null); then sleep 1; return 0; fi
+    case "$err" in *"nonce too low"*|*"already known"*|*"replacement transaction"*) sleep 3;; *) echo "$err" >&2; return 1;; esac
+  done
+  echo "$err" >&2; return 1
+}

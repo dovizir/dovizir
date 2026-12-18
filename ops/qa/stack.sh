@@ -40,7 +40,7 @@ start_one() {
         --entrypoints "$ENTRYPOINT_V06" --rpc-url "$ANVIL_RPC" --port "$BUNDLER_PORT" \
         --executor-private-keys "$BUNDLER_EXECUTOR_KEY" --utility-private-key "$BUNDLER_UTILITY_KEY" \
         --safe-mode false --min-entity-stake 0 --min-entity-unstake-delay 0 \
-        --block-time 1000 --log-level info \
+        --block-time 1000 --log-level warn \
         >>"$QA_LOGS/bundler.log" 2>&1 < /dev/null &
       ;;
     indexer)
@@ -48,10 +48,11 @@ start_one() {
       (
         set -a; source "$QA_HOME/secrets.env"; set +a
         cd "$REPO/services/indexer"
-        # A public chain is indexed from the deploy block, not from genesis.
+        # One database per chain (anvil keeps indexer.db); a public chain is
+        # indexed from its deploy block, not from genesis.
         START_BLOCK="$(cat "$QA_DEPLOYMENTS/$CHAIN_ID.startblock" 2>/dev/null || echo 0)" \
         RPC_URL="$ANVIL_RPC" CHAIN_ID="$CHAIN_ID" PORT="$INDEXER_PORT" \
-        DEPLOYMENTS_DIR="$QA_DEPLOYMENTS" DB_PATH="$QA_STATE/indexer.db" \
+        DEPLOYMENTS_DIR="$QA_DEPLOYMENTS" DB_PATH="$QA_STATE/indexer$([ "$CHAIN_ID" = 31337 ] || echo "-$CHAIN_ID").db" \
         SARRAF_PROFILES_PATH="$QA_HOME/sarraf-profiles.json" \
           exec setsid node_modules/.bin/tsx src/server.ts >>"$QA_LOGS/indexer.log" 2>&1 < /dev/null
       ) &
