@@ -777,5 +777,27 @@
     "counterOutTitle": "Counter: cash out",
     "counterOutHint": "The customer pays your desk from their phone (your @handle or address); when it arrives, hand over the cash.",
     "connectBrowserWallet": "Use a browser / hardware wallet"
+  },
+  "v1g1": {
+    "balanceIrr": "≈ {amount} ریال",
+    "balanceIrrHint": "تخمینی، آپ کے صرّاف کی شائع کردہ شرح پر",
+    "noSarrafYet": "ابھی آپ کا کوئی صرّاف نہیں ہے۔ جب کوئی صرّاف آپ کا اکاؤنٹ منظور کر لے، تو آپ یہاں سے نقد جمع کر اور نکال سکتے ہیں۔",
+    "yourSarraf": "آپ کا صرّاف",
+    "chosenSarraf": "شرحوں کے بورڈ سے منتخب صرّاف",
+    "useMySarraf": "اپنا صرّاف استعمال کریں",
+    "compareRates": "شرحوں کا موازنہ کریں",
+    "feeLabel": "نقد نکالنے کی فیس ({feePct})",
+    "netLabel": "فیس کے بعد نکالی گئی رقم",
+    "feeNote": "نقد نکالنے پر بھی نقد کرانے والی {feePct} فیس لگتی ہے؛ یہ بیمہ پول میں جاتی ہے۔",
+    "payMethodIn": "آپ کیسے ادائیگی کریں گے",
+    "payMethodOut": "آپ کو رقم کیسے ملے گی",
+    "method_card": "کارڈ سے کارڈ",
+    "method_transfer": "بینک ٹرانسفر",
+    "cardLabel": "آپ کا بینک کارڈ نمبر",
+    "cardPlaceholder": "16 ہندسوں کا کارڈ نمبر",
+    "ibanLabel": "آپ کا IBAN (شبا)",
+    "ibanPlaceholder": "IR کے بعد 24 ہندسے",
+    "stickerNeedsHandle": "دکان کے اسٹیکر پر لمبا پتہ نہیں بلکہ آپ کا @ہینڈل دکھتا ہے۔ پہلے ہینڈل حاصل کریں، پھر اسٹیکر پرنٹ کریں۔",
+    "claimHandleFirst": "ہینڈل حاصل کریں"
   }
 }

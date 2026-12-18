@@ -777,5 +777,27 @@
     "counterOutTitle": "Counter: cash out",
     "counterOutHint": "The customer pays your desk from their phone (your @handle or address); when it arrives, hand over the cash.",
     "connectBrowserWallet": "Use a browser / hardware wallet"
+  },
+  "v1g1": {
+    "balanceIrr": "≈ {amount} rials",
+    "balanceIrrHint": "Approximate, at your sarraf's posted rate",
+    "noSarrafYet": "You don't have a sarraf yet. Once a sarraf approves your account, you can cash in and cash out here.",
+    "yourSarraf": "Your sarraf",
+    "chosenSarraf": "Sarraf from the rates board",
+    "useMySarraf": "Use my sarraf",
+    "compareRates": "Compare rates",
+    "feeLabel": "Cash-out fee ({feePct})",
+    "netLabel": "Cashed out after the fee",
+    "feeNote": "Cashing out carries the same {feePct} fee as redeeming; it funds the insurance pool.",
+    "payMethodIn": "How you'll pay",
+    "payMethodOut": "How you'll be paid",
+    "method_card": "Card to card",
+    "method_transfer": "Bank transfer",
+    "cardLabel": "Your bank card number",
+    "cardPlaceholder": "16-digit card number",
+    "ibanLabel": "Your IBAN (Sheba)",
+    "ibanPlaceholder": "IR followed by 24 digits",
+    "stickerNeedsHandle": "A shop sticker shows your @handle, not a long address. Claim a handle first, then print your sticker.",
+    "claimHandleFirst": "Claim a handle"
   }
 }

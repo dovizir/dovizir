@@ -777,5 +777,27 @@
     "counterOutTitle": "Counter: cash out",
     "counterOutHint": "The customer pays your desk from their phone (your @handle or address); when it arrives, hand over the cash.",
     "connectBrowserWallet": "استخدم محفظة المتصفح / الجهاز"
+  },
+  "v1g1": {
+    "balanceIrr": "≈ {amount} ريال",
+    "balanceIrrHint": "قيمة تقريبية بحسب السعر المعلن لدى صرّافك",
+    "noSarrafYet": "ليس لديك صرّاف بعد. بعد أن يوافق صرّاف على حسابك، يمكنك شحن الرصيد والسحب النقدي من هنا.",
+    "yourSarraf": "صرّافك",
+    "chosenSarraf": "صرّاف من لوحة الأسعار",
+    "useMySarraf": "استخدم صرّافي",
+    "compareRates": "قارن الأسعار",
+    "feeLabel": "رسوم السحب النقدي ({feePct})",
+    "netLabel": "المبلغ المسحوب بعد الرسوم",
+    "feeNote": "يخضع السحب النقدي لرسوم الاسترداد نفسها ({feePct})، وتذهب إلى صندوق التأمين.",
+    "payMethodIn": "طريقة الدفع",
+    "payMethodOut": "طريقة الاستلام",
+    "method_card": "من بطاقة إلى بطاقة",
+    "method_transfer": "تحويل بنكي",
+    "cardLabel": "رقم بطاقتك المصرفية",
+    "cardPlaceholder": "رقم البطاقة من 16 خانة",
+    "ibanLabel": "رقم الآيبان (شبا) الخاص بك",
+    "ibanPlaceholder": "IR متبوعًا بـ 24 رقمًا",
+    "stickerNeedsHandle": "يعرض ملصق المتجر @معرّفك، لا عنوانًا طويلًا. احجز معرّفًا أولًا، ثم اطبع الملصق.",
+    "claimHandleFirst": "احجز معرّفًا"
   }
 }
