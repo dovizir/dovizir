@@ -29,32 +29,80 @@ The paymaster's fee caps are **immutable** and chosen per chain by `DeployV1`. O
 
 Rehearse first. Run `ops/qa/celo-fork-rehearsal.sh`, a local fork that takes no keys. Then, optionally, rehearse on Celo Sepolia (`RPC_URL` on 11142220; set `USDT` to a 6-dp test token).
 
-## 2. Bundler (Alto) on the server
-Use the same Alto as qa (`~/dovizir-qa/alto`), started like `ops/qa/stack.sh bundler` but with:
-```
---entrypoints 0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789 --rpc-url <celo-rpc>
---executor-private-keys <executor> --utility-private-key <utility>
---safe-mode true --port 4338
-```
-Keep the executor and utility keys in a mode-600 env file, never in the repo.
+## 2. Go live: the hosting stack (after `deploy-mainnet.sh`)
 
-## 3. Indexer + app
-- Indexer: `services/indexer` with `CHAIN_ID=42220 RPC_URL=<celo-rpc> DEPLOYMENTS_DIR=packages/contracts/deployments DB_PATH=<data>/indexer.db`.
-- App: `apps/spa` built with the `42220.env` values, plus:
-  - `NEXT_PUBLIC_CHAIN_ID=42220`
-  - `NEXT_PUBLIC_RPC_URL=<public read RPC>`
-  - `NEXT_PUBLIC_BUNDLER_URL=https://dovizir.com/_bundler/rpc`
-  - `NEXT_PUBLIC_INDEXER_URL=/_indexer`
+> **MAINTAINER, CONFIRM THE DOMAIN.** The app is served at `PROD_ORIGIN`, default
+> **`https://app.dovizir.com`**: `dovizir.com` itself is the marketing landing site on
+> Cloudflare Pages. If you choose another host, set `PROD_ORIGIN` in `~/.dovizir-prod/env`
+> **before** step 4 (it is baked into the SPA bundle) and use the same host in step 6.
 
-  Do **not** set `NEXT_PUBLIC_DEV_CHAIN`. Publish additively, as `ops/qa/publish-spa.sh` does.
-- Root Caddy (needs sudo) for `dovizir.com`: route `/_indexer/*` to the indexer and `/_bundler*` to Alto (with `handle_path`); serve the SPA for everything else. Copy `ops/qa/spa.Caddyfile`, including the `handle` block that keeps `try_files` from swallowing `/_bundler`.
+The whole sequence below is rehearsed by **`ops/prod/rehearse-fork.sh`** (an anvil fork of
+Celo mainnet, throwaway dirs, private ports; it ends with a sponsored first op through the
+prod bundler route and curls through the very `Caddyfile.example`). Run it first; it must
+end with `REHEARSAL OK`.
 
-## 4. Monitoring + backups (cron)
-```
-*/5 * * * * APP_URL=… INDEXER_URL=… BUNDLER_URL=… RPC_URL=… DEPLOYMENT=…/42220.json \
-  EXECUTOR=0x… ALERT_WEBHOOK_URL=<slack/telegram relay> node ops/prod/health.mjs
-17 3 * * * ops/prod/backup.sh <data>/indexer.db <backup-dir> 30
-```
+Layout (separate from qa, so both run on one box; no sudo except step 6):
+
+| What | Where |
+|---|---|
+| secrets (mode 700, never in the repo) | `~/.dovizir-prod/{env,executor.key,utility.key,indexer-secrets.env}` |
+| state, logs, static root, deployments | `~/dovizir-prod/{state,logs,www,deployments}` |
+| ports (127.0.0.1 only) | rpc proxy 8555 · indexer 4100 · web 3100 · bundler 4437 (qa: 8545/4000/3000/4337) |
+
+1. **Secrets.**
+   ```bash
+   install -d -m 700 ~/.dovizir-prod
+   cat > ~/.dovizir-prod/env <<'ENV'      # chmod 600
+   RPC_URL=https://<paid celo rpc, with key, debug_traceCall enabled>
+   PROD_ORIGIN=https://app.dovizir.com
+   SARRAF_ADDRESSES=                       # comma-separated, may be empty
+   ENV
+   # one line each: "<privkey> <address>" — create with `cast wallet new`, on the box
+   $EDITOR ~/.dovizir-prod/executor.key ~/.dovizir-prod/utility.key
+   chmod 600 ~/.dovizir-prod/*
+   ```
+   Fund the executor (about 50 CELO) and the utility (about 1 CELO, it deploys Alto's simulation contracts once).
+   `stack.sh` refuses key files that are not mode 600/400 and hands the keys and the RPC to Alto via
+   `ALTO_*` environment variables, never on the command line (argv is visible to every user through `ps`).
+   `env.sh` generates `indexer-secrets.env` (directory pepper + admin token) on first run:
+   **back it up off the box**; losing the pepper orphans the phone/email directory.
+2. **Deployment files.**
+   ```bash
+   mkdir -p ~/dovizir-prod/deployments
+   cp packages/contracts/deployments/42220.{json,env} ~/dovizir-prod/deployments/
+   echo <deploy block number> > ~/dovizir-prod/deployments/42220.startblock   # from the deploy receipt
+   ```
+3. **Alto.** `npm i --prefix ~/dovizir-prod/alto @pimlico/alto@<the version qa runs>` (or set `ALTO_HOME`).
+   Safe mode is on in production (`ALTO_SAFE_MODE=true`); it needs `debug_traceCall` from the RPC.
+4. **Build + publish the SPA:** `ops/prod/publish-spa.sh`. It sets chain 42220, `NEXT_PUBLIC_DEV_CHAIN=0`,
+   and the RPC, indexer and bundler as same-origin URLs under `PROD_ORIGIN` (`/_rpc`, `/_indexer`, `/_bundler/rpc`).
+   It refuses to publish if the paid RPC's host appears in the bundle. The publish is additive.
+5. **Start:** `ops/prod/stack.sh start` then `ops/prod/stack.sh status` (components `rpc bundler indexer web`;
+   also `stop|restart [component]`, `rotate`).
+   - **RPC proxy decision:** the app reads through `PROD_ORIGIN/_rpc`, i.e. `ops/qa/rpc-guard.mjs` (reads + signed raw
+     transactions only) in front of the paid RPC, so the API key never ships in the bundle. The cost: anyone can spend the
+     paid plan's quota through it. Watch the provider's usage; add a rate limit if it is abused.
+6. **Root Caddy (sudo):** install `ops/prod/Caddyfile.example` as described at its top, then
+   `sudo caddy validate … && sudo systemctl reload caddy`, and point DNS for the host at the box. The block sets a CSP
+   (`default-src 'self'`, all calls same-origin, no inline script, `frame-ancestors 'none'`), HSTS, `X-Frame-Options DENY`,
+   `nosniff`, `Referrer-Policy no-referrer`, and a `Permissions-Policy` allowing only camera (QR scan) and passkeys.
+   The bundle mentions many third-party hosts (library dead code: wagmi/WalletConnect chain metadata); none is called at runtime
+   while `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` is unset. Setting it, or adding any third-party host, needs a CSP change.
+   HSTS is sent with `includeSubDomains` — confirm every `*.app.dovizir.com` will be HTTPS (no preload is requested).
+7. **Check from outside:** open `PROD_ORIGIN`, then run `health.mjs` once by hand (command below); all lines must say `ok`.
+8. **Cron** (`crontab -e` as the service user; not installed by any script):
+   ```
+   SHELL=/bin/bash
+   R=/home/dovizir/dovizir
+   @reboot   $R/ops/prod/stack.sh start >> $HOME/dovizir-prod/logs/cron.log 2>&1
+   */5 * * * * cd $R && . ops/prod/env.sh && APP_URL=$PROD_ORIGIN/ INDEXER_URL=$PROD_ORIGIN/_indexer BUNDLER_URL=$PROD_ORIGIN/_bundler/rpc DEPLOYMENT=$PROD_DEPLOYMENTS/42220.json EXECUTOR=$(prod_key_address executor) node ops/prod/health.mjs >> $PROD_LOGS/health.log 2>&1
+   17 3 * * * $R/ops/prod/backup.sh $HOME/dovizir-prod/state/indexer-42220.db $HOME/dovizir-prod/backups 30 >> $HOME/dovizir-prod/logs/backup.log 2>&1
+   7 * * * * $R/ops/prod/stack.sh rotate >> $HOME/dovizir-prod/logs/cron.log 2>&1
+   ```
+   (`ALERT_WEBHOOK_URL` and `RPC_URL` come from `~/.dovizir-prod/env` via `env.sh`.) `stack.sh` rotates any log over
+   `LOG_MAX_MB` (50) by copy-and-truncate and keeps `LOG_KEEP` (5) gzipped generations, at every start and hourly from cron.
+
+## 3. What monitoring alerts on
 `health.mjs` alerts on any of:
 - the app is down;
 - the indexer lags by more than 50 blocks;
@@ -63,10 +111,14 @@ Keep the executor and utility keys in a mode-600 env file, never in the repo.
 - the executor drops below 20 CELO;
 - the protocol is paused.
 
-Copy backups off the box.
+## 4. Backups
+`backup.sh` (cron above) takes a consistent online copy of the indexer DB daily. Copy `~/dovizir-prod/backups` **and**
+`~/.dovizir-prod/indexer-secrets.env` off the box. The chain is the source of truth for balances; the DB holds join
+requests, rates and ramp orders.
 
 ## 5. Launch checklist
-- [ ] `ops/qa/celo-fork-rehearsal.sh` ends with **E2E OK**.
+- [ ] `ops/qa/celo-fork-rehearsal.sh` ends with **E2E OK** and `ops/prod/rehearse-fork.sh` ends with **REHEARSAL OK**.
+- [ ] The app's host (`PROD_ORIGIN`, default `app.dovizir.com`) is confirmed and its DNS points at the box.
 - [ ] `verify-deployment.mjs` passes on 42220 with the paymaster staked and funded.
 - [ ] A test sarraf goes through the product's own sign-up: deposit, then the 7-day average, then certified.
 - [ ] A test customer gets through: join link → passkey → desk approval → cash-in at the counter → pay a shop by @handle → cash-out.
