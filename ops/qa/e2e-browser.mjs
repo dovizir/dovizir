@@ -214,6 +214,36 @@ try {
   if (!mine) throw new Error(`desk missing from /admin/sarrafs (${rows.length} rows)`);
   console.log(`  ✓ /admin/sarrafs lists ${rows.length} sarrafs, including this desk`);
 
+  step("7f. remote cash-in by bank transfer: quote → accept → desk bank → receipt → desk confirms & issues");
+  const balOf = (a) => r(dep.iouToken, ["totalBalanceOf", ["address"], "uint256"], [a]);
+  const before = await balOf(custAddr);
+  await cust.goto(`${BASE}/cash-in`);
+  await cust.locator("#cashin-amount").fill("50");
+  await cust.getByRole("button", { name: "Request firm quote" }).click();
+  await desk.goto(`${BASE}/desk/rfq`);
+  await desk.getByRole("button", { name: "Sign & send quote" }).first().click({ timeout: 90_000 });
+  await desk.getByText(/Quote sent/).first().waitFor({ timeout: 60_000 });
+  await cust.getByRole("button", { name: "Accept quote" }).click({ timeout: 90_000 });
+  await desk.goto(`${BASE}/desk/orders`);
+  await desk.getByPlaceholder("Bank / card number, account name").first().fill("Bank Melli · 6037 9911 2233 4455 · Golestan Exchange", { timeout: 90_000 });
+  await desk.getByRole("button", { name: "Share details" }).first().click();
+  await cust.getByText(/6037 9911 2233 4455/).first().waitFor({ timeout: 90_000 });
+  const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+  await cust.locator("input[type=file]").first().setInputFiles({ name: "receipt.png", mimeType: "image/png", buffer: PNG });
+  await cust.getByText(/Receipt uploaded/).first().waitFor({ timeout: 90_000 });
+  await shot(cust, "customer-cashin-receipt");
+  await desk.reload();
+  await desk.getByRole("button", { name: "Confirm & issue" }).first().click({ timeout: 90_000 });
+  for (let i = 0; ; i++) {
+    const now = await balOf(custAddr);
+    if (now - before === 50_000_000n) { console.log(`  ✓ remote cash-in settled on-chain: ${Number(before) / 1e6} → ${Number(now) / 1e6}`); break; }
+    if (i > 60) throw new Error(`remote cash-in never issued (balance ${now})`);
+    await desk.waitForTimeout(2000);
+  }
+  await cust.getByText(/credited to your wallet/).first().waitFor({ timeout: 90_000 });
+  await shot(cust, "customer-cashin-settled");
+  await shot(desk, "desk-orders-settled");
+
   step("8. lost phone: a NEW phone gets the SAME account through the desk (72 h)");
   const phone2 = await persona(browser, "new-phone");
   await phone2.goto(`${BASE}/security`);
@@ -265,8 +295,8 @@ try {
   await phone2.getByRole("button", { name: "Pay now" }).click();
   await phone2.getByText("Paid").first().waitFor({ timeout: 120_000 });
   const bal2 = await r(dep.iouToken, ["totalBalanceOf", ["address"], "uint256"], [custAddr]);
-  console.log(`  new phone paid 5 from the recovered account → balance ${Number(bal2) / 1e6} USDT (expect 125)`);
-  const ok2 = bal2 === 125_000_000n;
+  console.log(`  new phone paid 5 from the recovered account → balance ${Number(bal2) / 1e6} USDT (expect 175)`);
+  const ok2 = bal2 === 175_000_000n;
   console.log(ok2 ? "\nBROWSER E2E OK" : "\nBROWSER E2E FAILED");
   process.exitCode = ok2 ? 0 : 1;
 } catch (e) {
