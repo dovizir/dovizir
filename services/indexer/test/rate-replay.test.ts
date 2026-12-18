@@ -27,3 +27,21 @@ describe("indicative rate nonce is monotonic", () => {
     expect(listIndicativeRates(d, "IRR")[0]!.sellRate).toBe("650000");
   });
 });
+
+describe("GET /rates/:sarraf/:fiat — no rate yet is null, not a 404", () => {
+  it("answers 200 null for a desk that has not posted, then the rate once it has", async () => {
+    const { default: Fastify } = await import("fastify");
+    const { registerRampRoutes } = await import("../src/ramp-routes.js");
+    const d = openDb(":memory:");
+    initRampSchema(d);
+    const app = Fastify();
+    registerRampRoutes(app, { db: d, chainId: 31337, chain: { verifyTypedData: async () => true }, now: () => 1 });
+    const url = `/rates/${rec(1, "600000").sarraf}/IRR`;
+    const none = await app.inject({ method: "GET", url });
+    expect(none.statusCode).toBe(200);
+    expect(none.json()).toBeNull();
+    upsertIndicativeRate(d, rec(1, "600000"));
+    const some = await app.inject({ method: "GET", url });
+    expect(some.json().sellRate).toBe("600000");
+  });
+});

@@ -7,7 +7,7 @@ import { useAccount } from "wagmi";
 import { useRampSession } from "@/lib/ramp-auth";
 import { formatIou, type Hex } from "@dovizir/sdk";
 import { useRampSign } from "@/lib/hooks";
-import { formatFiat, indicativeFiat, ramp, type RfqRecord } from "@/lib/ramp";
+import { deskSuggestedFiat, formatFiat, ramp, type RfqRecord } from "@/lib/ramp";
 
 /** Sarraf desk: incoming RFQs → sign & send a firm quote (indicative pre-fills). */
 export default function DeskRfqPage() {
@@ -83,14 +83,10 @@ function RfqRow({ rfq, onQuoted }: { rfq: RfqRecord; onQuoted: () => void }) {
     queryFn: () => ramp.getRate(rfq.sarraf, rfq.fiat).catch(() => null),
   });
 
-  // Indicative suggestion: on-ramp uses the sell rate, off-ramp the buy rate.
+  // Indicative suggestion: on-ramp = sell rate on the gross; off-ramp = buy
+  // rate on the amount net of the 0.9% fee (what the customer was shown).
   const usdtBase = rfq.usdtAmount ? BigInt(rfq.usdtAmount) : 0n;
-  const boardRate = rate.data
-    ? rfq.direction === "on-ramp"
-      ? rate.data.sellRate
-      : rate.data.buyRate
-    : null;
-  const suggested = boardRate ? indicativeFiat(usdtBase, boardRate) : null;
+  const suggested = deskSuggestedFiat(rfq.direction, usdtBase, rate.data);
 
   const [fiatAmount, setFiatAmount] = useState("");
   const [ttl, setTtl] = useState("180");

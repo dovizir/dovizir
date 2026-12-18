@@ -355,7 +355,9 @@ export function registerRampRoutes(
     const { sarraf, fiat } = req.params as { sarraf: string; fiat: string };
     if (!/^0x[0-9a-fA-F]{40}$/.test(sarraf)) return reply.code(400).send({ error: "bad sarraf" });
     const rate = getIndicativeRate(db, sarraf, fiat);
-    if (!rate) return reply.code(404).send({ error: "no indicative rate for (sarraf, fiat)" });
+    // No rate posted yet is a normal state (a new desk), not a missing route:
+    // answer null so browsers don't log a 404 on every home/cash screen.
+    if (!rate) return reply.type("application/json").send("null");
     return rate;
   });
 

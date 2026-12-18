@@ -106,7 +106,7 @@ export const ramp = {
   listRates: (fiat?: string) =>
     req<{ rates: IndicativeRateRecord[] }>(`/rates${fiat ? `?fiat=${fiat}` : ""}`),
   getRate: (sarraf: string, fiat: string) =>
-    req<IndicativeRateRecord>(`/rates/${sarraf}/${fiat}`),
+    req<IndicativeRateRecord | null>(`/rates/${sarraf}/${fiat}`),
   postRate: (body: unknown) =>
     req<{ ok: true }>(`/rates`, { method: "POST", body: JSON.stringify(body) }),
 
@@ -242,6 +242,21 @@ export interface CashOutBreakdown {
 export function cashOutBreakdown(gross: bigint, rate?: string | null): CashOutBreakdown {
   const split = computeRedeemSplit(gross < 0n ? 0n : gross);
   return { ...split, fiatNet: fiatEquivalent(split.net, rate) };
+}
+
+/**
+ * The desk's suggested fiat for an RFQ. Cash-in: the sell rate on the gross.
+ * Cash-out: the buy rate on the amount NET of the 0.9% fee — the figure the
+ * customer was shown on /cash-out (cashOutBreakdown().fiatNet).
+ */
+export function deskSuggestedFiat(
+  direction: RampDirection,
+  usdtBaseUnits: bigint,
+  rates: { buyRate?: string | null; sellRate?: string | null } | null | undefined,
+): number | null {
+  if (!rates) return null;
+  if (direction === "on-ramp") return fiatEquivalent(usdtBaseUnits, rates.sellRate);
+  return cashOutBreakdown(usdtBaseUnits, rates.buyRate).fiatNet;
 }
 
 export type SarrafSource = "override" | "own" | "none";

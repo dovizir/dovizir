@@ -36,6 +36,7 @@ async function persona(browser, name) {
   const page = await context.newPage();
   page.on("console", (m) => { if (m.type() === "error") console.log(`  [${name} console] ${m.text().slice(0, 200)}`); });
   page.on("pageerror", (e) => console.log(`  [${name} pageerror] ${e.message.slice(0, 160)}`));
+  page.on("response", (r) => { if (r.status() === 404) console.log(`  [${name} 404] ${r.url().slice(0, 160)}`); });
   const cdp = await context.newCDPSession(page);
   await cdp.send("WebAuthn.enable");
   await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal",
@@ -56,6 +57,43 @@ async function createWallet(page, url, joinLabel) {
   await page.getByText("Your wallet is ready!").waitFor();
   await page.getByRole("button", { name: "Go to my wallet" }).click();
   return accountOf(page);
+}
+
+// The maintainer is a browser/hardware wallet, not a passkey: an injected
+// EIP-1193 provider backed by the TESTNET maintainer key from qa's keys.env
+// (never printed). Signing happens in Node; reads go straight to the RPC.
+async function maintainerPage(browser) {
+  const { privateKeyToAccount } = vreq("viem/accounts");
+  const keysFile = `${process.env.HOME}/dovizir-qa/${QA_TARGET}/keys.env`;
+  const key = execFileSync("bash", ["-c", `source "${keysFile}" && printf %s "$MAINTAINER_KEY"`], { encoding: "utf8" });
+  const acct = privateKeyToAccount(key);
+  const context = await browser.newContext({ viewport: { width: 1100, height: 900 }, deviceScaleFactor: 1 });
+  await context.addInitScript((loc) => { try { localStorage.setItem("dovizir.locale", loc); } catch {} }, LOCALE);
+  const page = await context.newPage();
+  page.on("console", (m) => { if (m.type() === "error") console.log(`  [maintainer console] ${m.text().slice(0, 200)}`); });
+  await page.exposeFunction("__dvzEth", async (method, params) => {
+    if (method === "eth_requestAccounts" || method === "eth_accounts") return [acct.address];
+    if (method === "eth_chainId") return "0x" + Number(CHAIN_ID).toString(16);
+    if (method === "wallet_switchEthereumChain" || method === "wallet_addEthereumChain") return null;
+    if (method === "wallet_requestPermissions" || method === "wallet_getPermissions") return [{ parentCapability: "eth_accounts" }];
+    if (method === "eth_signTypedData_v4") {
+      const td = JSON.parse(params[1]);
+      const { EIP712Domain: _d, ...types } = td.types;
+      return acct.signTypedData({ domain: td.domain, types, primaryType: td.primaryType, message: td.message });
+    }
+    if (method === "personal_sign") return acct.signMessage({ message: { raw: params[0] } });
+    const res = await fetch(RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: params ?? [] }) });
+    const j = await res.json();
+    if (j.error) throw new Error(j.error.message);
+    return j.result;
+  });
+  await page.addInitScript(() => {
+    const ls = {};
+    window.ethereum = { isMetaMask: true, request: ({ method, params }) => window.__dvzEth(method, params ?? []),
+      on: (e, f) => { (ls[e] ??= []).push(f); }, removeListener: (e, f) => { ls[e] = (ls[e] ?? []).filter((x) => x !== f); } };
+  });
+  page.setDefaultTimeout(60_000);
+  return page;
 }
 
 const DONE = Symbol("done"); // a public chain ends the run early, successfully
@@ -244,6 +282,64 @@ try {
   await shot(cust, "customer-cashin-settled");
   await shot(desk, "desk-orders-settled");
 
+  step("7f2. remote cash-out by card: quote (priced on the net) → accept → customer sends on-chain → desk pays & uploads receipt");
+  const digits = (t) => Number(String(t).replace(/[^0-9]/g, ""));
+  const beforeOut = await balOf(custAddr);
+  await cust.goto(`${BASE}/cash-out`);
+  await cust.locator("#cashout-amount").fill("30");
+  const indicative = digits(await cust.getByText(/^Indicative: ~/).first().textContent({ timeout: 60_000 }));
+  await cust.locator("#cashout-bank").fill("6037 9911 0000 1234 · Sara Ahmadi");
+  await cust.getByRole("button", { name: "Request firm quote" }).click();
+  await desk.goto(`${BASE}/desk/rfq`);
+  await desk.getByRole("button", { name: "Sign & send quote" }).first().click({ timeout: 90_000 });
+  await desk.getByText(/Quote sent/).first().waitFor({ timeout: 60_000 });
+  await cust.getByRole("button", { name: "Accept quote" }).waitFor({ timeout: 90_000 });
+  const firm = digits(await cust.getByText("You receive").locator("xpath=following-sibling::span").first().textContent());
+  console.log(firm === indicative
+    ? `  ✓ desk's suggested quote = the customer's net figure (${firm} IRR, after the 0.9% fee)`
+    : `  ✗ desk quote ${firm} ≠ customer's net indicative ${indicative}`);
+  await shot(cust, "customer-cashout-quote");
+  await cust.getByRole("button", { name: "Accept quote" }).click();
+  await cust.getByRole("button", { name: "Send USDT on-chain" }).click({ timeout: 90_000 });
+  await cust.getByText(/Sent — waiting for the sarraf/).first().waitFor({ timeout: 120_000 });
+  for (let i = 0; ; i++) {
+    const now = await balOf(custAddr);
+    if (beforeOut - now === 30_000_000n) { console.log(`  ✓ customer sent 30 on-chain: ${Number(beforeOut) / 1e6} → ${Number(now) / 1e6}`); break; }
+    if (i > 60) throw new Error(`cash-out send never landed (balance ${now})`);
+    await cust.waitForTimeout(2000);
+  }
+  await desk.goto(`${BASE}/desk/orders`);
+  await desk.getByRole("button", { name: "Confirm payout receipt" }).first().waitFor({ timeout: 90_000 });
+  await desk.getByText(/6037 9911 0000 1234/).first().waitFor();
+  await desk.locator("input[type=file]").first().setInputFiles({ name: "payout.png", mimeType: "image/png", buffer: PNG });
+  await cust.getByText(/Done — the sarraf paid your account/).first().waitFor({ timeout: 90_000 });
+  await desk.reload();
+  await desk.getByText(/6037 9911 0000 1234/).first().waitFor();
+  if (await desk.getByRole("button", { name: "Confirm payout receipt" }).count()) throw new Error("desk still sees the cash-out as open");
+  console.log("  ✓ remote cash-out SETTLED (payout receipt on file)");
+  await shot(cust, "customer-cashout-settled");
+  await shot(desk, "desk-cashout-settled");
+
+  step("7g. admin: the maintainer (browser wallet) sees every sarraf and brands this desk");
+  const adm = await maintainerPage(browser);
+  await adm.goto(`${BASE}/admin`);
+  await adm.getByRole("button", { name: "Use a browser / hardware wallet" }).click();
+  const table = adm.getByTestId("all-sarrafs");
+  await table.waitFor({ timeout: 90_000 });
+  const deskRow = table.locator("tbody tr", { hasText: deskAddr.toLowerCase().slice(-4) }).first();
+  await deskRow.getByRole("button", { name: "Edit" }).click();
+  const brand = `Golestan Exchange ${handle}`;
+  await adm.getByLabel("Display name").fill(brand);
+  await adm.getByLabel("Upload image").check();
+  await adm.locator("#profile-editor input[type=file]").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: PNG });
+  await adm.getByRole("button", { name: "Sign and save" }).click();
+  await adm.getByText("Saved.").waitFor({ timeout: 60_000 });
+  const prof = (await (await fetch(`${BASE}/_indexer/sarraf/${deskAddr}/profile`)).json()).profile;
+  if (prof?.name !== brand || !prof?.logo) throw new Error(`profile not saved: ${JSON.stringify(prof)}`);
+  await table.getByText(brand).waitFor({ timeout: 60_000 });
+  console.log(`  ✓ /admin lists ${await table.locator("tbody tr").count()} sarrafs; desk branded "${brand}" with a logo (indexer agrees)`);
+  await shot(adm, "admin-desk-branded");
+
   step("8. lost phone: a NEW phone gets the SAME account through the desk (72 h)");
   const phone2 = await persona(browser, "new-phone");
   await phone2.goto(`${BASE}/security`);
@@ -295,8 +391,8 @@ try {
   await phone2.getByRole("button", { name: "Pay now" }).click();
   await phone2.getByText("Paid").first().waitFor({ timeout: 120_000 });
   const bal2 = await r(dep.iouToken, ["totalBalanceOf", ["address"], "uint256"], [custAddr]);
-  console.log(`  new phone paid 5 from the recovered account → balance ${Number(bal2) / 1e6} USDT (expect 175)`);
-  const ok2 = bal2 === 175_000_000n;
+  console.log(`  new phone paid 5 from the recovered account → balance ${Number(bal2) / 1e6} USDT (expect 145)`);
+  const ok2 = bal2 === 145_000_000n;
   console.log(ok2 ? "\nBROWSER E2E OK" : "\nBROWSER E2E FAILED");
   process.exitCode = ok2 ? 0 : 1;
 } catch (e) {

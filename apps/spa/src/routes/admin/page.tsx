@@ -318,7 +318,13 @@ export default function AdminPage() {
   });
   const stats = useQuery({ queryKey: ["v1d-admin", "stats"], retry: 0, queryFn: ({ signal }) => indexer.stats(signal) });
 
-  if (!address) return <Msg>{t("connectFirst")}</Msg>;
+  if (!address)
+    return (
+      <div className="flex flex-col gap-md">
+        <Msg>{t("connectFirst")}</Msg>
+        <BrowserWalletConnect />
+      </div>
+    );
   if (data.isLoading) return <p className="text-sm text-muted">{t("loading")}</p>;
   const d = data.data;
   if (!d || d.maintainer.toLowerCase() !== address.toLowerCase())

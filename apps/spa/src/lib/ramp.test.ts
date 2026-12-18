@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { cashOutBreakdown, fiatEquivalent, formatLocaleNumber, pickSarraf } from "./ramp";
+import { cashOutBreakdown, deskSuggestedFiat, fiatEquivalent, formatLocaleNumber, pickSarraf } from "./ramp";
 
 const SARRAF_A = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 const SARRAF_B = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
@@ -75,5 +75,21 @@ describe("pickSarraf — override, then own sarraf, then none", () => {
       sarraf: "",
       source: "none",
     });
+  });
+});
+
+describe("deskSuggestedFiat — cash-out priced on the net, cash-in on the gross", () => {
+  const rates = { buyRate: "1000", sellRate: "1100" };
+  it("off-ramp: buy rate × (amount − 0.9% fee), matching the customer's figure", () => {
+    // 100 USDT gross → 0.9 fee → 99.1 net → 99,100 at 1000
+    expect(deskSuggestedFiat("off-ramp", 100_000_000n, rates)).toBe(99_100);
+    expect(deskSuggestedFiat("off-ramp", 100_000_000n, rates)).toBe(cashOutBreakdown(100_000_000n, "1000").fiatNet);
+  });
+  it("on-ramp: sell rate × gross (no fee on the way in)", () => {
+    expect(deskSuggestedFiat("on-ramp", 100_000_000n, rates)).toBe(110_000);
+  });
+  it("no rate → no suggestion", () => {
+    expect(deskSuggestedFiat("off-ramp", 100_000_000n, null)).toBeNull();
+    expect(deskSuggestedFiat("off-ramp", 100_000_000n, { buyRate: null })).toBeNull();
   });
 });
