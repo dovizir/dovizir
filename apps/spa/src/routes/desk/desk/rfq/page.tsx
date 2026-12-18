@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
+import { useRampSession } from "@/lib/ramp-auth";
 import { formatIou, type Hex } from "@dovizir/sdk";
 import { useRampSign } from "@/lib/hooks";
 import { formatFiat, indicativeFiat, ramp, type RfqRecord } from "@/lib/ramp";
@@ -12,12 +13,13 @@ import { formatFiat, indicativeFiat, ramp, type RfqRecord } from "@/lib/ramp";
 export default function DeskRfqPage() {
   const t = useTranslations("deskRamp.rfq");
   const { address } = useAccount();
+  const session = useRampSession();
 
   const rfqs = useQuery({
     queryKey: ["ramp", "rfqs", address],
     enabled: !!address,
     refetchInterval: 4000,
-    queryFn: () => ramp.listRfqs({ sarraf: address! }),
+    queryFn: () => session.wrap(() => ramp.listRfqs({ sarraf: address! })),
   });
 
   const list = rfqs.data?.rfqs ?? [];

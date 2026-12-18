@@ -890,6 +890,9 @@
     "listedHint": "Unlisting hides the name and logo without deleting them.",
     "save": "Sign and save",
     "saving": "Waiting for signature…",
-    "saved": "Saved."
+    "saved": "Saved.",
+    "payMethod": "Customer pays by",
+    "payCard": "Card to card",
+    "payTransfer": "Bank transfer"
   }
 }

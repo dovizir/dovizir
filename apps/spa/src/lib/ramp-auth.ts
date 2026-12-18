@@ -3,6 +3,7 @@
 import { useAccount, useSignTypedData } from "wagmi";
 import {
   buildRampActionTypedData,
+  buildRampSessionTypedData,
   buildShopMarkTypedData,
   getChainId,
   RAMP_AUTH_TTL_SECONDS,
@@ -11,7 +12,71 @@ import {
 } from "@dovizir/sdk";
 import type { Hex } from "viem";
 import { ramp, type RampAuth } from "./ramp";
-import { setShopMark } from "./indexer";
+import { INDEXER_URL, setShopMark } from "./indexer";
+import { rampSessionFor, setRampSession } from "./ramp-session";
+
+// One sign-in at a time across every component, and no re-prompt loop: a
+// declined prompt is not asked again for DECLINE_COOLDOWN_S (polls fail quietly).
+let inflight: Promise<void> | null = null;
+let declined: { party: string; at: number } | null = null;
+const DECLINE_COOLDOWN_S = 60;
+
+/**
+ * Read session for the ramp's private reads (orders, RFQs, receipt links):
+ * ONE signature buys a 30-minute bearer token (sdk/auth.ts RampSession).
+ * Wrap polling reads; the first call prompts, the rest reuse the token.
+ *
+ *   const session = useRampSession();
+ *   useQuery({ queryFn: () => session.wrap(() => ramp.getOrder(id)) });
+ */
+export function useRampSession() {
+  const { address } = useAccount();
+  const { signTypedDataAsync } = useSignTypedData();
+
+  async function ensure(): Promise<void> {
+    if (!address) throw new Error("not connected");
+    if (rampSessionFor(address)) return;
+    const nowS = Math.floor(Date.now() / 1000);
+    if (declined && declined.party === address && nowS - declined.at < DECLINE_COOLDOWN_S)
+      throw new Error("sign-in declined");
+    inflight ??= (async () => {
+      try {
+        const post = async (path: string, body: unknown) => {
+          const res = await fetch(`${INDEXER_URL}${path}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          if (!res.ok) throw new Error(`session ${res.status}`);
+          return res.json();
+        };
+        const { nonce } = (await post("/session/challenge", {})) as { nonce: string };
+        const typed = buildRampSessionTypedData({ party: address, purpose: "ramp-read", nonce }, getChainId());
+        let signature: Hex;
+        try {
+          signature = await signTypedDataAsync(typed as never);
+        } catch (e) {
+          declined = { party: address, at: Math.floor(Date.now() / 1000) };
+          throw e;
+        }
+        const s = (await post("/session", { party: address, nonce, signature })) as { token: string; expiresAt: number };
+        setRampSession({ party: address, token: s.token, exp: s.expiresAt });
+        declined = null;
+      } finally {
+        inflight = null;
+      }
+    })();
+    return inflight;
+  }
+
+  return {
+    ensure,
+    wrap: async <T,>(read: () => Promise<T>): Promise<T> => {
+      await ensure();
+      return read();
+    },
+  };
+}
 
 /**
  * Signs RampAction authorisations (sdk/auth.ts) for the indexer's order
@@ -53,7 +118,11 @@ export function useRampAuth() {
       const w = window.open("", "_blank");
       if (w) w.opener = null;
       try {
-        const url = await ramp.receiptLink(receiptId, await authorize(orderId, "read-receipt", receiptId));
+        // A live read session opens it without another prompt.
+        const url = await ramp.receiptLink(
+          receiptId,
+          rampSessionFor(address) ? undefined : await authorize(orderId, "read-receipt", receiptId),
+        );
         if (w) w.location.href = url;
         else window.location.href = url;
       } catch (e) {

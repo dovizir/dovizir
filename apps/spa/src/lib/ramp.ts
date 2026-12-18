@@ -4,6 +4,7 @@
  * Sits alongside lib/indexer.ts (the M1 read model); same base URL.
  */
 import { INDEXER_URL } from "./indexer";
+import { clearRampSession, rampSessionHeaders } from "./ramp-session";
 import { computeRedeemSplit, type RampDirection } from "@dovizir/sdk";
 
 /** How the fiat leg moves: card-to-card (shetab) or a bank transfer (sheba). */
@@ -81,10 +82,13 @@ export interface OrderRecord {
 }
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  const session = rampSessionHeaders();
   const res = await fetch(`${INDEXER_URL}${path}`, {
     ...init,
-    headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+    headers: { "content-type": "application/json", ...session, ...(init?.headers ?? {}) },
   });
+  // A read refused for the token (expired, or the indexer restarted): sign in again next time.
+  if (res.status === 401 && session.authorization && (init?.method ?? "GET") === "GET") clearRampSession();
   if (!res.ok) {
     let msg = `${res.status}`;
     try {
@@ -155,8 +159,8 @@ export const ramp = {
     }),
   rejectOrder: (id: string, as: string, auth: RampAuth) =>
     req<OrderRecord>(`/orders/${id}/reject`, { method: "POST", body: JSON.stringify({ as, auth }) }),
-  /** A signed read-receipt → a 5-minute link to the receipt (lib/ramp-auth.ts). */
-  receiptLink: async (receiptId: string, auth: RampAuth) =>
+  /** A 5-minute link to a receipt: via the read session, or a signed read-receipt (lib/ramp-auth.ts). */
+  receiptLink: async (receiptId: string, auth?: RampAuth) =>
     `${INDEXER_URL}${(await req<{ url: string }>(`/receipts/${receiptId}/token`, { method: "POST", body: JSON.stringify({ auth }) })).url}`,
 };
 

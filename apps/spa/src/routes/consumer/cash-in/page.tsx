@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
-import { useRampAuth } from "@/lib/ramp-auth";
+import { useRampAuth, useRampSession } from "@/lib/ramp-auth";
 import { formatIou, parseIou } from "@dovizir/sdk";
 import { AmountField } from "@/components/amount-field";
 import { NotDeployedBanner } from "@/components/not-deployed-banner";
@@ -38,6 +38,7 @@ function CashInInner() {
   const params = useSearchParams();
   const { address, isConnected } = useAccount();
   const sign = useRampAuth();
+  const session = useRampSession();
   const unit = tCommon("unit");
   const nowSec = useNowSec();
 
@@ -58,14 +59,14 @@ function CashInInner() {
     queryKey: ["ramp", "rfq", rfqId],
     enabled: !!rfqId && !orderId,
     refetchInterval: 2500,
-    queryFn: () => ramp.getRfq(rfqId!),
+    queryFn: () => session.wrap(() => ramp.getRfq(rfqId!)),
   });
 
   const order = useQuery<{ order: OrderRecord }>({
     queryKey: ["ramp", "order", orderId],
     enabled: !!orderId,
     refetchInterval: 2500,
-    queryFn: () => ramp.getOrder(orderId!),
+    queryFn: () => session.wrap(() => ramp.getOrder(orderId!)),
   });
 
   const quote = rfq.data?.quote;

@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import {
   buildFirmQuoteTypedData,
   buildRampActionTypedData,
+  buildRampSessionTypedData,
   randomQuoteId,
   rampBankPayload,
   type RampAuthAction,
@@ -257,5 +258,109 @@ describe("receipt reads", () => {
     const token = new URL(ok.json().url, "http://x").searchParams.get("t");
     expect((await app.inject({ method: "GET", url: `/receipts/not-this-one?t=${token}` })).statusCode).toBe(403);
     expect((await app.inject({ method: "GET", url: `/receipts/${receiptId}?t=guess` })).statusCode).toBe(403);
+  });
+});
+
+describe("private reads (session token)", () => {
+  async function login(app: ReturnType<typeof setup>["app"], signer: PrivateKeyAccount, party = signer.address) {
+    const { nonce } = (await app.inject({ method: "POST", url: "/session/challenge" })).json();
+    const signature = await signer.signTypedData(
+      buildRampSessionTypedData({ party, purpose: "ramp-read", nonce }, CHAIN) as never,
+    );
+    return app.inject({ method: "POST", url: "/session", payload: { party, nonce, signature } });
+  }
+  const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+
+  async function withBankedOrder() {
+    const s = setup();
+    const id = await s.order();
+    await s.app.inject({
+      method: "POST", url: `/orders/${id}/bank`,
+      payload: { sarrafBank: "IR00 SECRET", auth: await auth(sarraf, id, "bank", rampBankPayload({ sarrafBank: "IR00 SECRET" })) },
+    });
+    return { ...s, id };
+  }
+
+  it("unauthenticated reads get no data at all", async () => {
+    const { app, id } = await withBankedOrder();
+    for (const url of [`/orders?sarraf=${sarraf.address}`, `/orders/${id}`, `/rfq?sarraf=${sarraf.address}`, "/orders"]) {
+      const r = await app.inject({ method: "GET", url });
+      expect(r.statusCode).toBe(401);
+      expect(r.body).not.toContain("SECRET");
+    }
+    const bogus = await app.inject({ method: "GET", url: `/orders/${id}`, headers: bearer("made-up") });
+    expect(bogus.statusCode).toBe(401);
+  });
+
+  it("one signature gives a token; the desk and the customer each read their own", async () => {
+    const { app, id } = await withBankedOrder();
+    const desk = (await login(app, sarraf)).json().token;
+    const cust = (await login(app, customer)).json().token;
+    const list = await app.inject({ method: "GET", url: `/orders?sarraf=${sarraf.address}`, headers: bearer(desk) });
+    expect(list.statusCode).toBe(200);
+    expect(list.json().orders[0].sarrafBank).toBe("IR00 SECRET");
+    const mine = await app.inject({ method: "GET", url: `/orders`, headers: bearer(cust) });
+    expect(mine.json().orders.map((o: { id: string }) => o.id)).toEqual([id]);
+    expect((await app.inject({ method: "GET", url: `/orders/${id}`, headers: bearer(cust) })).statusCode).toBe(200);
+    const rfqs = await app.inject({ method: "GET", url: `/rfq?customer=${customer.address}`, headers: bearer(cust) });
+    expect(rfqs.json().rfqs).toHaveLength(1);
+  });
+
+  it("wrong party gets 403: a stranger's token, or listing as someone else", async () => {
+    const { app, id } = await withBankedOrder();
+    const other = (await login(app, stranger)).json().token;
+    expect((await app.inject({ method: "GET", url: `/orders/${id}`, headers: bearer(other) })).statusCode).toBe(403);
+    expect((await app.inject({ method: "GET", url: `/orders?sarraf=${sarraf.address}`, headers: bearer(other) })).statusCode).toBe(403);
+    expect((await app.inject({ method: "GET", url: `/rfq?customer=${customer.address}`, headers: bearer(other) })).statusCode).toBe(403);
+    const own = await app.inject({ method: "GET", url: `/orders`, headers: bearer(other) });
+    expect(own.json().orders).toEqual([]);
+    const cust = (await login(app, customer)).json().token;
+    expect((await app.inject({ method: "GET", url: `/orders?sarraf=${sarraf.address}`, headers: bearer(cust) })).statusCode).toBe(403);
+  });
+
+  it("the session signature must be the party's and its nonce is single-use and local", async () => {
+    const { app } = setup();
+    expect((await login(app, stranger, sarraf.address)).statusCode).toBe(401);
+    const { nonce } = (await app.inject({ method: "POST", url: "/session/challenge" })).json();
+    const signature = await sarraf.signTypedData(
+      buildRampSessionTypedData({ party: sarraf.address, purpose: "ramp-read", nonce }, CHAIN) as never,
+    );
+    const body = { party: sarraf.address, nonce, signature };
+    expect((await app.inject({ method: "POST", url: "/session", payload: body })).statusCode).toBe(200);
+    expect((await app.inject({ method: "POST", url: "/session", payload: body })).statusCode).toBe(401);
+    const foreign = (await setup().app.inject({ method: "POST", url: "/session/challenge" })).json().nonce; // another indexer's
+    const sig2 = await sarraf.signTypedData(
+      buildRampSessionTypedData({ party: sarraf.address, purpose: "ramp-read", nonce: foreign }, CHAIN) as never,
+    );
+    expect((await app.inject({ method: "POST", url: "/session", payload: { party: sarraf.address, nonce: foreign, signature: sig2 } })).statusCode).toBe(401);
+  });
+
+  it("tokens and challenges expire", async () => {
+    const { app, clock, id } = await withBankedOrder();
+    const token = (await login(app, sarraf)).json().token;
+    clock.t = NOW + 1799;
+    expect((await app.inject({ method: "GET", url: `/orders/${id}`, headers: bearer(token) })).statusCode).toBe(200);
+    clock.t = NOW + 1800;
+    expect((await app.inject({ method: "GET", url: `/orders/${id}`, headers: bearer(token) })).statusCode).toBe(401);
+    const { nonce } = (await app.inject({ method: "POST", url: "/session/challenge" })).json();
+    clock.t += 301;
+    const signature = await sarraf.signTypedData(
+      buildRampSessionTypedData({ party: sarraf.address, purpose: "ramp-read", nonce }, CHAIN) as never,
+    );
+    expect((await app.inject({ method: "POST", url: "/session", payload: { party: sarraf.address, nonce, signature } })).statusCode).toBe(401);
+  });
+
+  it("a session opens receipt links without a second signature, for parties only", async () => {
+    const s = setup();
+    const id = await s.order();
+    const up = await s.app.inject({ method: "POST", url: `/orders/${id}/receipt`, payload: await upload(customer, id) });
+    const receiptId = up.json().receipt.id;
+    const desk = (await login(s.app, sarraf)).json().token;
+    const t = await s.app.inject({ method: "POST", url: `/receipts/${receiptId}/token`, headers: bearer(desk), payload: {} });
+    expect(t.statusCode).toBe(200);
+    expect((await s.app.inject({ method: "GET", url: t.json().url })).statusCode).toBe(200);
+    const other = (await login(s.app, stranger)).json().token;
+    expect((await s.app.inject({ method: "POST", url: `/receipts/${receiptId}/token`, headers: bearer(other), payload: {} })).statusCode).toBe(403);
+    expect((await s.app.inject({ method: "POST", url: `/receipts/${receiptId}/token`, payload: {} })).statusCode).toBe(401);
   });
 });

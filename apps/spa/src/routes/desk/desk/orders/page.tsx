@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
-import { useRampAuth } from "@/lib/ramp-auth";
+import { useRampAuth, useRampSession } from "@/lib/ramp-auth";
 import { formatIou, type Hex } from "@dovizir/sdk";
 import { useIssue } from "@/lib/hooks";
 import {
@@ -20,12 +20,13 @@ import { formatUsdt, redeemQuote } from "@/lib/v1d/desk-math";
 export default function DeskOrdersPage() {
   const t = useTranslations("deskRamp.orders");
   const { address } = useAccount();
+  const session = useRampSession();
 
   const orders = useQuery({
     queryKey: ["ramp", "orders", address],
     enabled: !!address,
     refetchInterval: 4000,
-    queryFn: () => ramp.listOrders({ sarraf: address! }),
+    queryFn: () => session.wrap(() => ramp.listOrders({ sarraf: address! })),
   });
 
   const list = orders.data?.orders ?? [];
@@ -56,15 +57,17 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
   const tDir = useTranslations("ramp.direction");
   const tCommon = useTranslations("common");
   const tg = useTranslations("v1g2");
+  const tg3 = useTranslations("v1g3");
   const { address } = useAccount();
   const { issue } = useIssue();
   const sign = useRampAuth();
+  const session = useRampSession();
   const unit = tCommon("unit");
 
   const detail = useQuery<{ order: OrderRecord; quote?: FirmQuoteRecord }>({
     queryKey: ["ramp", "order", order.id],
     refetchInterval: 4000,
-    queryFn: () => ramp.getOrder(order.id),
+    queryFn: () => session.wrap(() => ramp.getOrder(order.id)),
   });
   const o = detail.data?.order ?? order;
 
@@ -176,6 +179,12 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
             {formatFiat(o.fiatAmount)} {o.fiat}
           </span>
         </div>
+        {o.payMethod && (
+          <div data-testid="order-pay-method">
+            <span className="text-muted">{tg3("payMethod")}: </span>
+            <span className="font-bold text-foreground">{tg3(o.payMethod === "card" ? "payCard" : "payTransfer")}</span>
+          </div>
+        )}
       </div>
 
       {/* cash-out: what redeeming this hawala costs the desk (ReservePool 0.9%) */}

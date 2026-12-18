@@ -890,6 +890,9 @@
     "listedHint": "Listeden çıkarmak adı ve logoyu silmeden gizler.",
     "save": "İmzala ve kaydet",
     "saving": "İmza bekleniyor…",
-    "saved": "Kaydedildi."
+    "saved": "Kaydedildi.",
+    "payMethod": "Müşterinin ödeme yöntemi",
+    "payCard": "Karttan karta",
+    "payTransfer": "Banka havalesi"
   }
 }
