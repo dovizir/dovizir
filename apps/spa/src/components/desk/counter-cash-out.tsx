@@ -1,0 +1,166 @@
+"use client";
+
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
+import { useAccount, usePublicClient } from "wagmi";
+import { QrCode } from "@/components/notes/qr-code";
+import { Card, Row, TxStatus, Msg, inputCls, btnCls, btn2Cls } from "@/components/v1d-ui";
+import { useSarrafState } from "@/components/v1d-ledger";
+import { useMyHandle } from "@/lib/v1c/hooks";
+import { buildPayLink } from "@/lib/v1c/pay-link";
+import { INDEXER_URL } from "@/lib/indexer";
+import { iouAbi, poolAbi, trancheIdOf } from "@/lib/v1d/abi";
+import { formatUsdt, headroomAfterRedeem, parseUsdt, redeemQuote } from "@/lib/v1d/desk-math";
+import { short, useTx, useV1 } from "@/lib/v1d/use-v1d";
+
+type HistoryRow = { txHash: string; blockTime: number; direction: "in" | "out"; counterparty: string; trancheId: string; amount: string };
+
+/** The desk's own pay code: the customer scans it (or types the @handle) and pays the desk. */
+export function DeskPayCode() {
+  const t = useTranslations("v1g2");
+  const { address } = useAccount();
+  const { handle } = useMyHandle();
+  if (!address) return null;
+  const to = handle ? `@${handle}` : address;
+  return (
+    <Card title={t("payDeskTitle")} hint={t("payDeskHint")}>
+      <div className="flex flex-col items-center gap-sm text-center" data-testid="desk-pay-code">
+        <QrCode value={buildPayLink({ to })} size={208} />
+        {handle ? (
+          <p className="text-lg font-bold text-primary" dir="ltr" data-testid="desk-handle">@{handle}</p>
+        ) : (
+          <p className="text-xs text-muted">{t("noHandle")}</p>
+        )}
+        <p className="break-all font-mono text-xs text-muted" dir="ltr">{address}</p>
+      </div>
+    </Card>
+  );
+}
+
+/**
+ * Desk redeem: IOU of the desk's OWN tranche that customers paid back at the
+ * counter is redeemed through ReservePool.redeem(desk, amount). The pool burns
+ * it straight from the desk's balance (no approval needed), lowers outstanding
+ * AND backing by `amount`, sends 0.9% (rounded down) to the InsuranceFund and
+ * pays the desk the rest in USDT. Cap headroom (cap − outstanding) comes back.
+ */
+export function CounterCashOut() {
+  const t = useTranslations("v1g2");
+  const { address } = useAccount();
+  const pc = usePublicClient();
+  const a = useV1();
+  const qc = useQueryClient();
+  const tx = useTx();
+  const s = useSarrafState().data;
+  const [amt, setAmt] = useState("");
+
+  const onHand = useQuery({
+    queryKey: ["v1g2-onhand", address],
+    enabled: !!address && !!pc,
+    refetchInterval: 5_000,
+    queryFn: () =>
+      pc!.readContract({ address: a.iouToken, abi: iouAbi, functionName: "balanceOf", args: [address!, trancheIdOf(address!)] }),
+  });
+
+  const incoming = useQuery({
+    queryKey: ["v1g2-incoming", address],
+    enabled: !!address,
+    refetchInterval: 10_000,
+    retry: 0,
+    queryFn: async () => {
+      const r = await fetch(`${INDEXER_URL}/member/${address}`);
+      if (!r.ok) throw new Error(String(r.status));
+      const j = (await r.json()) as { history: HistoryRow[] };
+      return j.history.filter((h) => h.direction === "in").reverse().slice(0, 5);
+    },
+  });
+
+  if (!address) return null;
+  const held = onHand.data ?? 0n;
+  const amount = parseUsdt(amt);
+  const q = redeemQuote(amount);
+  const over = amount > held;
+  const outstandingAfter = s ? (s.outstanding > amount ? s.outstanding - amount : 0n) : undefined;
+
+  async function redeem() {
+    const h = await tx.send({ address: a.reservePool, abi: poolAbi, functionName: "redeem", args: [address!, amount] });
+    if (!h) return;
+    setAmt("");
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ["v1g2-onhand"] }),
+      qc.invalidateQueries({ queryKey: ["v1d-sarraf"] }),
+      qc.invalidateQueries({ queryKey: ["v1g2-activity"] }),
+    ]);
+  }
+
+  return (
+    <Card title={t("redeemTitle")} hint={t("redeemHint")}>
+      <div data-testid="desk-redeem">
+        <Row label={t("onHand")} value={<span data-testid="desk-onhand">{formatUsdt(held)} USDT</span>} />
+        {s ? <Row label={t("outstandingNow")} value={<span data-testid="desk-outstanding">{formatUsdt(s.outstanding)} USDT</span>} /> : null}
+
+        <div className="mt-sm">
+          <p className="mb-xs text-xs font-medium text-muted">{t("recentIn")}</p>
+          {incoming.isError ? (
+            <p className="text-xs text-muted">{t("indexerDown")}</p>
+          ) : incoming.data && incoming.data.length > 0 ? (
+            <ul className="divide-y divide-border text-xs">
+              {incoming.data.map((h) => (
+                <li key={h.txHash + h.counterparty} className="flex justify-between py-xs">
+                  <span dir="ltr" className="font-mono text-muted">{short(h.counterparty)}</span>
+                  <span dir="ltr" className="font-medium text-foreground">+{formatUsdt(BigInt(h.amount))}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-xs text-muted">{t("noRecentIn")}</p>
+          )}
+        </div>
+
+        <div className="mt-md flex flex-wrap items-center gap-sm">
+          <input
+            dir="ltr"
+            inputMode="decimal"
+            className={`${inputCls} max-w-[12rem]`}
+            placeholder="USDT"
+            aria-label={t("amount")}
+            data-testid="desk-redeem-amount"
+            value={amt}
+            onChange={(e) => setAmt(e.target.value)}
+          />
+          <button type="button" className={btn2Cls} disabled={held === 0n} onClick={() => setAmt(formatUsdt(held))}>
+            {t("max")}
+          </button>
+        </div>
+
+        {amount > 0n ? (
+          <div className="mt-md rounded-md bg-surface-alt p-md" data-testid="desk-redeem-quote">
+            <Row label={t("amount")} value={`${formatUsdt(q.amount)} USDT`} />
+            <Row label={t("fee")} value={<span data-testid="desk-redeem-fee">−{formatUsdt(q.fee)} USDT</span>} />
+            <p className="text-[11px] text-muted">{t("feeTo")}</p>
+            <Row label={t("net")} value={<span data-testid="desk-redeem-net" className="font-bold">{formatUsdt(q.net)} USDT</span>} />
+            {s && outstandingAfter !== undefined ? (
+              <>
+                <Row label={t("outstandingAfter")} value={`${formatUsdt(outstandingAfter)} USDT`} />
+                <Row label={t("headroomAfter")} value={`${formatUsdt(headroomAfterRedeem(s.cap, s.outstanding, amount))} USDT`} />
+              </>
+            ) : null}
+            <p className="mt-xs text-[11px] text-muted">{t("backingNote")}</p>
+          </div>
+        ) : null}
+        {over ? <div className="mt-sm"><Msg tone="danger">{t("overBalance")}</Msg></div> : null}
+
+        <button
+          type="button"
+          className={`${btnCls} mt-md`}
+          disabled={amount === 0n || over || tx.state.status === "pending"}
+          onClick={redeem}
+        >
+          {t("redeemCta", { amount: formatUsdt(q.amount), net: formatUsdt(q.net) })}
+        </button>
+        <TxStatus state={tx.state} />
+      </div>
+    </Card>
+  );
+}

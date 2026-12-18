@@ -8,6 +8,7 @@ import { ScanButton } from "@/components/v1d-scan";
 import { parsePayInput } from "@/lib/v1c/pay-link";
 import { useResolveTarget } from "@/lib/v1c/hooks";
 import { useTx, useV1 } from "@/lib/v1d/use-v1d";
+import { CounterCashOut, DeskPayCode } from "@/components/desk/counter-cash-out";
 
 const issueAbi = parseAbi(["function issue(address member, uint256 amount)"]);
 
@@ -15,7 +16,8 @@ const issueAbi = parseAbi(["function issue(address member, uint256 amount)"]);
  * Counter cash-in: the customer hands over cash, the desk issues the same
  * amount of its Dovizir-marked USDT to them (ReservePool.issue — needs a
  * member, the desk's free backing and the per-wallet cap). Cash-out is the
- * mirror: the customer pays the desk (@handle or address) and takes cash.
+ * mirror: the customer pays the desk (its QR / @handle), takes cash, and the
+ * desk redeems what came back so its outstanding and cap headroom recover.
  */
 export default function CounterPage() {
   const t = useTranslations("v1d");
@@ -43,6 +45,8 @@ export default function CounterPage() {
       <Card title={t("counterOutTitle")}>
         <Msg>{t("counterOutHint")}</Msg>
       </Card>
+      <DeskPayCode />
+      <CounterCashOut />
     </div>
   );
 }
