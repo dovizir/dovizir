@@ -153,6 +153,67 @@ try {
   console.log(`  RecoveryModule is an owner of the customer account: ${modOwner}`);
   if (!ok || !modOwner) throw new Error("on-chain state after step 6 is wrong");
 
+  step("7b. desk posts rates → the customer sees the rial balance; cash surfaces default to own sarraf");
+  await desk.goto(`${BASE}/desk/rates`);
+  await desk.getByLabel(/Buy rate/).fill("1000000");
+  await desk.getByLabel(/Sell rate/).fill("1020000");
+  await desk.getByLabel(/^Min /).fill("1").catch(() => {});
+  await desk.getByLabel(/^Max /).fill("2000").catch(() => {});
+  await desk.getByRole("button", { name: "Sign & publish" }).click();
+  await desk.getByText(/Published/).first().waitFor({ timeout: 60_000 });
+  await cust.goto(`${BASE}/`);
+  await cust.getByTestId("balance-irr").waitFor({ timeout: 60_000 });
+  console.log(`  ✓ rial balance: ${(await cust.getByTestId("balance-irr").textContent()).trim()}`);
+  await shot(cust, "customer-balance-irr");
+  await cust.goto(`${BASE}/cash-in`);
+  await cust.locator("[data-testid=ramp-sarraf][data-source=own]").waitFor();
+  await cust.goto(`${BASE}/cash-out`);
+  await cust.locator("#cashout-amount").fill("100");
+  await cust.getByTestId("cashout-fee").filter({ hasText: "0.9" }).waitFor();
+  await cust.getByTestId("cashout-net").filter({ hasText: "99.1" }).waitFor();
+  await shot(cust, "customer-cashout-fee");
+  console.log("  ✓ cash-in/out default to own sarraf; cash-out shows fee 0.90 / net 99.10 on 100");
+
+  step("7c. the desk redeems the 20 paid back: outstanding −20, fee 0.18");
+  const R2 = (sig, args) => r(dep.reservePool, sig, args);
+  const out0 = await R2(["outstandingOf", ["address"], "uint256"], [deskAddr]);
+  await desk.goto(`${BASE}/desk/counter`);
+  await desk.getByTestId("desk-pay-code").waitFor();
+  await desk.getByTestId("desk-redeem-amount").fill("20");
+  await desk.getByTestId("desk-redeem-fee").filter({ hasText: "0.18" }).waitFor();
+  await shot(desk, "desk-redeem-quote");
+  await desk.getByRole("button", { name: /Redeem 20/ }).click();
+  for (let i = 0; ; i++) {
+    const out1 = await R2(["outstandingOf", ["address"], "uint256"], [deskAddr]);
+    if (out0 - out1 === 20_000_000n) { console.log(`  ✓ outstanding ${Number(out0) / 1e6} → ${Number(out1) / 1e6}`); break; }
+    if (i > 60) throw new Error(`desk redeem never landed (outstanding ${out1})`);
+    await desk.waitForTimeout(2000);
+  }
+  await desk.goto(`${BASE}/desk/ledger`);
+  await desk.locator("[data-testid=ledger-history] li[data-kind=redeem]").first().waitFor({ timeout: 90_000 });
+  await shot(desk, "desk-ledger");
+  console.log("  ✓ ledger lists the redeem");
+
+  step("7d. the desk raises the customer's KYC level to 2");
+  await desk.goto(`${BASE}/desk/members`);
+  const row = desk.locator(`[data-testid=member-kyc-row][data-member="${custAddr.toLowerCase()}"]`);
+  await row.waitFor({ timeout: 60_000 });
+  await row.locator("select").selectOption({ index: 2 });
+  await row.getByRole("button").last().click();
+  for (let i = 0; ; i++) {
+    const tier = await r(dep.kycRegistry, ["tierOf", ["address"], "uint8"], [custAddr]);
+    if (Number(tier) === 2) { console.log("  ✓ KycRegistry.tierOf(customer) = 2"); break; }
+    if (i > 60) throw new Error(`KYC level never set (tier ${tier})`);
+    await desk.waitForTimeout(2000);
+  }
+
+  step("7e. admin: every sarraf is listed by the indexer");
+  const list = await (await fetch(`${BASE}/_indexer/admin/sarrafs`)).json();
+  const rows = Array.isArray(list) ? list : (list.sarrafs ?? list.rows ?? []);
+  const mine = rows.find((x) => String(x.address ?? x.sarraf ?? "").toLowerCase() === deskAddr.toLowerCase());
+  if (!mine) throw new Error(`desk missing from /admin/sarrafs (${rows.length} rows)`);
+  console.log(`  ✓ /admin/sarrafs lists ${rows.length} sarrafs, including this desk`);
+
   step("8. lost phone: a NEW phone gets the SAME account through the desk (72 h)");
   const phone2 = await persona(browser, "new-phone");
   await phone2.goto(`${BASE}/security`);
@@ -160,7 +221,8 @@ try {
   const keyText = (await phone2.getByText(/^dvzkey:0x[0-9a-f]{64}:0x[0-9a-f]{64}$/).first().textContent()).trim();
   await shot(phone2, "new-phone-key");
   await desk.goto(`${BASE}/desk/recovery`);
-  await desk.getByPlaceholder("0x…").first().fill(custAddr);
+  await desk.getByPlaceholder("0x…").first().fill(`@${handle}`); // the owner knows their handle, not their address
+  await desk.getByTestId("recovery-resolved").waitFor();
   await desk.getByPlaceholder("dvzkey:0x…:0x…").fill(keyText);
   await desk.getByRole("button", { name: /Start recovery/ }).click();
   await desk.getByRole("button", { name: "Withdraw request" }).waitFor({ timeout: 120_000 });
