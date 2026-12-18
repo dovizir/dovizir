@@ -64,7 +64,7 @@ async function auth(
   const party = opts.party ?? signer.address;
   const expiresAt = opts.expiresAt ?? NOW + 300;
   const signature = await signer.signTypedData(
-    buildRampActionTypedData({ party, orderId, action, payload, expiresAt: BigInt(expiresAt) }, CHAIN),
+    buildRampActionTypedData({ party, orderId, action, payload, expiresAt: BigInt(expiresAt) }, CHAIN) as never,
   );
   return { party, expiresAt, signature };
 }
