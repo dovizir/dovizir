@@ -12,7 +12,7 @@
  * last applied update for that sarraf, so an old signature cannot roll a
  * profile back.
  */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -104,7 +104,14 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AdminDeps): void
 
     // The logo the maintainer signed must be exactly the bytes uploaded.
     let upload: { sha256: string; ext: string; bytes: Buffer } | undefined;
-    if (u.logo.startsWith("sha256:")) {
+    let keptLogo: string | undefined;
+    if (u.logo.startsWith("sha256:") && !b.data.logoUpload) {
+      // Keep a logo uploaded earlier (content-addressed, so the hash names it).
+      const hex = u.logo.slice(7);
+      const ext = Object.keys(LOGO_MIME).find((e) => existsSync(join(logoDir(profilesPath), `${hex}.${e}`)));
+      if (!ext) return reply.code(400).send({ error: "logo upload missing" });
+      keptLogo = `/sarraf-logos/${hex}.${ext}`;
+    } else if (u.logo.startsWith("sha256:")) {
       if (!b.data.logoUpload) return reply.code(400).send({ error: "logo upload missing" });
       const bytes = Buffer.from(b.data.logoUpload.dataBase64, "base64");
       const c = checkLogo(b.data.logoUpload.mime, bytes);
@@ -136,6 +143,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AdminDeps): void
 
     let logo: string | undefined;
     if (upload) logo = storeLogo(profilesPath, upload.sha256, upload.ext, upload.bytes);
+    else if (keptLogo) logo = keptLogo;
     else if (u.logo) logo = u.logo;
     const entry = { name: u.name, listed: u.listed, issuedAt, ...(logo ? { logo } : {}) };
     writeProfile(profilesPath, u.sarraf, entry);

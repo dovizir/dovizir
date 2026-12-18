@@ -98,6 +98,13 @@ describe("POST /admin/sarraf-profile", () => {
     expect(img.headers["x-content-type-options"]).toBe("nosniff");
     expect(readFileSync(join(profilesPath, "..", "sarraf-logos", `${hash}.png`)).equals(PNG)).toBe(true);
 
+    // A later update can keep the uploaded logo by its hash, without re-uploading.
+    const keep = await update(maintainer, { logo: `sha256:${hash}`, name: "Renamed", issuedAt: NOW + 1 });
+    expect((await app.inject({ method: "POST", url: "/admin/sarraf-profile", payload: keep })).statusCode).toBe(201);
+    expect(loadProfiles(profilesPath)[sarraf.address.toLowerCase()]).toEqual({ name: "Renamed", logo });
+    const unknown = await update(maintainer, { logo: `sha256:${"0".repeat(64)}`, issuedAt: NOW + 2 });
+    expect((await app.inject({ method: "POST", url: "/admin/sarraf-profile", payload: unknown })).statusCode).toBe(400);
+
     const swapped = { ...body, update: body.update, logoUpload: { mime: "image/png", dataBase64: Buffer.concat([PNG, Buffer.from("x")]).toString("base64") } };
     expect((await app.inject({ method: "POST", url: "/admin/sarraf-profile", payload: swapped })).statusCode).toBe(400);
   });

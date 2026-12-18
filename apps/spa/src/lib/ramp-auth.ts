@@ -3,6 +3,7 @@
 import { useAccount, useSignTypedData } from "wagmi";
 import {
   buildRampActionTypedData,
+  buildShopMarkTypedData,
   getChainId,
   RAMP_AUTH_TTL_SECONDS,
   rampBankPayload,
@@ -10,6 +11,7 @@ import {
 } from "@dovizir/sdk";
 import type { Hex } from "viem";
 import { ramp, type RampAuth } from "./ramp";
+import { setShopMark } from "./indexer";
 
 /**
  * Signs RampAction authorisations (sdk/auth.ts) for the indexer's order
@@ -59,6 +61,23 @@ export function useRampAuth() {
         throw e;
       }
     },
+  };
+}
+
+/**
+ * Desk: record (or clear) the "shop" mark of one of its members on the
+ * indexer, so it survives a browser change. The indexer accepts it only if
+ * the member's on-chain sarraf is the signer.
+ */
+export function useShopMark() {
+  const { address } = useAccount();
+  const { signTypedDataAsync } = useSignTypedData();
+  return async (member: Hex, shop = true) => {
+    if (!address) throw new Error("not connected");
+    const issuedAt = Math.floor(Date.now() / 1000);
+    const mark = { sarraf: address, member, shop, issuedAt: BigInt(issuedAt) };
+    const signature = await signTypedDataAsync(buildShopMarkTypedData(mark, getChainId()) as never);
+    return setShopMark({ mark: { ...mark, issuedAt }, signature });
   };
 }
 

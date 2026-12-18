@@ -9,6 +9,7 @@ import { Card, TxStatus, Msg, inputCls, btnCls, btn2Cls } from "@/components/v1d
 import { ScanButton } from "@/components/v1d-scan";
 import { kycAbi, memberAbi } from "@/lib/v1d/abi";
 import { INDEXER_URL } from "@/lib/indexer";
+import { useShopMark } from "@/lib/ramp-auth";
 import { parseAccount, short, useDeskQueue, useTx, useV1 } from "@/lib/v1d/use-v1d";
 
 type Req = { account: Hex; name: string; createdAt: number };
@@ -17,6 +18,7 @@ function RequestRow({ r, onDone, dismiss }: { r: Req; onDone: () => void; dismis
   const t = useTranslations("v1d");
   const a = useV1();
   const tx = useTx();
+  const markShop = useShopMark();
   const [idChecked, setIdChecked] = useState(false);
   const [shop, setShop] = useState(() => localStorage.getItem(`v1d-shop-${r.account}`) === "1");
 
@@ -25,6 +27,7 @@ function RequestRow({ r, onDone, dismiss }: { r: Req; onDone: () => void; dismis
     if (!h) return;
     if (shop) localStorage.setItem(`v1d-shop-${r.account}`, "1");
     if (idChecked) await tx.send({ address: a.kycRegistry, abi: kycAbi, functionName: "attest", args: [r.account, 1] });
+    if (shop) await markShop(r.account).catch(() => undefined); // server copy: survives a browser change
     await dismiss(r.account).catch(() => undefined);
     onDone();
   }
