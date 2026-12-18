@@ -2,14 +2,19 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
+import { canScan, createFrameDecoder } from "@/lib/qr-decode";
 import { btn2Cls } from "./v1d-ui";
 
-/** Camera QR scan via the browser BarcodeDetector (where available). Falls back to paste-only. */
+/**
+ * Camera QR scan: BarcodeDetector where available, jsQR on a canvas elsewhere
+ * (iOS Safari). Hidden only when there is no camera API — then the caller's
+ * paste box is the fallback.
+ */
 export function ScanButton({ onText }: { onText: (text: string) => void }) {
   const t = useTranslations("v1d");
   const [open, setOpen] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
-  const supported = typeof window !== "undefined" && "BarcodeDetector" in window;
+  const supported = canScan();
 
   useEffect(() => {
     if (!open) return;
@@ -17,16 +22,18 @@ export function ScanButton({ onText }: { onText: (text: string) => void }) {
     let stream: MediaStream | undefined;
     (async () => {
       try {
+        const decode = await createFrameDecoder();
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
-        if (!video.current) return;
+        if (stop || !video.current) {
+          stream.getTracks().forEach((tr) => tr.stop());
+          return;
+        }
         video.current.srcObject = stream;
         await video.current.play();
-        const Det = (window as unknown as { BarcodeDetector: new (o: object) => { detect: (v: HTMLVideoElement) => Promise<{ rawValue: string }[]> } }).BarcodeDetector;
-        const det = new Det({ formats: ["qr_code"] });
-        while (!stop) {
-          const found = await det.detect(video.current!).catch(() => []);
-          if (found[0]) {
-            onText(found[0].rawValue);
+        while (!stop && video.current) {
+          const text = await decode(video.current).catch(() => null);
+          if (text) {
+            onText(text);
             setOpen(false);
             return;
           }

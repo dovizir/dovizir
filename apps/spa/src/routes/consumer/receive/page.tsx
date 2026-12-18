@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
 import { useQuery } from "@tanstack/react-query";
@@ -15,6 +16,7 @@ type Mode = "link" | "invoice" | "sticker";
 
 export default function ReceivePage() {
   const t = useTranslations("v1c");
+  const tG = useTranslations("v1g1");
   const { address } = useAccount();
   const { handle } = useMyHandle();
   const mySarraf = useMySarraf();
@@ -64,7 +66,22 @@ export default function ReceivePage() {
         </section>
       )}
 
-      {mode === "sticker" ? (
+      {mode === "sticker" && !handle ? (
+        // A printed shop sticker outlives any address change and is read by
+        // people: it must carry a handle, never a raw 0x address.
+        <section
+          data-testid="sticker-needs-handle"
+          className="flex flex-col items-center gap-md rounded-lg bg-surface p-xl text-center shadow-card"
+        >
+          <p className="text-sm text-muted">{tG("stickerNeedsHandle")}</p>
+          <Link
+            href="/"
+            className="rounded-pill bg-primary px-xl py-md text-sm font-bold text-primary-foreground"
+          >
+            {tG("claimHandleFirst")}
+          </Link>
+        </section>
+      ) : mode === "sticker" ? (
         <section className="flex flex-col items-center gap-md rounded-lg bg-surface p-xl text-center shadow-card">
           <div className="v1c-sticker flex flex-col items-center gap-md">
             <QrCode value={link} size={320} />

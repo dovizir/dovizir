@@ -777,5 +777,27 @@
     "counterOutTitle": "Gişe: nakit çekme",
     "counterOutHint": "Müşteri telefonundan masanıza öder (@kullanıcı adınız veya adresiniz); ödeme gelince nakdi teslim edin.",
     "connectBrowserWallet": "Tarayıcı / donanım cüzdanı kullan"
+  },
+  "v1g1": {
+    "balanceIrr": "≈ {amount} riyal",
+    "balanceIrrHint": "Yaklaşık değer, sarrafınızın yayımladığı kura göre",
+    "noSarrafYet": "Henüz bir sarrafınız yok. Bir sarraf hesabınızı onayladığında buradan nakit yatırıp çekebilirsiniz.",
+    "yourSarraf": "Sarrafınız",
+    "chosenSarraf": "Kur tablosundan seçilen sarraf",
+    "useMySarraf": "Kendi sarrafımı kullan",
+    "compareRates": "Kurları karşılaştır",
+    "feeLabel": "Nakit çekme komisyonu ({feePct})",
+    "netLabel": "Komisyon sonrası çekilen tutar",
+    "feeNote": "Nakit çekmede bozdurmayla aynı {feePct} komisyon uygulanır; sigorta havuzunu besler.",
+    "payMethodIn": "Nasıl ödeyeceksiniz",
+    "payMethodOut": "Ödemeyi nasıl alacaksınız",
+    "method_card": "Karttan karta",
+    "method_transfer": "Banka havalesi",
+    "cardLabel": "Banka kartı numaranız",
+    "cardPlaceholder": "16 haneli kart numarası",
+    "ibanLabel": "IBAN'ınız (Sheba)",
+    "ibanPlaceholder": "IR ve ardından 24 rakam",
+    "stickerNeedsHandle": "Dükkân çıkartmasında uzun bir adres değil, @kullanıcı adınız görünür. Önce bir kullanıcı adı alın, sonra çıkartmanızı yazdırın.",
+    "claimHandleFirst": "Kullanıcı adı al"
   }
 }

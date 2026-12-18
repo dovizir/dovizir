@@ -87,7 +87,16 @@ export function initRampSchema(db: DB): void {
       created_at INTEGER NOT NULL
     );
   `);
+  // Additive: how the fiat leg moves ("card" = card-to-card, "transfer" = bank
+  // transfer). Older databases predate the column; NULL = not stated.
+  const cols = db.prepare("PRAGMA table_info(ramp_orders)").all() as { name: string }[];
+  if (!cols.some((c) => c.name === "pay_method")) {
+    db.exec("ALTER TABLE ramp_orders ADD COLUMN pay_method TEXT");
+  }
 }
+
+/** How the fiat leg of a ramp order moves. */
+export type PayMethod = "card" | "transfer";
 
 // ------------------------------------------------------------- indicative rates
 
@@ -303,6 +312,7 @@ export interface OrderRecord {
   redeemTx?: string;
   sarrafBank?: string;
   customerBank?: string;
+  payMethod?: PayMethod;
   createdAt: number;
   updatedAt: number;
 }
@@ -321,14 +331,15 @@ export function insertOrder(
 ): void {
   db.prepare(
     `INSERT INTO ramp_orders
-       (id, quote_id, sarraf, customer, direction, fiat, usdt_amount, fiat_amount, status, sarraf_bank, customer_bank, created_at, updated_at)
-     VALUES (@id, @quoteId, @sarraf, @customer, @direction, @fiat, @usdtAmount, @fiatAmount, @status, @sarrafBank, @customerBank, @createdAt, @updatedAt)`,
+       (id, quote_id, sarraf, customer, direction, fiat, usdt_amount, fiat_amount, status, sarraf_bank, customer_bank, pay_method, created_at, updated_at)
+     VALUES (@id, @quoteId, @sarraf, @customer, @direction, @fiat, @usdtAmount, @fiatAmount, @status, @sarrafBank, @customerBank, @payMethod, @createdAt, @updatedAt)`,
   ).run({
     ...o,
     sarraf: o.sarraf.toLowerCase(),
     customer: o.customer.toLowerCase(),
     sarrafBank: o.sarrafBank ?? null,
     customerBank: o.customerBank ?? null,
+    payMethod: o.payMethod ?? null,
   });
 }
 
@@ -348,6 +359,7 @@ function rowToOrder(x: Record<string, unknown>): OrderRecord {
     redeemTx: (x.redeem_tx as string) ?? undefined,
     sarrafBank: (x.sarraf_bank as string) ?? undefined,
     customerBank: (x.customer_bank as string) ?? undefined,
+    payMethod: (x.pay_method as PayMethod) ?? undefined,
     createdAt: x.created_at as number,
     updatedAt: x.updated_at as number,
   };
