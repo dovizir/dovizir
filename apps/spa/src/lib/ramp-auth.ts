@@ -6,6 +6,7 @@ import {
   buildRampSessionTypedData,
   buildShopMarkTypedData,
   getChainId,
+  getProtocolGuard,
   RAMP_AUTH_TTL_SECONDS,
   rampBankPayload,
   type RampAuthAction,
@@ -51,7 +52,7 @@ export function useRampSession() {
           return res.json();
         };
         const { nonce } = (await post("/session/challenge", {})) as { nonce: string };
-        const typed = buildRampSessionTypedData({ party: address, purpose: "ramp-read", nonce }, getChainId());
+        const typed = buildRampSessionTypedData({ party: address, purpose: "ramp-read", nonce }, getChainId(), getProtocolGuard());
         let signature: Hex;
         try {
           signature = await signTypedDataAsync(typed as never);
@@ -97,6 +98,7 @@ export function useRampAuth() {
     const typed = buildRampActionTypedData(
       { party: address, orderId, action, payload, expiresAt: BigInt(expiresAt) },
       getChainId(),
+      getProtocolGuard(),
     );
     const signature = await signTypedDataAsync(typed as never);
     return { party: address, expiresAt, signature };
@@ -145,7 +147,7 @@ export function useShopMark() {
     if (!address) throw new Error("not connected");
     const issuedAt = Math.floor(Date.now() / 1000);
     const mark = { sarraf: address, member, shop, issuedAt: BigInt(issuedAt) };
-    const signature = await signTypedDataAsync(buildShopMarkTypedData(mark, getChainId()) as never);
+    const signature = await signTypedDataAsync(buildShopMarkTypedData(mark, getChainId(), getProtocolGuard()) as never);
     return setShopMark({ mark: { ...mark, issuedAt }, signature });
   };
 }

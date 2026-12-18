@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useAccount, useSignTypedData } from "wagmi";
-import { buildJoinRequestTypedData } from "@dovizir/sdk";
+import { buildJoinRequestTypedData, getChainId, getProtocolGuard } from "@dovizir/sdk";
 import { QrCode } from "@/components/notes/qr-code";
 import { getJoinedSarraf } from "@/lib/embedded/account";
 import { joinRequest } from "@/lib/indexer";
@@ -22,7 +22,7 @@ export function V1cAwaitingApproval() {
     setStatus("busy");
     try {
       const message = { account: address, sarraf, name: name.trim(), issuedAt: BigInt(Math.floor(Date.now() / 1000)) };
-      const signature = await signTypedDataAsync({ ...buildJoinRequestTypedData(message), message: { ...message } });
+      const signature = await signTypedDataAsync({ ...buildJoinRequestTypedData(message, getChainId(), getProtocolGuard()), message: { ...message } });
       await joinRequest({ request: { ...message, issuedAt: message.issuedAt.toString() }, signature });
       setStatus("sent");
     } catch {

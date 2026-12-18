@@ -235,9 +235,13 @@ async function main() {
     }
     return moved >= q.amount ? null : "no IOU transfer of the order amount from the customer to the sarraf in that transaction";
   };
+  // Every signed domain is pinned to this deployment's ProtocolGuard.
+  if (cfg.protocolGuard === ZERO)
+    console.warn("[indexer] PROTOCOL_GUARD_ADDRESS unset: signed writes only verify against the zero guard");
   registerTradeRoutes(app, {
     db,
     chainId: cfg.chainId,
+    guard: cfg.protocolGuard,
     chain: chainClient,
     isCertified,
     verifyIouTransfer,
@@ -246,6 +250,7 @@ async function main() {
   registerMembersRoutes(app, {
     db,
     chainId: cfg.chainId,
+    guard: cfg.protocolGuard,
     chain: chainClient,
     sarrafOf: async (member) => {
       if (cfg.addresses.memberRegistry === ZERO) return null;

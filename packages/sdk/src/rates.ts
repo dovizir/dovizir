@@ -1,4 +1,4 @@
-import { recoverTypedDataAddress, type Hex } from "viem";
+import { recoverTypedDataAddress, type Address, type Hex } from "viem";
 
 /**
  * Anything that can verify typed data against the chain — a viem PublicClient
@@ -8,15 +8,16 @@ import { recoverTypedDataAddress, type Hex } from "viem";
 export interface TypedDataVerifier {
   verifyTypedData(args: any): Promise<boolean>; // eslint-disable-line @typescript-eslint/no-explicit-any
 }
-import { getChainId } from "./chain";
+import { deploymentDomain } from "./domain";
 
 /**
  * EIP-712 typed data for the fiat-ramp rate model (docs/design/fiat-ramp.md §2).
  *
  * Two tiers, both signed by the Sarraf, mirroring authorization.ts's domain
- * style — but these records live OFF-CHAIN (indexer-served), so the domain has
- * no `verifyingContract`; it is pinned only by name/version/chainId. That is
- * enough: the signer is recovered and compared to `rate.sarraf` / `quote.sarraf`.
+ * style. The records live OFF-CHAIN (indexer-served); the domain is pinned to
+ * the deployment (chainId + verifyingContract = ProtocolGuard, domain.ts) so a
+ * rate or quote signed for one deployment is never accepted by another. The
+ * signer is recovered and compared to `rate.sarraf` / `quote.sarraf`.
  *
  *   IndicativeRate — the daily guidance board rate, valid until superseded.
  *   FirmQuote      — a short-lived, size-specific executable price from an RFQ.
@@ -28,14 +29,11 @@ import { getChainId } from "./chain";
  */
 
 export const RATES_DOMAIN_NAME = "Dovizir Rates";
-export const RATES_DOMAIN_VERSION = "1";
+/** v2: + verifyingContract (ProtocolGuard). */
+export const RATES_DOMAIN_VERSION = "2";
 
-export function ratesDomain(chainId: number = getChainId()) {
-  return {
-    name: RATES_DOMAIN_NAME,
-    version: RATES_DOMAIN_VERSION,
-    chainId,
-  } as const;
+export function ratesDomain(chainId: number, guard: Address) {
+  return deploymentDomain(RATES_DOMAIN_NAME, RATES_DOMAIN_VERSION, chainId, guard);
 }
 
 export const INDICATIVE_RATE_TYPES = {
@@ -100,10 +98,11 @@ export function randomQuoteId(): Hex {
 /** Full signTypedData payload for an IndicativeRate. */
 export function buildIndicativeRateTypedData(
   rate: IndicativeRate,
-  chainId: number = getChainId(),
+  chainId: number,
+  guard: Address,
 ) {
   return {
-    domain: ratesDomain(chainId),
+    domain: ratesDomain(chainId, guard),
     types: INDICATIVE_RATE_TYPES,
     primaryType: "IndicativeRate" as const,
     message: rate,
@@ -113,10 +112,11 @@ export function buildIndicativeRateTypedData(
 /** Full signTypedData payload for a FirmQuote. */
 export function buildFirmQuoteTypedData(
   quote: FirmQuote,
-  chainId: number = getChainId(),
+  chainId: number,
+  guard: Address,
 ) {
   return {
-    domain: ratesDomain(chainId),
+    domain: ratesDomain(chainId, guard),
     types: FIRM_QUOTE_TYPES,
     primaryType: "FirmQuote" as const,
     message: quote,
@@ -127,10 +127,11 @@ export function buildFirmQuoteTypedData(
 export async function recoverIndicativeRateSigner(
   rate: IndicativeRate,
   signature: Hex,
-  chainId: number = getChainId(),
+  chainId: number,
+  guard: Address,
 ): Promise<Hex> {
   return recoverTypedDataAddress({
-    ...buildIndicativeRateTypedData(rate, chainId),
+    ...buildIndicativeRateTypedData(rate, chainId, guard),
     signature,
   });
 }
@@ -139,18 +140,19 @@ export async function recoverIndicativeRateSigner(
 export async function verifyIndicativeRate(
   rate: IndicativeRate,
   signature: Hex,
-  chainId: number = getChainId(),
+  chainId: number,
+  guard: Address,
   client?: TypedDataVerifier,
 ): Promise<boolean> {
   try {
     if (client) {
       return await client.verifyTypedData({
         address: rate.sarraf,
-        ...buildIndicativeRateTypedData(rate, chainId),
+        ...buildIndicativeRateTypedData(rate, chainId, guard),
         signature,
       });
     }
-    const signer = await recoverIndicativeRateSigner(rate, signature, chainId);
+    const signer = await recoverIndicativeRateSigner(rate, signature, chainId, guard);
     return signer.toLowerCase() === rate.sarraf.toLowerCase();
   } catch {
     return false;
@@ -161,10 +163,11 @@ export async function verifyIndicativeRate(
 export async function recoverFirmQuoteSigner(
   quote: FirmQuote,
   signature: Hex,
-  chainId: number = getChainId(),
+  chainId: number,
+  guard: Address,
 ): Promise<Hex> {
   return recoverTypedDataAddress({
-    ...buildFirmQuoteTypedData(quote, chainId),
+    ...buildFirmQuoteTypedData(quote, chainId, guard),
     signature,
   });
 }
@@ -173,18 +176,19 @@ export async function recoverFirmQuoteSigner(
 export async function verifyFirmQuote(
   quote: FirmQuote,
   signature: Hex,
-  chainId: number = getChainId(),
+  chainId: number,
+  guard: Address,
   client?: TypedDataVerifier,
 ): Promise<boolean> {
   try {
     if (client) {
       return await client.verifyTypedData({
         address: quote.sarraf,
-        ...buildFirmQuoteTypedData(quote, chainId),
+        ...buildFirmQuoteTypedData(quote, chainId, guard),
         signature,
       });
     }
-    const signer = await recoverFirmQuoteSigner(quote, signature, chainId);
+    const signer = await recoverFirmQuoteSigner(quote, signature, chainId, guard);
     return signer.toLowerCase() === quote.sarraf.toLowerCase();
   } catch {
     return false;
