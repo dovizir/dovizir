@@ -33,6 +33,7 @@ function fmtLeft(s: number) {
 
 export default function RecoveryPage() {
   const t = useTranslations("v1d");
+  const tu = useTranslations("v1ui");
   const tg = useTranslations("v1g2");
   const { address } = useAccount();
   const pc = usePublicClient();
@@ -104,7 +105,7 @@ export default function RecoveryPage() {
         <div className="flex flex-col gap-sm">
           <label className="text-xs text-muted">{t("customerAccount")}</label>
           <div className="flex flex-wrap gap-sm">
-            <input dir="ltr" className={`${inputCls} flex-1`} placeholder="@handle / 0x…" aria-label={t("customerAccount")} value={acctRaw} onChange={(e) => setAcctRaw(e.target.value)} />
+            <input dir="ltr" className={`${inputCls} flex-1`} placeholder={tu("handleOrAddress")} aria-label={t("customerAccount")} value={acctRaw} onChange={(e) => setAcctRaw(e.target.value)} />
             <ScanButton onText={setAcctRaw} />
           </div>
           {target.state === "invalid" ? <p className="text-xs text-danger">{t("badAddress")}</p> : null}

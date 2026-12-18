@@ -894,5 +894,8 @@
     "payMethod": "Customer pays by",
     "payCard": "Card to card",
     "payTransfer": "Bank transfer"
+  },
+  "v1ui": {
+    "handleOrAddress": "@handle / 0x…"
   }
 }

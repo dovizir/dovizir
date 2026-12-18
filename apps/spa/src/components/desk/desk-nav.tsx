@@ -16,13 +16,19 @@ const items = [
 ] as const;
 
 /** Sarraf desk section nav (book / rates / RFQ inbox / orders). */
-export function DeskNav() {
+export function DeskNav({ variant = "rail" }: { variant?: "rail" | "strip" } = {}) {
   const t = useTranslations("deskRamp.nav");
   const tv = useTranslations("v1d.nav");
   const pathname = usePathname();
 
   return (
-    <nav className="mt-xl flex flex-col gap-xs">
+    <nav
+      className={
+        variant === "strip"
+          ? "flex gap-xs overflow-x-auto px-lg pb-sm md:hidden"
+          : "mt-xl flex flex-col gap-xs"
+      }
+    >
       {items.map((item) => {
         const active = pathname === item.href;
         return (
@@ -30,7 +36,7 @@ export function DeskNav() {
             key={item.href}
             href={item.href}
             aria-current={active ? "page" : undefined}
-            className={`rounded-md px-md py-sm text-sm font-medium ${
+            className={`whitespace-nowrap rounded-md px-md py-sm text-sm font-medium ${
               active ? "bg-primary/10 text-primary" : "text-muted hover:text-foreground"
             }`}
           >

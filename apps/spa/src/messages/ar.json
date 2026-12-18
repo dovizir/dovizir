@@ -894,5 +894,8 @@
     "payMethod": "طريقة دفع العميل",
     "payCard": "من بطاقة إلى بطاقة",
     "payTransfer": "تحويل بنكي"
+  },
+  "v1ui": {
+    "handleOrAddress": "@معرّف / 0x…"
   }
 }

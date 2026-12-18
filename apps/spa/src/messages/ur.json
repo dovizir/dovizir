@@ -894,5 +894,8 @@
     "payMethod": "گاہک کا طریقۂ ادائیگی",
     "payCard": "کارڈ سے کارڈ",
     "payTransfer": "بینک ٹرانسفر"
+  },
+  "v1ui": {
+    "handleOrAddress": "@ہینڈل / 0x…"
   }
 }

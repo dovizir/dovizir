@@ -61,6 +61,7 @@ function RequestRow({ r, onDone, dismiss }: { r: Req; onDone: () => void; dismis
 
 export default function MembersPage() {
   const t = useTranslations("v1d");
+  const tu = useTranslations("v1ui");
   const tg = useTranslations("v1g2");
   const { address } = useAccount();
   const pc = usePublicClient();
@@ -139,7 +140,7 @@ export default function MembersPage() {
 
       <Card title={t("scanTitle")} hint={t("scanHint")}>
         <div className="flex flex-wrap items-start gap-sm">
-          <input dir="ltr" className={`${inputCls} flex-1`} placeholder="@handle / 0x…" value={paste} onChange={(e) => setPaste(e.target.value)} />
+          <input dir="ltr" className={`${inputCls} flex-1`} placeholder={tu("handleOrAddress")} value={paste} onChange={(e) => setPaste(e.target.value)} />
           <ScanButton onText={setPaste} />
           <label className="flex items-center gap-xs self-center text-xs text-foreground">
             <input type="checkbox" checked={manualIdChecked} onChange={(e) => setManualIdChecked(e.target.checked)} data-testid="manual-id-checked" /> {tg("manualKyc")}
