@@ -530,7 +530,10 @@ describe("phishing desk: uncertified keys get nowhere", () => {
     });
     expect(posted.statusCode).toBe(403);
     expect((await app.inject({ method: "GET", url: "/rates" })).json().rates).toHaveLength(0);
-    expect((await app.inject({ method: "GET", url: `/rates/${attacker.address}/IRR` })).statusCode).toBe(404);
+    // An uncertified sarraf has no rate: answered null (no 404 noise in browsers).
+    const att0 = await app.inject({ method: "GET", url: `/rates/${attacker.address}/IRR` });
+    expect(att0.statusCode).toBe(200);
+    expect(att0.json()).toBeNull();
 
     // 2. File an RFQ naming the victim: needs the victim's session.
     const rfqBody = { sarraf: attacker.address, customer: customer.address, direction: "on-ramp", fiat: "IRR", usdtAmount: "1000000" };
