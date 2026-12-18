@@ -21,8 +21,8 @@
 const BASE = process.env.SPA_URL ?? "http://localhost:3200";
 
 const ROUTES = [
-  "/", "/send", "/redeem", "/deposit", "/cash-in", "/cash-out",
-  "/rates", "/market", "/notes",
+  "/", "/pay", "/receive", "/redeem", "/cash-in", "/cash-out",
+  "/rates", "/security",
 ];
 
 /** Things a consumer screen must never say. Case-insensitive, text-level. */
