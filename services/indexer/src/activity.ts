@@ -1,0 +1,94 @@
+/**
+ * Desk ledger: a sarraf's issue/redeem history, who holds its hawala, and the
+ * redemption fees its tranche generated. Pure — events in, JSON out.
+ *
+ * Served as GET /sarraf/:addr/activity.
+ */
+import * as d from "./derive.js";
+import type { IndexedEvent } from "./types.js";
+
+export type ActivityKind = "deposit" | "issue" | "redeem" | "migrate-in" | "migrate-out";
+
+export interface ActivityRow {
+  kind: ActivityKind;
+  txHash: string;
+  blockNumber: number;
+  blockTime: number;
+  /** Member issued to, holder who redeemed, or the migrating holder. */
+  counterparty?: string;
+  amount: string;
+  /** Redeem only: the 90 bps sent to the InsuranceFund. */
+  fee?: string;
+}
+
+export interface Holding {
+  holder: string;
+  balance: string;
+  /** Homed at this sarraf in MemberRegistry. */
+  member: boolean;
+}
+
+export interface SarrafActivity {
+  sarraf: string;
+  history: ActivityRow[];
+  circulation: Holding[];
+  totals: {
+    issued: string;
+    redeemed: string;
+    fees: string;
+    feeSplit: { maintenance: string; overseeing: string };
+    redemptionCount: number;
+  };
+}
+
+const lc = (a: string | undefined) => (a ?? "").toLowerCase();
+const ZERO = "0x0000000000000000000000000000000000000000";
+
+export function sarrafActivity(events: IndexedEvent[], sarraf: string, limit = 200): SarrafActivity {
+  const s = lc(sarraf);
+  const tranche = d.trancheIdOf(s);
+  const history: ActivityRow[] = [];
+  const bal = new Map<string, bigint>();
+
+  for (const e of events) {
+    if (e.contract === "reservePool") {
+      const base = { txHash: e.txHash, blockNumber: e.blockNumber, blockTime: e.blockTime, amount: e.args.amount };
+      if (e.event === "Deposited" && lc(e.args.sarraf) === s) history.push({ kind: "deposit", ...base });
+      else if (e.event === "Issued" && lc(e.args.sarraf) === s)
+        history.push({ kind: "issue", ...base, counterparty: lc(e.args.to) });
+      else if (e.event === "Redeemed" && lc(e.args.sarraf) === s)
+        history.push({ kind: "redeem", ...base, counterparty: lc(e.args.holder), fee: e.args.fee });
+      else if (e.event === "Migrated" && lc(e.args.toSarraf) === s)
+        history.push({ kind: "migrate-in", ...base, counterparty: lc(e.args.holder) });
+      else if (e.event === "Migrated" && lc(e.args.fromSarraf) === s)
+        history.push({ kind: "migrate-out", ...base, counterparty: lc(e.args.holder) });
+    } else if (e.contract === "iouToken" && e.event === "TransferSingle" && e.args.id === tranche) {
+      const v = BigInt(e.args.value);
+      const from = lc(e.args.from);
+      const to = lc(e.args.to);
+      if (from !== ZERO) bal.set(from, (bal.get(from) ?? 0n) - v);
+      if (to !== ZERO) bal.set(to, (bal.get(to) ?? 0n) + v);
+    }
+  }
+
+  const members = new Set(d.membersOf(events, s));
+  const circulation: Holding[] = [...bal.entries()]
+    .filter(([, b]) => b > 0n)
+    .sort((x, y) => (y[1] > x[1] ? 1 : y[1] < x[1] ? -1 : 0))
+    .map(([holder, b]) => ({ holder, balance: b.toString(), member: members.has(holder) }));
+
+  const pnl = d.sarrafPnl(events, s);
+  history.reverse(); // newest first
+  return {
+    sarraf: s,
+    history: history.slice(0, limit),
+    circulation,
+    totals: {
+      issued: pnl.issuedVolume,
+      redeemed: pnl.redemptionVolume,
+      fees: pnl.feesGenerated,
+      feeSplit: pnl.feeSplit,
+      redemptionCount: pnl.redemptionCount,
+    },
+  };
+}

@@ -8,6 +8,7 @@
  *   GET  /snapshot               desk payload (stats + every sarraf book)
  *   GET  /sarraf/:addr           coverage + cert + members + computed credit + pnl
  *   GET  /sarraf/:addr/pnl       act-2 yardstick P&L only
+ *   GET  /sarraf/:addr/activity  desk ledger: issue/redeem history, holders, fees
  *   GET  /member/:addr           balance, sponsor, tx history
  *   GET  /serials/pending        offline-notes pending feed
  *   GET  /serials/:serial        spent | pending | unknown
@@ -27,6 +28,7 @@ import {
 } from "./db.js";
 import { allEvents } from "./db.js";
 import { insuranceView } from "./insurance.js";
+import { sarrafActivity } from "./activity.js";
 import { certStatus } from "./derive.js";
 import { loadProfiles, profileFor } from "./profiles.js";
 import {
@@ -95,6 +97,13 @@ async function main() {
     const parsed = addr.safeParse((req.params as { addr: string }).addr);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
     return sarrafPnl(allEvents(db), parsed.data);
+  });
+
+  // Desk ledger. Public chain data only (the same events anyone can read).
+  app.get("/sarraf/:addr/activity", async (req, reply) => {
+    const parsed = addr.safeParse((req.params as { addr: string }).addr);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
+    return sarrafActivity(allEvents(db), parsed.data);
   });
 
   app.get("/sarraf/:addr/insurance", async (req, reply) => {
