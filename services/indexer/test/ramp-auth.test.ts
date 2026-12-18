@@ -14,8 +14,9 @@ import {
   type RampAuthAction,
 } from "@dovizir/sdk";
 import { openDb } from "../src/db.js";
-import { initRampSchema } from "../src/ramp-store.js";
-import { registerRampRoutes } from "../src/ramp-routes.js";
+import { getFirmQuote, initRampSchema, insertOrder, insertRfq } from "../src/ramp-store.js";
+import { MAX_OPEN_RFQS, OPEN_RFQ_WINDOW_SECONDS, registerRampRoutes } from "../src/ramp-routes.js";
+import { registerTradeRoutes } from "../src/trade-routes.js";
 
 const CHAIN = 31337;
 const NOW = 1_800_000_000;
@@ -29,18 +30,40 @@ const sha = (b: Buffer) => "0x" + createHash("sha256").update(b).digest("hex");
 
 type Chain = { verifyTypedData: (x: any) => Promise<boolean> }; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-function setup(chain: Chain = { verifyTypedData: (x) => verifyTypedData(x) }, customerAddr: string = customer.address) {
+const dbOf = new WeakMap<object, ReturnType<typeof openDb>>();
+const setupDb = (app: object) => dbOf.get(app)!;
+
+type IouCheck = { txHash: string; from: string; to: string; amount: bigint };
+interface SetupOpts {
+  sessionRate?: { burst: number; perSecond: number };
+  /** Certified sarrafs (lower-case). Default: the test sarraf only. */
+  certified?: Set<string>;
+  verifyIouTransfer?: (q: IouCheck) => Promise<string | null>;
+  mapCap?: number;
+}
+
+function setup(
+  chain: Chain = { verifyTypedData: (x) => verifyTypedData(x) },
+  customerAddr: string = customer.address,
+  opts: SetupOpts = {},
+) {
   const db = openDb(":memory:");
   initRampSchema(db);
   const app = Fastify();
   const clock = { t: NOW };
-  registerRampRoutes(app, { db, chainId: CHAIN, chain, now: () => clock.t });
+  dbOf.set(app, db);
+  const certified = opts.certified ?? new Set([sarraf.address.toLowerCase()]);
+  registerRampRoutes(app, {
+    db, chainId: CHAIN, chain, now: () => clock.t,
+    sessionRate: opts.sessionRate,
+    isCertified: (a) => certified.has(a.toLowerCase()),
+    verifyIouTransfer: opts.verifyIouTransfer,
+    mapCap: opts.mapCap,
+  });
 
   async function order(direction: "on-ramp" | "off-ramp" = "on-ramp") {
-    const rfq = await app.inject({
-      method: "POST", url: "/rfq",
-      payload: { sarraf: sarraf.address, customer: customerAddr, direction, fiat: "IRR", usdtAmount: "1000000" },
-    });
+    // Fixture: the RFQ is seeded in the store (POST /rfq auth is tested below).
+    const rfq = { json: () => insertRfq(db, { sarraf: sarraf.address, customer: customerAddr, direction, fiat: "IRR", usdtAmount: "1000000" }, clock.t) };
     const quote = {
       sarraf: sarraf.address, customer: customerAddr as `0x${string}`, direction,
       usdtAmount: "1000000", fiatAmount: "1000", validUntil: BigInt(NOW + 600), quoteId: randomQuoteId(), nonce: 1n,
@@ -51,11 +74,24 @@ function setup(chain: Chain = { verifyTypedData: (x) => verifyTypedData(x) }, cu
       payload: { quote: { ...quote, validUntil: NOW + 600, nonce: 1 }, signature },
     });
     expect(q.statusCode).toBe(201);
-    const o = await app.inject({ method: "POST", url: "/orders", payload: { quoteId: quote.quoteId } });
-    expect(o.statusCode).toBe(201);
-    return o.json().id as string;
+    // Fixture: the acceptance is seeded too (POST /orders auth is tested below).
+    const fq = getFirmQuote(db, quote.quoteId)!;
+    const id = crypto.randomUUID();
+    insertOrder(db, {
+      id, quoteId: fq.quoteId, sarraf: fq.sarraf, customer: fq.customer, direction: fq.direction, fiat: fq.fiat,
+      usdtAmount: fq.usdtAmount, fiatAmount: fq.fiatAmount, status: "QUOTED", createdAt: clock.t, updatedAt: clock.t,
+    });
+    return id;
   }
-  return { app, clock, order };
+  return { app, clock, order, db, certified };
+}
+
+async function login(app: ReturnType<typeof setup>["app"], signer: PrivateKeyAccount, party = signer.address, ip?: string) {
+  const { nonce } = (await app.inject({ method: "POST", url: "/session/challenge", remoteAddress: ip })).json();
+  const signature = await signer.signTypedData(
+    buildRampSessionTypedData({ party, purpose: "ramp-read", nonce }, CHAIN) as never,
+  );
+  return app.inject({ method: "POST", url: "/session", payload: { party, nonce, signature }, remoteAddress: ip });
 }
 
 async function auth(
@@ -262,13 +298,6 @@ describe("receipt reads", () => {
 });
 
 describe("private reads (session token)", () => {
-  async function login(app: ReturnType<typeof setup>["app"], signer: PrivateKeyAccount, party = signer.address) {
-    const { nonce } = (await app.inject({ method: "POST", url: "/session/challenge" })).json();
-    const signature = await signer.signTypedData(
-      buildRampSessionTypedData({ party, purpose: "ramp-read", nonce }, CHAIN) as never,
-    );
-    return app.inject({ method: "POST", url: "/session", payload: { party, nonce, signature } });
-  }
   const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 
   async function withBankedOrder() {
@@ -362,5 +391,258 @@ describe("private reads (session token)", () => {
     const other = (await login(s.app, stranger)).json().token;
     expect((await s.app.inject({ method: "POST", url: `/receipts/${receiptId}/token`, headers: bearer(other), payload: {} })).statusCode).toBe(403);
     expect((await s.app.inject({ method: "POST", url: `/receipts/${receiptId}/token`, payload: {} })).statusCode).toBe(401);
+  });
+});
+
+describe("POST /rfq needs the customer's session", () => {
+  const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+  const body = (who: string = customer.address) => ({
+    sarraf: sarraf.address, customer: who, direction: "on-ramp", fiat: "IRR", usdtAmount: "1000000",
+  });
+
+  it("unauthenticated -> 401, someone else's name -> 403, own -> 201", async () => {
+    const { app } = setup();
+    expect((await app.inject({ method: "POST", url: "/rfq", payload: body() })).statusCode).toBe(401);
+    expect((await app.inject({ method: "POST", url: "/rfq", payload: body(), headers: bearer("nope") })).statusCode).toBe(401);
+    const mine = (await login(app, stranger)).json().token;
+    expect((await app.inject({ method: "POST", url: "/rfq", payload: body(), headers: bearer(mine) })).statusCode).toBe(403);
+    const cust = (await login(app, customer)).json().token;
+    const ok = await app.inject({ method: "POST", url: "/rfq", payload: body(customer.address.toLowerCase()), headers: bearer(cust) });
+    expect(ok.statusCode).toBe(201);
+    expect(ok.json().customer).toBe(customer.address.toLowerCase());
+  });
+
+  it(`at most ${MAX_OPEN_RFQS} open RFQs per customer; answered or stale ones stop counting`, async () => {
+    const { app, clock } = setup();
+    const cust = (await login(app, customer)).json().token;
+    const file = () => app.inject({ method: "POST", url: "/rfq", payload: body(), headers: bearer(cust) });
+    const ids: string[] = [];
+    for (let i = 0; i < MAX_OPEN_RFQS; i++) {
+      const r = await file();
+      expect(r.statusCode).toBe(201);
+      ids.push(r.json().id);
+    }
+    expect((await file()).statusCode).toBe(429);
+    // Another customer is unaffected.
+    const other = (await login(app, stranger)).json().token;
+    expect((await app.inject({ method: "POST", url: "/rfq", payload: body(stranger.address), headers: bearer(other) })).statusCode).toBe(201);
+    // The desk answers one: a slot frees up.
+    const quote = {
+      sarraf: sarraf.address, customer: customer.address, direction: "on-ramp" as const,
+      usdtAmount: "1000000", fiatAmount: "1000", validUntil: BigInt(NOW + 600), quoteId: randomQuoteId(), nonce: 1n,
+    };
+    const signature = await sarraf.signTypedData(buildFirmQuoteTypedData(quote, CHAIN));
+    const q = await app.inject({
+      method: "POST", url: `/rfq/${ids[0]}/quote`,
+      payload: { quote: { ...quote, validUntil: NOW + 600, nonce: 1 }, signature },
+    });
+    expect(q.statusCode).toBe(201);
+    expect((await file()).statusCode).toBe(201);
+    expect((await file()).statusCode).toBe(429);
+    // Unanswered RFQs older than the window no longer count.
+    clock.t = NOW + OPEN_RFQ_WINDOW_SECONDS + 1;
+    const fresh = (await login(app, customer)).json().token;
+    expect((await app.inject({ method: "POST", url: "/rfq", payload: body(), headers: bearer(fresh) })).statusCode).toBe(201);
+  });
+});
+
+describe("session minting is rate limited per IP", () => {
+  it("challenge + session share one bucket per IP, refill over time, other IPs unaffected", async () => {
+    const { app, clock } = setup(undefined, undefined, { sessionRate: { burst: 4, perSecond: 0.5 } });
+    const A = "203.0.113.7";
+    expect((await login(app, customer, customer.address, A)).statusCode).toBe(200); // 2 tokens
+    expect((await login(app, stranger, stranger.address, A)).statusCode).toBe(200); // 2 tokens
+    const ch = await app.inject({ method: "POST", url: "/session/challenge", remoteAddress: A });
+    expect(ch.statusCode).toBe(429);
+    expect(Number(ch.headers["retry-after"])).toBeGreaterThanOrEqual(1);
+    const s = await app.inject({ method: "POST", url: "/session", remoteAddress: A, payload: {} });
+    expect(s.statusCode).toBe(429); // limited before any parsing / signature work
+    // A different IP has its own bucket.
+    expect((await login(app, customer, customer.address, "198.51.100.9")).statusCode).toBe(200);
+    // 4 s later: 2 tokens back.
+    clock.t += 4;
+    expect((await login(app, customer, customer.address, A)).statusCode).toBe(200);
+    expect((await app.inject({ method: "POST", url: "/session/challenge", remoteAddress: A })).statusCode).toBe(429);
+  });
+
+  it("the default budget allows a burst of real sign-ins, then refuses", async () => {
+    const { app } = setup();
+    let ok = 0;
+    for (let i = 0; i < 40; i++) {
+      const r = await app.inject({ method: "POST", url: "/session/challenge", remoteAddress: "192.0.2.1" });
+      if (r.statusCode === 200) ok++;
+      else expect(r.statusCode).toBe(429);
+    }
+    expect(ok).toBe(30);
+  });
+});
+
+describe("P2P routes are not served (cut from v1)", () => {
+  function trade(p2p?: boolean) {
+    const db = openDb(":memory:");
+    initRampSchema(db);
+    const app = Fastify();
+    registerTradeRoutes(app, { db, chainId: CHAIN, p2p, isCertified: () => true });
+    return app;
+  }
+  const probes = [
+    ["GET", `/p2p/receipts/1?as=${customer.address}`],
+    ["GET", "/p2p/orders"],
+    ["GET", "/p2p/orders/1"],
+    ["POST", "/p2p/orders/1/bank"],
+    ["POST", "/p2p/orders/1/receipt"],
+    ["POST", "/p2p/orders/1/notes"],
+  ] as const;
+
+  it("every /p2p route 404s by default, while the ramp is served", async () => {
+    const app = trade();
+    for (const [method, url] of probes) {
+      expect((await app.inject({ method, url, payload: method === "POST" ? {} : undefined })).statusCode, url).toBe(404);
+    }
+    expect((await app.inject({ method: "GET", url: "/rates" })).statusCode).toBe(200);
+  });
+
+  it("they only exist when explicitly enabled", async () => {
+    const app = trade(true);
+    await app.ready();
+    expect(app.hasRoute({ method: "GET", url: "/p2p/receipts/:id" })).toBe(true);
+    expect(trade().hasRoute({ method: "GET", url: "/p2p/receipts/:id" })).toBe(false);
+  });
+});
+
+describe("phishing desk: uncertified keys get nowhere", () => {
+  const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+  // The attacker is a fresh key; `stranger` plays it. `customer` is the victim.
+  const attacker = stranger;
+
+  it("the full exploit chain fails at every step", async () => {
+    const { app } = setup();
+    // 1. Post a rate: refused, and the board never lists it.
+    const rate = {
+      sarraf: attacker.address, fiat: "IRR", buyRate: "1", sellRate: "1", minUsdt: "1", maxUsdt: "10",
+      effectiveFrom: BigInt(NOW), nonce: 1n,
+    };
+    const { buildIndicativeRateTypedData } = await import("@dovizir/sdk");
+    const rsig = await attacker.signTypedData(buildIndicativeRateTypedData(rate, CHAIN) as never);
+    const posted = await app.inject({
+      method: "POST", url: "/rates",
+      payload: { rate: { ...rate, effectiveFrom: NOW, nonce: 1 }, signature: rsig },
+    });
+    expect(posted.statusCode).toBe(403);
+    expect((await app.inject({ method: "GET", url: "/rates" })).json().rates).toHaveLength(0);
+    expect((await app.inject({ method: "GET", url: `/rates/${attacker.address}/IRR` })).statusCode).toBe(404);
+
+    // 2. File an RFQ naming the victim: needs the victim's session.
+    const rfqBody = { sarraf: attacker.address, customer: customer.address, direction: "on-ramp", fiat: "IRR", usdtAmount: "1000000" };
+    expect((await app.inject({ method: "POST", url: "/rfq", payload: rfqBody })).statusCode).toBe(401);
+    const att = (await login(app, attacker)).json().token;
+    expect((await app.inject({ method: "POST", url: "/rfq", payload: rfqBody, headers: bearer(att) })).statusCode).toBe(403);
+    // Even the victim, lured to the attacker's desk, cannot open an RFQ with it.
+    const vic = (await login(app, customer)).json().token;
+    expect((await app.inject({ method: "POST", url: "/rfq", payload: rfqBody, headers: bearer(vic) })).statusCode).toBe(403);
+
+    // 3. Quote + 4. accept an RFQ that somehow exists (seeded): both refused.
+    const seeded = insertRfq(setupDb(app), rfqBody as never, NOW);
+    const quote = {
+      sarraf: attacker.address, customer: customer.address, direction: "on-ramp" as const,
+      usdtAmount: "1000000", fiatAmount: "1000", validUntil: BigInt(NOW + 600), quoteId: randomQuoteId(), nonce: 1n,
+    };
+    const qsig = await attacker.signTypedData(buildFirmQuoteTypedData(quote, CHAIN));
+    const q = await app.inject({
+      method: "POST", url: `/rfq/${seeded.id}/quote`,
+      payload: { quote: { ...quote, validUntil: NOW + 600, nonce: 1 }, signature: qsig },
+    });
+    expect(q.statusCode).toBe(403);
+    expect((await app.inject({ method: "POST", url: "/orders", payload: { quoteId: quote.quoteId }, headers: bearer(att) })).statusCode).toBe(404);
+    // 5. The victim's order list stays empty: no "pay to ATTACKER IBAN".
+    expect((await app.inject({ method: "GET", url: "/orders", headers: bearer(vic) })).json().orders).toHaveLength(0);
+  });
+
+  it("POST /orders: only the quoted customer, by session, with a certified sarraf", async () => {
+    const { app, certified } = setup();
+    const vic = (await login(app, customer)).json().token;
+    const rfq = await app.inject({
+      method: "POST", url: "/rfq", headers: bearer(vic),
+      payload: { sarraf: sarraf.address, customer: customer.address, direction: "on-ramp", fiat: "IRR", usdtAmount: "1000000" },
+    });
+    expect(rfq.statusCode).toBe(201);
+    const quote = {
+      sarraf: sarraf.address, customer: customer.address, direction: "on-ramp" as const,
+      usdtAmount: "1000000", fiatAmount: "1000", validUntil: BigInt(NOW + 600), quoteId: randomQuoteId(), nonce: 1n,
+    };
+    const qsig = await sarraf.signTypedData(buildFirmQuoteTypedData(quote, CHAIN));
+    expect((await app.inject({
+      method: "POST", url: `/rfq/${rfq.json().id}/quote`,
+      payload: { quote: { ...quote, validUntil: NOW + 600, nonce: 1 }, signature: qsig },
+    })).statusCode).toBe(201);
+    const accept = (h?: Record<string, string>) =>
+      app.inject({ method: "POST", url: "/orders", payload: { quoteId: quote.quoteId }, headers: h });
+    expect((await accept()).statusCode).toBe(401);
+    const desk = (await login(app, sarraf)).json().token;
+    expect((await accept(bearer(desk))).statusCode).toBe(403); // the sarraf cannot accept for the customer
+    certified.delete(sarraf.address.toLowerCase());
+    expect((await accept(bearer(vic))).statusCode).toBe(403); // decertified meanwhile
+    certified.add(sarraf.address.toLowerCase());
+    expect((await accept(bearer(vic))).statusCode).toBe(201);
+  });
+
+  it("a certified sarraf's rate is posted and listed; it vanishes on decertification", async () => {
+    const { app, certified } = setup();
+    const rate = {
+      sarraf: sarraf.address, fiat: "IRR", buyRate: "1", sellRate: "1", minUsdt: "1", maxUsdt: "10",
+      effectiveFrom: BigInt(NOW), nonce: 1n,
+    };
+    const { buildIndicativeRateTypedData } = await import("@dovizir/sdk");
+    const sig = await sarraf.signTypedData(buildIndicativeRateTypedData(rate, CHAIN) as never);
+    expect((await app.inject({ method: "POST", url: "/rates", payload: { rate: { ...rate, effectiveFrom: NOW, nonce: 1 }, signature: sig } })).statusCode).toBe(201);
+    expect((await app.inject({ method: "GET", url: "/rates" })).json().rates).toHaveLength(1);
+    certified.clear();
+    expect((await app.inject({ method: "GET", url: "/rates" })).json().rates).toHaveLength(0);
+  });
+});
+
+describe("off-ramp IOU report is verified on-chain", () => {
+  const TX = "0x" + "aa".repeat(32);
+  const TX2 = "0x" + "bb".repeat(32);
+
+  it("a fake hash is refused; a verified one moves to IOU_SENT once; the customer can no longer reject", async () => {
+    const seen: IouCheck[] = [];
+    const { app, order } = setup(undefined, undefined, {
+      verifyIouTransfer: async (q) => (seen.push(q), q.txHash === TX ? null : "no IOU transfer"),
+    });
+    const id = await order("off-ramp");
+    const report = async (h: string, oid = id) =>
+      app.inject({ method: "POST", url: `/orders/${oid}/iou-sent`, payload: { txHash: h, auth: await auth(customer, oid, "iou-sent", h) } });
+    expect((await report(TX2)).statusCode).toBe(422);
+    const ok = await report(TX);
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().status).toBe("IOU_SENT");
+    expect(seen[1]).toMatchObject({ from: customer.address.toLowerCase(), to: sarraf.address.toLowerCase(), amount: 1000000n });
+    // The same tx cannot pay a second order.
+    const id2 = await order("off-ramp");
+    expect((await report(TX, id2)).statusCode).toBe(409);
+    // Customer reject after IOU_SENT: refused; the sarraf still may.
+    expect((await app.inject({ method: "POST", url: `/orders/${id}/reject`, payload: { auth: await auth(customer, id, "reject", "") } })).statusCode).toBe(403);
+    expect((await app.inject({ method: "POST", url: `/orders/${id}/reject`, payload: { auth: await auth(sarraf, id, "reject", "") } })).statusCode).toBe(200);
+  });
+
+  it("without a verifier IOU reports are refused", async () => {
+    const { app, order } = setup();
+    const id = await order("off-ramp");
+    const r = await app.inject({ method: "POST", url: `/orders/${id}/iou-sent`, payload: { txHash: TX, auth: await auth(customer, id, "iou-sent", TX) } });
+    expect(r.statusCode).toBe(503);
+  });
+});
+
+describe("session cap refuses instead of evicting", () => {
+  it("live sessions survive a flood; new ones get 503 until some expire", async () => {
+    const { app, clock } = setup(undefined, undefined, { mapCap: 2 });
+    const a = (await login(app, customer, customer.address, "10.0.0.1")).json().token;
+    expect((await login(app, sarraf, sarraf.address, "10.0.0.2")).statusCode).toBe(200);
+    expect((await login(app, stranger, stranger.address, "10.0.0.3")).statusCode).toBe(503);
+    // The first user's session is still alive.
+    expect((await app.inject({ method: "GET", url: "/orders", headers: { authorization: `Bearer ${a}` } })).statusCode).toBe(200);
+    clock.t += 1801;
+    expect((await login(app, stranger, stranger.address, "10.0.0.3")).statusCode).toBe(200);
   });
 });

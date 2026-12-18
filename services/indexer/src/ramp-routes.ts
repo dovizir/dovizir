@@ -6,6 +6,7 @@
  *           GET  /rates              list current rates (optional ?fiat=)
  *           GET  /rates/:sarraf/:fiat  one current record
  *   RFQ     POST /rfq                customer requests a quote for a specific trade
+ *                                    (customer's own read session; <= 5 open each)
  *           GET  /rfq                inbox (?sarraf=) / history (?customer=)
  *           GET  /rfq/:id            RFQ + firm quote (once answered)
  *           POST /rfq/:id/quote      Sarraf answers with a signed FirmQuote
@@ -18,6 +19,7 @@
  *           POST /orders/:id/confirm   on-ramp: Sarraf issued IOU on-chain → SETTLED
  *           POST /orders/:id/reject    abort a non-terminal order
  *   Session POST /session/challenge  MACed single-use nonce (5 min, stateless)
+ *                                    (both session steps share a per-IP token bucket)
  *           POST /session        RampSession signature → 30-min bearer token
  *   Reads of /orders, /orders/:id, /rfq, /rfq/:id need `authorization: Bearer
  *   <token>` and only ever return the reader's own records (desk or customer).
@@ -46,6 +48,7 @@ import {
 } from "@dovizir/sdk";
 import type { DB } from "./db.js";
 import { consumeOnce, initAuthSchema, verifierOf, verifySigned } from "./auth.js";
+import { tokenBucket } from "./rate-limit.js";
 import {
   ManualFiatVerifier,
   applyOrderEvent,
@@ -60,6 +63,7 @@ import {
   getReceiptBlob,
   getReceiptMeta,
   getRfq,
+  countOpenRfqs,
   insertFirmQuote,
   insertOrder,
   insertReceipt,
@@ -174,24 +178,54 @@ const sessionBody = z.object({
 export const SESSION_CHALLENGE_TTL_SECONDS = 300;
 const MAP_CAP = 200_000;
 
-/** Insert, evicting expired entries and then the oldest beyond the cap (Map keeps insertion order). */
-function boundedSet<V extends { exp: number }>(m: Map<string, V>, k: string, v: V, t: number): void {
-  if (m.size >= MAP_CAP) {
-    for (const [key, val] of m) if (val.exp <= t) m.delete(key);
-    for (const key of m.keys()) {
-      if (m.size < MAP_CAP) break;
-      m.delete(key);
-    }
-  }
+/**
+ * Insert unless full. Expired entries are swept first; a map still at the cap
+ * REFUSES the new entry (false) rather than evicting a live one, so a flood
+ * can never log real users out (it can only delay new sign-ins).
+ */
+function boundedSet<V extends { exp: number }>(m: Map<string, V>, k: string, v: V, t: number, cap = MAP_CAP): boolean {
+  if (m.size >= cap) for (const [key, val] of m) if (val.exp <= t) m.delete(key);
+  if (m.size >= cap) return false;
   m.set(k, v);
+  return true;
 }
+
+/** At most this many unanswered RFQs per customer (younger than the window below). */
+export const MAX_OPEN_RFQS = 5;
+/** An unanswered RFQ older than this no longer counts against the customer. */
+export const OPEN_RFQ_WINDOW_SECONDS = 3600;
+/**
+ * Per-IP budget shared by POST /session/challenge and POST /session: a burst
+ * of 30, refilling 1 every 5 s. A sign-in costs 2, so one IP can hold at most
+ * ~195 live sessions (30-min TTL) instead of filling the 200k session cap.
+ */
+export const SESSION_RATE = { burst: 30, perSecond: 0.2 };
 
 /** How long a receipt read URL stays valid. */
 export const RECEIPT_URL_TTL_SECONDS = 300;
 
 export function registerRampRoutes(
   app: FastifyInstance,
-  deps: { db: DB; chainId: number; chain?: TypedDataVerifier; now?: () => number },
+  deps: {
+    db: DB;
+    chainId: number;
+    chain?: TypedDataVerifier;
+    now?: () => number;
+    sessionRate?: { burst: number; perSecond: number };
+    /**
+     * Is `sarraf` certified on-chain right now? Required: an uncertified key
+     * must never post rates, receive RFQs, quote or take orders (phishing desk).
+     */
+    isCertified: (sarraf: string) => boolean | Promise<boolean>;
+    /**
+     * Off-ramp: check on-chain that `txHash` succeeded and moved at least
+     * `amount` IOU from `from` (customer) to `to` (sarraf). null = verified,
+     * else the reason. Absent = IOU reports are refused (503).
+     */
+    verifyIouTransfer?: (q: { txHash: string; from: string; to: string; amount: bigint }) => Promise<string | null>;
+    /** Test seam: map capacity for sessions / receipt links. */
+    mapCap?: number;
+  },
 ): void {
   // `chain` (a viem PublicClient) verifies smart-account sarraf signatures
   // (ERC-1271/6492) as well as plain ECDSA; without it, ECDSA only.
@@ -200,6 +234,15 @@ export function registerRampRoutes(
   const now = deps.now ?? (() => Math.floor(Date.now() / 1000));
   const sigVerifier = verifierOf(chain);
   initAuthSchema(db);
+  const mapCap = deps.mapCap ?? MAP_CAP;
+  const certified = async (a: string) => {
+    try {
+      return (await deps.isCertified(a.toLowerCase())) === true;
+    } catch {
+      return false; // fail closed
+    }
+  };
+  const notCertified = { error: "not a certified sarraf" };
 
   /**
    * Check a RampAction authorisation. The message is REBUILT here from the
@@ -251,6 +294,17 @@ export function registerRampRoutes(
   const challengeKey = randomBytes(32);
   const mac = (body: string) => createHmac("sha256", challengeKey).update(body).digest();
   const sessions = new Map<string, { party: string; exp: number }>();
+  // Minting is per-IP rate limited (both steps, one bucket): throwaway keys
+  // could otherwise churn the session cap and evict real users' sessions.
+  // req.ip honours X-Forwarded-For only as configured in server.ts (trustProxy).
+  const sessionBucket = tokenBucket({ ...(deps.sessionRate ?? SESSION_RATE), now });
+  function limited(req: { ip: string }, reply: { header: (k: string, v: string) => unknown }): boolean {
+    const r = sessionBucket(req.ip);
+    if (r.ok) return false;
+    reply.header("retry-after", String(r.retryAfter));
+    return true;
+  }
+  const tooMany = { error: "too many sign-in attempts, retry later" };
 
   /** The authenticated reader, or null. Header: `authorization: Bearer <token>`. */
   function reader(req: { headers: Record<string, unknown> }): string | null {
@@ -265,13 +319,15 @@ export function registerRampRoutes(
     return s.party;
   }
 
-  app.post("/session/challenge", async () => {
+  app.post("/session/challenge", async (req, reply) => {
+    if (limited(req, reply)) return reply.code(429).send(tooMany);
     const exp = now() + SESSION_CHALLENGE_TTL_SECONDS;
     const body = `${exp}.${randomBytes(16).toString("hex")}`;
     return { nonce: `${body}.${mac(body).toString("hex")}`, expiresAt: exp };
   });
 
   app.post("/session", async (req, reply) => {
+    if (limited(req, reply)) return reply.code(429).send(tooMany);
     const parsed = sessionBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
     const { party, nonce, signature: sig } = parsed.data;
@@ -292,7 +348,8 @@ export function registerRampRoutes(
     const t = now();
     const token = randomBytes(32).toString("base64url");
     const sessionExp = t + RAMP_SESSION_TTL_SECONDS;
-    boundedSet(sessions, token, { party: party.toLowerCase(), exp: sessionExp }, t);
+    if (!boundedSet(sessions, token, { party: party.toLowerCase(), exp: sessionExp }, t, mapCap))
+      return reply.code(503).send({ error: "too many open sessions, retry later" });
     return { token, party: party.toLowerCase(), expiresAt: sessionExp };
   });
 
@@ -330,6 +387,7 @@ export function registerRampRoutes(
     };
     const ok = await verifyIndicativeRate(typed, sig as `0x${string}`, chainId, chain);
     if (!ok) return reply.code(401).send({ error: "signature does not match rate.sarraf" });
+    if (!(await certified(rate.sarraf))) return reply.code(403).send(notCertified);
     const fresh = upsertIndicativeRate(db, {
       sarraf: rate.sarraf.toLowerCase(),
       fiat: rate.fiat,
@@ -346,27 +404,41 @@ export function registerRampRoutes(
     return reply.code(201).send({ ok: true, sarraf: rate.sarraf.toLowerCase(), fiat: rate.fiat });
   });
 
+  // The public board lists certified sarrafs only (a decertified sarraf's
+  // old rates disappear with the certificate).
   app.get("/rates", async (req) => {
     const fiat = (req.query as { fiat?: string }).fiat;
-    return { rates: listIndicativeRates(db, fiat) };
+    const all = listIndicativeRates(db, fiat);
+    const keep = await Promise.all(all.map((r) => certified(r.sarraf)));
+    return { rates: all.filter((_, i) => keep[i]) };
   });
 
   app.get("/rates/:sarraf/:fiat", async (req, reply) => {
     const { sarraf, fiat } = req.params as { sarraf: string; fiat: string };
     if (!/^0x[0-9a-fA-F]{40}$/.test(sarraf)) return reply.code(400).send({ error: "bad sarraf" });
     const rate = getIndicativeRate(db, sarraf, fiat);
-    if (!rate) return reply.code(404).send({ error: "no indicative rate for (sarraf, fiat)" });
+    if (!rate || !(await certified(sarraf))) return reply.code(404).send({ error: "no indicative rate for (sarraf, fiat)" });
     return rate;
   });
 
   // -------------------------------------------------------------- RFQ
 
+  // Filing an RFQ needs the customer's read session (the cash-in/out pages
+  // already hold one): no RFQs in someone else's name, and a cap on open ones.
   app.post("/rfq", async (req, reply) => {
+    const who = reader(req);
+    if (!who) return reply.code(401).send(unauth);
     const parsed = rfqBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
     if (!parsed.data.usdtAmount && !parsed.data.fiatAmount) {
       return reply.code(400).send({ error: "provide usdtAmount or fiatAmount" });
     }
+    if (parsed.data.customer.toLowerCase() !== who)
+      return reply.code(403).send({ error: "you can only request quotes for yourself" });
+    if (!(await certified(parsed.data.sarraf))) return reply.code(403).send(notCertified);
+    // Synchronous count-then-insert (no await from here on): racers cannot overshoot.
+    if (countOpenRfqs(db, who, now() - OPEN_RFQ_WINDOW_SECONDS) >= MAX_OPEN_RFQS)
+      return reply.code(429).send({ error: `at most ${MAX_OPEN_RFQS} open quote requests; wait for answers` });
     const rfq = insertRfq(db, parsed.data as never, now());
     return reply.code(201).send(rfq);
   });
@@ -416,6 +488,7 @@ export function registerRampRoutes(
     };
     const ok = await verifyFirmQuote(typed, sig as `0x${string}`, chainId, chain);
     if (!ok) return reply.code(401).send({ error: "signature does not match quote.sarraf" });
+    if (!(await certified(rfq.sarraf))) return reply.code(403).send(notCertified);
     insertFirmQuote(db, {
       quoteId: quote.quoteId,
       rfqId: id,
@@ -438,12 +511,18 @@ export function registerRampRoutes(
 
   // ------------------------------------------------------------ orders
 
+  // Accepting a quote is the CUSTOMER's act: it needs the customer's read
+  // session (nobody accepts in someone else's name), and a certified sarraf.
   app.post("/orders", async (req, reply) => {
+    const who = reader(req);
+    if (!who) return reply.code(401).send(unauth);
     const parsed = acceptBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
     const quote = getFirmQuote(db, parsed.data.quoteId);
     if (!quote) return reply.code(404).send({ error: "firm quote not found" });
+    if (who !== quote.customer) return reply.code(403).send({ error: "only the quoted customer can accept" });
     if (quote.validUntil < now()) return reply.code(410).send({ error: "firm quote expired" });
+    if (!(await certified(quote.sarraf))) return reply.code(403).send(notCertified);
     // Single-use: a firm price was computed for one order of one size, so a
     // second acceptance would bind the sarraf twice at a price offered once.
     // The unique index is the real guard (it survives concurrent accepts);
@@ -586,6 +665,18 @@ export function registerRampRoutes(
       if (e instanceof IllegalTransitionError) return reply.code(409).send({ error: e.message });
       throw e;
     }
+    // The hash must be a mined, successful transfer of the order amount from
+    // the customer to the sarraf: a made-up hash never gets fiat paid out.
+    if (!deps.verifyIouTransfer) return reply.code(503).send({ error: "IOU transfer verification unavailable" });
+    const txHash = parsed.data.txHash.toLowerCase();
+    const bad = await deps.verifyIouTransfer({ txHash, from: order.customer, to: order.sarraf, amount: BigInt(order.usdtAmount) });
+    if (bad) return reply.code(422).send({ error: bad });
+    // Re-check after the await (no await from here on), and one tx pays one order.
+    const fresh = getOrder(db, id)!;
+    if (fresh.status !== order.status) return reply.code(409).send({ error: "order changed, reload" });
+    const txKey = { domain: { name: "iou-sent-tx" }, types: { Tx: [{ name: "h", type: "string" }] }, primaryType: "Tx", message: { h: txHash } };
+    if (!consumeOnce(db, txKey, 4_102_444_800 /* 2100-01-01 */, now()))
+      return reply.code(409).send({ error: "this transaction was already reported for an order" });
     return updateOrder(db, id, { status: nextStatus as never, redeemTx: parsed.data.txHash }, now());
   });
 
@@ -628,7 +719,10 @@ export function registerRampRoutes(
     if (!order) return reply.code(404).send({ error: "order not found" });
     const parsed = rejectBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    const auth = await authorize(parsed.data.auth, parsed.data.as, id, "reject", "", [order.sarraf, order.customer], true);
+    // Once the customer's IOU is on-chain (off-ramp IOU_SENT) only the sarraf
+    // may abort: the customer must not walk away from a paid-out order.
+    const rejecters = order.status === "IOU_SENT" ? [order.sarraf] : [order.sarraf, order.customer];
+    const auth = await authorize(parsed.data.auth, parsed.data.as, id, "reject", "", rejecters, true);
     if (!auth.ok) return reply.code(auth.code).send({ error: auth.error });
     let nextStatus: string;
     try {
@@ -666,7 +760,8 @@ export function registerRampRoutes(
     const t = now();
     const token = randomBytes(32).toString("base64url");
     const exp = t + RECEIPT_URL_TTL_SECONDS;
-    boundedSet(receiptTokens, token, { receiptId: id, exp }, t);
+    if (!boundedSet(receiptTokens, token, { receiptId: id, exp }, t, mapCap))
+      return reply.code(503).send({ error: "too many open receipt links, retry later" });
     return { url: `/receipts/${encodeURIComponent(id)}?t=${token}`, expiresAt: exp };
   });
 

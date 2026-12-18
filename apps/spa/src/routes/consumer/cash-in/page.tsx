@@ -80,13 +80,15 @@ function CashInInner() {
     try {
       setBusy(true);
       const usdtAmount = parseIou(amount).toString();
-      const created = await ramp.createRfq({
-        sarraf,
-        customer: address,
-        direction: "on-ramp",
-        fiat,
-        usdtAmount,
-      });
+      const created = await session.wrap(() =>
+        ramp.createRfq({
+          sarraf,
+          customer: address,
+          direction: "on-ramp",
+          fiat,
+          usdtAmount,
+        }),
+      );
       setRfqId(created.id);
     } catch (e) {
       setError((e as Error).message);
@@ -100,7 +102,7 @@ function CashInInner() {
     setError(null);
     try {
       setBusy(true);
-      const created = await ramp.acceptQuote(quote.quoteId, undefined, method);
+      const created = await session.wrap(() => ramp.acceptQuote(quote.quoteId, undefined, method));
       setOrderId(created.id);
     } catch (e) {
       setError((e as Error).message);
