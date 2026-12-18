@@ -4,7 +4,11 @@
  * Sits alongside lib/indexer.ts (the M1 read model); same base URL.
  */
 import { INDEXER_URL } from "./indexer";
-import type { RampDirection } from "@dovizir/sdk";
+import { computeRedeemSplit, type RampDirection } from "@dovizir/sdk";
+
+/** How the fiat leg moves: card-to-card (shetab) or a bank transfer (sheba). */
+export type PayMethod = "card" | "transfer";
+export const PAY_METHODS: readonly PayMethod[] = ["card", "transfer"];
 
 export type OrderStatus =
   | "OPEN"
@@ -70,6 +74,8 @@ export interface OrderRecord {
   redeemTx?: string;
   sarrafBank?: string;
   customerBank?: string;
+  /** Optional: older orders predate it. */
+  payMethod?: PayMethod;
   createdAt: number;
   updatedAt: number;
 }
@@ -122,10 +128,10 @@ export const ramp = {
     }),
 
   // orders
-  acceptQuote: (quoteId: string, customerBank?: string) =>
+  acceptQuote: (quoteId: string, customerBank?: string, payMethod?: PayMethod) =>
     req<OrderRecord>(`/orders`, {
       method: "POST",
-      body: JSON.stringify({ quoteId, customerBank }),
+      body: JSON.stringify({ quoteId, customerBank, payMethod }),
     }),
   getOrder: (id: string) =>
     req<{ order: OrderRecord; quote?: FirmQuoteRecord }>(`/orders/${id}`),
@@ -177,4 +183,69 @@ export function fileToBase64(file: File): Promise<string> {
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(file);
   });
+}
+
+/** A usable posted rate: a finite number above zero, else null. */
+function rateNumber(rate: string | null | undefined): number | null {
+  if (rate == null || rate === "") return null;
+  const n = Number(rate);
+  return isFinite(n) && n > 0 ? n : null;
+}
+
+/**
+ * Fiat equivalent of a base-unit (6dp) amount at a posted rate, or null when
+ * there is no usable rate. Never 0-for-unknown: the caller shows nothing.
+ */
+export function fiatEquivalent(usdtBaseUnits: bigint, rate: string | null | undefined): number | null {
+  const r = rateNumber(rate);
+  if (r === null) return null;
+  return indicativeFiat(usdtBaseUnits, String(r));
+}
+
+/** A whole-number amount in the locale's own digits (۱۲٬۳۴۵ in fa, 12,345 in en). */
+export function formatLocaleNumber(n: number, locale: string): string {
+  try {
+    return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(n);
+  } catch {
+    return formatFiat(n);
+  }
+}
+
+export interface CashOutBreakdown {
+  /** Hawala the customer sends. */
+  gross: bigint;
+  /** 0.9% redemption fee (ReservePool.FEE_BPS, rounds down). */
+  fee: bigint;
+  /** What is cashed out after the fee. */
+  net: bigint;
+  /** Indicative fiat for the net at the posted rate; null without a rate. */
+  fiatNet: number | null;
+}
+
+/**
+ * Cash-out = redemption through the sarraf: the same 0.9% fee ReservePool.redeem
+ * charges (split 50/50 maintenance / overseeing in the InsuranceFund) comes off
+ * the gross, and the fiat is for the net.
+ */
+export function cashOutBreakdown(gross: bigint, rate?: string | null): CashOutBreakdown {
+  const split = computeRedeemSplit(gross < 0n ? 0n : gross);
+  return { ...split, fiatNet: fiatEquivalent(split.net, rate) };
+}
+
+export type SarrafSource = "override" | "own" | "none";
+
+/**
+ * Which sarraf a cash-in/out talks to: a valid `?sarraf=` override (picked on
+ * /rates) wins, else the member's own sponsoring sarraf, else none.
+ */
+export function pickSarraf(
+  override: string | null | undefined,
+  own: string | null | undefined,
+): { sarraf: string; source: SarrafSource } {
+  const o = override?.trim();
+  if (o && /^0x[0-9a-fA-F]{40}$/.test(o)) return { sarraf: o, source: "override" };
+  if (own && /^0x[0-9a-fA-F]{40}$/.test(own) && !/^0x0{40}$/.test(own)) {
+    return { sarraf: own, source: "own" };
+  }
+  return { sarraf: "", source: "none" };
 }
