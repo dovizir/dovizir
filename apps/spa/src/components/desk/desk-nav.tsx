@@ -7,6 +7,7 @@ import { useTranslations } from "next-intl";
 const items = [
   { href: "/desk", key: "book" },
   { href: "/desk/rates", key: "rates" },
+  { href: "/desk/rfq", key: "rfq" },
   { href: "/desk/orders", key: "orders" },
   { href: "/desk/counter", key: "counter", v1d: true },
   { href: "/desk/members", key: "members", v1d: true },
