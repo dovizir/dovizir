@@ -17,12 +17,21 @@
  *           POST /orders/:id/iou-sent  off-ramp: customer sent/redeemed IOU on-chain
  *           POST /orders/:id/confirm   on-ramp: Sarraf issued IOU on-chain → SETTLED
  *           POST /orders/:id/reject    abort a non-terminal order
- *   Receipt GET  /receipts/:id       download blob  (?as= gated to counterparty)
+ *   Receipt POST /receipts/:id/token  signed read-receipt → short-lived URL
+ *           GET  /receipts/:id?t=     download blob (token from /token only)
+ *
+ * Every order mutation carries `auth`: a RampAction (sdk/auth.ts) signed by
+ * the acting party, rebuilt server-side from (route order id, action,
+ * payload) and single-use until it expires (≤ 10 min).
  */
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import {
+  buildRampActionTypedData,
+  RAMP_AUTH_MAX_TTL_SECONDS,
+  rampBankPayload,
+  type RampAuthAction,
   verifyFirmQuote,
   type TypedDataVerifier,
   verifyIndicativeRate,
@@ -30,6 +39,7 @@ import {
   type IndicativeRate,
 } from "@dovizir/sdk";
 import type { DB } from "./db.js";
+import { consumeOnce, initAuthSchema, verifierOf, verifySigned } from "./auth.js";
 import {
   ManualFiatVerifier,
   applyOrderEvent,
@@ -42,6 +52,7 @@ import {
   getIndicativeRate,
   getOrder,
   getReceiptBlob,
+  getReceiptMeta,
   getRfq,
   insertFirmQuote,
   insertOrder,
@@ -107,45 +118,99 @@ const acceptBody = z.object({
   customerBank: z.string().optional(),
 });
 
+// Every order action carries a RampAction authorisation signed by the acting
+// party (sdk/auth.ts). `as` is kept for wire compatibility; when present it
+// must name the same party as the signature.
+const rampAuth = z.object({
+  party: address,
+  expiresAt: z.union([z.number().int().positive(), z.string().regex(/^\d{1,12}$/)]),
+  signature,
+});
+
 const bankBody = z.object({
-  as: address,
-  sarrafBank: z.string().optional(),
-  customerBank: z.string().optional(),
+  as: address.optional(),
+  auth: rampAuth,
+  sarrafBank: z.string().max(500).optional(),
+  customerBank: z.string().max(500).optional(),
 });
 
 const receiptBody = z.object({
-  as: address,
+  as: address.optional(),
+  auth: rampAuth,
   mime: z.string().regex(/^(image\/(png|jpe?g|webp|gif)|application\/pdf)$/i),
   dataBase64: z.string().min(1),
 });
 
 const iouSentBody = z.object({
-  as: address,
+  as: address.optional(),
+  auth: rampAuth,
   txHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
 });
 
 const confirmBody = z.object({
-  as: address,
+  as: address.optional(),
+  auth: rampAuth,
   txHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
 });
 
-const rejectBody = z.object({ as: address });
+const rejectBody = z.object({ as: address.optional(), auth: rampAuth });
 
-/** Party-scoped access: `as` must be the order's Sarraf or customer. */
-function isParty(order: { sarraf: string; customer: string }, who: string): boolean {
-  const w = who.toLowerCase();
-  return w === order.sarraf || w === order.customer;
-}
+const receiptTokenBody = z.object({ auth: rampAuth });
+
+/** How long a receipt read URL stays valid. */
+export const RECEIPT_URL_TTL_SECONDS = 300;
 
 export function registerRampRoutes(
   app: FastifyInstance,
-  deps: { db: DB; chainId: number; chain?: TypedDataVerifier },
+  deps: { db: DB; chainId: number; chain?: TypedDataVerifier; now?: () => number },
 ): void {
   // `chain` (a viem PublicClient) verifies smart-account sarraf signatures
   // (ERC-1271/6492) as well as plain ECDSA; without it, ECDSA only.
   const { db, chainId, chain } = deps;
   const verifier = new ManualFiatVerifier();
-  const now = () => Math.floor(Date.now() / 1000);
+  const now = deps.now ?? (() => Math.floor(Date.now() / 1000));
+  const sigVerifier = verifierOf(chain);
+  initAuthSchema(db);
+
+  /**
+   * Check a RampAction authorisation. The message is REBUILT here from the
+   * route's order id, the action and the server-computed payload, so a
+   * signature for another order, action, amount, bank text or receipt never
+   * verifies. `parties` is who may perform this action on this order.
+   * `consume` makes it single-use (every state-changing action).
+   */
+  async function authorize(
+    raw: z.infer<typeof rampAuth>,
+    as: string | undefined,
+    orderId: string,
+    action: RampAuthAction,
+    payload: string,
+    parties: string[],
+    consume: boolean,
+  ): Promise<{ ok: true; party: string } | { ok: false; code: number; error: string }> {
+    const party = raw.party.toLowerCase();
+    if (as !== undefined && as.toLowerCase() !== party)
+      return { ok: false, code: 400, error: "`as` does not match the signing party" };
+    const expiresAt = Number(raw.expiresAt);
+    const t = now();
+    if (expiresAt <= t) return { ok: false, code: 401, error: "authorisation expired" };
+    if (expiresAt - t > RAMP_AUTH_MAX_TTL_SECONDS)
+      return { ok: false, code: 401, error: "authorisation lifetime too long" };
+    if (!parties.includes(party)) return { ok: false, code: 403, error: "not allowed for this party" };
+    const typed = buildRampActionTypedData(
+      { party: raw.party as `0x${string}`, orderId, action, payload, expiresAt: BigInt(expiresAt) },
+      chainId,
+    );
+    if (!(await verifySigned(sigVerifier, raw.party, typed, raw.signature)))
+      return { ok: false, code: 401, error: "signature does not match the party" };
+    if (consume && !consumeOnce(db, typed, expiresAt, now()))
+      return { ok: false, code: 409, error: "authorisation already used" };
+    return { ok: true, party };
+  }
+
+  // Receipt read tokens: opaque, random, short-lived, bound to one receipt.
+  // In memory on purpose: a restart only forces a fresh signature.
+  const receiptTokens = new Map<string, { receiptId: string; exp: number }>();
 
   // ------------------------------------------------------------- rates
 
@@ -323,8 +388,12 @@ export function registerRampRoutes(
     if (!order) return reply.code(404).send({ error: "order not found" });
     const parsed = bankBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    if (!isParty(order, parsed.data.as)) return reply.code(403).send({ error: "not a party to this order" });
-    const who = parsed.data.as.toLowerCase();
+    const auth = await authorize(
+      parsed.data.auth, parsed.data.as, id, "bank",
+      rampBankPayload(parsed.data), [order.sarraf, order.customer], true,
+    );
+    if (!auth.ok) return reply.code(auth.code).send({ error: auth.error });
+    const who = auth.party;
     const patch: { sarrafBank?: string; customerBank?: string } = {};
     if (parsed.data.sarrafBank !== undefined && who === order.sarraf) patch.sarrafBank = parsed.data.sarrafBank;
     if (parsed.data.customerBank !== undefined && who === order.customer) patch.customerBank = parsed.data.customerBank;
@@ -338,15 +407,23 @@ export function registerRampRoutes(
     if (!order) return reply.code(404).send({ error: "order not found" });
     const parsed = receiptBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    if (!isParty(order, parsed.data.as)) return reply.code(403).send({ error: "not a party to this order" });
-    const who = parsed.data.as.toLowerCase();
 
     // On-ramp: customer uploads the fiat receipt. Off-ramp: Sarraf uploads the payout receipt.
     const event = order.direction === "on-ramp" ? "UPLOAD_RECEIPT" : "PAY_FIAT_RECEIPT";
     const expectedUploader = order.direction === "on-ramp" ? order.customer : order.sarraf;
-    if (who !== expectedUploader) {
-      return reply.code(403).send({ error: `receipt must be uploaded by the ${order.direction === "on-ramp" ? "customer" : "sarraf"}` });
+    const blob = Buffer.from(parsed.data.dataBase64, "base64");
+    if (blob.length === 0) return reply.code(400).send({ error: "empty receipt blob" });
+    const hash = "0x" + createHash("sha256").update(blob).digest("hex");
+    // The signature covers the receipt's sha256: a captured authorisation
+    // cannot carry a different image.
+    const auth = await authorize(parsed.data.auth, parsed.data.as, id, "receipt", hash, [expectedUploader], true);
+    if (!auth.ok) {
+      const error = auth.code === 403
+        ? `receipt must be uploaded by the ${order.direction === "on-ramp" ? "customer" : "sarraf"}`
+        : auth.error;
+      return reply.code(auth.code).send({ error });
     }
+    const who = auth.party;
     let nextStatus: string;
     try {
       nextStatus = applyOrderEvent(order.direction, order.status, event);
@@ -354,10 +431,6 @@ export function registerRampRoutes(
       if (e instanceof IllegalTransitionError) return reply.code(409).send({ error: e.message });
       throw e;
     }
-
-    const blob = Buffer.from(parsed.data.dataBase64, "base64");
-    if (blob.length === 0) return reply.code(400).send({ error: "empty receipt blob" });
-    const hash = "0x" + createHash("sha256").update(blob).digest("hex");
     const receipt = insertReceipt(
       db,
       { orderId: id, uploader: who, mime: parsed.data.mime, hash, blob },
@@ -383,8 +456,12 @@ export function registerRampRoutes(
     if (!order) return reply.code(404).send({ error: "order not found" });
     const parsed = iouSentBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    if (parsed.data.as.toLowerCase() !== order.customer) {
-      return reply.code(403).send({ error: "only the customer reports the IOU send" });
+    const auth = await authorize(
+      parsed.data.auth, parsed.data.as, id, "iou-sent", parsed.data.txHash.toLowerCase(), [order.customer], true,
+    );
+    if (!auth.ok) {
+      const error = auth.code === 403 ? "only the customer reports the IOU send" : auth.error;
+      return reply.code(auth.code).send({ error });
     }
     let nextStatus: string;
     try {
@@ -400,12 +477,16 @@ export function registerRampRoutes(
     const { id } = req.params as { id: string };
     const order = getOrder(db, id);
     if (!order) return reply.code(404).send({ error: "order not found" });
-    if (order.status === "SETTLED") return { order, alreadySettled: true };
     const parsed = confirmBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    if (parsed.data.as.toLowerCase() !== order.sarraf) {
-      return reply.code(403).send({ error: "only the Sarraf confirms + issues" });
+    const auth = await authorize(
+      parsed.data.auth, parsed.data.as, id, "confirm", parsed.data.txHash?.toLowerCase() ?? "", [order.sarraf], true,
+    );
+    if (!auth.ok) {
+      const error = auth.code === 403 ? "only the Sarraf confirms + issues" : auth.error;
+      return reply.code(auth.code).send({ error });
     }
+    if (order.status === "SETTLED") return { order, alreadySettled: true };
     // Manual fiat verification gate (the Sarraf eyeballed the receipt).
     const verdict = await verifier.verify({
       direction: order.direction,
@@ -431,7 +512,8 @@ export function registerRampRoutes(
     if (!order) return reply.code(404).send({ error: "order not found" });
     const parsed = rejectBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    if (!isParty(order, parsed.data.as)) return reply.code(403).send({ error: "not a party to this order" });
+    const auth = await authorize(parsed.data.auth, parsed.data.as, id, "reject", "", [order.sarraf, order.customer], true);
+    if (!auth.ok) return reply.code(auth.code).send({ error: auth.error });
     let nextStatus: string;
     try {
       nextStatus = applyOrderEvent(order.direction, order.status, "REJECT");
@@ -444,20 +526,43 @@ export function registerRampRoutes(
 
   // --------------------------------------------------------- receipt blob
 
+  /**
+   * Exchange a signed "read-receipt" authorisation for a short-lived URL. The
+   * signed payload is the receipt id and the signed order id must be the
+   * receipt's own order: a token for one receipt opens nothing else.
+   */
+  app.post("/receipts/:id/token", async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const parsed = receiptTokenBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
+    const meta = getReceiptMeta(db, id);
+    const order = meta ? getOrder(db, meta.orderId) : undefined;
+    if (!meta || !order) return reply.code(404).send({ error: "receipt not found" });
+    const auth = await authorize(parsed.data.auth, undefined, order.id, "read-receipt", id, [order.sarraf, order.customer], false);
+    if (!auth.ok) return reply.code(auth.code).send({ error: auth.error });
+    const t = now();
+    for (const [k, v] of receiptTokens) if (v.exp <= t) receiptTokens.delete(k);
+    if (receiptTokens.size > 10_000) return reply.code(503).send({ error: "too many open receipt links" });
+    const token = randomBytes(32).toString("base64url");
+    const exp = t + RECEIPT_URL_TTL_SECONDS;
+    receiptTokens.set(token, { receiptId: id, exp });
+    return { url: `/receipts/${encodeURIComponent(id)}?t=${token}`, expiresAt: exp };
+  });
+
   app.get("/receipts/:id", async (req, reply) => {
     const { id } = req.params as { id: string };
-    const as = (req.query as { as?: string }).as;
-    if (!as || !/^0x[0-9a-fA-F]{40}$/.test(as)) {
-      return reply.code(400).send({ error: "?as=<address> required (counterparty-only access)" });
+    const token = (req.query as { t?: unknown }).t;
+    const grant = typeof token === "string" ? receiptTokens.get(token) : undefined;
+    if (!grant || grant.receiptId !== id || grant.exp <= now()) {
+      return reply.code(403).send({ error: "a valid signed receipt link is required" });
     }
     const blob = getReceiptBlob(db, id);
     if (!blob) return reply.code(404).send({ error: "receipt not found" });
-    // Receipt is exposed ONLY to the order's two parties.
-    const meta = db
-      .prepare("SELECT order_id FROM receipts WHERE id = ?")
-      .get(id) as { order_id: string } | undefined;
-    const order = meta ? getOrder(db, meta.order_id) : undefined;
-    if (!order || !isParty(order, as)) return reply.code(403).send({ error: "not a party to this order" });
-    return reply.header("content-type", blob.mime).send(blob.blob);
+    return reply
+      .header("content-type", blob.mime)
+      .header("cache-control", "private, no-store")
+      .header("x-content-type-options", "nosniff")
+      .header("referrer-policy", "no-referrer")
+      .send(blob.blob);
   });
 }
