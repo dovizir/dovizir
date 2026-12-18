@@ -328,7 +328,7 @@ describe("private reads (session token)", () => {
     const body = { party: sarraf.address, nonce, signature };
     expect((await app.inject({ method: "POST", url: "/session", payload: body })).statusCode).toBe(200);
     expect((await app.inject({ method: "POST", url: "/session", payload: body })).statusCode).toBe(401);
-    const foreign = "ab".repeat(32);
+    const foreign = (await setup().app.inject({ method: "POST", url: "/session/challenge" })).json().nonce; // another indexer's
     const sig2 = await sarraf.signTypedData(
       buildRampSessionTypedData({ party: sarraf.address, purpose: "ramp-read", nonce: foreign }, CHAIN) as never,
     );

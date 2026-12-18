@@ -17,7 +17,7 @@
  *           POST /orders/:id/iou-sent  off-ramp: customer sent/redeemed IOU on-chain
  *           POST /orders/:id/confirm   on-ramp: Sarraf issued IOU on-chain → SETTLED
  *           POST /orders/:id/reject    abort a non-terminal order
- *   Session POST /session/challenge  random single-use nonce (5 min)
+ *   Session POST /session/challenge  MACed single-use nonce (5 min, stateless)
  *           POST /session        RampSession signature → 30-min bearer token
  *   Reads of /orders, /orders/:id, /rfq, /rfq/:id need `authorization: Bearer
  *   <token>` and only ever return the reader's own records (desk or customer).
@@ -28,7 +28,7 @@
  * the acting party, rebuilt server-side from (route order id, action,
  * payload) and single-use until it expires (≤ 10 min).
  */
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import {
@@ -163,11 +163,16 @@ const confirmBody = z.object({
 const rejectBody = z.object({ as: address.optional(), auth: rampAuth });
 
 const receiptTokenBody = z.object({ auth: rampAuth.optional() });
-const sessionBody = z.object({ party: address, nonce: z.string().regex(/^[0-9a-f]{64}$/), signature });
+// Challenge nonce: "<expiresAt>.<random>.<hmac>" (stateless, see /session/challenge).
+const sessionBody = z.object({
+  party: address,
+  nonce: z.string().regex(/^\d{1,12}\.[0-9a-f]{32}\.[0-9a-f]{64}$/),
+  signature,
+});
 
 /** How long a session challenge nonce stays redeemable. */
 export const SESSION_CHALLENGE_TTL_SECONDS = 300;
-const MAP_CAP = 50_000;
+const MAP_CAP = 200_000;
 
 /** Insert, evicting expired entries and then the oldest beyond the cap (Map keeps insertion order). */
 function boundedSet<V extends { exp: number }>(m: Map<string, V>, k: string, v: V, t: number): void {
@@ -239,8 +244,12 @@ export function registerRampRoutes(
   // ------------------------------------------------- read sessions
   // Private reads (orders, RFQs, receipt links) need a bearer token from one
   // RampSession signature over a server nonce: one prompt per 30 minutes,
-  // bound to the signing address and to THIS indexer (the nonce lives here).
-  const challenges = new Map<string, { exp: number }>();
+  // bound to the signing address and to THIS indexer process (the nonce is
+  // MACed with a per-process secret). Challenges are stateless, so flooding
+  // /session/challenge costs nothing; a nonce is consumed (sqlite, until it
+  // expires) only once a valid signature over it arrives.
+  const challengeKey = randomBytes(32);
+  const mac = (body: string) => createHmac("sha256", challengeKey).update(body).digest();
   const sessions = new Map<string, { party: string; exp: number }>();
 
   /** The authenticated reader, or null. Header: `authorization: Bearer <token>`. */
@@ -257,31 +266,34 @@ export function registerRampRoutes(
   }
 
   app.post("/session/challenge", async () => {
-    const t = now();
-    const nonce = randomBytes(32).toString("hex");
-    boundedSet(challenges, nonce, { exp: t + SESSION_CHALLENGE_TTL_SECONDS }, t);
-    return { nonce, expiresAt: t + SESSION_CHALLENGE_TTL_SECONDS };
+    const exp = now() + SESSION_CHALLENGE_TTL_SECONDS;
+    const body = `${exp}.${randomBytes(16).toString("hex")}`;
+    return { nonce: `${body}.${mac(body).toString("hex")}`, expiresAt: exp };
   });
 
   app.post("/session", async (req, reply) => {
     const parsed = sessionBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
     const { party, nonce, signature: sig } = parsed.data;
-    const c = challenges.get(nonce);
-    if (!c || c.exp <= now()) return reply.code(401).send({ error: "unknown or expired challenge" });
+    const [expS, rand, tag] = nonce.split(".");
+    const exp = Number(expS);
+    const good = mac(`${expS}.${rand}`);
+    if (!timingSafeEqual(good, Buffer.from(tag, "hex")) || exp <= now() || exp > now() + SESSION_CHALLENGE_TTL_SECONDS)
+      return reply.code(401).send({ error: "unknown or expired challenge" });
     const typed = buildRampSessionTypedData(
       { party: party as `0x${string}`, purpose: "ramp-read", nonce },
       chainId,
     );
     if (!(await verifySigned(sigVerifier, party, typed, sig)))
       return reply.code(401).send({ error: "signature does not match the party" });
-    // Single-use: only the first request to get here after the await wins.
-    if (!challenges.delete(nonce)) return reply.code(401).send({ error: "challenge already used" });
+    // Single-use per NONCE (whoever signs it): synchronous insert after the await, so only one racer wins.
+    const nonceKey = { domain: { name: "session-nonce" }, types: { Nonce: [{ name: "n", type: "string" }] }, primaryType: "Nonce", message: { n: nonce } };
+    if (!consumeOnce(db, nonceKey, exp, now())) return reply.code(401).send({ error: "challenge already used" });
     const t = now();
     const token = randomBytes(32).toString("base64url");
-    const exp = t + RAMP_SESSION_TTL_SECONDS;
-    boundedSet(sessions, token, { party: party.toLowerCase(), exp }, t);
-    return { token, party: party.toLowerCase(), expiresAt: exp };
+    const sessionExp = t + RAMP_SESSION_TTL_SECONDS;
+    boundedSet(sessions, token, { party: party.toLowerCase(), exp: sessionExp }, t);
+    return { token, party: party.toLowerCase(), expiresAt: sessionExp };
   });
 
   /**

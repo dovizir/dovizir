@@ -87,7 +87,8 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: { "content-type": "application/json", ...session, ...(init?.headers ?? {}) },
   });
-  if (res.status === 401 && session.authorization) clearRampSession(); // expired/restarted: re-sign next time
+  // A read refused for the token (expired, or the indexer restarted): sign in again next time.
+  if (res.status === 401 && session.authorization && (init?.method ?? "GET") === "GET") clearRampSession();
   if (!res.ok) {
     let msg = `${res.status}`;
     try {
