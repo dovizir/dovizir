@@ -105,6 +105,7 @@ const quoteBody = z.object({
 const acceptBody = z.object({
   quoteId: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
   customerBank: z.string().optional(),
+  payMethod: z.enum(["card", "transfer"]).optional(),
 });
 
 const bankBody = z.object({
@@ -292,6 +293,7 @@ export function registerRampRoutes(
       fiatAmount: quote.fiatAmount,
       status,
       customerBank: parsed.data.customerBank,
+      payMethod: parsed.data.payMethod,
       createdAt: ts,
       updatedAt: ts,
     });
