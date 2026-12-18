@@ -199,6 +199,7 @@ const LOGO_MAX = 256 * 1024;
 /** Maintainer-signed write of a sarraf's display name, logo and listing. */
 function ProfileEditor({ initial }: { initial: Editing | null }) {
   const t = useTranslations("v1g3");
+  const a = useV1();
   const qc = useQueryClient();
   const { signTypedDataAsync } = useSignTypedData();
   const [sarraf, setSarraf] = useState("");
@@ -242,7 +243,7 @@ function ProfileEditor({ initial }: { initial: Editing | null }) {
       }
       const issuedAt = Math.floor(Date.now() / 1000);
       const update = { sarraf: sarraf as Hex, name: name.trim(), logo, listed, issuedAt: BigInt(issuedAt) };
-      const signature = await signTypedDataAsync(buildSarrafProfileUpdateTypedData(update, getChainId()) as never);
+      const signature = await signTypedDataAsync(buildSarrafProfileUpdateTypedData(update, getChainId(), a.protocolGuard) as never);
       await saveSarrafProfile({ update: { ...update, issuedAt }, signature, logoUpload });
       setState({ s: "done" });
       qc.invalidateQueries({ queryKey: ["v1d-admin"] });

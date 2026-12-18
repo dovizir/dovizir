@@ -65,6 +65,8 @@ export interface AdminDeps {
   chain?: TypedDataVerifier;
   /** The deployment's ProtocolGuard.maintainer(); null if it cannot be read. */
   maintainer: () => Promise<string | null>;
+  /** That ProtocolGuard's address: the signed domain's verifyingContract. */
+  guard: string;
   profilesPath: string;
   now?: () => number;
 }
@@ -132,6 +134,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AdminDeps): void
     const typed = buildSarrafProfileUpdateTypedData(
       { sarraf: u.sarraf as `0x${string}`, name: u.name, logo: u.logo, listed: u.listed, issuedAt: BigInt(issuedAt) },
       chainId,
+      deps.guard as `0x${string}`,
     );
     if (!(await verifySigned(verifier, maintainer, typed, b.data.signature)))
       return reply.code(401).send({ error: "signature is not the maintainer's" });

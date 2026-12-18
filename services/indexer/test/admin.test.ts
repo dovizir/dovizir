@@ -19,6 +19,7 @@ const NOW = 1_800_000_000;
 const maintainer = privateKeyToAccount("0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6");
 const sarraf = privateKeyToAccount("0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a");
 const other = privateKeyToAccount("0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d");
+const GUARD = "0x3333333333333333333333333333333333333333";
 const MEMBER = "0x2222222222222222222222222222222222222222";
 const chain = { verifyTypedData: (x: any) => verifyTypedData(x) }; // eslint-disable-line @typescript-eslint/no-explicit-any
 const PNG = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.from("rest-of-a-png")]);
@@ -28,7 +29,7 @@ function admin(maint: () => Promise<string | null> = async () => maintainer.addr
   const profilesPath = join(mkdtempSync(join(tmpdir(), "admin-")), "sarraf-profiles.json");
   const app = Fastify();
   const clock = { t: NOW };
-  registerAdminRoutes(app, { db, chainId: CHAIN, chain, maintainer: maint, profilesPath, now: () => clock.t });
+  registerAdminRoutes(app, { db, chainId: CHAIN, chain, maintainer: maint, guard: GUARD, profilesPath, now: () => clock.t });
   return { app, profilesPath, clock };
 }
 
@@ -38,7 +39,7 @@ async function update(
 ) {
   const m = { sarraf: sarraf.address, name: "Sarrafi Golestan", logo: "", listed: true, issuedAt: NOW, ...u };
   const signature = await signer.signTypedData(
-    buildSarrafProfileUpdateTypedData({ ...m, issuedAt: BigInt(m.issuedAt) }, CHAIN) as never,
+    buildSarrafProfileUpdateTypedData({ ...m, issuedAt: BigInt(m.issuedAt) }, CHAIN, GUARD) as never,
   );
   return { update: m, signature };
 }
@@ -56,6 +57,16 @@ describe("POST /admin/sarraf-profile", () => {
   it("anyone else's signature is refused (incl. the sarraf itself)", async () => {
     const { app } = admin();
     expect((await app.inject({ method: "POST", url: "/admin/sarraf-profile", payload: await update(sarraf) })).statusCode).toBe(401);
+  });
+
+  it("a maintainer signature for another deployment (guard) does not verify here", async () => {
+    const { app } = admin();
+    const m = { sarraf: sarraf.address, name: "X", logo: "", listed: true, issuedAt: BigInt(NOW) };
+    const signature = await maintainer.signTypedData(
+      buildSarrafProfileUpdateTypedData(m, CHAIN, "0x4444444444444444444444444444444444444444") as never,
+    );
+    const r = await app.inject({ method: "POST", url: "/admin/sarraf-profile", payload: { update: { ...m, issuedAt: NOW }, signature } });
+    expect(r.statusCode).toBe(401);
   });
 
   it("maintainer unknown (chain down) → 503, never open", async () => {

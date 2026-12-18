@@ -213,6 +213,7 @@ async function main() {
     chainId: cfg.chainId,
     chain: chainClient,
     profilesPath,
+    guard: cfg.protocolGuard,
     maintainer: async () => {
       if (maintainerCache) return maintainerCache;
       if (cfg.protocolGuard === ZERO) return null;

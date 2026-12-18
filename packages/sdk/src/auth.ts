@@ -65,9 +65,18 @@ export interface SarrafProfileUpdate {
 
 export const ADMIN_AUTH_TTL_SECONDS = 600;
 
-export function buildSarrafProfileUpdateTypedData(p: SarrafProfileUpdate, chainId: number = getChainId()) {
+/**
+ * `guard` (the deployment's ProtocolGuard, whose maintainer() signs) pins the
+ * signature to ONE deployment, so a qa and a production indexer on the same
+ * chain cannot replay each other's updates.
+ */
+export function buildSarrafProfileUpdateTypedData(
+  p: SarrafProfileUpdate,
+  chainId: number,
+  guard: Address,
+) {
   return {
-    domain: { name: "Dovizir Admin", version: "1", chainId },
+    domain: { name: "Dovizir Admin", version: "1", chainId, verifyingContract: guard },
     types: {
       SarrafProfileUpdate: [
         { name: "sarraf", type: "address" },
