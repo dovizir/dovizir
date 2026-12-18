@@ -896,6 +896,6 @@
     "payTransfer": "بانکي لیږد"
   },
   "v1ui": {
-    "handleOrAddress": "@کارن‌نوم / 0x…"
+    "handleOrAddress": "0x… / @کارن‌نوم"
   }
 }

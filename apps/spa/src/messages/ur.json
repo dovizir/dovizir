@@ -896,6 +896,6 @@
     "payTransfer": "بینک ٹرانسفر"
   },
   "v1ui": {
-    "handleOrAddress": "@ہینڈل / 0x…"
+    "handleOrAddress": "0x… / @ہینڈل"
   }
 }

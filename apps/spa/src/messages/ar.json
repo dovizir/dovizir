@@ -896,6 +896,6 @@
     "payTransfer": "تحويل بنكي"
   },
   "v1ui": {
-    "handleOrAddress": "@معرّف / 0x…"
+    "handleOrAddress": "0x… / @معرّف"
   }
 }

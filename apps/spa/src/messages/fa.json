@@ -896,6 +896,6 @@
     "payTransfer": "انتقال بانکی (شبا)"
   },
   "v1ui": {
-    "handleOrAddress": "@شناسه / 0x…"
+    "handleOrAddress": "0x… / @شناسه"
   }
 }

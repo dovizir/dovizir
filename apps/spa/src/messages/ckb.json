@@ -896,6 +896,6 @@
     "payTransfer": "گواستنەوەی بانکی"
   },
   "v1ui": {
-    "handleOrAddress": "@ناسناو / 0x…"
+    "handleOrAddress": "0x… / @ناسناو"
   }
 }
