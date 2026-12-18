@@ -894,5 +894,8 @@
     "payMethod": "Müşterinin ödeme yöntemi",
     "payCard": "Karttan karta",
     "payTransfer": "Banka havalesi"
+  },
+  "v1sec": {
+    "noPasskeys": "Bu tarayıcı geçiş anahtarı oluşturamıyor, bu yüzden Dovizir cüzdanını güvenle tutamaz. Ekran kilidi olan bir telefonda güncel Chrome veya Safari kullanın."
   }
 }
