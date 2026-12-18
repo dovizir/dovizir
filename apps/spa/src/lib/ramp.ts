@@ -133,25 +133,33 @@ export const ramp = {
     const q = new URLSearchParams(filter as Record<string, string>).toString();
     return req<{ orders: OrderRecord[] }>(`/orders${q ? `?${q}` : ""}`);
   },
-  setBank: (id: string, body: { as: string; sarrafBank?: string; customerBank?: string }) =>
+  setBank: (id: string, body: { as: string; auth: RampAuth; sarrafBank?: string; customerBank?: string }) =>
     req<OrderRecord>(`/orders/${id}/bank`, { method: "POST", body: JSON.stringify(body) }),
-  uploadReceipt: (id: string, body: { as: string; mime: string; dataBase64: string }) =>
+  uploadReceipt: (id: string, body: { as: string; auth: RampAuth; mime: string; dataBase64: string }) =>
     req<{ order: OrderRecord; receipt: { id: string; hash: string }; verification: unknown }>(
       `/orders/${id}/receipt`,
       { method: "POST", body: JSON.stringify(body) },
     ),
-  reportIouSent: (id: string, body: { as: string; txHash: string }) =>
+  reportIouSent: (id: string, body: { as: string; auth: RampAuth; txHash: string }) =>
     req<OrderRecord>(`/orders/${id}/iou-sent`, { method: "POST", body: JSON.stringify(body) }),
-  confirmOrder: (id: string, body: { as: string; txHash?: string }) =>
+  confirmOrder: (id: string, body: { as: string; auth: RampAuth; txHash?: string }) =>
     req<{ order: OrderRecord }>(`/orders/${id}/confirm`, {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  rejectOrder: (id: string, as: string) =>
-    req<OrderRecord>(`/orders/${id}/reject`, { method: "POST", body: JSON.stringify({ as }) }),
-  receiptUrl: (receiptId: string, as: string) =>
-    `${INDEXER_URL}/receipts/${receiptId}?as=${as}`,
+  rejectOrder: (id: string, as: string, auth: RampAuth) =>
+    req<OrderRecord>(`/orders/${id}/reject`, { method: "POST", body: JSON.stringify({ as, auth }) }),
+  /** A signed read-receipt → a 5-minute link to the receipt (lib/ramp-auth.ts). */
+  receiptLink: async (receiptId: string, auth: RampAuth) =>
+    `${INDEXER_URL}${(await req<{ url: string }>(`/receipts/${receiptId}/token`, { method: "POST", body: JSON.stringify({ auth }) })).url}`,
 };
+
+/** A signed RampAction (see lib/ramp-auth.ts useRampAuth). */
+export interface RampAuth {
+  party: string;
+  expiresAt: number;
+  signature: string;
+}
 
 /** Group an integer fiat amount string with thousands separators (LTR). */
 export function formatFiat(value: string | number): string {
