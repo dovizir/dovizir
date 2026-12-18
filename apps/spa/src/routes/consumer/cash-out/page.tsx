@@ -91,13 +91,15 @@ function CashOutInner() {
     try {
       setBusy(true);
       const usdtAmount = parseIou(amount).toString();
-      const created = await ramp.createRfq({
-        sarraf,
-        customer: address,
-        direction: "off-ramp",
-        fiat,
-        usdtAmount,
-      });
+      const created = await session.wrap(() =>
+        ramp.createRfq({
+          sarraf,
+          customer: address,
+          direction: "off-ramp",
+          fiat,
+          usdtAmount,
+        }),
+      );
       setRfqId(created.id);
     } catch (e) {
       setError((e as Error).message);
@@ -111,7 +113,7 @@ function CashOutInner() {
     setError(null);
     try {
       setBusy(true);
-      const created = await ramp.acceptQuote(quote.quoteId, bank, method);
+      const created = await session.wrap(() => ramp.acceptQuote(quote.quoteId, bank, method));
       setOrderId(created.id);
     } catch (e) {
       setError((e as Error).message);
