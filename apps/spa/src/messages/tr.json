@@ -897,5 +897,8 @@
   },
   "v1ui": {
     "handleOrAddress": "@kullanıcı adı / 0x…"
+  },
+  "v1sec": {
+    "noPasskeys": "Bu tarayıcı geçiş anahtarı oluşturamıyor, bu yüzden Dovizir cüzdanını güvenle tutamaz. Ekran kilidi olan bir telefonda güncel Chrome veya Safari kullanın."
   }
 }

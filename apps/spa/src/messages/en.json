@@ -897,5 +897,8 @@
   },
   "v1ui": {
     "handleOrAddress": "@handle / 0x…"
+  },
+  "v1sec": {
+    "noPasskeys": "This browser can't create a passkey, so it can't hold a Dovizir wallet safely. Use an up-to-date Chrome or Safari on a phone with a screen lock."
   }
 }
