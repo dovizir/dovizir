@@ -894,5 +894,8 @@
     "payMethod": "روش پرداخت مشتری",
     "payCard": "کارت به کارت",
     "payTransfer": "انتقال بانکی (شبا)"
+  },
+  "v1ui": {
+    "handleOrAddress": "0x… / @شناسه"
   }
 }

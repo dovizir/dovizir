@@ -894,5 +894,8 @@
     "payMethod": "شێوازی پارەدانی کڕیار",
     "payCard": "کارت بۆ کارت",
     "payTransfer": "گواستنەوەی بانکی"
+  },
+  "v1ui": {
+    "handleOrAddress": "0x… / @ناسناو"
   }
 }
