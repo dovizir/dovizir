@@ -42,6 +42,18 @@ describe("join queue", () => {
     expect(d.json().requests).toEqual([]);
   });
 
+  it("a dismiss consumes its desk-access signature (no replayed wipes)", async () => {
+    const a = app();
+    await a.inject({ method: "POST", url: "/members/join", payload: await join() });
+    const proof = await access();
+    expect((await a.inject({ method: "POST", url: "/members/queue", payload: { ...proof, dismiss: stranger.address } })).statusCode).toBe(200);
+    const replay = await a.inject({ method: "POST", url: "/members/queue", payload: { ...proof, dismiss: user.address } });
+    expect(replay.statusCode).toBe(409);
+    // Reads with the same proof still work, and the entry survived the replay.
+    const q = await a.inject({ method: "POST", url: "/members/queue", payload: proof });
+    expect(q.json().requests).toHaveLength(1);
+  });
+
   it("nobody can queue an account they don't control", async () => {
     const r = await app().inject({ method: "POST", url: "/members/join", payload: await join(stranger) });
     expect(r.statusCode).toBe(401);

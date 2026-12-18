@@ -7,6 +7,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { DB } from "./db.js";
+import { consumeOnce, initAuthSchema } from "./auth.js";
 import {
   buildShopMarkTypedData,
   buildDeskAccessTypedData,
@@ -78,6 +79,7 @@ export interface MembersDeps {
 export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): void {
   const { db, chainId, chain } = deps;
   const now = deps.now ?? (() => Math.floor(Date.now() / 1000));
+  initAuthSchema(db);
   const fresh = (t: bigint) => Math.abs(now() - Number(t)) <= DESK_ACCESS_TTL_SECONDS;
 
   const verify = async (address: string, typed: Record<string, unknown>, sig: string) => {
@@ -166,6 +168,11 @@ export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): 
     if (!(await verify(a.sarraf, typed, b.data.signature)))
       return reply.code(401).send({ error: "signature does not match the sarraf" });
     const sarraf = a.sarraf.toLowerCase();
+    // A dismiss mutates the queue: its DeskAccess signature is single-use, so
+    // a captured one cannot be replayed to wipe entries. (Reads may reuse one
+    // within its 10-minute freshness window, which the desk relies on.)
+    if (b.data.dismiss && !consumeOnce(db, typed, Number(a.issuedAt) + DESK_ACCESS_TTL_SECONDS, now()))
+      return reply.code(409).send({ error: "desk access already used for a change; sign again" });
     if (b.data.dismiss)
       db.prepare(`DELETE FROM join_requests WHERE account = ? AND sarraf = ?`).run(b.data.dismiss.toLowerCase(), sarraf);
     const rows = db

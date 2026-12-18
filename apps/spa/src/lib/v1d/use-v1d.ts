@@ -61,7 +61,8 @@ export function useDeskQueue() {
   async function call(dismiss?: string): Promise<{ account: Hex; name: string; createdAt: number }[]> {
     if (!address) throw new Error("not connected");
     const nowS = Math.floor(Date.now() / 1000);
-    if (!cached || cached.sarraf !== address || nowS - Number(cached.issuedAt) > 540) {
+    // A dismiss consumes its signature server-side: always sign afresh for one.
+    if (dismiss || !cached || cached.sarraf !== address || nowS - Number(cached.issuedAt) > 540) {
       const typed = buildDeskAccessTypedData({ sarraf: address, purpose: "members-queue", issuedAt: BigInt(nowS) });
       const signature = await signTypedDataAsync(typed as never);
       cached = { sarraf: address, at: nowS, issuedAt: String(nowS), signature };
