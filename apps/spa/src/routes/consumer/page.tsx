@@ -85,7 +85,7 @@ export default function HomePage() {
           {tV1("navReceive")}
         </Link>
         <Link
-          href="/send"
+          href="/pay"
           className="rounded-md bg-surface p-lg text-center text-sm font-medium text-foreground shadow-sm"
         >
           {t("quickSend")}
