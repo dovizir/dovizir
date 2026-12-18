@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
+import { useRampAuth } from "@/lib/ramp-auth";
 import { formatIou, type Hex } from "@dovizir/sdk";
 import { useIssue } from "@/lib/hooks";
 import {
@@ -57,6 +58,7 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
   const tg = useTranslations("v1g2");
   const { address } = useAccount();
   const { issue } = useIssue();
+  const sign = useRampAuth();
   const unit = tCommon("unit");
 
   const detail = useQuery<{ order: OrderRecord; quote?: FirmQuoteRecord }>({
@@ -76,7 +78,7 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
     setError(null);
     try {
       setBusy(true);
-      await ramp.setBank(o.id, { as: address, sarrafBank: bank });
+      await ramp.setBank(o.id, { as: address, sarrafBank: bank, auth: await sign.bank(o.id, { sarrafBank: bank }) });
       onChange();
       await detail.refetch();
     } catch (e) {
@@ -94,7 +96,7 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
       // On-chain issuance mints backed IOU into the customer's tranche.
       const txHash = await issue(o.customer as Hex, BigInt(o.usdtAmount));
       // The sync loop links the Issued event → SETTLED; this call records intent.
-      await ramp.confirmOrder(o.id, { as: address, txHash });
+      await ramp.confirmOrder(o.id, { as: address, txHash, auth: await sign.confirm(o.id, txHash) });
       onChange();
       await detail.refetch();
     } catch (e) {
@@ -110,7 +112,7 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
     try {
       setBusy(true);
       const dataBase64 = await fileToBase64(file);
-      await ramp.uploadReceipt(o.id, { as: address, mime: file.type, dataBase64 });
+      await ramp.uploadReceipt(o.id, { as: address, mime: file.type, dataBase64, auth: await sign.receipt(o.id, dataBase64) });
       onChange();
       await detail.refetch();
     } catch (e) {
@@ -124,7 +126,7 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
     if (!address) return;
     try {
       setBusy(true);
-      await ramp.rejectOrder(o.id, address);
+      await ramp.rejectOrder(o.id, address, await sign.reject(o.id));
       onChange();
       await detail.refetch();
     } catch (e) {
@@ -134,8 +136,7 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
     }
   }
 
-  const receiptHref =
-    o.receiptId && address ? ramp.receiptUrl(o.receiptId, address) : undefined;
+  const receiptHref = o.receiptId && address ? "#" : undefined;
   const terminal = o.status === "SETTLED" || o.status === "REJECTED";
 
   return (
@@ -200,8 +201,7 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
         {receiptHref ? (
           <a
             href={receiptHref}
-            target="_blank"
-            rel="noreferrer"
+            onClick={(e) => { e.preventDefault(); sign.openReceipt(o.id, o.receiptId!).catch((err) => setError((err as Error).message)); }}
             className="font-medium text-primary underline"
           >
             {t("viewReceipt")}

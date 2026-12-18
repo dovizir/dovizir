@@ -13,6 +13,9 @@
  *   GET  /serials/pending        offline-notes pending feed
  *   GET  /serials/:serial        spent | pending | unknown
  *   POST /serials                submit a spend transcript { serial, payload }
+ *   GET  /admin/sarrafs          maintainer console: every sarraf + stored profile
+ *   POST /admin/sarraf-profile   maintainer-signed name / logo / listed
+ *   POST /members/shop           desk-signed shop mark;  GET /members/:addr/shop
  */
 import Fastify from "fastify";
 import cors from "@fastify/cors";
@@ -44,6 +47,12 @@ import { registerRampRoutes } from "./ramp-routes.js";
 import { initP2pSchema } from "./p2p-store.js";
 import { registerP2pRoutes } from "./p2p-routes.js";
 import { initMembersSchema, registerMembersRoutes } from "./members.js";
+import { registerAdminRoutes } from "./admin-routes.js";
+import { parseAbi } from "viem";
+
+const guardAbi = parseAbi(["function maintainer() view returns (address)"]);
+const memberRegistryAbi = parseAbi(["function sarrafOf(address member) view returns (address)"]);
+const ZERO = "0x0000000000000000000000000000000000000000";
 
 const addr = z.string().regex(/^0x[0-9a-fA-F]{40}$/, "expected a 20-byte hex address");
 const serialSubmit = z.object({
@@ -74,6 +83,8 @@ async function main() {
   }
 
   const now = () => Math.floor(Date.now() / 1000);
+  const profilesPath = process.env.SARRAF_PROFILES_PATH ?? "./sarraf-profiles.json";
+  const chainClient = makeClient(cfg.rpcUrl);
 
   app.get("/health", async () => ({
     ok: true,
@@ -118,9 +129,7 @@ async function main() {
   app.get("/sarraf/:addr/profile", async (req, reply) => {
     const parsed = addr.safeParse((req.params as { addr: string }).addr);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    const profiles = loadProfiles(
-      process.env.SARRAF_PROFILES_PATH ?? "./sarraf-profiles.json",
-    );
+    const profiles = loadProfiles(profilesPath);
     return { profile: profileFor(profiles, parsed.data, certStatus(allEvents(db), parsed.data)) };
   });
 
@@ -186,11 +195,43 @@ async function main() {
 
   // Fiat-ramp product layer: rates, RFQ, on/off-ramp orders + receipt evidence.
   // The chain client lets smart-account (passkey) sarrafs sign rates/quotes.
-  registerRampRoutes(app, { db, chainId: cfg.chainId, chain: makeClient(cfg.rpcUrl) });
+  registerRampRoutes(app, { db, chainId: cfg.chainId, chain: chainClient });
 
   // P2P escrow order book (fiat-ramp §4): escrow-event mirror + receipt/chat/bank.
   registerP2pRoutes(app, { db });
-  registerMembersRoutes(app, { db, chainId: cfg.chainId, chain: makeClient(cfg.rpcUrl) });
+  registerMembersRoutes(app, {
+    db,
+    chainId: cfg.chainId,
+    chain: chainClient,
+    sarrafOf: async (member) => {
+      if (cfg.addresses.memberRegistry === ZERO) return null;
+      return chainClient.readContract({
+        address: cfg.addresses.memberRegistry,
+        abi: memberRegistryAbi,
+        functionName: "sarrafOf",
+        args: [member as `0x${string}`],
+      });
+    },
+  });
+
+  // Maintainer console. maintainer() is immutable on ProtocolGuard, so the
+  // first successful read is cached; failures are retried on the next call.
+  let maintainerCache: string | null = null;
+  registerAdminRoutes(app, {
+    db,
+    chainId: cfg.chainId,
+    chain: chainClient,
+    profilesPath,
+    guard: cfg.protocolGuard,
+    maintainer: async () => {
+      if (maintainerCache) return maintainerCache;
+      if (cfg.protocolGuard === ZERO) return null;
+      const m = await chainClient.readContract({ address: cfg.protocolGuard, abi: guardAbi, functionName: "maintainer" });
+      if (m.toLowerCase() === ZERO) return null;
+      maintainerCache = m;
+      return m;
+    },
+  });
 
   app.post("/serials", async (req, reply) => {
     const parsed = serialSubmit.safeParse(req.body);

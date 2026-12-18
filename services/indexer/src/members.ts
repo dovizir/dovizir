@@ -8,6 +8,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { DB } from "./db.js";
 import {
+  buildShopMarkTypedData,
   buildDeskAccessTypedData,
   buildJoinRequestTypedData,
   DESK_ACCESS_TTL_SECONDS,
@@ -23,6 +24,13 @@ export function initMembersSchema(db: DB): void {
       issued_at INTEGER NOT NULL,
       created_at INTEGER NOT NULL,
       PRIMARY KEY (account, sarraf)
+    );
+    CREATE TABLE IF NOT EXISTS shop_marks (
+      member     TEXT PRIMARY KEY,
+      sarraf     TEXT NOT NULL,
+      shop       INTEGER NOT NULL,
+      issued_at  INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
     );
   `);
 }
@@ -48,11 +56,23 @@ const accessBody = z.object({
   dismiss: address.optional(),
 });
 
+const shopBody = z.object({
+  mark: z.object({
+    sarraf: address,
+    member: address,
+    shop: z.boolean(),
+    issuedAt: z.union([z.string().regex(/^\d{1,12}$/), z.number().int()]),
+  }),
+  signature,
+});
+
 export interface MembersDeps {
   db: DB;
   chainId: number;
   chain: TypedDataVerifier;
   now?: () => number; // seconds
+  /** MemberRegistry.sarrafOf(member) on-chain; null/throw = unknown (fails closed). */
+  sarrafOf?: (member: string) => Promise<string | null>;
 }
 
 export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): void {
@@ -82,6 +102,58 @@ export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): 
        ON CONFLICT(account, sarraf) DO UPDATE SET name=excluded.name, issued_at=excluded.issued_at`,
     ).run(r.account.toLowerCase(), r.sarraf.toLowerCase(), r.name, Number(r.issuedAt), now());
     return reply.code(201).send({ ok: true });
+  });
+
+  const homeOf = async (member: string): Promise<string | null> => {
+    if (!deps.sarrafOf) return null;
+    try {
+      return (await deps.sarrafOf(member))?.toLowerCase() ?? null;
+    } catch {
+      return null;
+    }
+  };
+
+  /**
+   * The desk marks one of ITS members as a shop (or clears the mark). Signed
+   * by the sarraf; the member's on-chain sarraf must be the signer, so no desk
+   * can tag another desk's customers. issuedAt must be fresh and strictly
+   * newer than the stored mark, so an old signature cannot be replayed.
+   */
+  app.post("/members/shop", async (req, reply) => {
+    const b = shopBody.safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: b.error.issues[0]?.message ?? "bad request" });
+    const m = { ...b.data.mark, issuedAt: BigInt(b.data.mark.issuedAt) };
+    if (!fresh(m.issuedAt)) return reply.code(401).send({ error: "stale mark" });
+    const typed = buildShopMarkTypedData(m as never, chainId);
+    if (!(await verify(m.sarraf, typed, b.data.signature)))
+      return reply.code(401).send({ error: "signature does not match the sarraf" });
+    const sarraf = m.sarraf.toLowerCase();
+    const member = m.member.toLowerCase();
+    if ((await homeOf(member)) !== sarraf) return reply.code(403).send({ error: "not this sarraf's member" });
+    const prev = db.prepare(`SELECT issued_at FROM shop_marks WHERE member = ?`).get(member) as
+      | { issued_at: number }
+      | undefined;
+    if (prev && Number(m.issuedAt) <= prev.issued_at)
+      return reply.code(409).send({ error: "an equal or newer mark is already stored" });
+    db.prepare(
+      `INSERT INTO shop_marks (member, sarraf, shop, issued_at, updated_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(member) DO UPDATE SET sarraf=excluded.sarraf, shop=excluded.shop,
+         issued_at=excluded.issued_at, updated_at=excluded.updated_at`,
+    ).run(member, sarraf, m.shop ? 1 : 0, Number(m.issuedAt), now());
+    return reply.code(201).send({ ok: true, member, sarraf, shop: m.shop });
+  });
+
+  /** Public read. A mark counts only while the member still banks with the marking sarraf. */
+  app.get("/members/:addr/shop", async (req, reply) => {
+    const p = address.safeParse((req.params as { addr: string }).addr);
+    if (!p.success) return reply.code(400).send({ error: "bad address" });
+    const member = p.data.toLowerCase();
+    const row = db.prepare(`SELECT sarraf, shop FROM shop_marks WHERE member = ?`).get(member) as
+      | { sarraf: string; shop: number }
+      | undefined;
+    if (!row) return { member, shop: false, sarraf: null };
+    const home = await homeOf(member);
+    return { member, shop: row.shop === 1 && home === row.sarraf, sarraf: row.sarraf };
   });
 
   /** Read (and optionally dismiss one entry of) the caller's own queue. */

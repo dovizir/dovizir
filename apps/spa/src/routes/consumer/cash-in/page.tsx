@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
+import { useRampAuth } from "@/lib/ramp-auth";
 import { formatIou, parseIou } from "@dovizir/sdk";
 import { AmountField } from "@/components/amount-field";
 import { NotDeployedBanner } from "@/components/not-deployed-banner";
@@ -36,6 +37,7 @@ function CashInInner() {
   const tG = useTranslations("v1g1");
   const params = useSearchParams();
   const { address, isConnected } = useAccount();
+  const sign = useRampAuth();
   const unit = tCommon("unit");
   const nowSec = useNowSec();
 
@@ -112,7 +114,7 @@ function CashInInner() {
     try {
       setBusy(true);
       const dataBase64 = await fileToBase64(file);
-      await ramp.uploadReceipt(o.id, { as: address, mime: file.type, dataBase64 });
+      await ramp.uploadReceipt(o.id, { as: address, mime: file.type, dataBase64, auth: await sign.receipt(o.id, dataBase64) });
       await order.refetch();
     } catch (e) {
       setError((e as Error).message);

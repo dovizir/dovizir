@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
+import { useRampAuth } from "@/lib/ramp-auth";
 import { formatIou, parseIou, type Hex } from "@dovizir/sdk";
 import { AmountField } from "@/components/amount-field";
 import { NotDeployedBanner } from "@/components/not-deployed-banner";
@@ -49,6 +50,7 @@ function CashOutInner() {
   const tG = useTranslations("v1g1");
   const params = useSearchParams();
   const { address, isConnected } = useAccount();
+  const sign = useRampAuth();
   const { sendDirect } = useSend();
   const unit = tCommon("unit");
 
@@ -123,7 +125,7 @@ function CashOutInner() {
     try {
       setBusy(true);
       const txHash = await sendDirect(o.sarraf as Hex, BigInt(o.usdtAmount));
-      await ramp.reportIouSent(o.id, { as: address, txHash });
+      await ramp.reportIouSent(o.id, { as: address, txHash, auth: await sign.iouSent(o.id, txHash) });
       await order.refetch();
     } catch (e) {
       setError((e as Error).message);
