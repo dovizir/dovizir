@@ -21,8 +21,8 @@
 const BASE = process.env.SPA_URL ?? "http://localhost:3200";
 
 const ROUTES = [
-  "/", "/send", "/redeem", "/deposit", "/cash-in", "/cash-out",
-  "/rates", "/market", "/notes",
+  "/", "/pay", "/receive", "/redeem", "/cash-in", "/cash-out",
+  "/rates", "/security",
 ];
 
 /** Things a consumer screen must never say. Case-insensitive, text-level. */
@@ -51,6 +51,8 @@ try {
 
 const browser = await pw.chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+// The selectors below are English; Persian is now the default locale.
+await ctx.addInitScript(() => { try { localStorage.setItem("dovizir.locale", "en"); } catch {} });
 const page = await ctx.newPage();
 const problems = [];
 

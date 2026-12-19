@@ -50,7 +50,7 @@ contract ReviewAccountForkTest is Test {
     }
 
     function setUp() public {
-        string memory rpc = vm.envOr("FORK_RPC_BASE", string(""));
+        string memory rpc = vm.envOr("FORK_RPC", vm.envOr("FORK_RPC_BASE", string("")));
         if (bytes(rpc).length == 0) return;
         uint256 b = vm.envOr("FORK_BLOCK", uint256(0));
         if (b == 0) vm.createSelectFork(rpc); else vm.createSelectFork(rpc, b);
@@ -82,8 +82,8 @@ contract ReviewAccountForkTest is Test {
         op.callGasLimit = 100_000;
         op.verificationGasLimit = 150_000;
         op.preVerificationGas = 100_000;
-        op.maxFeePerGas = 0.5 gwei;
-        op.maxPriorityFeePerGas = 0.01 gwei;
+        op.maxFeePerGas = dep.maxFeePerGas();
+        op.maxPriorityFeePerGas = dep.maxPriorityFeePerGas();
         op.paymasterAndData = abi.encodePacked(address(v.paymaster));
         (uint8 vv, bytes32 r, bytes32 s) = vm.sign(pk, EP.getUserOpHash(op));
         op.signature = abi.encode(SignatureWrapper(0, abi.encodePacked(r, s, vv)));

@@ -20,10 +20,10 @@ export default function DeskLayout() {
         <p className="mt-sm text-sm text-muted">{t("subtitle")}</p>
         <DeskNav />
       </aside>
-      <div className="flex-1">
+      <div className="min-w-0 flex-1">
         <header className="border-b border-border">
-          <div className="flex items-center justify-between gap-md px-xl py-lg">
-            <h1 className="font-heading text-xl font-semibold text-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-md px-lg py-md md:px-xl md:py-lg">
+            <h1 className="whitespace-nowrap font-heading text-lg font-semibold text-foreground md:text-xl">
               {t("title")}
             </h1>
             <div className="flex min-w-0 flex-wrap items-center justify-end gap-sm">
@@ -32,8 +32,10 @@ export default function DeskLayout() {
               <ConnectButton />
             </div>
           </div>
+          {/* Phones: the side rail is hidden, so the sections scroll in a strip. */}
+          <DeskNav variant="strip" />
         </header>
-        <main className="px-xl py-xl"><Outlet /></main>
+        <main className="px-lg py-xl md:px-xl"><Outlet /></main>
       </div>
     </div>
   );

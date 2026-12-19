@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # deploy-v1.sh [--fresh] — the v1 staging on the qa chain: the SAME DeployV1
-# script that ships to Base mainnet, on a chain carrying Base's real ERC-4337
+# script that ships to Celo mainnet, on a chain carrying the real ERC-4337
 # bytecode (install-aa.sh), with our self-hosted Alto bundler in front.
 #
 #   1. anvil (Base-like fees)     2. EntryPoint v0.6 + Coinbase Smart Wallet
@@ -28,7 +28,7 @@ fi
 for _ in $(seq 1 30); do cast chain-id --rpc-url "$RPC" >/dev/null 2>&1 && break; sleep 0.5; done
 [ "$(cast chain-id --rpc-url "$RPC")" = "$CHAIN_ID" ] || { echo "FAIL: anvil not on chain $CHAIN_ID"; exit 1; }
 
-echo "== 1. ERC-4337 stack (Base mainnet bytecode)"
+echo "== 1. ERC-4337 stack (real mainnet bytecode, from Celo)"
 "$REPO/ops/qa/install-aa.sh"
 
 dep() { jq -r ".$1" "$QA_DEPLOYMENTS/$CHAIN_ID.json"; }

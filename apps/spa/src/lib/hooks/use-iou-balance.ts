@@ -36,7 +36,9 @@ export function useIouBalance() {
     args: address
       ? [sarrafs.map(() => address), sarrafs.map((s) => trancheId(s))]
       : undefined,
-    query: { enabled: deployed && !!address && sarrafs.length > 0 },
+    // Poll: a cash-in issued at the counter must appear while the customer
+    // watches (a live chain takes seconds; one eth_call per 5 s is cheap).
+    query: { enabled: deployed && !!address && sarrafs.length > 0, refetchInterval: 5_000 },
   });
 
   const byTranche: TrancheBalance[] = useMemo(() => {

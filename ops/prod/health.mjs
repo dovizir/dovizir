@@ -6,8 +6,10 @@
 //   INDEXER_URL   https://dovizir.com/_indexer   (expects /health, lag < 50 blocks)
 //   BUNDLER_URL   https://dovizir.com/_bundler/rpc
 //   RPC_URL       chain RPC         DEPLOYMENT  path to deployments/<chainId>.json
-//   EXECUTOR      bundler executor address (alert below MIN_EXECUTOR_ETH, default 0.02)
-//   MIN_PAYMASTER_ETH  alert threshold for the paymaster deposit (default 0.05)
+//   EXECUTOR      bundler executor address (alert below MIN_EXECUTOR, native coin)
+//   MIN_PAYMASTER alert threshold for the paymaster deposit, native coin
+//   Defaults: Celo (42220/11142220) 200 / 20 CELO (~4k sponsored ops of headroom);
+//   ETH chains 0.05 / 0.02 ETH. (MIN_*_ETH are still read as aliases.)
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 const require = createRequire(new URL("../../services/indexer/package.json", import.meta.url));
@@ -16,6 +18,10 @@ const { createPublicClient, http, parseAbi, formatEther, parseEther } = require(
 const env = process.env;
 const pub = createPublicClient({ transport: http(env.RPC_URL) });
 const dep = JSON.parse(readFileSync(env.DEPLOYMENT, "utf8"));
+const celo = [42220, 11142220].includes(Number(dep.chainId));
+const SYM = celo ? "CELO" : "ETH";
+const MIN_PM = env.MIN_PAYMASTER ?? env.MIN_PAYMASTER_ETH ?? (celo ? "200" : "0.05");
+const MIN_EX = env.MIN_EXECUTOR ?? env.MIN_EXECUTOR_ETH ?? (celo ? "20" : "0.02");
 const problems = [];
 const check = async (name, fn) => {
   try { const msg = await fn(); console.log(`ok   ${name}: ${msg}`); }
@@ -38,13 +44,13 @@ await check("bundler", async () => {
 });
 await check("paymaster deposit", async () => {
   const d = await pub.readContract({ address: dep.paymaster, abi: parseAbi(["function getDeposit() view returns (uint256)"]), functionName: "getDeposit" });
-  if (d < parseEther(env.MIN_PAYMASTER_ETH ?? "0.05")) throw new Error(`LOW: ${formatEther(d)} ETH — top up (maintainer: deposit())`);
-  return `${formatEther(d)} ETH`;
+  if (d < parseEther(MIN_PM)) throw new Error(`LOW: ${formatEther(d)} ${SYM} — top up (maintainer: deposit())`);
+  return `${formatEther(d)} ${SYM}`;
 });
 if (env.EXECUTOR) await check("bundler executor", async () => {
   const b = await pub.getBalance({ address: env.EXECUTOR });
-  if (b < parseEther(env.MIN_EXECUTOR_ETH ?? "0.02")) throw new Error(`LOW: ${formatEther(b)} ETH`);
-  return `${formatEther(b)} ETH`;
+  if (b < parseEther(MIN_EX)) throw new Error(`LOW: ${formatEther(b)} ${SYM}`);
+  return `${formatEther(b)} ${SYM}`;
 });
 await check("protocol", async () => {
   const p = await pub.readContract({ address: dep.protocolGuard, abi: parseAbi(["function paused() view returns (bool)"]), functionName: "paused" });

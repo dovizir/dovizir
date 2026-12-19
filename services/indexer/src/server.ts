@@ -8,10 +8,14 @@
  *   GET  /snapshot               desk payload (stats + every sarraf book)
  *   GET  /sarraf/:addr           coverage + cert + members + computed credit + pnl
  *   GET  /sarraf/:addr/pnl       act-2 yardstick P&L only
+ *   GET  /sarraf/:addr/activity  desk ledger: issue/redeem history, holders, fees
  *   GET  /member/:addr           balance, sponsor, tx history
  *   GET  /serials/pending        offline-notes pending feed
  *   GET  /serials/:serial        spent | pending | unknown
  *   POST /serials                submit a spend transcript { serial, payload }
+ *   GET  /admin/sarrafs          maintainer console: every sarraf + stored profile
+ *   POST /admin/sarraf-profile   maintainer-signed name / logo / listed
+ *   POST /members/shop           desk-signed shop mark;  GET /members/:addr/shop
  */
 import Fastify from "fastify";
 import cors from "@fastify/cors";
@@ -27,6 +31,7 @@ import {
 } from "./db.js";
 import { allEvents } from "./db.js";
 import { insuranceView } from "./insurance.js";
+import { sarrafActivity } from "./activity.js";
 import { certStatus } from "./derive.js";
 import { loadProfiles, profileFor } from "./profiles.js";
 import {
@@ -38,10 +43,19 @@ import { buildSources, runSyncLoop } from "./sync.js";
 import { memberView, sarrafView, snapshot } from "./store.js";
 import { networkStats, sarrafPnl } from "./derive.js";
 import { initRampSchema } from "./ramp-store.js";
-import { registerRampRoutes } from "./ramp-routes.js";
 import { initP2pSchema } from "./p2p-store.js";
-import { registerP2pRoutes } from "./p2p-routes.js";
+import { registerTradeRoutes } from "./trade-routes.js";
 import { initMembersSchema, registerMembersRoutes } from "./members.js";
+import { registerAdminRoutes } from "./admin-routes.js";
+import { parseAbi, parseEventLogs } from "viem";
+
+const guardAbi = parseAbi(["function maintainer() view returns (address)"]);
+const memberRegistryAbi = parseAbi(["function sarrafOf(address member) view returns (address)"]);
+const ZERO = "0x0000000000000000000000000000000000000000";
+const iouTransferAbi = parseAbi([
+  "event TransferSingle(address indexed operator, address indexed from, address indexed to, uint256 id, uint256 value)",
+  "event TransferBatch(address indexed operator, address indexed from, address indexed to, uint256[] ids, uint256[] values)",
+]);
 
 const addr = z.string().regex(/^0x[0-9a-fA-F]{40}$/, "expected a 20-byte hex address");
 const serialSubmit = z.object({
@@ -55,7 +69,13 @@ async function main() {
   initRampSchema(db);
   initP2pSchema(db);
   initMembersSchema(db);
-  const app = Fastify({ logger: false, bodyLimit: 12 * 1024 * 1024 });
+  // req.ip feeds the per-IP limits (session minting, directory lookups).
+  // Default: believe X-Forwarded-For only from a loopback peer (the local
+  // Caddy in front of us); a direct caller cannot spoof it. Override with
+  // INDEXER_TRUST_PROXY (proxy-addr syntax: IPs/CIDRs, or a hop count).
+  const trustEnv = process.env.INDEXER_TRUST_PROXY;
+  const trustProxy = trustEnv === undefined ? "loopback" : /^\d+$/.test(trustEnv) ? Number(trustEnv) : trustEnv;
+  const app = Fastify({ logger: false, bodyLimit: 12 * 1024 * 1024, trustProxy });
   await app.register(cors, { origin: true });
 
   const configured = addressesConfigured(cfg);
@@ -72,6 +92,8 @@ async function main() {
   }
 
   const now = () => Math.floor(Date.now() / 1000);
+  const profilesPath = process.env.SARRAF_PROFILES_PATH ?? "./sarraf-profiles.json";
+  const chainClient = makeClient(cfg.rpcUrl);
 
   app.get("/health", async () => ({
     ok: true,
@@ -97,6 +119,13 @@ async function main() {
     return sarrafPnl(allEvents(db), parsed.data);
   });
 
+  // Desk ledger. Public chain data only (the same events anyone can read).
+  app.get("/sarraf/:addr/activity", async (req, reply) => {
+    const parsed = addr.safeParse((req.params as { addr: string }).addr);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
+    return sarrafActivity(allEvents(db), parsed.data);
+  });
+
   app.get("/sarraf/:addr/insurance", async (req, reply) => {
     const parsed = addr.safeParse((req.params as { addr: string }).addr);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
@@ -109,9 +138,7 @@ async function main() {
   app.get("/sarraf/:addr/profile", async (req, reply) => {
     const parsed = addr.safeParse((req.params as { addr: string }).addr);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    const profiles = loadProfiles(
-      process.env.SARRAF_PROFILES_PATH ?? "./sarraf-profiles.json",
-    );
+    const profiles = loadProfiles(profilesPath);
     return { profile: profileFor(profiles, parsed.data, certStatus(allEvents(db), parsed.data)) };
   });
 
@@ -177,11 +204,83 @@ async function main() {
 
   // Fiat-ramp product layer: rates, RFQ, on/off-ramp orders + receipt evidence.
   // The chain client lets smart-account (passkey) sarrafs sign rates/quotes.
-  registerRampRoutes(app, { db, chainId: cfg.chainId, chain: makeClient(cfg.rpcUrl) });
+  // P2P escrow (fiat-ramp §4) is cut from v1: its routes are not served
+  // unless INDEXER_ENABLE_P2P=1 (dev only; they trust an unsigned `?as=`).
+  // Certification comes from the synced SarrafRegistry events (same source
+  // as /sarraf/:addr). One event scan serves a burst of checks (GET /rates).
+  let certCache: { at: number; events: ReturnType<typeof allEvents> } | null = null;
+  const isCertified = (sarraf: string) => {
+    const t = Date.now();
+    if (!certCache || t - certCache.at > 2000) certCache = { at: t, events: allEvents(db) };
+    return certStatus(certCache.events, sarraf);
+  };
+  // Off-ramp IOU reports: the receipt must show a successful IOU transfer of
+  // the order amount from the customer to the sarraf (TransferSingle/Batch
+  // logs of OUR IouToken; the tx sender may be a bundler for smart accounts).
+  const verifyIouTransfer = async (q: { txHash: string; from: string; to: string; amount: bigint }) => {
+    const iou = cfg.addresses.iouToken.toLowerCase();
+    if (iou === ZERO) return "IOU token not configured";
+    let rc;
+    try {
+      rc = await chainClient.waitForTransactionReceipt({ hash: q.txHash as `0x${string}`, timeout: 20_000 });
+    } catch {
+      return "transaction not found on-chain (yet)";
+    }
+    if (rc.status !== "success") return "transaction failed on-chain";
+    const logs = parseEventLogs({ abi: iouTransferAbi, logs: rc.logs.filter((l) => l.address.toLowerCase() === iou) });
+    let moved = 0n;
+    for (const l of logs) {
+      if (l.args.from.toLowerCase() !== q.from || l.args.to.toLowerCase() !== q.to) continue;
+      moved += l.eventName === "TransferSingle" ? l.args.value : l.args.values.reduce((a, b) => a + b, 0n);
+    }
+    return moved >= q.amount ? null : "no IOU transfer of the order amount from the customer to the sarraf in that transaction";
+  };
+  // Every signed domain is pinned to this deployment's ProtocolGuard.
+  if (cfg.protocolGuard === ZERO)
+    console.warn("[indexer] PROTOCOL_GUARD_ADDRESS unset: signed writes only verify against the zero guard");
+  registerTradeRoutes(app, {
+    db,
+    chainId: cfg.chainId,
+    guard: cfg.protocolGuard,
+    chain: chainClient,
+    isCertified,
+    verifyIouTransfer,
+    p2p: process.env.INDEXER_ENABLE_P2P === "1",
+  });
+  registerMembersRoutes(app, {
+    db,
+    chainId: cfg.chainId,
+    guard: cfg.protocolGuard,
+    chain: chainClient,
+    sarrafOf: async (member) => {
+      if (cfg.addresses.memberRegistry === ZERO) return null;
+      return chainClient.readContract({
+        address: cfg.addresses.memberRegistry,
+        abi: memberRegistryAbi,
+        functionName: "sarrafOf",
+        args: [member as `0x${string}`],
+      });
+    },
+  });
 
-  // P2P escrow order book (fiat-ramp §4): escrow-event mirror + receipt/chat/bank.
-  registerP2pRoutes(app, { db });
-  registerMembersRoutes(app, { db, chainId: cfg.chainId, chain: makeClient(cfg.rpcUrl) });
+  // Maintainer console. maintainer() is immutable on ProtocolGuard, so the
+  // first successful read is cached; failures are retried on the next call.
+  let maintainerCache: string | null = null;
+  registerAdminRoutes(app, {
+    db,
+    chainId: cfg.chainId,
+    chain: chainClient,
+    profilesPath,
+    guard: cfg.protocolGuard,
+    maintainer: async () => {
+      if (maintainerCache) return maintainerCache;
+      if (cfg.protocolGuard === ZERO) return null;
+      const m = await chainClient.readContract({ address: cfg.protocolGuard, abi: guardAbi, functionName: "maintainer" });
+      if (m.toLowerCase() === ZERO) return null;
+      maintainerCache = m;
+      return m;
+    },
+  });
 
   app.post("/serials", async (req, reply) => {
     const parsed = serialSubmit.safeParse(req.body);

@@ -9,7 +9,10 @@ import { Card, TxStatus, Msg, inputCls, btnCls, btn2Cls } from "@/components/v1d
 import { ScanButton } from "@/components/v1d-scan";
 import { kycAbi, memberAbi } from "@/lib/v1d/abi";
 import { INDEXER_URL } from "@/lib/indexer";
-import { parseAccount, short, useDeskQueue, useTx, useV1 } from "@/lib/v1d/use-v1d";
+import { useShopMark } from "@/lib/ramp-auth";
+import { short, useDeskQueue, useTx, useV1 } from "@/lib/v1d/use-v1d";
+import { useAccountInput } from "@/lib/v1d/use-account-input";
+import { MemberKycPanel } from "@/components/desk/member-kyc";
 
 type Req = { account: Hex; name: string; createdAt: number };
 
@@ -17,6 +20,7 @@ function RequestRow({ r, onDone, dismiss }: { r: Req; onDone: () => void; dismis
   const t = useTranslations("v1d");
   const a = useV1();
   const tx = useTx();
+  const markShop = useShopMark();
   const [idChecked, setIdChecked] = useState(false);
   const [shop, setShop] = useState(() => localStorage.getItem(`v1d-shop-${r.account}`) === "1");
 
@@ -25,6 +29,7 @@ function RequestRow({ r, onDone, dismiss }: { r: Req; onDone: () => void; dismis
     if (!h) return;
     if (shop) localStorage.setItem(`v1d-shop-${r.account}`, "1");
     if (idChecked) await tx.send({ address: a.kycRegistry, abi: kycAbi, functionName: "attest", args: [r.account, 1] });
+    if (shop) await markShop(r.account).catch(() => undefined); // server copy: survives a browser change
     await dismiss(r.account).catch(() => undefined);
     onDone();
   }
@@ -56,6 +61,8 @@ function RequestRow({ r, onDone, dismiss }: { r: Req; onDone: () => void; dismis
 
 export default function MembersPage() {
   const t = useTranslations("v1d");
+  const tu = useTranslations("v1ui");
+  const tg = useTranslations("v1g2");
   const { address } = useAccount();
   const pc = usePublicClient();
   const a = useV1();
@@ -63,6 +70,7 @@ export default function MembersPage() {
   const queue = useDeskQueue();
   const [loaded, setLoaded] = useState(false);
   const [paste, setPaste] = useState("");
+  const [manualIdChecked, setManualIdChecked] = useState(false);
   const manual = useTx();
 
   const list = useQuery({
@@ -90,7 +98,22 @@ export default function MembersPage() {
     },
   });
 
-  const account = parseAccount(paste);
+  const target = useAccountInput(paste);
+  const account = target.address;
+
+  /** Same as a queue approval: add the member, then vouch tier 1 if ID was checked. */
+  async function approveManual() {
+    if (!account) return;
+    const h = await manual.send({ address: a.memberRegistry, abi: memberAbi, functionName: "addMember", args: [account] });
+    if (h && manualIdChecked) {
+      await manual.send({ address: a.kycRegistry, abi: kycAbi, functionName: "attest", args: [account, 1] });
+    }
+    if (h) {
+      setManualIdChecked(false);
+      void qc.invalidateQueries({ queryKey: ["v1g2-members-kyc"] });
+    }
+    refresh();
+  }
 
   if (!address) return <Msg>{t("connectFirst")}</Msg>;
 
@@ -117,19 +140,28 @@ export default function MembersPage() {
 
       <Card title={t("scanTitle")} hint={t("scanHint")}>
         <div className="flex flex-wrap items-start gap-sm">
-          <input dir="ltr" className={`${inputCls} flex-1`} placeholder="0x…" value={paste} onChange={(e) => setPaste(e.target.value)} />
+          <input dir="ltr" className={`${inputCls} flex-1`} placeholder={tu("handleOrAddress")} value={paste} onChange={(e) => setPaste(e.target.value)} />
           <ScanButton onText={setPaste} />
+          <label className="flex items-center gap-xs self-center text-xs text-foreground">
+            <input type="checkbox" checked={manualIdChecked} onChange={(e) => setManualIdChecked(e.target.checked)} data-testid="manual-id-checked" /> {tg("manualKyc")}
+          </label>
           <button
             className={btnCls}
             disabled={!account || manual.state.status === "pending"}
-            onClick={() => account && manual.send({ address: a.memberRegistry, abi: memberAbi, functionName: "addMember", args: [account] }).then(refresh)}
+            onClick={approveManual}
           >
             {t("approve")}
           </button>
         </div>
-        {paste && !account ? <p className="mt-sm text-xs text-danger">{t("badAddress")}</p> : null}
+        {target.state === "invalid" ? <p className="mt-sm text-xs text-danger">{t("badAddress")}</p> : null}
+        {target.state === "notFound" ? <p className="mt-sm text-xs text-danger">{tg("handleNotFound")}</p> : null}
+        {account && target.handle ? (
+          <p className="mt-sm text-xs text-muted">{tg("resolvesTo")}: <span dir="ltr" className="font-mono">{short(account)}</span></p>
+        ) : null}
         <TxStatus state={manual.state} />
       </Card>
+
+      <MemberKycPanel />
     </div>
   );
 }

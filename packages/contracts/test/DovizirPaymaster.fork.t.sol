@@ -17,10 +17,10 @@ interface ICbFactory {
     function getAddress(bytes[] calldata owners, uint256 nonce) external view returns (address);
 }
 
-/// End to end on a Base mainnet fork: a brand-new Coinbase Smart Wallet with
+/// End to end on a mainnet fork (Celo in production): a brand-new Coinbase Smart Wallet with
 /// ZERO ETH is deployed by its first UserOperation and claims a handle — gas
 /// paid by DovizirPaymaster through the real EntryPoint v0.6.
-///   FOUNDRY_PROFILE=fork FORK_RPC_BASE=https://mainnet.base.org forge test --match-path 'test/*.fork.t.sol'
+///   FOUNDRY_PROFILE=fork FORK_RPC=https://forno.celo.org forge test --match-path 'test/*.fork.t.sol'
 contract PaymasterForkTest is ArmBase {
     IEntryPointFull constant EP = IEntryPointFull(0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789);
     ICbFactory constant FACTORY = ICbFactory(0xBA5ED110eFDBa3D005bfC882d75358ACBbB85842);
@@ -35,7 +35,7 @@ contract PaymasterForkTest is ArmBase {
     }
 
     function setUp() public override {
-        string memory rpc = vm.envOr("FORK_RPC_BASE", string(""));
+        string memory rpc = vm.envOr("FORK_RPC", vm.envOr("FORK_RPC_BASE", string("")));
         if (bytes(rpc).length == 0) return;
         uint256 forkBlock = vm.envOr("FORK_BLOCK", uint256(0)); // pin to dodge public-RPC tip glitches
         if (forkBlock == 0) vm.createSelectFork(rpc);
@@ -58,18 +58,18 @@ contract PaymasterForkTest is ArmBase {
                 usdt: address(usdt),
                 opsPerDay: 30,
                 sarrafOpsPerDay: 1_500,
-                maxCostPerOp: 0.01 ether,
+                maxCostPerOp: 3 ether, // Celo prefund at 200 gwei is ~0.7 CELO
                 maxPreVerificationGas: 400_000,
                 maxVerificationGasLimit: 1_500_000,
                 maxCallGasLimit: 1_000_000,
-                maxFeePerGas: 0.5 gwei,
-                maxPriorityFeePerGas: 0.01 gwei
+                maxFeePerGas: block.basefee * 5 + 0.5 gwei, // fits the forked chain (Base ~0.005 gwei, Celo 200 gwei)
+                maxPriorityFeePerGas: 1 gwei
             }),
             targets
         );
-        vm.deal(maintainer, 2 ether);
+        vm.deal(maintainer, 10 ether);
         vm.startPrank(maintainer);
-        pm.deposit{value: 1 ether}();
+        pm.deposit{value: 5 ether}();
         pm.addStake{value: 0.1 ether}(1 days);
         vm.stopPrank();
         _certify(sarrafA);

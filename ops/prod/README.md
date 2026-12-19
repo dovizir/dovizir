@@ -1,76 +1,148 @@
-# Dovizir v1 — production runbook (Base mainnet)
+# Dovizir v1 — production runbook (Celo mainnet)
 
-Staging is the qa stack (`ops/qa/`, chain 31337 with Base's real ERC-4337
-bytecode). Production uses the same contracts, app build and bundler, with the
-real chain. These steps need the maintainer: keys, ETH and root access are not
+Production is **Celo mainnet (chain 42220)**:
+- the backing token is Tether's own USDT on Celo (`0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e`, 6 decimals);
+- Celo is on Tether's USDT0 Legacy Mesh, with a **direct route to Tron** at 0.03% plus about $8.50 per send (max about 35k USDT per send in 2026-12). Sarrafs use it to refill a USDT‑TRC20 float.
+
+The ERC-4337 EntryPoint v0.6 and Coinbase Smart Wallet v1.1 are deployed on Celo at the same addresses as everywhere else, with byte-identical code.
+
+Staging is the qa stack (`ops/qa/`, chain 31337 carrying that same bytecode). The whole production deploy is rehearsed against a local fork of Celo with `ops/qa/celo-fork-rehearsal.sh`, which uses real USDT, the real 200 gwei fee market and our bundler, and ends with a sponsored first op from a zero-balance account. These steps need the maintainer: keys, CELO and root access are not
 available to automation.
 
 ## 0. What you need
 | Item | Notes |
 |---|---|
-| Deployer wallet (Ledger or `cast wallet import deployer`) | ≥ 0.003 ETH on Base; used once |
+| Deployer wallet (Ledger or `cast wallet import deployer`) | ≥ 5 CELO; used once (the deploy is about 11M gas, about 2.2 CELO at 200 gwei) |
 | Maintainer wallet (Ledger / Safe) | owns caps, pause, paymaster funds, treasury payouts; ≠ deployer |
-| Paid Base RPC with `debug_traceCall` | for Alto safe mode + the indexer |
-| Bundler executor key (hot, on the server) | ~0.05 ETH; refilled by monitoring alerts |
-| ETH for the paymaster | 0.05 stake + ~0.2 deposit to start (≈ 300k sponsored ops at Base fees) |
+| Paid Celo RPC with `debug_traceCall` | for Alto safe mode + the indexer (forno.celo.org works for reads, not tracing) |
+| Bundler executor key (hot, on the server) | about 50 CELO; refilled when monitoring alerts |
+| CELO for the paymaster | 100 stake + about 2,000 deposit to start. An op costs about 0.05 CELO (0.1 for a first op that creates the account), so this covers about 40k ops, about $90 at CELO $0.045 |
 
 ## 1. Deploy contracts
 ```bash
-RPC_URL=https://<base-rpc> MAINTAINER=0x<maintainer> DEPLOYER="--ledger" \
-ETHERSCAN_API_KEY=<basescan> ops/prod/deploy-mainnet.sh
+RPC_URL=https://<celo-rpc> MAINTAINER=0x<maintainer> DEPLOYER="--ledger" \
+ETHERSCAN_API_KEY=<celoscan> ops/prod/deploy-mainnet.sh
 ```
-The script runs preflight checks (EntryPoint, factory, Tether: 6 decimals; maintainer ≠ deployer; balance), a simulation against live state and a typed confirmation. It then broadcasts and runs `verify-deployment.mjs`. Afterwards, sign the two maintainer commands it prints (stake + deposit), re-run the verifier until **ALL CHECKS PASSED**, and commit `packages/contracts/deployments/8453.{json,env}`.
+The script runs preflight checks (EntryPoint, factory, Tether: 6 decimals; maintainer ≠ deployer; balance), a simulation against live state and a typed confirmation. It then broadcasts and runs `verify-deployment.mjs`. Afterwards, sign the two maintainer commands it prints (stake + deposit), re-run the verifier until **ALL CHECKS PASSED**, and commit `packages/contracts/deployments/42220.{json,env}`.
 
-Rehearse the whole flow on Base Sepolia first (`RPC_URL` on 84532; set `USDT` to a test token).
+The paymaster's fee caps are **immutable** and chosen per chain by `DeployV1`. On Celo: max fee 1,000 gwei (5× today's 200 gwei base fee), tip 1 gwei, at most 3 CELO prefund per op. If Celo governance ever raised the base fee above 1,000 gwei, a new paymaster would have to be deployed. The verifier checks the caps against the live base fee.
 
-## 2. Bundler (Alto) on the server
-Use the same Alto as qa (`~/dovizir-qa/alto`), started like `ops/qa/stack.sh bundler` but with:
-```
---entrypoints 0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789 --rpc-url <base-rpc>
---executor-private-keys <executor> --utility-private-key <utility> --chain-type op-stack
---safe-mode true --port 4338
-```
-Keep the executor and utility keys in a mode-600 env file, never in the repo.
+Rehearse first. Run `ops/qa/celo-fork-rehearsal.sh`, a local fork that takes no keys. Then, optionally, rehearse on Celo Sepolia (`RPC_URL` on 11142220; set `USDT` to a 6-dp test token).
 
-## 3. Indexer + app
-- Indexer: `services/indexer` with `CHAIN_ID=8453 RPC_URL=<base-rpc> DEPLOYMENTS_DIR=packages/contracts/deployments DB_PATH=<data>/indexer.db`.
-- App: `apps/spa` built with the `8453.env` values, plus:
-  - `NEXT_PUBLIC_CHAIN_ID=8453`
-  - `NEXT_PUBLIC_RPC_URL=<public read RPC>`
-  - `NEXT_PUBLIC_BUNDLER_URL=https://dovizir.com/_bundler/rpc`
-  - `NEXT_PUBLIC_INDEXER_URL=/_indexer`
+## 2. Go live: the hosting stack (after `deploy-mainnet.sh`)
 
-  Do **not** set `NEXT_PUBLIC_DEV_CHAIN`. Publish additively, as `ops/qa/publish-spa.sh` does.
-- Root Caddy (needs sudo) for `dovizir.com`: route `/_indexer/*` to the indexer and `/_bundler*` to Alto (with `handle_path`); serve the SPA for everything else. Copy `ops/qa/spa.Caddyfile`, including the `handle` block that keeps `try_files` from swallowing `/_bundler`.
+> **Domain (decided 2026-12-19):** the app is served at **`https://app.dovizir.com`**
+> (`PROD_ORIGIN`); `dovizir.com` stays the marketing landing site on Cloudflare Pages.
+> The host is baked into the SPA bundle, so a change means setting `PROD_ORIGIN` in
+> `~/.dovizir-prod/env` **before** step 4 and using the same host in step 6.
 
-## 4. Monitoring + backups (cron)
-```
-*/5 * * * * APP_URL=… INDEXER_URL=… BUNDLER_URL=… RPC_URL=… DEPLOYMENT=…/8453.json \
-  EXECUTOR=0x… ALERT_WEBHOOK_URL=<slack/telegram relay> node ops/prod/health.mjs
-17 3 * * * ops/prod/backup.sh <data>/indexer.db <backup-dir> 30
-```
+The whole sequence below is rehearsed by **`ops/prod/rehearse-fork.sh`** (an anvil fork of
+Celo mainnet, throwaway dirs, private ports; it ends with a sponsored first op through the
+prod bundler route and curls through the very `Caddyfile.example`). Run it first; it must
+end with `REHEARSAL OK`.
+
+Layout (separate from qa, so both run on one box; no sudo except step 6):
+
+| What | Where |
+|---|---|
+| secrets (mode 700, never in the repo) | `~/.dovizir-prod/{env,executor.key,utility.key,indexer-secrets.env}` |
+| state, logs, static root, deployments | `~/dovizir-prod/{state,logs,www,deployments}` |
+| ports (127.0.0.1 only) | rpc proxy 8555 · indexer 4100 · web 3100 · bundler 4437 (qa: 8545/4000/3000/4337) |
+
+1. **Secrets.**
+   ```bash
+   install -d -m 700 ~/.dovizir-prod
+   cat > ~/.dovizir-prod/env <<'ENV'      # chmod 600
+   RPC_URL=https://<paid celo rpc, with key, debug_traceCall enabled>
+   PROD_ORIGIN=https://app.dovizir.com
+   SARRAF_ADDRESSES=                       # comma-separated, may be empty
+   ENV
+   # one line each: "<privkey> <address>" — create with `cast wallet new`, on the box
+   $EDITOR ~/.dovizir-prod/executor.key ~/.dovizir-prod/utility.key
+   chmod 600 ~/.dovizir-prod/*
+   ```
+   Fund the executor (about 50 CELO) and the utility (about 1 CELO, it deploys Alto's simulation contracts once).
+   `stack.sh` refuses key files that are not mode 600/400 and hands the keys and the RPC to Alto via
+   `ALTO_*` environment variables, never on the command line (argv is visible to every user through `ps`).
+   `env.sh` generates `indexer-secrets.env` (directory pepper + admin token) on first run:
+   **back it up off the box**; losing the pepper orphans the phone/email directory.
+2. **Deployment files.**
+   ```bash
+   mkdir -p ~/dovizir-prod/deployments
+   cp packages/contracts/deployments/42220.{json,env} ~/dovizir-prod/deployments/
+   echo <deploy block number> > ~/dovizir-prod/deployments/42220.startblock   # from the deploy receipt
+   ```
+3. **Alto.** `npm i --prefix ~/dovizir-prod/alto @pimlico/alto@<the version qa runs>` (or set `ALTO_HOME`).
+   Safe mode is on in production (`ALTO_SAFE_MODE=true`); it needs `debug_traceCall` from the RPC.
+4. **Build + publish the SPA:** `ops/prod/publish-spa.sh`. It sets chain 42220, `NEXT_PUBLIC_DEV_CHAIN=0`,
+   and the RPC, indexer and bundler as same-origin URLs under `PROD_ORIGIN` (`/_rpc`, `/_indexer`, `/_bundler/rpc`).
+   It refuses to publish if the paid RPC's host appears in the bundle. The publish is additive.
+5. **Start:** `ops/prod/stack.sh start` then `ops/prod/stack.sh status` (components `rpc bundler indexer web`;
+   also `stop|restart [component]`, `rotate`).
+   - **RPC proxy decision:** the app reads through `PROD_ORIGIN/_rpc`, i.e. `ops/qa/rpc-guard.mjs` (reads + signed raw
+     transactions only) in front of the paid RPC, so the API key never ships in the bundle. The cost: anyone can spend the
+     paid plan's quota through it, so (decided 2026-12-19) the proxy is rate-limited: `RPC_RATE_PER_MIN_IP`
+     (default 1200, generous for carrier CGNAT), `RPC_RATE_PER_MIN_GLOBAL` (default 20000; **size it to the plan**) and
+     `RPC_MAX_BATCH` (100), set in `ops/prod/env.sh` and overridable in `~/.dovizir-prod/env`. Over the limit → HTTP 429.
+6. **Root Caddy (sudo):** install `ops/prod/Caddyfile.example` as described at its top, then
+   `sudo caddy validate … && sudo systemctl reload caddy`, and point DNS for the host at the box. The block sets a CSP
+   (`default-src 'self'`, all calls same-origin, no inline script, `frame-ancestors 'none'`), HSTS, `X-Frame-Options DENY`,
+   `nosniff`, `Referrer-Policy no-referrer`, and a `Permissions-Policy` allowing only camera (QR scan) and passkeys.
+   The bundle mentions many third-party hosts (library dead code: wagmi/WalletConnect chain metadata); none is called at runtime
+   while `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` is unset. Setting it, or adding any third-party host, needs a CSP change.
+   HSTS is sent with `includeSubDomains` (decided 2026-12-19): every `*.app.dovizir.com` must be HTTPS (no preload is requested).
+7. **Check from outside:** open `PROD_ORIGIN`, then run `health.mjs` once by hand (command below); all lines must say `ok`.
+8. **Cron** (`crontab -e` as the service user; not installed by any script):
+   ```
+   SHELL=/bin/bash
+   R=/home/dovizir/dovizir
+   @reboot   $R/ops/prod/stack.sh start >> $HOME/dovizir-prod/logs/cron.log 2>&1
+   */5 * * * * cd $R && . ops/prod/env.sh && APP_URL=$PROD_ORIGIN/ INDEXER_URL=$PROD_ORIGIN/_indexer BUNDLER_URL=$PROD_ORIGIN/_bundler/rpc DEPLOYMENT=$PROD_DEPLOYMENTS/42220.json EXECUTOR=$(prod_key_address executor) node ops/prod/health.mjs >> $PROD_LOGS/health.log 2>&1
+   17 3 * * * $R/ops/prod/backup.sh $HOME/dovizir-prod/state/indexer-42220.db $HOME/dovizir-prod/backups 30 >> $HOME/dovizir-prod/logs/backup.log 2>&1
+   7 * * * * $R/ops/prod/stack.sh rotate >> $HOME/dovizir-prod/logs/cron.log 2>&1
+   ```
+   (`ALERT_WEBHOOK_URL` and `RPC_URL` come from `~/.dovizir-prod/env` via `env.sh`.) `stack.sh` rotates any log over
+   `LOG_MAX_MB` (50) by copy-and-truncate and keeps `LOG_KEEP` (5) gzipped generations, at every start and hourly from cron.
+
+## 3. What monitoring alerts on
 `health.mjs` alerts on any of:
 - the app is down;
 - the indexer lags by more than 50 blocks;
 - the bundler isn't serving the EntryPoint;
-- the paymaster deposit drops below 0.05 ETH;
-- the executor drops below 0.02 ETH;
+- the paymaster deposit drops below 200 CELO (about 4k ops of headroom);
+- the executor drops below 20 CELO;
 - the protocol is paused.
 
-Copy backups off the box.
+## 4. Backups
+`backup.sh` (cron above) takes a consistent online copy of the indexer DB daily. Copy `~/dovizir-prod/backups` **and**
+`~/.dovizir-prod/indexer-secrets.env` off the box. The chain is the source of truth for balances; the DB holds join
+requests, rates and ramp orders.
 
 ## 5. Launch checklist
-- [ ] `verify-deployment.mjs` passes on 8453 with the paymaster staked and funded.
+- [ ] `ops/qa/celo-fork-rehearsal.sh` ends with **E2E OK** and `ops/prod/rehearse-fork.sh` ends with **REHEARSAL OK**.
+- [ ] DNS for `app.dovizir.com` points at the box.
+- [ ] `RPC_RATE_PER_MIN_GLOBAL` is sized to the paid RPC plan.
+- [ ] `verify-deployment.mjs` passes on 42220 with the paymaster staked and funded.
 - [ ] A test sarraf goes through the product's own sign-up: deposit, then the 7-day average, then certified.
 - [ ] A test customer gets through: join link → passkey → desk approval → cash-in at the counter → pay a shop by @handle → cash-out.
 - [ ] Recovery is rehearsed on a throwaway account: initiate → 72 h → execute.
-- [ ] The bug bounty is published, with scope: `packages/contracts/src/{ProtocolGuard,HandleRegistry,RecoveryModule,DovizirPaymaster,FeeTreasury}.sol`, the v1 hooks in `IouToken`/`ReservePool`, and the app's signing paths.
+- [ ] The responsible-disclosure policy is live (`SECURITY.md`, `/.well-known/security.txt`) and `security@dovizir.com` actually reaches a human. Set it up with Cloudflare Email Routing; test it with a real email. **No paid bounty:** Dovizir has no capital to commit.
+- [ ] Free static analysis is clean or triaged: Slither and Aderyn on `packages/contracts/src`.
+- [ ] Guarded launch: consider starting below the v1 caps (for example a $200 wallet and a $10k sarraf cap, set through `/admin`) and raising them once the system has run cleanly.
 - [ ] Health alerts reach a human.
 - [ ] Backups are copied off the box.
 - [ ] The real sarraf is onboarded **through the app**, not a script.
 
+## Tron payouts (v1: manual, no bot)
+Many customers hold USDT‑TRC20. In v1 the sarraf pays Tron payouts by hand from their own Tron wallet; there is no hot-key bot, a security decision. The sarraf refills that Tron float in bulk from their Celo backing through the Legacy Mesh:
+- 0.03% + about $8.50 per send;
+- one weekly refill of about $20k costs about 0.07%;
+- each payout then costs only Tron energy, about $0.65–4.
+
+Tether freezes Iran-linked Tron addresses, so keep the float small.
+
 ## Known v1 limits (accepted)
 - Recovery protects a **lost** device, not a stolen unlocked one.
-- A sarraf topping up backing before certification pays its own gas (keep ~$1 of ETH in the desk account).
+- A sarraf topping up backing before certification pays its own gas (keep about 1 CELO, roughly $0.05, in the desk account).
 - An idle account's first bundle of the day may use up to 2× its daily op quota.
 - A sybil can claim and release a handle, which retires it permanently.

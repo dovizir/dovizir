@@ -36,6 +36,7 @@ export function initRampSchema(db: DB): void {
       created_at  INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS rfqs_by_sarraf ON rfqs (sarraf, status);
+    CREATE INDEX IF NOT EXISTS rfqs_by_customer ON rfqs (customer, status);
     CREATE TABLE IF NOT EXISTS firm_quotes (
       quote_id    TEXT PRIMARY KEY,
       rfq_id      TEXT NOT NULL,
@@ -87,7 +88,16 @@ export function initRampSchema(db: DB): void {
       created_at INTEGER NOT NULL
     );
   `);
+  // Additive: how the fiat leg moves ("card" = card-to-card, "transfer" = bank
+  // transfer). Older databases predate the column; NULL = not stated.
+  const cols = db.prepare("PRAGMA table_info(ramp_orders)").all() as { name: string }[];
+  if (!cols.some((c) => c.name === "pay_method")) {
+    db.exec("ALTER TABLE ramp_orders ADD COLUMN pay_method TEXT");
+  }
 }
+
+/** How the fiat leg of a ramp order moves. */
+export type PayMethod = "card" | "transfer";
 
 // ------------------------------------------------------------- indicative rates
 
@@ -233,6 +243,14 @@ export function listRfqs(db: DB, filter: { sarraf?: string; customer?: string })
   return (db.prepare(sql).all(...args) as Record<string, unknown>[]).map(rowToRfq);
 }
 
+/** Unanswered RFQs filed by `customer` since `since` (unix seconds). */
+export function countOpenRfqs(db: DB, customer: string, since: number): number {
+  const row = db
+    .prepare("SELECT COUNT(*) AS n FROM rfqs WHERE customer = ? AND status = 'pending' AND created_at > ?")
+    .get(customer.toLowerCase(), since) as { n: number };
+  return row.n;
+}
+
 export function markRfqQuoted(db: DB, id: string, quoteId: string): void {
   db.prepare("UPDATE rfqs SET status = 'quoted', quote_id = ? WHERE id = ?").run(quoteId, id);
 }
@@ -303,6 +321,7 @@ export interface OrderRecord {
   redeemTx?: string;
   sarrafBank?: string;
   customerBank?: string;
+  payMethod?: PayMethod;
   createdAt: number;
   updatedAt: number;
 }
@@ -321,14 +340,15 @@ export function insertOrder(
 ): void {
   db.prepare(
     `INSERT INTO ramp_orders
-       (id, quote_id, sarraf, customer, direction, fiat, usdt_amount, fiat_amount, status, sarraf_bank, customer_bank, created_at, updated_at)
-     VALUES (@id, @quoteId, @sarraf, @customer, @direction, @fiat, @usdtAmount, @fiatAmount, @status, @sarrafBank, @customerBank, @createdAt, @updatedAt)`,
+       (id, quote_id, sarraf, customer, direction, fiat, usdt_amount, fiat_amount, status, sarraf_bank, customer_bank, pay_method, created_at, updated_at)
+     VALUES (@id, @quoteId, @sarraf, @customer, @direction, @fiat, @usdtAmount, @fiatAmount, @status, @sarrafBank, @customerBank, @payMethod, @createdAt, @updatedAt)`,
   ).run({
     ...o,
     sarraf: o.sarraf.toLowerCase(),
     customer: o.customer.toLowerCase(),
     sarrafBank: o.sarrafBank ?? null,
     customerBank: o.customerBank ?? null,
+    payMethod: o.payMethod ?? null,
   });
 }
 
@@ -348,6 +368,7 @@ function rowToOrder(x: Record<string, unknown>): OrderRecord {
     redeemTx: (x.redeem_tx as string) ?? undefined,
     sarrafBank: (x.sarraf_bank as string) ?? undefined,
     customerBank: (x.customer_bank as string) ?? undefined,
+    payMethod: (x.pay_method as PayMethod) ?? undefined,
     createdAt: x.created_at as number,
     updatedAt: x.updated_at as number,
   };

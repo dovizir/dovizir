@@ -9,15 +9,43 @@
  * added, everything is clamped to the caps, and only then is the op signed.
  * No paymaster signing service exists: paymasterAndData is just its address.
  */
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import type { Address, Hex } from "viem";
 
-/** Must equal the DovizirPaymaster deployment's immutables (DeployV1 defaults). */
+/** The DovizirPaymaster deployment's immutables. Read them from the chain with
+ *  readPaymasterCaps() — they differ per chain (DeployV1: Base vs Celo). */
 export interface PaymasterCaps {
   maxPreVerificationGas: bigint;
   maxVerificationGasLimit: bigint;
   maxCallGasLimit: bigint;
   maxFeePerGas: bigint;
   maxPriorityFeePerGas: bigint;
+  /** Bound on the v0.6 prefund (call + 3*verification + PVG) * maxFeePerGas. */
+  maxCostPerOp?: bigint;
+}
+
+const CAP_FIELDS = [
+  "maxPreVerificationGas",
+  "maxVerificationGasLimit",
+  "maxCallGasLimit",
+  "maxFeePerGas",
+  "maxPriorityFeePerGas",
+  "maxCostPerOp",
+] as const;
+
+/** Read the deployed paymaster's caps (public immutables), so the app can never
+ *  drift from what is on-chain. `client` is a viem PublicClient. */
+export async function readPaymasterCaps(client: any, paymaster: Address): Promise<PaymasterCaps> {
+  const values = await Promise.all(
+    CAP_FIELDS.map((name) =>
+      client.readContract({
+        address: paymaster,
+        abi: [{ type: "function", name, stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] }],
+        functionName: name,
+      }) as Promise<bigint>,
+    ),
+  );
+  return Object.fromEntries(CAP_FIELDS.map((k, i) => [k, values[i]])) as unknown as PaymasterCaps;
 }
 
 export const DEFAULT_PAYMASTER_CAPS: PaymasterCaps = {
@@ -55,7 +83,14 @@ export function sponsoredGasFields(
   const verificationGasLimit = pad(est.verificationGasLimit) + PAYMASTER_VALIDATION_OVERHEAD;
   const callGasLimit = pad(est.callGasLimit);
   const tip = fees.maxPriorityFeePerGas < caps.maxPriorityFeePerGas ? fees.maxPriorityFeePerGas : caps.maxPriorityFeePerGas;
-  const maxFeePerGas = fees.maxFeePerGas < caps.maxFeePerGas ? fees.maxFeePerGas : caps.maxFeePerGas;
+  let maxFeePerGas = fees.maxFeePerGas < caps.maxFeePerGas ? fees.maxFeePerGas : caps.maxFeePerGas;
+  if (caps.maxCostPerOp !== undefined) {
+    // The paymaster refuses maxCost > maxCostPerOp ("too expensive"); v0.6
+    // with a paymaster prefunds (call + 3*verification + PVG) * maxFeePerGas.
+    const gas = callGasLimit + 3n * verificationGasLimit + preVerificationGas;
+    const affordable = caps.maxCostPerOp / gas;
+    if (affordable < maxFeePerGas) maxFeePerGas = affordable;
+  }
   if (maxFeePerGas < tip) throw new SponsorshipError("fee cap below tip");
   const over: string[] = [];
   if (preVerificationGas > caps.maxPreVerificationGas) over.push("preVerificationGas");
@@ -72,10 +107,9 @@ export function sponsoredGasFields(
   };
 }
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * Send a sponsored op. `bundler` is a viem BundlerClient created WITHOUT a
- * paymaster and with `account` set; `fees` gives Base-like fees.
+ * paymaster and with `account` set; `fees` gives the chain's fees (sponsor clamps them to the caps).
  */
 export async function sendSponsoredUserOperation(args: {
   bundler: any;

@@ -8,6 +8,7 @@ import { parseUnits } from "viem";
 import { Card, Row, TxStatus, Msg, inputCls, btnCls } from "./v1d-ui";
 import { erc20Abi, guardAbi, poolAbi, registryAbi } from "@/lib/v1d/abi";
 import { fmt6, useTx, useV1 } from "@/lib/v1d/use-v1d";
+import { getChain } from "@dovizir/sdk";
 
 export function useSarrafState() {
   const { address } = useAccount();
@@ -73,7 +74,7 @@ export function SignupPanel() {
 
   return (
     <Card title={t("becomeTitle")} hint={t("becomeHint")}>
-      <Msg>{t("noGasNote")}</Msg>
+      <Msg>{t("noGasNote", { coin: getChain().nativeCurrency.symbol })}</Msg>
       <div className="mt-md flex flex-wrap items-center gap-sm">
         <input dir="ltr" inputMode="decimal" className={`${inputCls} max-w-[12rem]`} placeholder="0.00" value={amt} onChange={(e) => setAmt(e.target.value)} />
         <span className="text-xs text-muted">{t("usdtBalance")}: <span dir="ltr">{fmt6(s.usdt)}</span></span>

@@ -27,7 +27,7 @@ contract Witness {
     function poke() external { hits++; }
 }
 
-/// FORK_BLOCK=<tip-50> FOUNDRY_PROFILE=fork FORK_RPC_BASE=https://mainnet.base.org forge test --match-path 'test/*.fork.t.sol'
+/// FORK_BLOCK=<tip-50> FOUNDRY_PROFILE=fork FORK_RPC=https://forno.celo.org forge test --match-path 'test/*.fork.t.sol'
 /// Regressions for the 2026-12-05 adversarial review (money lens), against
 /// the real EntryPoint v0.6 + Coinbase factory with DeployV1 parameters.
 contract ReviewMoneyForkTest is Test {
@@ -48,7 +48,7 @@ contract ReviewMoneyForkTest is Test {
     address sarraf = makeAddr("sarraf");
 
     function setUp() public {
-        string memory rpc = vm.envOr("FORK_RPC_BASE", string(""));
+        string memory rpc = vm.envOr("FORK_RPC", vm.envOr("FORK_RPC_BASE", string("")));
         if (bytes(rpc).length == 0) return;
         uint256 b = vm.envOr("FORK_BLOCK", uint256(0));
         if (b == 0) vm.createSelectFork(rpc); else vm.createSelectFork(rpc, b);
@@ -56,9 +56,9 @@ contract ReviewMoneyForkTest is Test {
         usdt = new MockUsdt();
         dep = new DeployV1();
         v = dep.deploy(address(dep), maintainer, address(usdt)); // real deploy params
-        vm.deal(maintainer, 10 ether);
+        vm.deal(maintainer, 200 ether); // sized for Celo (fees in CELO at ~1000 gwei caps)
         vm.startPrank(maintainer);
-        v.paymaster.deposit{value: 5 ether}();
+        v.paymaster.deposit{value: 100 ether}();
         v.paymaster.addStake{value: 0.1 ether}(1 days);
         vm.stopPrank();
         // certify a sarraf (open certification: deposit + 7-day TWAB)
@@ -84,8 +84,8 @@ contract ReviewMoneyForkTest is Test {
         op.callGasLimit = 60_000;
         op.verificationGasLimit = 150_000;
         op.preVerificationGas = pvg;
-        op.maxFeePerGas = 0.5 gwei; // at the paymaster's caps
-        op.maxPriorityFeePerGas = 0.01 gwei;
+        op.maxFeePerGas = dep.maxFeePerGas(); // at the paymaster's caps
+        op.maxPriorityFeePerGas = dep.maxPriorityFeePerGas();
         op.paymasterAndData = abi.encodePacked(address(v.paymaster));
         (uint8 vv, bytes32 r, bytes32 s) = vm.sign(pk, EP.getUserOpHash(op));
         op.signature = abi.encode(SignatureWrapper(0, abi.encodePacked(r, s, vv)));
@@ -116,7 +116,7 @@ contract ReviewMoneyForkTest is Test {
         vm.prank(ownerEoa, ownerEoa);
         EP.handleOps(ok, payable(makeAddr("attacker-beneficiary")));
         uint256 spent = depBefore - EP.balanceOf(address(v.paymaster));
-        assertLe(spent, 2 * q * (100_000 + 150_000 * 3 + 60_000) * 0.5 gwei, "bounded by caps");
+        assertLe(spent, 2 * q * (100_000 + 150_000 * 3 + 60_000) * dep.maxFeePerGas(), "bounded by caps");
 
         // the day has now rolled: a further bundle the same day is "not due"
         UserOperation[] memory more = new UserOperation[](1);
