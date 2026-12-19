@@ -8,7 +8,8 @@ import { isHex, type Hex } from "viem";
 import { Card, TxStatus, Msg, Row, inputCls, btnCls, btn2Cls } from "@/components/v1d-ui";
 import { ScanButton } from "@/components/v1d-scan";
 import { memberAbi, recoveryAbi } from "@/lib/v1d/abi";
-import { parseAccount, short, useTx, useV1 } from "@/lib/v1d/use-v1d";
+import { short, useTx, useV1 } from "@/lib/v1d/use-v1d";
+import { useAccountInput } from "@/lib/v1d/use-account-input";
 import { parseDeviceKey } from "@/lib/v1c/device-key";
 
 const b32 = (v: unknown): Hex | null => (typeof v === "string" && isHex(v) && v.length === 66 ? v : null);
@@ -32,6 +33,8 @@ function fmtLeft(s: number) {
 
 export default function RecoveryPage() {
   const t = useTranslations("v1d");
+  const tu = useTranslations("v1ui");
+  const tg = useTranslations("v1g2");
   const { address } = useAccount();
   const pc = usePublicClient();
   const a = useV1();
@@ -48,7 +51,9 @@ export default function RecoveryPage() {
     return () => clearInterval(i);
   }, []);
 
-  const account = parseAccount(acctRaw);
+  // Someone who lost their phone knows their @handle, not their address.
+  const target = useAccountInput(acctRaw);
+  const account = target.address;
   const key = parseKey(keyRaw) ?? (b32(x) && b32(y) ? { x: x as Hex, y: y as Hex } : null);
 
   const info = useQuery({
@@ -100,10 +105,14 @@ export default function RecoveryPage() {
         <div className="flex flex-col gap-sm">
           <label className="text-xs text-muted">{t("customerAccount")}</label>
           <div className="flex flex-wrap gap-sm">
-            <input dir="ltr" className={`${inputCls} flex-1`} placeholder="0x…" value={acctRaw} onChange={(e) => setAcctRaw(e.target.value)} />
+            <input dir="ltr" className={`${inputCls} flex-1`} placeholder={tu("handleOrAddress")} aria-label={t("customerAccount")} value={acctRaw} onChange={(e) => setAcctRaw(e.target.value)} />
             <ScanButton onText={setAcctRaw} />
           </div>
-          {acctRaw && !account ? <p className="text-xs text-danger">{t("badAddress")}</p> : null}
+          {target.state === "invalid" ? <p className="text-xs text-danger">{t("badAddress")}</p> : null}
+          {target.state === "notFound" ? <p className="text-xs text-danger">{tg("handleNotFound")}</p> : null}
+          {account && target.handle ? (
+            <p className="text-xs text-muted" data-testid="recovery-resolved">{tg("resolvesTo")}: <span dir="ltr" className="font-mono">{short(account)}</span></p>
+          ) : null}
           <label className="mt-sm text-xs text-muted">{t("newKeyJson")}</label>
           <div className="flex flex-wrap gap-sm">
             <textarea dir="ltr" rows={2} className={`${inputCls} flex-1 font-mono`} placeholder='dvzkey:0x…:0x…' value={keyRaw} onChange={(e) => setKeyRaw(e.target.value)} />

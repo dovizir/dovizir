@@ -3,6 +3,7 @@
 import { useSignTypedData } from "wagmi";
 import {
   getChainId,
+  getProtocolGuard,
   buildFirmQuoteTypedData,
   buildIndicativeRateTypedData,
   randomQuoteId,
@@ -42,7 +43,7 @@ export function useRampSign() {
       nonce: BigInt(input.nonce),
     };
     const signature = await signTypedDataAsync(
-      buildIndicativeRateTypedData(rate, getChainId()),
+      buildIndicativeRateTypedData(rate, getChainId(), getProtocolGuard()),
     );
     return {
       rate: {
@@ -82,7 +83,7 @@ export function useRampSign() {
       nonce: BigInt(input.nonce),
     };
     const signature = await signTypedDataAsync(
-      buildFirmQuoteTypedData(quote, getChainId()),
+      buildFirmQuoteTypedData(quote, getChainId(), getProtocolGuard()),
     );
     return {
       quote: {

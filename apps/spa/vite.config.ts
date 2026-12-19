@@ -17,6 +17,21 @@ export default defineConfig(({ mode }) => {
     ...nextEnv,
   };
 
+  // lib/indexer.ts falls back to http://127.0.0.1:4000 — right for `vite dev`,
+  // silently wrong in a published bundle (every desk/ledger call would hit the
+  // visitor's own machine). A production build for a real chain (any
+  // NEXT_PUBLIC_CHAIN_ID other than the 31337 anvil) must set it; a bare local
+  // `vite build` only gets a loud warning.
+  if (mode === "production" && !nextEnv.NEXT_PUBLIC_INDEXER_URL) {
+    const chain = nextEnv.NEXT_PUBLIC_CHAIN_ID;
+    const msg =
+      "NEXT_PUBLIC_INDEXER_URL is unset: the bundle will call the indexer at http://127.0.0.1:4000.";
+    if (chain && chain !== "31337") {
+      throw new Error(`${msg} Refusing a production build for chain ${chain}; set it (e.g. /_indexer).`);
+    }
+    console.warn(`\n\x1b[33mWARNING: ${msg} Fine for a local check, wrong for any deployment.\x1b[0m\n`);
+  }
+
   return {
   define: {
     "process.env": JSON.stringify(processEnv),

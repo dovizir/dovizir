@@ -6,6 +6,7 @@
  *           GET  /rates              list current rates (optional ?fiat=)
  *           GET  /rates/:sarraf/:fiat  one current record
  *   RFQ     POST /rfq                customer requests a quote for a specific trade
+ *                                    (customer's own read session; <= 5 open each)
  *           GET  /rfq                inbox (?sarraf=) / history (?customer=)
  *           GET  /rfq/:id            RFQ + firm quote (once answered)
  *           POST /rfq/:id/quote      Sarraf answers with a signed FirmQuote
@@ -17,12 +18,28 @@
  *           POST /orders/:id/iou-sent  off-ramp: customer sent/redeemed IOU on-chain
  *           POST /orders/:id/confirm   on-ramp: Sarraf issued IOU on-chain → SETTLED
  *           POST /orders/:id/reject    abort a non-terminal order
- *   Receipt GET  /receipts/:id       download blob  (?as= gated to counterparty)
+ *   Session POST /session/challenge  MACed single-use nonce (5 min, stateless)
+ *                                    (both session steps share a per-IP token bucket)
+ *           POST /session        RampSession signature → 30-min bearer token
+ *   Reads of /orders, /orders/:id, /rfq, /rfq/:id need `authorization: Bearer
+ *   <token>` and only ever return the reader's own records (desk or customer).
+ *   Receipt POST /receipts/:id/token  signed read-receipt → short-lived URL
+ *           GET  /receipts/:id?t=     download blob (token from /token only)
+ *
+ * Every order mutation carries `auth`: a RampAction (sdk/auth.ts) signed by
+ * the acting party, rebuilt server-side from (route order id, action,
+ * payload) and single-use until it expires (≤ 10 min).
  */
-import { createHash } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import {
+  buildRampActionTypedData,
+  buildRampSessionTypedData,
+  RAMP_AUTH_MAX_TTL_SECONDS,
+  RAMP_SESSION_TTL_SECONDS,
+  rampBankPayload,
+  type RampAuthAction,
   verifyFirmQuote,
   type TypedDataVerifier,
   verifyIndicativeRate,
@@ -30,6 +47,8 @@ import {
   type IndicativeRate,
 } from "@dovizir/sdk";
 import type { DB } from "./db.js";
+import { consumeOnce, initAuthSchema, verifierOf, verifySigned } from "./auth.js";
+import { tokenBucket } from "./rate-limit.js";
 import {
   ManualFiatVerifier,
   applyOrderEvent,
@@ -42,7 +61,9 @@ import {
   getIndicativeRate,
   getOrder,
   getReceiptBlob,
+  getReceiptMeta,
   getRfq,
+  countOpenRfqs,
   insertFirmQuote,
   insertOrder,
   insertReceipt,
@@ -105,47 +126,253 @@ const quoteBody = z.object({
 const acceptBody = z.object({
   quoteId: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
   customerBank: z.string().optional(),
+  payMethod: z.enum(["card", "transfer"]).optional(),
+});
+
+// Every order action carries a RampAction authorisation signed by the acting
+// party (sdk/auth.ts). `as` is kept for wire compatibility; when present it
+// must name the same party as the signature.
+const rampAuth = z.object({
+  party: address,
+  expiresAt: z.union([z.number().int().positive(), z.string().regex(/^\d{1,12}$/)]),
+  signature,
 });
 
 const bankBody = z.object({
-  as: address,
-  sarrafBank: z.string().optional(),
-  customerBank: z.string().optional(),
+  as: address.optional(),
+  auth: rampAuth,
+  sarrafBank: z.string().max(500).optional(),
+  customerBank: z.string().max(500).optional(),
 });
 
 const receiptBody = z.object({
-  as: address,
+  as: address.optional(),
+  auth: rampAuth,
   mime: z.string().regex(/^(image\/(png|jpe?g|webp|gif)|application\/pdf)$/i),
   dataBase64: z.string().min(1),
 });
 
 const iouSentBody = z.object({
-  as: address,
+  as: address.optional(),
+  auth: rampAuth,
   txHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
 });
 
 const confirmBody = z.object({
-  as: address,
+  as: address.optional(),
+  auth: rampAuth,
   txHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
 });
 
-const rejectBody = z.object({ as: address });
+const rejectBody = z.object({ as: address.optional(), auth: rampAuth });
 
-/** Party-scoped access: `as` must be the order's Sarraf or customer. */
-function isParty(order: { sarraf: string; customer: string }, who: string): boolean {
-  const w = who.toLowerCase();
-  return w === order.sarraf || w === order.customer;
+const receiptTokenBody = z.object({ auth: rampAuth.optional() });
+// Challenge nonce: "<expiresAt>.<random>.<hmac>" (stateless, see /session/challenge).
+const sessionBody = z.object({
+  party: address,
+  nonce: z.string().regex(/^\d{1,12}\.[0-9a-f]{32}\.[0-9a-f]{64}$/),
+  signature,
+});
+
+/** How long a session challenge nonce stays redeemable. */
+export const SESSION_CHALLENGE_TTL_SECONDS = 300;
+const MAP_CAP = 200_000;
+
+/**
+ * Insert unless full. Expired entries are swept first; a map still at the cap
+ * REFUSES the new entry (false) rather than evicting a live one, so a flood
+ * can never log real users out (it can only delay new sign-ins).
+ */
+function boundedSet<V extends { exp: number }>(m: Map<string, V>, k: string, v: V, t: number, cap = MAP_CAP): boolean {
+  if (m.size >= cap) for (const [key, val] of m) if (val.exp <= t) m.delete(key);
+  if (m.size >= cap) return false;
+  m.set(k, v);
+  return true;
 }
+
+/** At most this many unanswered RFQs per customer (younger than the window below). */
+export const MAX_OPEN_RFQS = 5;
+/** An unanswered RFQ older than this no longer counts against the customer. */
+export const OPEN_RFQ_WINDOW_SECONDS = 3600;
+/**
+ * Per-IP budget shared by POST /session/challenge and POST /session: a burst
+ * of 30, refilling 1 every 5 s. A sign-in costs 2, so one IP can hold at most
+ * ~195 live sessions (30-min TTL) instead of filling the 200k session cap.
+ */
+export const SESSION_RATE = { burst: 30, perSecond: 0.2 };
+
+/** How long a receipt read URL stays valid. */
+export const RECEIPT_URL_TTL_SECONDS = 300;
 
 export function registerRampRoutes(
   app: FastifyInstance,
-  deps: { db: DB; chainId: number; chain?: TypedDataVerifier },
+  deps: {
+    db: DB;
+    chainId: number;
+    /** The deployment's ProtocolGuard: verifyingContract of every signed domain. */
+    guard: string;
+    chain?: TypedDataVerifier;
+    now?: () => number;
+    sessionRate?: { burst: number; perSecond: number };
+    /**
+     * Is `sarraf` certified on-chain right now? Required: an uncertified key
+     * must never post rates, receive RFQs, quote or take orders (phishing desk).
+     */
+    isCertified: (sarraf: string) => boolean | Promise<boolean>;
+    /**
+     * Off-ramp: check on-chain that `txHash` succeeded and moved at least
+     * `amount` IOU from `from` (customer) to `to` (sarraf). null = verified,
+     * else the reason. Absent = IOU reports are refused (503).
+     */
+    verifyIouTransfer?: (q: { txHash: string; from: string; to: string; amount: bigint }) => Promise<string | null>;
+    /** Test seam: map capacity for sessions / receipt links. */
+    mapCap?: number;
+  },
 ): void {
   // `chain` (a viem PublicClient) verifies smart-account sarraf signatures
   // (ERC-1271/6492) as well as plain ECDSA; without it, ECDSA only.
   const { db, chainId, chain } = deps;
+  const guard = deps.guard as `0x${string}`;
   const verifier = new ManualFiatVerifier();
-  const now = () => Math.floor(Date.now() / 1000);
+  const now = deps.now ?? (() => Math.floor(Date.now() / 1000));
+  const sigVerifier = verifierOf(chain);
+  initAuthSchema(db);
+  const mapCap = deps.mapCap ?? MAP_CAP;
+  const certified = async (a: string) => {
+    try {
+      return (await deps.isCertified(a.toLowerCase())) === true;
+    } catch {
+      return false; // fail closed
+    }
+  };
+  const notCertified = { error: "not a certified sarraf" };
+
+  /**
+   * Check a RampAction authorisation. The message is REBUILT here from the
+   * route's order id, the action and the server-computed payload, so a
+   * signature for another order, action, amount, bank text or receipt never
+   * verifies. `parties` is who may perform this action on this order.
+   * `consume` makes it single-use (every state-changing action).
+   */
+  async function authorize(
+    raw: z.infer<typeof rampAuth>,
+    as: string | undefined,
+    orderId: string,
+    action: RampAuthAction,
+    payload: string,
+    parties: string[],
+    consume: boolean,
+  ): Promise<{ ok: true; party: string } | { ok: false; code: number; error: string }> {
+    const party = raw.party.toLowerCase();
+    if (as !== undefined && as.toLowerCase() !== party)
+      return { ok: false, code: 400, error: "`as` does not match the signing party" };
+    const expiresAt = Number(raw.expiresAt);
+    const t = now();
+    if (expiresAt <= t) return { ok: false, code: 401, error: "authorisation expired" };
+    if (expiresAt - t > RAMP_AUTH_MAX_TTL_SECONDS)
+      return { ok: false, code: 401, error: "authorisation lifetime too long" };
+    if (!parties.includes(party)) return { ok: false, code: 403, error: "not allowed for this party" };
+    const typed = buildRampActionTypedData(
+      { party: raw.party as `0x${string}`, orderId, action, payload, expiresAt: BigInt(expiresAt) },
+      chainId,
+      guard,
+    );
+    if (!(await verifySigned(sigVerifier, raw.party, typed, raw.signature)))
+      return { ok: false, code: 401, error: "signature does not match the party" };
+    if (consume && !consumeOnce(db, typed, expiresAt, now()))
+      return { ok: false, code: 409, error: "authorisation already used" };
+    return { ok: true, party };
+  }
+
+  // Receipt read tokens: opaque, random, short-lived, bound to one receipt.
+  // In memory on purpose: a restart only forces a fresh signature.
+  const receiptTokens = new Map<string, { receiptId: string; exp: number }>();
+
+  // ------------------------------------------------- read sessions
+  // Private reads (orders, RFQs, receipt links) need a bearer token from one
+  // RampSession signature over a server nonce: one prompt per 30 minutes,
+  // bound to the signing address and to THIS indexer process (the nonce is
+  // MACed with a per-process secret). Challenges are stateless, so flooding
+  // /session/challenge costs nothing; a nonce is consumed (sqlite, until it
+  // expires) only once a valid signature over it arrives.
+  const challengeKey = randomBytes(32);
+  const mac = (body: string) => createHmac("sha256", challengeKey).update(body).digest();
+  const sessions = new Map<string, { party: string; exp: number }>();
+  // Minting is per-IP rate limited (both steps, one bucket): throwaway keys
+  // could otherwise churn the session cap and evict real users' sessions.
+  // req.ip honours X-Forwarded-For only as configured in server.ts (trustProxy).
+  const sessionBucket = tokenBucket({ ...(deps.sessionRate ?? SESSION_RATE), now });
+  function limited(req: { ip: string }, reply: { header: (k: string, v: string) => unknown }): boolean {
+    const r = sessionBucket(req.ip);
+    if (r.ok) return false;
+    reply.header("retry-after", String(r.retryAfter));
+    return true;
+  }
+  const tooMany = { error: "too many sign-in attempts, retry later" };
+
+  /** The authenticated reader, or null. Header: `authorization: Bearer <token>`. */
+  function reader(req: { headers: Record<string, unknown> }): string | null {
+    const h = req.headers["authorization"];
+    if (typeof h !== "string" || !h.startsWith("Bearer ")) return null;
+    const s = sessions.get(h.slice(7));
+    if (!s) return null;
+    if (s.exp <= now()) {
+      sessions.delete(h.slice(7));
+      return null;
+    }
+    return s.party;
+  }
+
+  app.post("/session/challenge", async (req, reply) => {
+    if (limited(req, reply)) return reply.code(429).send(tooMany);
+    const exp = now() + SESSION_CHALLENGE_TTL_SECONDS;
+    const body = `${exp}.${randomBytes(16).toString("hex")}`;
+    return { nonce: `${body}.${mac(body).toString("hex")}`, expiresAt: exp };
+  });
+
+  app.post("/session", async (req, reply) => {
+    if (limited(req, reply)) return reply.code(429).send(tooMany);
+    const parsed = sessionBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
+    const { party, nonce, signature: sig } = parsed.data;
+    const [expS, rand, tag] = nonce.split(".");
+    const exp = Number(expS);
+    const good = mac(`${expS}.${rand}`);
+    if (!timingSafeEqual(good, Buffer.from(tag, "hex")) || exp <= now() || exp > now() + SESSION_CHALLENGE_TTL_SECONDS)
+      return reply.code(401).send({ error: "unknown or expired challenge" });
+    const typed = buildRampSessionTypedData(
+      { party: party as `0x${string}`, purpose: "ramp-read", nonce },
+      chainId,
+      guard,
+    );
+    if (!(await verifySigned(sigVerifier, party, typed, sig)))
+      return reply.code(401).send({ error: "signature does not match the party" });
+    // Single-use per NONCE (whoever signs it): synchronous insert after the await, so only one racer wins.
+    const nonceKey = { domain: { name: "session-nonce" }, types: { Nonce: [{ name: "n", type: "string" }] }, primaryType: "Nonce", message: { n: nonce } };
+    if (!consumeOnce(db, nonceKey, exp, now())) return reply.code(401).send({ error: "challenge already used" });
+    const t = now();
+    const token = randomBytes(32).toString("base64url");
+    const sessionExp = t + RAMP_SESSION_TTL_SECONDS;
+    if (!boundedSet(sessions, token, { party: party.toLowerCase(), exp: sessionExp }, t, mapCap))
+      return reply.code(503).send({ error: "too many open sessions, retry later" });
+    return { token, party: party.toLowerCase(), expiresAt: sessionExp };
+  });
+
+  /**
+   * Resolve a list filter against the reader: a reader may only list as
+   * itself (as the desk, or as the customer). No filter = both roles.
+   */
+  function scopedFilter(
+    who: string,
+    q: { sarraf?: string; customer?: string },
+  ): { ok: true; filters: { sarraf?: string; customer?: string }[] } | { ok: false } {
+    const sarraf = q.sarraf?.toLowerCase();
+    const customer = q.customer?.toLowerCase();
+    if ((sarraf && sarraf !== who) || (customer && customer !== who)) return { ok: false };
+    if (sarraf || customer) return { ok: true, filters: [{ sarraf, customer }] };
+    return { ok: true, filters: [{ sarraf: who }, { customer: who }] };
+  }
+  const unauth = { error: "sign in to read: POST /session/challenge, then /session" };
 
   // ------------------------------------------------------------- rates
 
@@ -163,8 +390,9 @@ export function registerRampRoutes(
       effectiveFrom: BigInt(rate.effectiveFrom),
       nonce: BigInt(rate.nonce),
     };
-    const ok = await verifyIndicativeRate(typed, sig as `0x${string}`, chainId, chain);
+    const ok = await verifyIndicativeRate(typed, sig as `0x${string}`, chainId, guard, chain);
     if (!ok) return reply.code(401).send({ error: "signature does not match rate.sarraf" });
+    if (!(await certified(rate.sarraf))) return reply.code(403).send(notCertified);
     const fresh = upsertIndicativeRate(db, {
       sarraf: rate.sarraf.toLowerCase(),
       fiat: rate.fiat,
@@ -181,40 +409,67 @@ export function registerRampRoutes(
     return reply.code(201).send({ ok: true, sarraf: rate.sarraf.toLowerCase(), fiat: rate.fiat });
   });
 
+  // The public board lists certified sarrafs only (a decertified sarraf's
+  // old rates disappear with the certificate).
   app.get("/rates", async (req) => {
     const fiat = (req.query as { fiat?: string }).fiat;
-    return { rates: listIndicativeRates(db, fiat) };
+    const all = listIndicativeRates(db, fiat);
+    const keep = await Promise.all(all.map((r) => certified(r.sarraf)));
+    return { rates: all.filter((_, i) => keep[i]) };
   });
 
   app.get("/rates/:sarraf/:fiat", async (req, reply) => {
     const { sarraf, fiat } = req.params as { sarraf: string; fiat: string };
     if (!/^0x[0-9a-fA-F]{40}$/.test(sarraf)) return reply.code(400).send({ error: "bad sarraf" });
     const rate = getIndicativeRate(db, sarraf, fiat);
-    if (!rate) return reply.code(404).send({ error: "no indicative rate for (sarraf, fiat)" });
+    // No rate posted yet (a new desk) or an uncertified sarraf is a normal state,
+    // not a missing route: answer null so browsers don't log a 404 on every
+    // home/cash screen. Uncertified sarrafs never get a rate (phishing-desk fix).
+    if (!rate || !(await certified(sarraf))) return reply.type("application/json").send("null");
     return rate;
   });
 
   // -------------------------------------------------------------- RFQ
 
+  // Filing an RFQ needs the customer's read session (the cash-in/out pages
+  // already hold one): no RFQs in someone else's name, and a cap on open ones.
   app.post("/rfq", async (req, reply) => {
+    const who = reader(req);
+    if (!who) return reply.code(401).send(unauth);
     const parsed = rfqBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
     if (!parsed.data.usdtAmount && !parsed.data.fiatAmount) {
       return reply.code(400).send({ error: "provide usdtAmount or fiatAmount" });
     }
+    if (parsed.data.customer.toLowerCase() !== who)
+      return reply.code(403).send({ error: "you can only request quotes for yourself" });
+    if (!(await certified(parsed.data.sarraf))) return reply.code(403).send(notCertified);
+    // Synchronous count-then-insert (no await from here on): racers cannot overshoot.
+    if (countOpenRfqs(db, who, now() - OPEN_RFQ_WINDOW_SECONDS) >= MAX_OPEN_RFQS)
+      return reply.code(429).send({ error: `at most ${MAX_OPEN_RFQS} open quote requests; wait for answers` });
     const rfq = insertRfq(db, parsed.data as never, now());
     return reply.code(201).send(rfq);
   });
 
-  app.get("/rfq", async (req) => {
-    const q = req.query as { sarraf?: string; customer?: string };
-    return { rfqs: listRfqs(db, { sarraf: q.sarraf, customer: q.customer }) };
+  app.get("/rfq", async (req, reply) => {
+    const who = reader(req);
+    if (!who) return reply.code(401).send(unauth);
+    const scope = scopedFilter(who, req.query as { sarraf?: string; customer?: string });
+    if (!scope.ok) return reply.code(403).send({ error: "you can only list your own RFQs" });
+    const seen = new Set<string>();
+    const rfqs = scope.filters
+      .flatMap((f) => listRfqs(db, f))
+      .filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true)));
+    return { rfqs };
   });
 
   app.get("/rfq/:id", async (req, reply) => {
+    const who = reader(req);
+    if (!who) return reply.code(401).send(unauth);
     const { id } = req.params as { id: string };
     const rfq = getRfq(db, id);
     if (!rfq) return reply.code(404).send({ error: "rfq not found" });
+    if (who !== rfq.sarraf && who !== rfq.customer) return reply.code(403).send({ error: "not a party to this RFQ" });
     const quote = rfq.quoteId ? getFirmQuote(db, rfq.quoteId) : undefined;
     return { rfq, quote };
   });
@@ -229,6 +484,10 @@ export function registerRampRoutes(
     if (quote.sarraf.toLowerCase() !== rfq.sarraf || quote.customer.toLowerCase() !== rfq.customer) {
       return reply.code(400).send({ error: "quote parties do not match the RFQ" });
     }
+    // The signed quote names no RFQ: bind it here to the RFQ's direction, and
+    // make its quoteId single-use (one signed price answers one RFQ only).
+    if (quote.direction !== rfq.direction) return reply.code(400).send({ error: "quote direction does not match the RFQ" });
+    if (getFirmQuote(db, quote.quoteId)) return reply.code(409).send({ error: "quote id already used" });
     const typed: FirmQuote = {
       sarraf: quote.sarraf as `0x${string}`,
       customer: quote.customer as `0x${string}`,
@@ -239,8 +498,9 @@ export function registerRampRoutes(
       quoteId: quote.quoteId as `0x${string}`,
       nonce: BigInt(quote.nonce),
     };
-    const ok = await verifyFirmQuote(typed, sig as `0x${string}`, chainId, chain);
+    const ok = await verifyFirmQuote(typed, sig as `0x${string}`, chainId, guard, chain);
     if (!ok) return reply.code(401).send({ error: "signature does not match quote.sarraf" });
+    if (!(await certified(rfq.sarraf))) return reply.code(403).send(notCertified);
     insertFirmQuote(db, {
       quoteId: quote.quoteId,
       rfqId: id,
@@ -263,12 +523,18 @@ export function registerRampRoutes(
 
   // ------------------------------------------------------------ orders
 
+  // Accepting a quote is the CUSTOMER's act: it needs the customer's read
+  // session (nobody accepts in someone else's name), and a certified sarraf.
   app.post("/orders", async (req, reply) => {
+    const who = reader(req);
+    if (!who) return reply.code(401).send(unauth);
     const parsed = acceptBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
     const quote = getFirmQuote(db, parsed.data.quoteId);
     if (!quote) return reply.code(404).send({ error: "firm quote not found" });
+    if (who !== quote.customer) return reply.code(403).send({ error: "only the quoted customer can accept" });
     if (quote.validUntil < now()) return reply.code(410).send({ error: "firm quote expired" });
+    if (!(await certified(quote.sarraf))) return reply.code(403).send(notCertified);
     // Single-use: a firm price was computed for one order of one size, so a
     // second acceptance would bind the sarraf twice at a price offered once.
     // The unique index is the real guard (it survives concurrent accepts);
@@ -292,27 +558,33 @@ export function registerRampRoutes(
       fiatAmount: quote.fiatAmount,
       status,
       customerBank: parsed.data.customerBank,
+      payMethod: parsed.data.payMethod,
       createdAt: ts,
       updatedAt: ts,
     });
     return reply.code(201).send(getOrder(db, id));
   });
 
-  app.get("/orders", async (req) => {
+  app.get("/orders", async (req, reply) => {
+    const who = reader(req);
+    if (!who) return reply.code(401).send(unauth);
     const q = req.query as { sarraf?: string; customer?: string; status?: string };
-    return {
-      orders: listOrders(db, {
-        sarraf: q.sarraf,
-        customer: q.customer,
-        status: q.status as never,
-      }),
-    };
+    const scope = scopedFilter(who, q);
+    if (!scope.ok) return reply.code(403).send({ error: "you can only list your own orders" });
+    const seen = new Set<string>();
+    const orders = scope.filters
+      .flatMap((f) => listOrders(db, { ...f, status: q.status as never }))
+      .filter((o) => (seen.has(o.id) ? false : (seen.add(o.id), true)));
+    return { orders };
   });
 
   app.get("/orders/:id", async (req, reply) => {
+    const who = reader(req);
+    if (!who) return reply.code(401).send(unauth);
     const { id } = req.params as { id: string };
     const order = getOrder(db, id);
     if (!order) return reply.code(404).send({ error: "order not found" });
+    if (who !== order.sarraf && who !== order.customer) return reply.code(403).send({ error: "not a party to this order" });
     const quote = getFirmQuote(db, order.quoteId);
     return { order, quote };
   });
@@ -323,8 +595,12 @@ export function registerRampRoutes(
     if (!order) return reply.code(404).send({ error: "order not found" });
     const parsed = bankBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    if (!isParty(order, parsed.data.as)) return reply.code(403).send({ error: "not a party to this order" });
-    const who = parsed.data.as.toLowerCase();
+    const auth = await authorize(
+      parsed.data.auth, parsed.data.as, id, "bank",
+      rampBankPayload(parsed.data), [order.sarraf, order.customer], true,
+    );
+    if (!auth.ok) return reply.code(auth.code).send({ error: auth.error });
+    const who = auth.party;
     const patch: { sarrafBank?: string; customerBank?: string } = {};
     if (parsed.data.sarrafBank !== undefined && who === order.sarraf) patch.sarrafBank = parsed.data.sarrafBank;
     if (parsed.data.customerBank !== undefined && who === order.customer) patch.customerBank = parsed.data.customerBank;
@@ -338,15 +614,23 @@ export function registerRampRoutes(
     if (!order) return reply.code(404).send({ error: "order not found" });
     const parsed = receiptBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    if (!isParty(order, parsed.data.as)) return reply.code(403).send({ error: "not a party to this order" });
-    const who = parsed.data.as.toLowerCase();
 
     // On-ramp: customer uploads the fiat receipt. Off-ramp: Sarraf uploads the payout receipt.
     const event = order.direction === "on-ramp" ? "UPLOAD_RECEIPT" : "PAY_FIAT_RECEIPT";
     const expectedUploader = order.direction === "on-ramp" ? order.customer : order.sarraf;
-    if (who !== expectedUploader) {
-      return reply.code(403).send({ error: `receipt must be uploaded by the ${order.direction === "on-ramp" ? "customer" : "sarraf"}` });
+    const blob = Buffer.from(parsed.data.dataBase64, "base64");
+    if (blob.length === 0) return reply.code(400).send({ error: "empty receipt blob" });
+    const hash = "0x" + createHash("sha256").update(blob).digest("hex");
+    // The signature covers the receipt's sha256: a captured authorisation
+    // cannot carry a different image.
+    const auth = await authorize(parsed.data.auth, parsed.data.as, id, "receipt", hash, [expectedUploader], true);
+    if (!auth.ok) {
+      const error = auth.code === 403
+        ? `receipt must be uploaded by the ${order.direction === "on-ramp" ? "customer" : "sarraf"}`
+        : auth.error;
+      return reply.code(auth.code).send({ error });
     }
+    const who = auth.party;
     let nextStatus: string;
     try {
       nextStatus = applyOrderEvent(order.direction, order.status, event);
@@ -354,10 +638,6 @@ export function registerRampRoutes(
       if (e instanceof IllegalTransitionError) return reply.code(409).send({ error: e.message });
       throw e;
     }
-
-    const blob = Buffer.from(parsed.data.dataBase64, "base64");
-    if (blob.length === 0) return reply.code(400).send({ error: "empty receipt blob" });
-    const hash = "0x" + createHash("sha256").update(blob).digest("hex");
     const receipt = insertReceipt(
       db,
       { orderId: id, uploader: who, mime: parsed.data.mime, hash, blob },
@@ -383,8 +663,12 @@ export function registerRampRoutes(
     if (!order) return reply.code(404).send({ error: "order not found" });
     const parsed = iouSentBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    if (parsed.data.as.toLowerCase() !== order.customer) {
-      return reply.code(403).send({ error: "only the customer reports the IOU send" });
+    const auth = await authorize(
+      parsed.data.auth, parsed.data.as, id, "iou-sent", parsed.data.txHash.toLowerCase(), [order.customer], true,
+    );
+    if (!auth.ok) {
+      const error = auth.code === 403 ? "only the customer reports the IOU send" : auth.error;
+      return reply.code(auth.code).send({ error });
     }
     let nextStatus: string;
     try {
@@ -393,6 +677,18 @@ export function registerRampRoutes(
       if (e instanceof IllegalTransitionError) return reply.code(409).send({ error: e.message });
       throw e;
     }
+    // The hash must be a mined, successful transfer of the order amount from
+    // the customer to the sarraf: a made-up hash never gets fiat paid out.
+    if (!deps.verifyIouTransfer) return reply.code(503).send({ error: "IOU transfer verification unavailable" });
+    const txHash = parsed.data.txHash.toLowerCase();
+    const bad = await deps.verifyIouTransfer({ txHash, from: order.customer, to: order.sarraf, amount: BigInt(order.usdtAmount) });
+    if (bad) return reply.code(422).send({ error: bad });
+    // Re-check after the await (no await from here on), and one tx pays one order.
+    const fresh = getOrder(db, id)!;
+    if (fresh.status !== order.status) return reply.code(409).send({ error: "order changed, reload" });
+    const txKey = { domain: { name: "iou-sent-tx" }, types: { Tx: [{ name: "h", type: "string" }] }, primaryType: "Tx", message: { h: txHash } };
+    if (!consumeOnce(db, txKey, 4_102_444_800 /* 2100-01-01 */, now()))
+      return reply.code(409).send({ error: "this transaction was already reported for an order" });
     return updateOrder(db, id, { status: nextStatus as never, redeemTx: parsed.data.txHash }, now());
   });
 
@@ -400,12 +696,16 @@ export function registerRampRoutes(
     const { id } = req.params as { id: string };
     const order = getOrder(db, id);
     if (!order) return reply.code(404).send({ error: "order not found" });
-    if (order.status === "SETTLED") return { order, alreadySettled: true };
     const parsed = confirmBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    if (parsed.data.as.toLowerCase() !== order.sarraf) {
-      return reply.code(403).send({ error: "only the Sarraf confirms + issues" });
+    const auth = await authorize(
+      parsed.data.auth, parsed.data.as, id, "confirm", parsed.data.txHash?.toLowerCase() ?? "", [order.sarraf], true,
+    );
+    if (!auth.ok) {
+      const error = auth.code === 403 ? "only the Sarraf confirms + issues" : auth.error;
+      return reply.code(auth.code).send({ error });
     }
+    if (order.status === "SETTLED") return { order, alreadySettled: true };
     // Manual fiat verification gate (the Sarraf eyeballed the receipt).
     const verdict = await verifier.verify({
       direction: order.direction,
@@ -431,7 +731,11 @@ export function registerRampRoutes(
     if (!order) return reply.code(404).send({ error: "order not found" });
     const parsed = rejectBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    if (!isParty(order, parsed.data.as)) return reply.code(403).send({ error: "not a party to this order" });
+    // Once the customer's IOU is on-chain (off-ramp IOU_SENT) only the sarraf
+    // may abort: the customer must not walk away from a paid-out order.
+    const rejecters = order.status === "IOU_SENT" ? [order.sarraf] : [order.sarraf, order.customer];
+    const auth = await authorize(parsed.data.auth, parsed.data.as, id, "reject", "", rejecters, true);
+    if (!auth.ok) return reply.code(auth.code).send({ error: auth.error });
     let nextStatus: string;
     try {
       nextStatus = applyOrderEvent(order.direction, order.status, "REJECT");
@@ -444,20 +748,49 @@ export function registerRampRoutes(
 
   // --------------------------------------------------------- receipt blob
 
+  /**
+   * Exchange a signed "read-receipt" authorisation for a short-lived URL. The
+   * signed payload is the receipt id and the signed order id must be the
+   * receipt's own order: a token for one receipt opens nothing else.
+   */
+  app.post("/receipts/:id/token", async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const parsed = receiptTokenBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
+    const meta = getReceiptMeta(db, id);
+    const order = meta ? getOrder(db, meta.orderId) : undefined;
+    if (!meta || !order) return reply.code(404).send({ error: "receipt not found" });
+    // Either a read session (no extra prompt) or a per-receipt signature.
+    const who = reader(req);
+    if (who) {
+      if (who !== order.sarraf && who !== order.customer) return reply.code(403).send({ error: "not a party to this order" });
+    } else {
+      if (!parsed.data.auth) return reply.code(401).send(unauth);
+      const auth = await authorize(parsed.data.auth, undefined, order.id, "read-receipt", id, [order.sarraf, order.customer], false);
+      if (!auth.ok) return reply.code(auth.code).send({ error: auth.error });
+    }
+    const t = now();
+    const token = randomBytes(32).toString("base64url");
+    const exp = t + RECEIPT_URL_TTL_SECONDS;
+    if (!boundedSet(receiptTokens, token, { receiptId: id, exp }, t, mapCap))
+      return reply.code(503).send({ error: "too many open receipt links, retry later" });
+    return { url: `/receipts/${encodeURIComponent(id)}?t=${token}`, expiresAt: exp };
+  });
+
   app.get("/receipts/:id", async (req, reply) => {
     const { id } = req.params as { id: string };
-    const as = (req.query as { as?: string }).as;
-    if (!as || !/^0x[0-9a-fA-F]{40}$/.test(as)) {
-      return reply.code(400).send({ error: "?as=<address> required (counterparty-only access)" });
+    const token = (req.query as { t?: unknown }).t;
+    const grant = typeof token === "string" ? receiptTokens.get(token) : undefined;
+    if (!grant || grant.receiptId !== id || grant.exp <= now()) {
+      return reply.code(403).send({ error: "a valid signed receipt link is required" });
     }
     const blob = getReceiptBlob(db, id);
     if (!blob) return reply.code(404).send({ error: "receipt not found" });
-    // Receipt is exposed ONLY to the order's two parties.
-    const meta = db
-      .prepare("SELECT order_id FROM receipts WHERE id = ?")
-      .get(id) as { order_id: string } | undefined;
-    const order = meta ? getOrder(db, meta.order_id) : undefined;
-    if (!order || !isParty(order, as)) return reply.code(403).send({ error: "not a party to this order" });
-    return reply.header("content-type", blob.mime).send(blob.blob);
+    return reply
+      .header("content-type", blob.mime)
+      .header("cache-control", "private, no-store")
+      .header("x-content-type-options", "nosniff")
+      .header("referrer-policy", "no-referrer")
+      .send(blob.blob);
   });
 }

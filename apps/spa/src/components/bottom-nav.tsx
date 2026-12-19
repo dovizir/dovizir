@@ -7,8 +7,8 @@ import { useTranslations } from "next-intl";
 // v1 nav. Market / notes / P2P entries are hidden (routes stay).
 const items = [
   { href: "/", key: "navHome", icon: "⌂" },
-  { href: "/pay", key: "navPay", icon: "↗" },
-  { href: "/receive", key: "navReceive", icon: "⇙" },
+  { href: "/pay", key: "navPay", icon: "↗", mirror: true },
+  { href: "/receive", key: "navReceive", icon: "⇙", mirror: true },
   { href: "/cash-in", key: "navCash", icon: "⇄" },
   { href: "/security", key: "navSecurity", icon: "⛨" },
 ] as const;
@@ -32,7 +32,7 @@ export function BottomNav() {
                 active ? "text-primary" : "text-muted"
               }`}
             >
-              <span aria-hidden className="text-lg leading-none">
+              <span aria-hidden className={`inline-block text-lg leading-none ${"mirror" in item ? "rtl:-scale-x-100" : ""}`}>
                 {item.icon}
               </span>
               {t(item.key)}

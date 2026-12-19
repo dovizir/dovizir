@@ -14,7 +14,7 @@
  */
 const BASE = process.env.SPA_URL ?? "http://localhost:3200";
 const LOCALES = ["en", "fa", "tr", "ar", "ur", "fa-AF", "ckb", "ps"];
-const ROUTES = ["/", "/send", "/redeem"];
+const ROUTES = ["/", "/pay", "/redeem"];
 const VIEW = { width: 360, height: 780 }; // deliberately a small phone
 
 let pw;

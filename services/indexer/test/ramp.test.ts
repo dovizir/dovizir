@@ -23,6 +23,7 @@ const SARRAF_KEY = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b
 const sarrafAccount = privateKeyToAccount(SARRAF_KEY);
 const CUSTOMER = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC" as const;
 const CHAIN_ID = 84532;
+const GUARD = "0x3333333333333333333333333333333333333333";
 
 describe("order state machine — on-ramp (fiat → IOU)", () => {
   it("drives the happy path OPEN → QUOTED → FIAT_CLAIMED → SETTLED", () => {
@@ -130,21 +131,21 @@ describe("IndicativeRate EIP-712 sign/verify", () => {
   };
 
   it("verifies a Sarraf-signed board rate", async () => {
-    const sig = await sarrafAccount.signTypedData(buildIndicativeRateTypedData(rate, CHAIN_ID));
-    expect(await verifyIndicativeRate(rate, sig, CHAIN_ID)).toBe(true);
+    const sig = await sarrafAccount.signTypedData(buildIndicativeRateTypedData(rate, CHAIN_ID, GUARD));
+    expect(await verifyIndicativeRate(rate, sig, CHAIN_ID, GUARD)).toBe(true);
   });
 
   it("rejects a tampered rate (sellRate moved after signing)", async () => {
-    const sig = await sarrafAccount.signTypedData(buildIndicativeRateTypedData(rate, CHAIN_ID));
-    expect(await verifyIndicativeRate({ ...rate, sellRate: "700000" }, sig, CHAIN_ID)).toBe(false);
+    const sig = await sarrafAccount.signTypedData(buildIndicativeRateTypedData(rate, CHAIN_ID, GUARD));
+    expect(await verifyIndicativeRate({ ...rate, sellRate: "700000" }, sig, CHAIN_ID, GUARD)).toBe(false);
   });
 
   it("rejects a signature from a non-Sarraf key", async () => {
     const other = privateKeyToAccount(
       "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6",
     );
-    const sig = await other.signTypedData(buildIndicativeRateTypedData(rate, CHAIN_ID));
-    expect(await verifyIndicativeRate(rate, sig, CHAIN_ID)).toBe(false);
+    const sig = await other.signTypedData(buildIndicativeRateTypedData(rate, CHAIN_ID, GUARD));
+    expect(await verifyIndicativeRate(rate, sig, CHAIN_ID, GUARD)).toBe(false);
   });
 });
 
@@ -161,12 +162,12 @@ describe("FirmQuote EIP-712 sign/verify", () => {
   };
 
   it("verifies a Sarraf-signed firm quote", async () => {
-    const sig = await sarrafAccount.signTypedData(buildFirmQuoteTypedData(quote, CHAIN_ID));
-    expect(await verifyFirmQuote(quote, sig, CHAIN_ID)).toBe(true);
+    const sig = await sarrafAccount.signTypedData(buildFirmQuoteTypedData(quote, CHAIN_ID, GUARD));
+    expect(await verifyFirmQuote(quote, sig, CHAIN_ID, GUARD)).toBe(true);
   });
 
   it("rejects a firm quote whose amount was changed post-signature", async () => {
-    const sig = await sarrafAccount.signTypedData(buildFirmQuoteTypedData(quote, CHAIN_ID));
-    expect(await verifyFirmQuote({ ...quote, fiatAmount: "1" }, sig, CHAIN_ID)).toBe(false);
+    const sig = await sarrafAccount.signTypedData(buildFirmQuoteTypedData(quote, CHAIN_ID, GUARD));
+    expect(await verifyFirmQuote({ ...quote, fiatAmount: "1" }, sig, CHAIN_ID, GUARD)).toBe(false);
   });
 });

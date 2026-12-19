@@ -8,6 +8,7 @@ import { ScanButton } from "@/components/v1d-scan";
 import { parsePayInput } from "@/lib/v1c/pay-link";
 import { useResolveTarget } from "@/lib/v1c/hooks";
 import { useTx, useV1 } from "@/lib/v1d/use-v1d";
+import { CounterCashOut, DeskPayCode } from "@/components/desk/counter-cash-out";
 
 const issueAbi = parseAbi(["function issue(address member, uint256 amount)"]);
 
@@ -15,10 +16,12 @@ const issueAbi = parseAbi(["function issue(address member, uint256 amount)"]);
  * Counter cash-in: the customer hands over cash, the desk issues the same
  * amount of its Dovizir-marked USDT to them (ReservePool.issue — needs a
  * member, the desk's free backing and the per-wallet cap). Cash-out is the
- * mirror: the customer pays the desk (@handle or address) and takes cash.
+ * mirror: the customer pays the desk (its QR / @handle), takes cash, and the
+ * desk redeems what came back so its outstanding and cap headroom recover.
  */
 export default function CounterPage() {
   const t = useTranslations("v1d");
+  const tu = useTranslations("v1ui");
   const a = useV1();
   const tx = useTx();
   const [to, setTo] = useState("");
@@ -30,7 +33,7 @@ export default function CounterPage() {
     <div className="flex flex-col gap-xl">
       <Card title={t("counterTitle")} hint={t("counterHint")}>
         <ScanButton onText={(txt) => { const p = parsePayInput(txt); setTo(p.to); if (p.amount) setAmount(p.amount); }} />
-        <input dir="ltr" className={inputCls} value={to} onChange={(e) => setTo(e.target.value)} placeholder="@handle / 0x…" aria-label={t("customerAccount")} />
+        <input dir="ltr" className={inputCls} value={to} onChange={(e) => setTo(e.target.value)} placeholder={tu("handleOrAddress")} aria-label={t("customerAccount")} />
         {target.state === "notFound" && <Msg tone="danger">{t("badAddress")}</Msg>}
         <input dir="ltr" inputMode="decimal" className={inputCls} value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" aria-label={t("counterAmount")} />
         <button type="button" className={btnCls}
@@ -43,6 +46,8 @@ export default function CounterPage() {
       <Card title={t("counterOutTitle")}>
         <Msg>{t("counterOutHint")}</Msg>
       </Card>
+      <DeskPayCode />
+      <CounterCashOut />
     </div>
   );
 }

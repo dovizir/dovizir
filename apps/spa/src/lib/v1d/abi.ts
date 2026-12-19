@@ -35,7 +35,16 @@ export const poolAbi = parseAbi([
   "function backingOf(address sarraf) view returns (uint256)",
   "function outstandingOf(address sarraf) view returns (uint256)",
   "function deposit(uint256 usdtAmount)",
+  "function redeem(address sarraf, uint256 amount)",
+  "function issue(address to, uint256 amount)",
+  "function FEE_BPS() view returns (uint256)",
 ]);
+/** IouToken (ERC-1155): tranche id = uint256(uint160(sarraf)). */
+export const iouAbi = parseAbi([
+  "function balanceOf(address account, uint256 id) view returns (uint256)",
+  "function totalBalanceOf(address account) view returns (uint256)",
+]);
+export const trancheIdOf = (sarraf: `0x${string}`): bigint => BigInt(sarraf);
 export const registryAbi = parseAbi([
   "function isCertified(address sarraf) view returns (bool)",
   "function twabOf(address sarraf) view returns (uint256)",

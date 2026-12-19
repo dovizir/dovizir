@@ -1,3 +1,4 @@
+import { isDevChain } from "@dovizir/sdk";
 "use client";
 
 import { createConnector } from "wagmi";
@@ -54,6 +55,16 @@ function buildProvider(): EIP1193Provider {
     NEXT_PUBLIC_PAYMASTER_URL: process.env.NEXT_PUBLIC_PAYMASTER_URL,
   }) as { enabled: boolean; bundlerUrls: string[]; paymasterUrl?: string };
   const aaActive = () => aa.enabled && supportsPasskeys();
+  /**
+   * The pre-v1 embedded wallet keeps a RAW private key in localStorage. That is
+   * acceptable on a throwaway dev chain only: on a real chain (Celo, Celo
+   * Sepolia) a browser without passkeys, or a build without a bundler, must be
+   * refused, never silently given a hot key holding real money.
+   */
+  const legacyAccount = () => {
+    if (!isDevChain()) throw new Error("passkeys-required");
+    return getEmbeddedAccount();
+  };
 
   /** Smart account memo, rebuilt only when the credential changes. */
   let aaAccount: Awaited<ReturnType<typeof getSmartAccount>> | null = null;
@@ -127,7 +138,7 @@ function buildProvider(): EIP1193Provider {
   }
 
   const walletFor = () =>
-    createWalletClient({ account: getEmbeddedAccount(), chain, transport: http(rpc) });
+    createWalletClient({ account: legacyAccount(), chain, transport: http(rpc) });
 
   const provider = {
     async request({ method, params }: { method: string; params?: unknown[] }) {
@@ -137,7 +148,7 @@ function buildProvider(): EIP1193Provider {
             const acct = await smartAccount();
             if (acct) return [acct.address];
           }
-          const addr = peekEmbeddedAddress();
+          const addr = isDevChain() ? peekEmbeddedAddress() : null;
           return addr ? [addr] : [];
         }
         case "eth_requestAccounts": {
@@ -150,7 +161,7 @@ function buildProvider(): EIP1193Provider {
             if (acct) return [acct.address];
           }
           // Legacy embedded wallet — no bundler configured or no WebAuthn.
-          return [getEmbeddedAccount().address];
+          return [legacyAccount().address];
         }
         case "eth_chainId":
           return numberToHex(chain.id);
@@ -158,13 +169,13 @@ function buildProvider(): EIP1193Provider {
           const [message] = params as [Hex, Address];
           const acct = aaActive() ? await smartAccount() : null;
           if (acct) return acct.signMessage({ message: { raw: message } });
-          return getEmbeddedAccount().signMessage({ message: { raw: message } });
+          return legacyAccount().signMessage({ message: { raw: message } });
         }
         case "eth_signTypedData_v4": {
           const [, json] = params as [Address, string];
           const acct = aaActive() ? await smartAccount() : null;
           if (acct) return acct.signTypedData(JSON.parse(json));
-          return getEmbeddedAccount().signTypedData(JSON.parse(json));
+          return legacyAccount().signTypedData(JSON.parse(json));
         }
         case "eth_sendTransaction": {
           const [tx] = params as [

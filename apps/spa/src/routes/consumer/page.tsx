@@ -1,7 +1,10 @@
+import { defaultFiat } from "@/lib/fiat";
 "use client";
 
 import Link from "next/link";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { useMyRate } from "@/lib/hooks/use-my-rate";
+import { fiatEquivalent, formatLocaleNumber } from "@/lib/ramp";
 import { useAccount } from "wagmi";
 import { formatIou } from "@dovizir/sdk";
 import { UnitMark } from "@/components/unit-mark";
@@ -24,6 +27,13 @@ export default function HomePage() {
   const tRamp = useTranslations("ramp.nav");
   const { isConnected } = useAccount();
   const { total, isLoading } = useIouBalance();
+  const tG = useTranslations("v1g1");
+  const locale = useLocale();
+  const tO = useTranslations("v1orders");
+  // Rial equivalent at the own sarraf's posted buy rate (what they pay per
+  // unit). No posted rate, or nothing held → no figure at all, never a 0.
+  const myRate = useMyRate(defaultFiat(locale));
+  const irr = !isLoading && total > 0n ? fiatEquivalent(total, myRate.rate?.buyRate) : null;
   const activity = useActivity();
   const { joinedSarraf } = useDovizirWallet();
   const member = useIsMember();
@@ -64,6 +74,15 @@ export default function HomePage() {
               <UnitMark onBrand />
             </span>
           </p>
+          {irr !== null && (
+            <p
+              data-testid="balance-irr"
+              title={tG("balanceIrrHint")}
+              className="mt-xs text-sm font-medium opacity-90"
+            >
+              {tG("balanceIrr", { amount: formatLocaleNumber(irr, locale) })}
+            </p>
+          )}
           {profile ? (
             <p className="mt-sm text-xs opacity-90">
               {t("balanceHintNamed", { name: profile.name })}
@@ -85,7 +104,7 @@ export default function HomePage() {
           {tV1("navReceive")}
         </Link>
         <Link
-          href="/send"
+          href="/pay"
           className="rounded-md bg-surface p-lg text-center text-sm font-medium text-foreground shadow-sm"
         >
           {t("quickSend")}
@@ -118,6 +137,14 @@ export default function HomePage() {
           {tRamp("cashOut")}
         </Link>
       </div>
+
+      <Link
+        href="/orders"
+        data-testid="home-my-orders"
+        className="rounded-md bg-surface p-lg text-center text-sm font-medium text-foreground shadow-sm"
+      >
+        {tO("myOrders")}
+      </Link>
 
       {/* v1: every transfer is sponsored — no daily "friendly transfer" quota card. */}
 
