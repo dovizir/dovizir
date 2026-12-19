@@ -63,12 +63,10 @@ contract ReviewMoneyTest is ArmBase {
     }
 }
 
-/// D1 (OPEN — must be decided before the mainnet deploy): under DeployV1 the
-/// InsuranceFund's only outflow (payClaim*) is gated to noteVault == DEAD, so
-/// every redemption fee is locked forever. This test pins the current
-/// behaviour; flip it when the vault slot gets a real (timelocked) payer.
+/// D1 (fixed by FeeTreasury): fees are no longer locked — a payout needs a
+/// public 7-day proposal by the maintainer, then anyone executes it.
 contract DeployV1FundLockTest is ArmBase {
-    function test_D1_open_insuranceFundFeesLockedUnderDeployV1() public {
+    function test_D1_feesReachableOnlyThroughTheTimelockedTreasury() public {
         MockUsdt u = new MockUsdt();
         DeployV1 dep = new DeployV1();
         DeployV1.V1 memory v = dep.deploy(address(dep), makeAddr("maintainer"), address(u));
@@ -88,12 +86,42 @@ contract DeployV1FundLockTest is ArmBase {
         vm.prank(m);
         v.pool.redeem(s, 2_000e6);
         assertEq(u.balanceOf(address(v.fund)), 18e6, "fee arrived");
-        assertEq(v.fund.noteVault(), address(0xdEaD));
+        assertEq(v.fund.noteVault(), address(v.treasury), "the treasury is the fund's only payer");
+
+        // no direct path: not the maintainer, not anyone
         vm.prank(v.maintainer);
         vm.expectRevert(bytes("InsuranceFund: only vault"));
         v.fund.payClaim(v.maintainer, 18e6);
-        vm.prank(address(dep)); // even the deployer cannot re-point it
-        vm.expectRevert(bytes("InsuranceFund: already initialized"));
-        v.fund.init(address(v.pool), address(this));
+        // the deployer cannot re-link the treasury
+        vm.prank(address(dep));
+        vm.expectRevert(bytes("Treasury: fund already set"));
+        v.treasury.setFund(address(this));
+        // only the maintainer proposes
+        vm.expectRevert(bytes("Treasury: not maintainer"));
+        v.treasury.propose(m, 10e6, "x");
+
+        address ops = makeAddr("maintenance-wallet");
+        vm.prank(v.maintainer);
+        uint256 id = v.treasury.propose(ops, 9e6, "Q1 infrastructure");
+        vm.expectRevert(bytes("Treasury: delay not over"));
+        v.treasury.execute(id);
+        vm.warp(vm.getBlockTimestamp() + 7 days);
+        v.treasury.execute(id); // anyone
+        assertEq(u.balanceOf(ops), 9e6);
+        vm.expectRevert(bytes("Treasury: no payout"));
+        v.treasury.execute(id); // once
+    }
+
+    function test_D1_maintainerCanCancelDuringTheDelay() public {
+        MockUsdt u = new MockUsdt();
+        DeployV1 dep = new DeployV1();
+        DeployV1.V1 memory v = dep.deploy(address(dep), makeAddr("maintainer"), address(u));
+        vm.startPrank(v.maintainer);
+        uint256 id = v.treasury.propose(makeAddr("x"), 1e6, "typo");
+        v.treasury.cancel(id);
+        vm.stopPrank();
+        vm.warp(vm.getBlockTimestamp() + 7 days);
+        vm.expectRevert(bytes("Treasury: no payout"));
+        v.treasury.execute(id);
     }
 }

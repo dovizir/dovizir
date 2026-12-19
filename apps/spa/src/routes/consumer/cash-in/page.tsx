@@ -1,20 +1,25 @@
+import { defaultFiat } from "@/lib/fiat";
 "use client";
 
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
+import { useRampAuth, useRampSession } from "@/lib/ramp-auth";
 import { formatIou, parseIou } from "@dovizir/sdk";
 import { AmountField } from "@/components/amount-field";
 import { NotDeployedBanner } from "@/components/not-deployed-banner";
+import { NoSarraf, PayMethodPicker, SarrafLine } from "@/components/v1g1-ramp-bits";
+import { useMyRate } from "@/lib/hooks/use-my-rate";
 import {
   fileToBase64,
   formatFiat,
   indicativeFiat,
   ramp,
-  type IndicativeRateRecord,
   type OrderRecord,
+  type PayMethod,
 } from "@/lib/ramp";
 
 function useNowSec(): number {
@@ -31,40 +36,42 @@ function CashInInner() {
   const tc = useTranslations("ramp.common");
   const tStatus = useTranslations("ramp.status");
   const tCommon = useTranslations("common");
+  const tG = useTranslations("v1g1");
+  const tO = useTranslations("v1orders");
   const params = useSearchParams();
   const { address, isConnected } = useAccount();
+  const sign = useRampAuth();
+  const session = useRampSession();
   const unit = tCommon("unit");
   const nowSec = useNowSec();
 
-  const sarraf = params.get("sarraf") ?? "";
-  const fiat = params.get("fiat") ?? "IRR";
+  const locale = useLocale();
+
+  const fiat = params.get("fiat") ?? defaultFiat(locale);
+  // Default to the member's own sarraf; ?sarraf= (picked on /rates) overrides.
+  const my = useMyRate(fiat, params.get("sarraf"));
+  const sarraf = my.sarraf;
 
   const [amount, setAmount] = useState("");
+  const [method, setMethod] = useState<PayMethod>("card");
   const [rfqId, setRfqId] = useState<string | null>(null);
   const [orderId, setOrderId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  const rate = useQuery<IndicativeRateRecord | null>({
-    queryKey: ["ramp", "rate", sarraf, fiat],
-    enabled: !!sarraf,
-    retry: 0,
-    queryFn: () => ramp.getRate(sarraf, fiat).catch(() => null),
-  });
-
   const rfq = useQuery({
     queryKey: ["ramp", "rfq", rfqId],
     enabled: !!rfqId && !orderId,
     refetchInterval: 2500,
-    queryFn: () => ramp.getRfq(rfqId!),
+    queryFn: () => session.wrap(() => ramp.getRfq(rfqId!)),
   });
 
   const order = useQuery<{ order: OrderRecord }>({
     queryKey: ["ramp", "order", orderId],
     enabled: !!orderId,
     refetchInterval: 2500,
-    queryFn: () => ramp.getOrder(orderId!),
+    queryFn: () => session.wrap(() => ramp.getOrder(orderId!)),
   });
 
   const quote = rfq.data?.quote;
@@ -78,13 +85,15 @@ function CashInInner() {
     try {
       setBusy(true);
       const usdtAmount = parseIou(amount).toString();
-      const created = await ramp.createRfq({
-        sarraf,
-        customer: address,
-        direction: "on-ramp",
-        fiat,
-        usdtAmount,
-      });
+      const created = await session.wrap(() =>
+        ramp.createRfq({
+          sarraf,
+          customer: address,
+          direction: "on-ramp",
+          fiat,
+          usdtAmount,
+        }),
+      );
       setRfqId(created.id);
     } catch (e) {
       setError((e as Error).message);
@@ -98,7 +107,7 @@ function CashInInner() {
     setError(null);
     try {
       setBusy(true);
-      const created = await ramp.acceptQuote(quote.quoteId);
+      const created = await session.wrap(() => ramp.acceptQuote(quote.quoteId, undefined, method));
       setOrderId(created.id);
     } catch (e) {
       setError((e as Error).message);
@@ -113,7 +122,7 @@ function CashInInner() {
     try {
       setBusy(true);
       const dataBase64 = await fileToBase64(file);
-      await ramp.uploadReceipt(o.id, { as: address, mime: file.type, dataBase64 });
+      await ramp.uploadReceipt(o.id, { as: address, mime: file.type, dataBase64, auth: await sign.receipt(o.id, dataBase64) });
       await order.refetch();
     } catch (e) {
       setError((e as Error).message);
@@ -123,7 +132,7 @@ function CashInInner() {
   }
 
   const suggested =
-    rate.data && amount ? indicativeFiat(parseIouSafe(amount), rate.data.sellRate) : null;
+    my.rate && amount ? indicativeFiat(parseIouSafe(amount), my.rate.sellRate) : null;
 
   return (
     <div className="flex flex-col gap-xl">
@@ -131,21 +140,39 @@ function CashInInner() {
       <header>
         <h1 className="text-xl font-medium text-foreground">{t("title")}</h1>
         <p className="mt-xs text-sm text-muted">{t("subtitle", { unit })}</p>
+        <Link href="/orders" data-testid="my-orders-link" className="mt-xs inline-block text-sm text-primary underline">
+          {tO("myOrders")}
+        </Link>
       </header>
 
+      {my.overrideRejected && (
+        <p data-testid="override-rejected" role="alert" className="rounded-md border border-warning/40 bg-warning/10 p-md text-sm text-foreground">
+          {tO("overrideRejected")}
+        </p>
+      )}
+
       {!sarraf ? (
-        <p className="rounded-md bg-surface p-lg text-sm text-muted">{tc("noSarrafRate")}</p>
+        <NoSarraf loading={my.sarrafLoading} text={tG("noSarrafYet")} />
       ) : !orderId ? (
         <section className="rounded-lg bg-surface p-xl shadow-card">
-          <p className="mb-sm text-xs text-muted" dir="ltr">
-            {tc("chooseCorridor")}: {fiat} · {sarraf.slice(0, 10)}…
-          </p>
+          <SarrafLine sarraf={sarraf} source={my.source} fiat={fiat} resetHref="/cash-in" />
           <AmountField value={amount} onChange={setAmount} id="cashin-amount" />
-          {suggested !== null && (
+          {suggested !== null ? (
             <p className="mt-sm text-xs text-muted">
               {t("indicativeQuote", { fiat: formatFiat(suggested), fiatCode: fiat })}
             </p>
+          ) : (
+            !my.rateLoading && (
+              <p className="mt-sm text-xs text-muted">{tc("noSarrafRate")}</p>
+            )
           )}
+
+          <PayMethodPicker
+            value={method}
+            onChange={setMethod}
+            disabled={!!rfqId}
+            label={tG("payMethodIn")}
+          />
 
           {!quote ? (
             <button
@@ -203,6 +230,9 @@ function CashInInner() {
           ) : (
             <>
               <p className="text-sm text-muted">{t("payHint")}</p>
+              <p data-testid="order-pay-method" className="mt-sm text-xs text-muted">
+                {tG("payMethodIn")}: {tG(`method_${o?.payMethod ?? method}`)}
+              </p>
               <div className="mt-md rounded-md bg-surface-alt p-md">
                 <p className="text-xs font-medium text-muted">{t("bankDetails")}</p>
                 {o?.sarrafBank ? (

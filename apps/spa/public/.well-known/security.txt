@@ -1,0 +1,5 @@
+Contact: mailto:security@dovizir.com
+Expires: 2027-12-31T23:59:59Z
+Policy: https://github.com/dovizir/dovizir/blob/main/SECURITY.md
+Preferred-Languages: en, fa
+Canonical: https://dovizir.com/.well-known/security.txt

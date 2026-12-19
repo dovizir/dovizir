@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
+import { useRampAuth, useRampSession } from "@/lib/ramp-auth";
 import { formatIou, type Hex } from "@dovizir/sdk";
 import { useIssue } from "@/lib/hooks";
 import {
@@ -13,17 +14,19 @@ import {
   type FirmQuoteRecord,
   type OrderRecord,
 } from "@/lib/ramp";
+import { formatUsdt, redeemQuote } from "@/lib/v1d/desk-math";
 
 /** Sarraf desk: pending on/off-ramp orders → review receipt → confirm/issue. */
 export default function DeskOrdersPage() {
   const t = useTranslations("deskRamp.orders");
   const { address } = useAccount();
+  const session = useRampSession();
 
   const orders = useQuery({
     queryKey: ["ramp", "orders", address],
     enabled: !!address,
     refetchInterval: 4000,
-    queryFn: () => ramp.listOrders({ sarraf: address! }),
+    queryFn: () => session.wrap(() => ramp.listOrders({ sarraf: address! })),
   });
 
   const list = orders.data?.orders ?? [];
@@ -53,14 +56,18 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
   const tStatus = useTranslations("ramp.status");
   const tDir = useTranslations("ramp.direction");
   const tCommon = useTranslations("common");
+  const tg = useTranslations("v1g2");
+  const tg3 = useTranslations("v1g3");
   const { address } = useAccount();
   const { issue } = useIssue();
+  const sign = useRampAuth();
+  const session = useRampSession();
   const unit = tCommon("unit");
 
   const detail = useQuery<{ order: OrderRecord; quote?: FirmQuoteRecord }>({
     queryKey: ["ramp", "order", order.id],
     refetchInterval: 4000,
-    queryFn: () => ramp.getOrder(order.id),
+    queryFn: () => session.wrap(() => ramp.getOrder(order.id)),
   });
   const o = detail.data?.order ?? order;
 
@@ -74,7 +81,7 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
     setError(null);
     try {
       setBusy(true);
-      await ramp.setBank(o.id, { as: address, sarrafBank: bank });
+      await ramp.setBank(o.id, { as: address, sarrafBank: bank, auth: await sign.bank(o.id, { sarrafBank: bank }) });
       onChange();
       await detail.refetch();
     } catch (e) {
@@ -92,7 +99,7 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
       // On-chain issuance mints backed IOU into the customer's tranche.
       const txHash = await issue(o.customer as Hex, BigInt(o.usdtAmount));
       // The sync loop links the Issued event → SETTLED; this call records intent.
-      await ramp.confirmOrder(o.id, { as: address, txHash });
+      await ramp.confirmOrder(o.id, { as: address, txHash, auth: await sign.confirm(o.id, txHash) });
       onChange();
       await detail.refetch();
     } catch (e) {
@@ -108,7 +115,7 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
     try {
       setBusy(true);
       const dataBase64 = await fileToBase64(file);
-      await ramp.uploadReceipt(o.id, { as: address, mime: file.type, dataBase64 });
+      await ramp.uploadReceipt(o.id, { as: address, mime: file.type, dataBase64, auth: await sign.receipt(o.id, dataBase64) });
       onChange();
       await detail.refetch();
     } catch (e) {
@@ -122,7 +129,7 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
     if (!address) return;
     try {
       setBusy(true);
-      await ramp.rejectOrder(o.id, address);
+      await ramp.rejectOrder(o.id, address, await sign.reject(o.id));
       onChange();
       await detail.refetch();
     } catch (e) {
@@ -132,8 +139,7 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
     }
   }
 
-  const receiptHref =
-    o.receiptId && address ? ramp.receiptUrl(o.receiptId, address) : undefined;
+  const receiptHref = o.receiptId && address ? "#" : undefined;
   const terminal = o.status === "SETTLED" || o.status === "REJECTED";
 
   return (
@@ -173,7 +179,30 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
             {formatFiat(o.fiatAmount)} {o.fiat}
           </span>
         </div>
+        {o.payMethod && (
+          <div data-testid="order-pay-method">
+            <span className="text-muted">{tg3("payMethod")}: </span>
+            <span className="font-bold text-foreground">{tg3(o.payMethod === "card" ? "payCard" : "payTransfer")}</span>
+          </div>
+        )}
       </div>
+
+      {/* cash-out: what redeeming this hawala costs the desk (ReservePool 0.9%) */}
+      {o.direction === "off-ramp" && (() => {
+        const q = redeemQuote(BigInt(o.usdtAmount));
+        return (
+          <div className="mt-sm grid grid-cols-2 gap-md rounded-md bg-surface-alt p-md text-xs" data-testid="order-fee">
+            <div>
+              <span className="text-muted">{tg("orderFee")}: </span>
+              <span dir="ltr" className="font-medium text-foreground">{formatUsdt(q.fee)} USDT</span>
+            </div>
+            <div>
+              <span className="text-muted">{tg("orderNet")}: </span>
+              <span dir="ltr" className="font-bold text-foreground">{formatUsdt(q.net)} USDT</span>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* receipt evidence */}
       <div className="mt-md rounded-md bg-surface-alt p-md text-xs">
@@ -181,8 +210,7 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
         {receiptHref ? (
           <a
             href={receiptHref}
-            target="_blank"
-            rel="noreferrer"
+            onClick={(e) => { e.preventDefault(); sign.openReceipt(o.id, o.receiptId!).catch((err) => setError((err as Error).message)); }}
             className="font-medium text-primary underline"
           >
             {t("viewReceipt")}

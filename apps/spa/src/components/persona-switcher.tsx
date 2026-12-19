@@ -2,28 +2,36 @@
 
 import { useRouter, usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { isDevChain } from "@dovizir/sdk";
 
 /**
- * Persona switcher — jumps between the three product surfaces so all are
- * reachable in the PoC (they live in separate route groups with no shared nav):
+ * Persona switcher — DEV TOOLING ONLY: jumps between the two product surfaces
+ * (they live in separate route groups with no shared nav):
  *   · customer app  → /
  *   · sarraf desk   → /desk (money-changer back office)
- *   · point of sale → /pos  (seller counter)
- * A demo affordance; in production a user only ever sees their own surface.
+ * Not v1 navigation: a sarraf opens /desk directly (bookmarked / installed),
+ * a customer never needs the desk. Rendered only on a throwaway dev chain
+ * (isDevChain: anvil id, NEXT_PUBLIC_DEV_CHAIN=1, or a localhost RPC) —
+ * never on Celo Sepolia qa or production. The v1 point-of-sale (/pos) is cut:
+ * a shop receives through /receive like anyone else.
  */
 const personas = [
   { value: "customer", href: "/" },
   { value: "sarraf", href: "/desk" },
-  { value: "pos", href: "/pos" },
 ] as const;
 
 function personaFor(pathname: string): (typeof personas)[number]["value"] {
   if (pathname === "/desk" || pathname.startsWith("/desk/")) return "sarraf";
-  if (pathname === "/pos" || pathname.startsWith("/pos/")) return "pos";
   return "customer";
 }
 
 export function PersonaSwitcher() {
+  // Dev tooling only: production users never see a role switcher.
+  if (!isDevChain()) return null;
+  return <PersonaSwitcherInner />;
+}
+
+function PersonaSwitcherInner() {
   const t = useTranslations("persona");
   const router = useRouter();
   const pathname = usePathname();

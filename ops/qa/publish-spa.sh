@@ -6,7 +6,7 @@
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
 DEP="$QA_DEPLOYMENTS/$CHAIN_ID.env"
-[ -f "$DEP" ] || { echo "FAIL: no $DEP — run deploy-local.sh"; exit 1; }
+[ -f "$DEP" ] || { echo "FAIL: no $DEP — run deploy-v1.sh"; exit 1; }
 
 cd "$REPO/apps/spa"
 # Env comes ONLY from the qa deployment — a stray apps/spa/.env(.local) would
@@ -16,9 +16,13 @@ for f in .env .env.local .env.production .env.production.local; do
 done
 (
   set -a; source "$DEP"; set +a
-  export NEXT_PUBLIC_CHAIN_ID="$CHAIN_ID" NEXT_PUBLIC_DEV_CHAIN=1
+  # Dev-key demos only on the throwaway anvil; Celo Sepolia behaves like production.
+  export NEXT_PUBLIC_CHAIN_ID="$CHAIN_ID" NEXT_PUBLIC_DEV_CHAIN=$([ "$QA_TARGET" = anvil ] && echo 1 || echo 0)
   export NEXT_PUBLIC_RPC_URL="$PUBLIC_ORIGIN/_rpc" NEXT_PUBLIC_INDEXER_URL=/_indexer
-  export NEXT_PUBLIC_SARRAF_ADDRESSES=0x70997970C51812dc3A010C7d01b50e0d17dc79C8
+  export NEXT_PUBLIC_SARRAF_ADDRESSES="$QA_SARRAF_ADDRESS"
+  # v1: passkey smart accounts through our own Alto, gas by DovizirPaymaster
+  # (NEXT_PUBLIC_PAYMASTER_ADDRESS comes from the deployment env).
+  export NEXT_PUBLIC_BUNDLER_URL="$PUBLIC_ORIGIN/_bundler/rpc"
   npx vite build --outDir "$QA_STATE/spa-dist" --emptyOutDir >"$QA_LOGS/spa-build.log" 2>&1
 ) || { tail -20 "$QA_LOGS/spa-build.log"; exit 1; }
 

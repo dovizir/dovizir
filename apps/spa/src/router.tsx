@@ -1,9 +1,8 @@
-import { createBrowserRouter } from "react-router-dom";
+import { createBrowserRouter, Navigate, useLocation } from "react-router-dom";
 import { lazy, Suspense, type ComponentType } from "react";
 import ConsumerLayout from "./routes/consumer/layout";
 import DeskLayout from "./routes/desk/layout";
-import PosLayout from "./routes/pos/layout";
-import NotesLayout from "./routes/consumer/notes/layout";
+import AdminLayout from "./routes/admin/layout";
 import { RouteError } from "./components/route-error";
 
 // Lazy route element with a null fallback (pages render their own skeletons).
@@ -16,6 +15,27 @@ function L(loader: () => Promise<{ default: ComponentType<any> }>) {
   );
 }
 
+/** Redirect that keeps the query string (old /send?to=… links still land). */
+function Redirect({ to }: { to: string }) {
+  const { search } = useLocation();
+  return <Navigate to={{ pathname: to, search }} replace />;
+}
+
+// v1 cuts (see docs/design v1 scope): purchase insurance (POS → payShop),
+// offline notes, the P2P market/escrow, disputes, the OTP/contact directory and
+// the legacy courier send. Their old URLs redirect to the v1 equivalent; the
+// notes and market code stays in the tree (unrouted) for v1.1.
+const legacyRedirects = [
+  { path: "send", element: <Redirect to="/pay" /> },
+  { path: "deposit", element: <Redirect to="/cash-in" /> },
+  { path: "pos", element: <Redirect to="/receive" /> },
+  { path: "market/*", element: <Navigate to="/" replace /> },
+  { path: "market", element: <Navigate to="/" replace /> },
+  { path: "notes/*", element: <Navigate to="/" replace /> },
+  { path: "notes", element: <Navigate to="/" replace /> },
+  { path: "desk/disputes", element: <Navigate to="/desk" replace /> },
+];
+
 export const router = createBrowserRouter([
   // Onboarding lives outside the consumer shell: no bottom nav, its own header
   // (the four screens from the Figma "Onboarding" section).
@@ -25,28 +45,16 @@ export const router = createBrowserRouter([
     errorElement: <RouteError />,
     children: [
       { index: true, element: L(() => import("./routes/consumer/page")) },
-      { path: "deposit", element: L(() => import("./routes/consumer/deposit/page")) },
-      { path: "send", element: L(() => import("./routes/consumer/send/page")) },
+      { path: "receive", element: L(() => import("./routes/consumer/receive/page")) },
+      { path: "security", element: L(() => import("./routes/consumer/security/page")) },
       { path: "pay", element: L(() => import("./routes/consumer/pay/page")) },
       { path: "redeem", element: L(() => import("./routes/consumer/redeem/page")) },
       { path: "rates", element: L(() => import("./routes/consumer/rates/page")) },
       { path: "cash-in", element: L(() => import("./routes/consumer/cash-in/page")) },
       { path: "cash-out", element: L(() => import("./routes/consumer/cash-out/page")) },
-      { path: "market", element: L(() => import("./routes/consumer/market/page")) },
-      { path: "market/create", element: L(() => import("./routes/consumer/market/create/page")) },
-      { path: "market/:id", element: L(() => import("./routes/consumer/market/[id]/page")) },
-      {
-        path: "notes",
-        element: <NotesLayout />,
-        children: [
-          { index: true, element: L(() => import("./routes/consumer/notes/page")) },
-          { path: "carve", element: L(() => import("./routes/consumer/notes/carve/page")) },
-          { path: "pay", element: L(() => import("./routes/consumer/notes/pay/page")) },
-          { path: "receive", element: L(() => import("./routes/consumer/notes/receive/page")) },
-          { path: "reconcile", element: L(() => import("./routes/consumer/notes/reconcile/page")) },
-          { path: "demo", element: L(() => import("./routes/consumer/notes/demo/page")) },
-        ],
-      },
+      { path: "orders", element: L(() => import("./routes/consumer/orders/page")) },
+      { path: "orders/rfq/:id", element: L(() => import("./routes/consumer/orders/detail").then((m) => ({ default: m.RfqDetailPage }))) },
+      { path: "orders/:id", element: L(() => import("./routes/consumer/orders/detail")) },
     ],
   },
   {
@@ -57,12 +65,16 @@ export const router = createBrowserRouter([
       { path: "desk/rates", element: L(() => import("./routes/desk/desk/rates/page")) },
       { path: "desk/rfq", element: L(() => import("./routes/desk/desk/rfq/page")) },
       { path: "desk/orders", element: L(() => import("./routes/desk/desk/orders/page")) },
-      { path: "desk/disputes", element: L(() => import("./routes/desk/desk/disputes/page")) },
+      { path: "desk/counter", element: L(() => import("./routes/desk/desk/counter/page")) },
+      { path: "desk/members", element: L(() => import("./routes/desk/desk/members/page")) },
+      { path: "desk/recovery", element: L(() => import("./routes/desk/desk/recovery/page")) },
+      { path: "desk/ledger", element: L(() => import("./routes/desk/desk/ledger/page")) },
     ],
   },
   {
-    element: <PosLayout />,
+    element: <AdminLayout />,
     errorElement: <RouteError />,
-    children: [{ path: "pos", element: L(() => import("./routes/pos/pos/page")) }],
+    children: [{ path: "admin", element: L(() => import("./routes/admin/page")) }],
   },
+  ...legacyRedirects,
 ]);

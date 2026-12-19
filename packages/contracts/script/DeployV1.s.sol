@@ -13,6 +13,7 @@ import {ReservePool, IUsdt} from "../src/ReservePool.sol";
 import {KycRegistry} from "../src/KycRegistry.sol";
 import {HandleRegistry} from "../src/HandleRegistry.sol";
 import {RecoveryModule} from "../src/RecoveryModule.sol";
+import {FeeTreasury} from "../src/FeeTreasury.sol";
 import {ProtocolGuard} from "../src/ProtocolGuard.sol";
 import {DovizirPaymaster, IEntryPointV06, IMembership, ICertification, IRecoveryRequests} from "../src/DovizirPaymaster.sol";
 import {IIouToken} from "dovizir-acceptance/interfaces/IDovizir.sol";
@@ -33,12 +34,16 @@ import {IIouToken} from "dovizir-acceptance/interfaces/IDovizir.sol";
 ///   Local simulation (chain 31337, no broadcast):
 ///     PRIVATE_KEY=<key> forge script script/DeployV1.s.sol:DeployV1
 ///
-///   Live broadcast (Base mainnet / Base Sepolia require MAINTAINER):
+///   Live broadcast (public chains require MAINTAINER; production = Celo 42220):
 ///     PRIVATE_KEY=$PK MAINTAINER=$MAINT \
 ///       forge script script/DeployV1.s.sol:DeployV1 --rpc-url $RPC --broadcast
 contract DeployV1 is Script {
     address internal constant DEAD = 0x000000000000000000000000000000000000dEaD;
     address internal constant TETHER_BASE = 0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2;
+    /// Tether's own USDT on Celo (6 dp) — on the USDT0 Legacy Mesh with a direct Tron route.
+    address internal constant TETHER_CELO = 0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e;
+    uint256 internal constant CELO = 42220;
+    uint256 internal constant CELO_SEPOLIA = 11142220;
     address internal constant ENTRYPOINT_DEFAULT = 0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789;
     address internal constant CB_FACTORY_DEFAULT = 0xBA5ED110eFDBa3D005bfC882d75358ACBbB85842;
 
@@ -50,7 +55,8 @@ contract DeployV1 is Script {
     uint256 public walletCap = 2_000e6;
     uint256 public sarrafCap = 100_000e6;
     // Paymaster policy (review P1: gas caps bound what one op can extract;
-    // quotas bound how many). Base: basefee ~0.005 gwei, PVG incl. L1 data ~100k.
+    // quotas bound how many). These defaults fit a low-fee L2 (qa anvil, Base);
+    // Celo (production) gets its own caps in the constructor below.
     uint256 public opsPerDay = 30; // per customer
     uint256 public sarrafOpsPerDay = 1_500; // per sarraf, its members + desk
     uint256 public maxCostPerOp = 0.002 ether;
@@ -59,6 +65,24 @@ contract DeployV1 is Script {
     uint256 public maxCallGasLimit = 1_000_000;
     uint256 public maxFeePerGas = 0.5 gwei;
     uint256 public maxPriorityFeePerGas = 0.01 gwei;
+
+    /// The paymaster's caps are IMMUTABLE, so they must fit the target chain's
+    /// fee market at deploy time. Celo prices gas in CELO with a 200 gwei base
+    /// fee (flat in 2026-12) and ~0 priority: allow 5x headroom on the base fee
+    /// (a governance raise must not brick sponsorship) and bound the prefund.
+    /// Prefund (v0.6, with paymaster) = (call + 3*verification + PVG) * maxFee;
+    /// a typical op at ~240 gwei is ~0.4 CELO, a first (deploying) op ~0.8 CELO.
+    constructor() {
+        if (block.chainid == CELO || block.chainid == CELO_SEPOLIA) {
+            maxFeePerGas = 1_000 gwei;
+            maxPriorityFeePerGas = 1 gwei;
+            maxCostPerOp = 3 ether; // 3 CELO (~$0.13); the actual charge is gasUsed * price
+        }
+    }
+
+    function _isPublic(uint256 id) internal pure returns (bool) {
+        return id == CELO || id == CELO_SEPOLIA || id == 8453 || id == 84532 || id == 42161;
+    }
 
     struct V1 {
         address deployer;
@@ -76,6 +100,7 @@ contract DeployV1 is Script {
         RecoveryModule recoveryModule;
         ProtocolGuard guard;
         DovizirPaymaster paymaster;
+        FeeTreasury treasury;
     }
 
     // ------------------------------------------------------------------ deploy
@@ -94,6 +119,9 @@ contract DeployV1 is Script {
         v.sarrafRegistry = new SarrafRegistry(twabWindow);
         v.memberRegistry = new MemberRegistry(v.sarrafRegistry);
         v.fund = new InsuranceFund(IUsdtLike(usdt));
+        // Review D1: the fund's payer is a 7-day timelocked treasury, never DEAD
+        // (fees locked forever) and never a bare key (fund emptied at once).
+        v.treasury = new FeeTreasury(maintainer);
         v.pool = new ReservePool(
             IUsdt(usdt), IIouToken(address(v.iou)), v.memberRegistry, v.sarrafRegistry, v.fund
         );
@@ -136,11 +164,13 @@ contract DeployV1 is Script {
             targets
         );
 
-        // 5. Wiring. v1 has no NoteVault: DEAD fills every vault/noteVault slot.
+        // 5. Wiring. v1 has no NoteVault: DEAD fills the IouToken vault slot; the
+        //    fund's payer slot is the FeeTreasury.
         v.iou.init(address(v.pool), DEAD);
         v.sarrafRegistry.init(address(v.pool));
         v.memberRegistry.init(address(v.pool));
-        v.fund.init(address(v.pool), DEAD);
+        v.fund.init(address(v.pool), address(v.treasury));
+        v.treasury.setFund(address(v.fund));
         v.iou.initGuard(address(v.guard));
         v.pool.initGuard(address(v.guard));
     }
@@ -148,9 +178,10 @@ contract DeployV1 is Script {
     // --------------------------------------------------------------------- run
 
     function run() external returns (V1 memory v) {
+        // Dev/qa: PRIVATE_KEY. Public chains: a hardware wallet or keystore via
+        // forge's --ledger / --account plus --sender (msg.sender here).
         uint256 pk = vm.envOr("PRIVATE_KEY", uint256(0));
-        require(pk != 0, "DeployV1: PRIVATE_KEY not set");
-        address deployer = vm.addr(pk);
+        address deployer = pk != 0 ? vm.addr(pk) : msg.sender;
 
         twabWindow = vm.envOr("TWAB_WINDOW", twabWindow);
         entryPoint = vm.envOr("ENTRYPOINT", entryPoint);
@@ -164,7 +195,7 @@ contract DeployV1 is Script {
         maxPriorityFeePerGas = vm.envOr("MAX_PRIORITY_FEE_PER_GAS", maxPriorityFeePerGas);
 
         address maintainer = vm.envOr("MAINTAINER", address(0));
-        if (block.chainid == 8453 || block.chainid == 84532) {
+        if (_isPublic(block.chainid)) {
             require(
                 maintainer != address(0) && maintainer != deployer,
                 "DeployV1: MAINTAINER must be set and differ from deployer"
@@ -173,11 +204,17 @@ contract DeployV1 is Script {
             maintainer = deployer;
         }
 
-        vm.startBroadcast(pk);
+        if (pk != 0) vm.startBroadcast(pk);
+        else vm.startBroadcast();
 
         address usdt = vm.envOr("USDT", address(0));
         if (usdt == address(0)) {
-            usdt = block.chainid == 31337 ? address(new MockUsdt()) : TETHER_BASE;
+            if (block.chainid == CELO) usdt = TETHER_CELO;
+            else if (block.chainid == 8453) usdt = TETHER_BASE;
+            // Dev chain and Celo Sepolia (the public qa testnet): an open-mint
+            // 6-dp test token — Tether has no USDT on Celo's testnet.
+            else if (block.chainid == 31337 || block.chainid == CELO_SEPOLIA) usdt = address(new MockUsdt());
+            else revert("DeployV1: set USDT for this chain (testnets: a 6-dp test token)");
         }
 
         v = deploy(deployer, maintainer, usdt);
@@ -211,6 +248,7 @@ contract DeployV1 is Script {
         console2.log("recoveryModule ", address(v.recoveryModule));
         console2.log("protocolGuard  ", address(v.guard));
         console2.log("paymaster      ", address(v.paymaster));
+        console2.log("feeTreasury    ", address(v.treasury));
         console2.log("entryPoint     ", v.entryPoint);
         console2.log("cbFactory      ", v.cbFactory);
         console2.log("maintainer     ", v.maintainer);
@@ -234,6 +272,7 @@ contract DeployV1 is Script {
         vm.serializeAddress(obj, "recoveryModule", address(v.recoveryModule));
         vm.serializeAddress(obj, "protocolGuard", address(v.guard));
         vm.serializeAddress(obj, "paymaster", address(v.paymaster));
+        vm.serializeAddress(obj, "feeTreasury", address(v.treasury));
         vm.serializeAddress(obj, "entryPoint", v.entryPoint);
         vm.serializeAddress(obj, "cbFactory", v.cbFactory);
         string memory json = vm.serializeAddress(obj, "maintainer", v.maintainer);
@@ -254,6 +293,7 @@ contract DeployV1 is Script {
         env = string.concat(env, _line("RECOVERY_MODULE", address(v.recoveryModule)));
         env = string.concat(env, _line("PROTOCOL_GUARD", address(v.guard)));
         env = string.concat(env, _line("PAYMASTER", address(v.paymaster)));
+        env = string.concat(env, _line("FEE_TREASURY", address(v.treasury)));
         env = string.concat(env, _line("ENTRYPOINT", v.entryPoint));
         env = string.concat(env, _line("CB_FACTORY", v.cbFactory));
         env = string.concat(env, _line("MAINTAINER", v.maintainer));

@@ -1,0 +1,49 @@
+# Root Caddy site block for PRODUCTION — the maintainer installs this with sudo:
+#   sed -e 's#@SITE@#app.dovizir.com#; s#@RPC_PROXY_PORT@#8555#; s#@INDEXER_PORT@#4100#; s#@WEB_PORT@#3100#' \
+#     ops/prod/Caddyfile.example | sudo tee -a /etc/caddy/Caddyfile
+#   sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+# (ports = ops/prod/env.sh defaults). @SITE@ = the host of PROD_ORIGIN — CONFIRM it;
+# dovizir.com itself is the landing site on Cloudflare Pages. If the host is
+# proxied by Cloudflare, use SSL mode "Full (strict)".
+# ops/prod/rehearse-fork.sh runs this very file (with @SITE@ = a local http port).
+@SITE@ {
+	# --- Security headers for a wallet app ------------------------------------
+	# Everything the SPA calls is same-origin (/_rpc, /_indexer, /_bundler);
+	# fonts are self-hosted (@fontsource); QR codes are drawn to data:/blob:
+	# images; the camera (QR scan) and passkeys are used by this origin only.
+	# 'unsafe-inline' is for STYLES only (React style={} attributes); no inline
+	# script is allowed. Re-check with the rehearsal's bundle scan when adding a
+	# third-party host.
+	header {
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests"
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Frame-Options "DENY"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(self), publickey-credentials-get=(self), publickey-credentials-create=(self), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Resource-Policy "same-origin"
+		-Server
+	}
+
+	# Chain reads + signed raw txs, through the allow-list proxy that holds the
+	# paid RPC's API key server-side.
+	handle /_rpc {
+		request_body {
+			max_size 1MB
+		}
+		rewrite * /
+		reverse_proxy 127.0.0.1:@RPC_PROXY_PORT@
+	}
+
+	# The indexer (prefix stripped).
+	handle_path /_indexer/* {
+		reverse_proxy 127.0.0.1:@INDEXER_PORT@
+	}
+
+	# Everything else, including /_bundler, goes to the user-level caddy
+	# (ops/qa/spa.Caddyfile, started by ops/prod/stack.sh web).
+	handle {
+		reverse_proxy 127.0.0.1:@WEB_PORT@
+	}
+}

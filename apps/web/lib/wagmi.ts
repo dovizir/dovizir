@@ -1,7 +1,9 @@
 import { createConfig, http } from "wagmi";
-import { baseSepolia } from "wagmi/chains";
 import { injected, walletConnect } from "wagmi/connectors";
-import { getRpcUrl } from "@dovizir/sdk";
+import { getChain, getRpcUrl } from "@dovizir/sdk";
+
+// The chain is config (NEXT_PUBLIC_CHAIN_ID): Celo in production.
+const chain = getChain();
 import { embeddedWallet } from "./embedded/connector";
 
 // Connector strategy — the PoC creates a wallet FOR the user (no "Connect
@@ -18,7 +20,7 @@ import { embeddedWallet } from "./embedded/connector";
 const walletConnectProjectId = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID;
 
 export const wagmiConfig = createConfig({
-  chains: [baseSepolia],
+  chains: [chain],
   connectors: [
     embeddedWallet(),
     injected(),
@@ -27,7 +29,7 @@ export const wagmiConfig = createConfig({
       : []),
   ],
   transports: {
-    [baseSepolia.id]: http(getRpcUrl()),
+    [chain.id]: http(getRpcUrl()),
   },
   ssr: true,
 });
