@@ -1,10 +1,11 @@
+import { defaultFiat } from "@/lib/fiat";
 "use client";
 
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
 import { useRampAuth, useRampSession } from "@/lib/ramp-auth";
 import { formatIou, parseIou } from "@dovizir/sdk";
@@ -44,7 +45,9 @@ function CashInInner() {
   const unit = tCommon("unit");
   const nowSec = useNowSec();
 
-  const fiat = params.get("fiat") ?? "IRR";
+  const locale = useLocale();
+
+  const fiat = params.get("fiat") ?? defaultFiat(locale);
   // Default to the member's own sarraf; ?sarraf= (picked on /rates) overrides.
   const my = useMyRate(fiat, params.get("sarraf"));
   const sarraf = my.sarraf;

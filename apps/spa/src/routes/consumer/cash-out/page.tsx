@@ -1,10 +1,11 @@
+import { defaultFiat } from "@/lib/fiat";
 "use client";
 
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
 import { useRampAuth, useRampSession } from "@/lib/ramp-auth";
 import { formatIou, parseIou, type Hex } from "@dovizir/sdk";
@@ -57,7 +58,9 @@ function CashOutInner() {
   const { sendDirect } = useSend();
   const unit = tCommon("unit");
 
-  const fiat = params.get("fiat") ?? "IRR";
+  const locale = useLocale();
+
+  const fiat = params.get("fiat") ?? defaultFiat(locale);
   // Default to the member's own sarraf; ?sarraf= (picked on /rates) overrides.
   const my = useMyRate(fiat, params.get("sarraf"));
   const sarraf = my.sarraf;
@@ -201,7 +204,7 @@ function CashOutInner() {
             value={bank}
             onChange={(e) => setBank(e.target.value)}
             // A format example, not prose: prose in an LTR box scrambles in RTL locales.
-            placeholder={method === "card" ? "6037 0000 0000 0000" : "IR00 0000 0000 0000 0000 0000 00"}
+            placeholder={fiat !== "IRR" ? undefined : method === "card" ? "6037 0000 0000 0000" : "IR00 0000 0000 0000 0000 0000 00"}
             className="mt-xs w-full rounded-md border border-border bg-surface-alt p-md text-sm text-foreground outline-none focus:border-focus"
           />
 

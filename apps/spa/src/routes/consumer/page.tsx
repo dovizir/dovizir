@@ -1,3 +1,4 @@
+import { defaultFiat } from "@/lib/fiat";
 "use client";
 
 import Link from "next/link";
@@ -31,7 +32,7 @@ export default function HomePage() {
   const tO = useTranslations("v1orders");
   // Rial equivalent at the own sarraf's posted buy rate (what they pay per
   // unit). No posted rate, or nothing held → no figure at all, never a 0.
-  const myRate = useMyRate("IRR");
+  const myRate = useMyRate(defaultFiat(locale));
   const irr = !isLoading && total > 0n ? fiatEquivalent(total, myRate.rate?.buyRate) : null;
   const activity = useActivity();
   const { joinedSarraf } = useDovizirWallet();

@@ -32,7 +32,15 @@ if [ -f "$PROD_SECRETS/env" ]; then
 fi
 
 export CHAIN_ID=42220                                  # Celo mainnet
-export PROD_ORIGIN="${PROD_ORIGIN:-https://app.dovizir.com}"   # MAINTAINER: confirm (dovizir.com is the landing site)
+export PROD_ORIGIN="${PROD_ORIGIN:-https://app.dovizir.com}"   # decided 2026-12-19 (dovizir.com stays the landing site)
+# Public /_rpc proxy limits (decided 2026-12-19: rate-limit it). Batch calls
+# count one each. Per-IP is generous on purpose: Iranian mobile carriers put
+# many users behind one CGNAT address. The global ceiling is what protects the
+# paid plan: size it to the plan's requests/minute, minus headroom for the
+# bundler and indexer, which use RPC_URL directly and are not limited.
+export RPC_RATE_PER_MIN_IP="${RPC_RATE_PER_MIN_IP:-1200}"
+export RPC_RATE_PER_MIN_GLOBAL="${RPC_RATE_PER_MIN_GLOBAL:-20000}"
+export RPC_MAX_BATCH="${RPC_MAX_BATCH:-100}"
 export RPC_PROXY_PORT="${RPC_PROXY_PORT:-8555}"        # public via root Caddy /_rpc
 export INDEXER_PORT="${INDEXER_PORT:-4100}"            # public via root Caddy /_indexer/*
 export WEB_PORT="${WEB_PORT:-3100}"                    # root Caddy → here for everything else

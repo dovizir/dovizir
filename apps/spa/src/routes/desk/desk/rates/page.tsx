@@ -1,14 +1,14 @@
+import { CORRIDORS, defaultFiat, type Corridor } from "@/lib/fiat";
 "use client";
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
 import type { Hex } from "@dovizir/sdk";
 import { useRampSign } from "@/lib/hooks";
 import { formatFiat, ramp, type IndicativeRateRecord } from "@/lib/ramp";
 
-const CORRIDORS = ["IRR", "TRY"] as const;
 
 /** Sarraf desk: set/update the signed indicative buy/sell rate per corridor. */
 export default function DeskRatesPage() {
@@ -18,7 +18,9 @@ export default function DeskRatesPage() {
   const { signIndicativeRate } = useRampSign();
   const unit = tCommon("unit");
 
-  const [fiat, setFiat] = useState<(typeof CORRIDORS)[number]>("IRR");
+  const locale = useLocale();
+
+  const [fiat, setFiat] = useState<Corridor>(defaultFiat(locale));
   const [buyRate, setBuyRate] = useState("");
   const [sellRate, setSellRate] = useState("");
   const [minUsdt, setMinUsdt] = useState("10");
