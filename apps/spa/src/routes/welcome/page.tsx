@@ -5,6 +5,8 @@ import { useNavigate } from "react-router-dom";
 import { useTranslations } from "next-intl";
 import { useQuery } from "@tanstack/react-query";
 import { useDovizirWallet } from "@/lib/embedded/use-wallet";
+import { supportsPasskeys } from "@/lib/embedded/passkey";
+import { isDevChain } from "@dovizir/sdk";
 import { JoinCapture } from "@/components/join-capture";
 import { indexer } from "@/lib/indexer";
 import { SarrafAvatar } from "@/components/sarraf-avatar";
@@ -131,6 +133,7 @@ export default function WelcomePage() {
   // The derived entry step, plus the single local advance (join -> create).
   const [accepted, setAccepted] = useState(false);
   const [failed, setFailed] = useState(false);
+  const tSec = useTranslations("v1sec");
   const derived: LocalStep = deriveOnboardingStep({
     hasWallet: hasStoredWallet(),
     isConnected: isReady,
@@ -253,7 +256,7 @@ export default function WelcomePage() {
               <Bullet icon={CHECK} tone="success">{t("create.pointFree")}</Bullet>
             </ul>
 
-            {failed && <p className="text-sm text-danger">{t("create.failed")}</p>}
+            {failed && <p className="text-sm text-danger">{!isDevChain() && !supportsPasskeys() ? tSec("noPasskeys") : t("create.failed")}</p>}
             <PrimaryButton onClick={begin} disabled={isPending}>
               {isPending ? t("create.creating") : t("create.cta")}
             </PrimaryButton>
@@ -302,7 +305,7 @@ export default function WelcomePage() {
               <p className="text-sm text-muted">{t("unlock.subtitle")}</p>
             </div>
 
-            {failed && <p className="text-sm text-danger">{t("create.failed")}</p>}
+            {failed && <p className="text-sm text-danger">{!isDevChain() && !supportsPasskeys() ? tSec("noPasskeys") : t("create.failed")}</p>}
             <PrimaryButton onClick={begin} disabled={isPending}>
               {isPending ? t("unlock.unlocking") : t("unlock.cta")}
             </PrimaryButton>

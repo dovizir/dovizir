@@ -8,3 +8,5 @@ export * from "./tranches";
 export * from "./units";
 export * from "./sponsor";
 export * from "./members";
+export * from "./auth";
+export * from "./domain";

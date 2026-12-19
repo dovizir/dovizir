@@ -2,11 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
+import { canScan, createFrameDecoder } from "@/lib/qr-decode";
 
 /**
- * Camera QR scanner via the BarcodeDetector API (Chrome/Android). Where it is
- * missing (iOS Safari) the phone's own camera app opens our pay links directly,
- * and the caller offers a paste box as the fallback.
+ * Camera QR scanner. BarcodeDetector where the browser has it (Chrome/Android),
+ * a jsQR canvas decoder everywhere else (iOS Safari). With no camera at all the
+ * caller's paste box is the last fallback.
  */
 export function V1cScanner({ onResult, onClose }: { onResult: (text: string) => void; onClose: () => void }) {
   const t = useTranslations("v1c");
@@ -16,35 +17,33 @@ export function V1cScanner({ onResult, onClose }: { onResult: (text: string) => 
   useEffect(() => {
     let stream: MediaStream | null = null;
     let stop = false;
-    const BD = (window as unknown as { BarcodeDetector?: new (o: object) => { detect(v: HTMLVideoElement): Promise<{ rawValue: string }[]> } }).BarcodeDetector;
-    if (!BD || !navigator.mediaDevices?.getUserMedia) {
+    if (!canScan()) {
       setErr(true);
       return;
     }
-    const detector = new BD({ formats: ["qr_code"] });
-    navigator.mediaDevices
-      .getUserMedia({ video: { facingMode: "environment" } })
-      .then(async (s) => {
+    (async () => {
+      try {
+        const decode = await createFrameDecoder();
+        const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
         stream = s;
-        if (!video.current) return;
+        if (stop || !video.current) {
+          s.getTracks().forEach((x) => x.stop());
+          return;
+        }
         video.current.srcObject = s;
         await video.current.play();
-        const tick = async () => {
-          if (stop || !video.current) return;
-          try {
-            const codes = await detector.detect(video.current);
-            if (codes[0]?.rawValue) {
-              onResult(codes[0].rawValue);
-              return;
-            }
-          } catch {
-            /* keep scanning */
+        while (!stop && video.current) {
+          const text = await decode(video.current).catch(() => null);
+          if (text) {
+            onResult(text);
+            return;
           }
-          setTimeout(tick, 250);
-        };
-        tick();
-      })
-      .catch(() => setErr(true));
+          await new Promise((r) => setTimeout(r, 250));
+        }
+      } catch {
+        if (!stop) setErr(true);
+      }
+    })();
     return () => {
       stop = true;
       stream?.getTracks().forEach((x) => x.stop());

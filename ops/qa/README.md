@@ -13,6 +13,31 @@ The qa chain is a **local anvil with its own chain id, 31337**. It is not a publ
 chain (production is Celo, 42220), and never shares a public chain's `deployments/` files. The chain is persisted
 in `~/dovizir-qa/state/anvil.json` (`--state`, dumped every 30 s and on stop).
 
+## qa on Celo Sepolia (public testnet)
+
+qa can also run on **Celo Sepolia** (chain 11142220), Celo's public testnet. That gives real 1-second
+blocks, Celo's fee market and a public explorer, so it doubles as the dress rehearsal for the
+Celo mainnet deploy. Which chain qa uses is stored in `~/dovizir-qa/target` (`anvil` or `celo-sepolia`).
+
+```bash
+ops/qa/celo-sepolia.sh keys      # testnet-only keys → ~/dovizir-qa/celo-sepolia/keys.env (600)
+ops/qa/celo-sepolia.sh status    # addresses and balances: fund the DEPLOYER (~14 CELO)
+ops/qa/celo-sepolia.sh faucet    # 3 CELO via the faucet API (needs ~/dovizir-qa/faucet.env)
+ops/qa/celo-sepolia.sh deploy    # factory replay, Alto sims, DeployV1, paymaster, qa sarraf
+ops/qa/celo-sepolia.sh certify   # 15 minutes after deploy: the qa sarraf is certified
+ops/qa/celo-sepolia.sh switch    # point bundler, guard and indexer at it; republish the SPA
+```
+
+Differences from the local chain:
+- **Coinbase Smart Wallet:** the factory isn't on Celo Sepolia, so `deploy` replays its original
+  Celo mainnet deployment transactions through the Safe singleton factory. That gives the same
+  addresses, and the script checks the bytecode is identical.
+- **USDT:** a 6-decimal, open-mint test token, because Tether has none on the testnet.
+- **Time:** the clock can't be moved. The backing average uses a **15-minute** window (`TWAB_WINDOW`;
+  mainnet uses 7 days), and `warp.sh twab` waits it out. The 72-hour recovery delay is real, so
+  the browser e2e stops after the recovery request is started and withdrawn.
+- **Dev demos:** off (`NEXT_PUBLIC_DEV_CHAIN=0`): the app behaves like production.
+
 ## Commands
 
 ```bash

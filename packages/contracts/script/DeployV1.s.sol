@@ -211,7 +211,9 @@ contract DeployV1 is Script {
         if (usdt == address(0)) {
             if (block.chainid == CELO) usdt = TETHER_CELO;
             else if (block.chainid == 8453) usdt = TETHER_BASE;
-            else if (block.chainid == 31337) usdt = address(new MockUsdt());
+            // Dev chain and Celo Sepolia (the public qa testnet): an open-mint
+            // 6-dp test token — Tether has no USDT on Celo's testnet.
+            else if (block.chainid == 31337 || block.chainid == CELO_SEPOLIA) usdt = address(new MockUsdt());
             else revert("DeployV1: set USDT for this chain (testnets: a 6-dp test token)");
         }
 

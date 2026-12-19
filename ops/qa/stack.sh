@@ -13,6 +13,7 @@ running() { local p; p="$(cat "$(pidfile "$1")" 2>/dev/null || true)"; [ -n "$p"
 
 start_one() {
   local c="$1"
+  if [ "$c" = anvil ] && [ "$QA_TARGET" != anvil ]; then echo "  anvil: not used (qa runs on $QA_TARGET)"; return; fi
   if running "$c"; then echo "  $c already running (pid $(cat "$(pidfile "$c")"))"; return; fi
   case "$c" in
     anvil)
@@ -31,14 +32,15 @@ start_one() {
       ;;
     bundler)
       # Self-hosted Alto (the same bundler production runs). Executor + utility
-      # are anvil dev keys; safe mode off: anvil has no debug_traceCall tracer.
+      # are anvil dev keys (Celo Sepolia: testnet keys from env.sh). Safe mode
+      # off: anvil has no tracer, and our paymaster enforces its policy on-chain.
       [ "$(cast code "$ENTRYPOINT_V06" --rpc-url "$ANVIL_RPC" 2>/dev/null)" != "0x" ] \
         || { echo "  bundler: no EntryPoint on the chain — run deploy-v1.sh"; return; }
       setsid "$QA_HOME/alto/node_modules/.bin/alto" \
         --entrypoints "$ENTRYPOINT_V06" --rpc-url "$ANVIL_RPC" --port "$BUNDLER_PORT" \
         --executor-private-keys "$BUNDLER_EXECUTOR_KEY" --utility-private-key "$BUNDLER_UTILITY_KEY" \
         --safe-mode false --min-entity-stake 0 --min-entity-unstake-delay 0 \
-        --block-time 1000 --log-level info \
+        --block-time 1000 --log-level warn \
         >>"$QA_LOGS/bundler.log" 2>&1 < /dev/null &
       ;;
     indexer)
@@ -46,8 +48,11 @@ start_one() {
       (
         set -a; source "$QA_HOME/secrets.env"; set +a
         cd "$REPO/services/indexer"
+        # One database per chain (anvil keeps indexer.db); a public chain is
+        # indexed from its deploy block, not from genesis.
+        START_BLOCK="$(cat "$QA_DEPLOYMENTS/$CHAIN_ID.startblock" 2>/dev/null || echo 0)" \
         RPC_URL="$ANVIL_RPC" CHAIN_ID="$CHAIN_ID" PORT="$INDEXER_PORT" \
-        DEPLOYMENTS_DIR="$QA_DEPLOYMENTS" DB_PATH="$QA_STATE/indexer.db" \
+        DEPLOYMENTS_DIR="$QA_DEPLOYMENTS" DB_PATH="$QA_STATE/indexer$([ "$CHAIN_ID" = 31337 ] || echo "-$CHAIN_ID").db" \
         SARRAF_PROFILES_PATH="$QA_HOME/sarraf-profiles.json" \
           exec setsid node_modules/.bin/tsx src/server.ts >>"$QA_LOGS/indexer.log" 2>&1 < /dev/null
       ) &

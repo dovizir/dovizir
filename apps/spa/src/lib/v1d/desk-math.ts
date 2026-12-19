@@ -1,0 +1,91 @@
+/**
+ * Pure desk arithmetic and input parsing — no React, no chain. Unit-tested in
+ * desk-math.test.ts.
+ *
+ * Fee semantics mirror ReservePool.redeem exactly:
+ *   fee = amount * 90 / 10_000   (rounds DOWN, frozen)
+ *   net = amount - fee           (USDT paid to the redeemer)
+ * The fee goes to the InsuranceFund, which books it 50/50:
+ *   maintenance = fee / 2 (down), overseeing = fee - maintenance.
+ */
+import { isValidHandle } from "../v1c/abis";
+
+export const FEE_BPS = 90n;
+export const BPS_DENOMINATOR = 10_000n;
+
+export type FeeQuote = { amount: bigint; fee: bigint; net: bigint; maintenance: bigint; overseeing: bigint };
+
+export function redeemQuote(amount: bigint): FeeQuote {
+  const a = amount > 0n ? amount : 0n;
+  const fee = (a * FEE_BPS) / BPS_DENOMINATOR;
+  const maintenance = fee / 2n;
+  return { amount: a, fee, net: a - fee, maintenance, overseeing: fee - maintenance };
+}
+
+/** "12.5" -> 12_500_000n (6 decimals). Anything malformed or > 6 dp -> 0n. */
+export function parseUsdt(input: string): bigint {
+  const s = input.trim();
+  if (!/^\d+(\.\d{0,6})?$/.test(s)) return 0n;
+  const [whole, frac = ""] = s.split(".");
+  return BigInt(whole) * 1_000_000n + BigInt((frac + "000000").slice(0, 6));
+}
+
+/** 12_500_000n -> "12.5" (exact, no float). */
+export function formatUsdt(v: bigint): string {
+  const neg = v < 0n;
+  const a = neg ? -v : v;
+  const whole = a / 1_000_000n;
+  const frac = (a % 1_000_000n).toString().padStart(6, "0").replace(/0+$/, "");
+  return `${neg ? "-" : ""}${whole.toString()}${frac ? "." + frac : ""}`;
+}
+
+export type AccountInput =
+  | { kind: "empty" }
+  | { kind: "address"; address: `0x${string}` }
+  | { kind: "handle"; handle: string }
+  | { kind: "invalid" };
+
+const ADDR = /^0x[0-9a-fA-F]{40}$/;
+
+/**
+ * What did the desk type or scan to name a customer? Accepts:
+ *   0x-address · @handle · bare handle · a pay link (…/pay?to=…) ·
+ *   a JSON/QR payload with `account`/`address` · any text containing one address.
+ * Handles are lower-cased and must pass HandleRegistry.isValid.
+ */
+export function parseAccountInput(raw: string): AccountInput {
+  let s = raw.trim();
+  if (!s) return { kind: "empty" };
+  // Pay link → its `to`.
+  if (/^https?:\/\//i.test(s) || s.startsWith("/pay")) {
+    try {
+      const to = new URL(s, "https://x.invalid").searchParams.get("to");
+      if (to) s = to.trim();
+    } catch {
+      /* fall through */
+    }
+  }
+  if (ADDR.test(s)) return { kind: "address", address: s as `0x${string}` };
+  if (s.startsWith("{")) {
+    try {
+      const j = JSON.parse(s);
+      const a = j.account ?? j.address;
+      if (typeof a === "string" && ADDR.test(a)) return { kind: "address", address: a as `0x${string}` };
+    } catch {
+      /* not json */
+    }
+  }
+  // A bare "0x…" that is not a full address is a mistyped address, not a handle.
+  const explicit = s.startsWith("@");
+  const h = (explicit ? s.slice(1) : s).toLowerCase();
+  if (isValidHandle(h) && (explicit || !/^0x/i.test(s))) return { kind: "handle", handle: h };
+  const m = s.match(/0x[0-9a-fA-F]{40}/);
+  if (m) return { kind: "address", address: m[0] as `0x${string}` };
+  return { kind: "invalid" };
+}
+
+/** Cap headroom after a redeem of `amount` (outstanding falls by the full amount). */
+export function headroomAfterRedeem(cap: bigint, outstanding: bigint, amount: bigint): bigint {
+  const o = outstanding > amount ? outstanding - amount : 0n;
+  return cap > o ? cap - o : 0n;
+}
