@@ -1,7 +1,6 @@
 import { createConfig, http } from "wagmi";
-import { baseSepolia } from "wagmi/chains";
 import { injected, walletConnect } from "wagmi/connectors";
-import { getRpcUrl } from "@dovizir/sdk";
+import { getChain, getRpcUrl } from "@dovizir/sdk";
 import { embeddedWallet } from "./embedded/connector";
 
 // Connector strategy — the PoC creates a wallet FOR the user (no "Connect
@@ -15,10 +14,13 @@ import { embeddedWallet } from "./embedded/connector";
 // bundler submits them, and the joined Sarraf's Pimlico paymaster sponsors gas
 // (the "zero fee" promise). Everything downstream only talks wagmi, so it stays
 // untouched.
+// The chain is config (NEXT_PUBLIC_CHAIN_ID) — qa anvil, testnet or production.
+const chain = getChain();
+
 const walletConnectProjectId = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID;
 
 export const wagmiConfig = createConfig({
-  chains: [baseSepolia],
+  chains: [chain],
   connectors: [
     embeddedWallet(),
     injected(),
@@ -27,7 +29,7 @@ export const wagmiConfig = createConfig({
       : []),
   ],
   transports: {
-    [baseSepolia.id]: http(getRpcUrl()),
+    [chain.id]: http(getRpcUrl()),
   },
   ssr: false, // SPA — no server render
 });

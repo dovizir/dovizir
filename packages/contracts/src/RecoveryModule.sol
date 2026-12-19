@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: BUSL-1.1
+pragma solidity ^0.8.24;
+
+import {MemberRegistry} from "./MemberRegistry.sol";
+
+/// Owner management surface of Coinbase Smart Wallet v1.1 (MultiOwnable).
+/// Owners are bytes: abi.encode(address) or abi.encode(x, y) for a passkey.
+interface IMultiOwnable {
+    function addOwnerPublicKey(bytes32 x, bytes32 y) external;
+    function removeOwnerAtIndex(uint256 index, bytes calldata owner) external;
+    function ownerAtIndex(uint256 index) external view returns (bytes memory);
+    function nextOwnerIndex() external view returns (uint256);
+    function isOwnerPublicKey(bytes32 x, bytes32 y) external view returns (bool);
+}
+
+/// @title RecoveryModule — sarraf-assisted passkey recovery (v1)
+/// @notice A customer who loses their phone gets a new passkey bound to the
+/// SAME account (same address, same balance) through their sarraf:
+///   0. the account opts in: {setRecoverer}(its sarraf) — done in the
+///      onboarding batch. No rival sarraf can ever initiate (review F4);
+///   1. that sarraf, while still the account's MemberRegistry sponsor, calls
+///      {initiate} with the new passkey's public key;
+///   2. for DELAY (72h) the account (any current owner) or the initiator can
+///      {cancel} — the RecoveryInitiated event drives the "your account is
+///      being recovered" notification, which is the security mechanism;
+///   3. after DELAY anyone calls {execute} (repeatedly, if the account has
+///      many owner slots — review F3): the new passkey is added and EVERY
+///      other owner removed — passkeys and address owners alike — except
+///      this module (review F2: a planted address owner must not survive).
+/// The module is an address-owner of the account, but its code only ever adds
+/// and removes owners — it never calls execute, so recovery can rotate keys
+/// and can never move funds.
+/// Scope: this protects a LOST device. Owners on Coinbase Smart Wallet are
+/// equal, so a thief who holds an unlocked passkey can remove this module
+/// before the member reacts; recovery is not stolen-device protection.
+contract RecoveryModule {
+    uint256 public constant DELAY = 72 hours;
+    /// Owner slots examined per {execute} call; bounds gas per call.
+    uint256 public constant CHUNK = 256;
+
+    struct Request {
+        bytes32 x;
+        bytes32 y;
+        uint64 readyAt;
+        address initiatedBy;
+        uint64 cursor; // next owner index to examine
+        bool started; // execution began: no more cancel
+    }
+
+    MemberRegistry public immutable memberRegistry;
+    mapping(address => Request) internal _requests;
+    /// The sarraf the account itself chose as its recoverer.
+    mapping(address => address) public recovererOf;
+
+    event RecovererSet(address indexed account, address indexed sarraf);
+    event RecoveryInitiated(address indexed account, address indexed sarraf, bytes32 x, bytes32 y, uint64 readyAt);
+    event RecoveryCancelled(address indexed account);
+    event RecoveryProgress(address indexed account, uint256 cursor, uint256 nextOwnerIndex);
+    event RecoveryExecuted(address indexed account, bytes32 x, bytes32 y);
+
+    constructor(MemberRegistry memberRegistry_) {
+        require(address(memberRegistry_) != address(0), "Recovery: zero address");
+        memberRegistry = memberRegistry_;
+    }
+
+    function requestOf(address account) external view returns (Request memory) {
+        return _requests[account];
+    }
+
+    /// The account (msg.sender) names the sarraf allowed to recover it;
+    /// address(0) opts out. Rehoming to another sarraf requires a new opt-in.
+    function setRecoverer(address sarraf) external {
+        recovererOf[msg.sender] = sarraf;
+        emit RecovererSet(msg.sender, sarraf);
+    }
+
+    /// Only the account's own sarraf, and only if the account chose it. A new
+    /// request replaces a pending (not yet executing) one and restarts the clock.
+    function initiate(address account, bytes32 x, bytes32 y) external {
+        address sarraf = memberRegistry.sarrafOf(account);
+        require(sarraf != address(0) && sarraf == msg.sender, "Recovery: not the account's sarraf");
+        require(recovererOf[account] == msg.sender, "Recovery: not chosen by the account");
+        require(!_requests[account].started, "Recovery: executing");
+        require(x != bytes32(0) || y != bytes32(0), "Recovery: empty key");
+        uint64 readyAt = uint64(block.timestamp + DELAY);
+        _requests[account] = Request(x, y, readyAt, msg.sender, 0, false);
+        emit RecoveryInitiated(account, msg.sender, x, y, readyAt);
+    }
+
+    /// The account itself (any current owner, via a userop) vetoes; the
+    /// initiating sarraf may withdraw. Not once execution has begun.
+    function cancel(address account) external {
+        Request memory r = _requests[account];
+        require(r.readyAt != 0, "Recovery: no request");
+        require(!r.started, "Recovery: executing");
+        require(msg.sender == account || msg.sender == r.initiatedBy, "Recovery: not allowed");
+        delete _requests[account];
+        emit RecoveryCancelled(account);
+    }
+
+    /// After DELAY, anyone. Each call examines up to CHUNK owner slots; the
+    /// request completes (and is deleted) when the cursor reaches the
+    /// account's nextOwnerIndex. Returns true when complete.
+    function execute(address account) external returns (bool done) {
+        Request storage r = _requests[account];
+        require(r.readyAt != 0, "Recovery: no request");
+        require(block.timestamp >= r.readyAt, "Recovery: delay not over");
+        IMultiOwnable acct = IMultiOwnable(account);
+        bytes32 x = r.x;
+        bytes32 y = r.y;
+        if (!r.started) {
+            // The initiating sarraf must still be the account's sarraf.
+            require(memberRegistry.sarrafOf(account) == r.initiatedBy, "Recovery: sarraf changed");
+            r.started = true;
+            if (!acct.isOwnerPublicKey(x, y)) acct.addOwnerPublicKey(x, y);
+        }
+
+        bytes32 keepKey = keccak256(abi.encode(x, y));
+        bytes32 keepSelf = keccak256(abi.encode(address(this)));
+        uint256 n = acct.nextOwnerIndex();
+        uint256 i = r.cursor;
+        uint256 end = i + CHUNK < n ? i + CHUNK : n;
+        for (; i < end; ++i) {
+            bytes memory o = acct.ownerAtIndex(i);
+            if (o.length == 0) continue; // already removed slot
+            bytes32 h = keccak256(o);
+            if (h != keepKey && h != keepSelf) acct.removeOwnerAtIndex(i, o);
+        }
+        if (i >= acct.nextOwnerIndex()) {
+            delete _requests[account];
+            emit RecoveryExecuted(account, x, y);
+            return true;
+        }
+        r.cursor = uint64(i);
+        emit RecoveryProgress(account, i, n);
+        return false;
+    }
+}

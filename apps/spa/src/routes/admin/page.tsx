@@ -1,0 +1,407 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
+import { useAccount, useConnect, useDisconnect, usePublicClient, useSignTypedData } from "wagmi";
+import { formatEther, isAddress, parseUnits, type Hex } from "viem";
+import { Card, Row, TxStatus, Msg, inputCls, btnCls, btn2Cls } from "@/components/v1d-ui";
+import { guardAbi, paymasterAbi, poolAbi, registryAbi } from "@/lib/v1d/abi";
+import { fmt6, short, useTx, useV1 } from "@/lib/v1d/use-v1d";
+import { indexer, indexerAdmin, logoUrl, saveSarrafProfile } from "@/lib/indexer";
+import { fileToBase64 } from "@/lib/ramp";
+import { sha256Base64 } from "@/lib/ramp-auth";
+import { buildSarrafProfileUpdateTypedData, getChain, getChainId } from "@dovizir/sdk";
+
+/** The chain's gas coin (CELO in production). */
+const COIN = getChain().nativeCurrency.symbol;
+
+function CapSetter({ label, fn, current }: { label: string; fn: "setDefaultWalletCap" | "setDefaultSarrafCap"; current?: bigint }) {
+  const t = useTranslations("v1d");
+  const a = useV1();
+  const qc = useQueryClient();
+  const tx = useTx();
+  const [v, setV] = useState("");
+  let cap: bigint | null = null;
+  try { cap = v ? parseUnits(v, 6) : null; } catch { /* invalid */ }
+  return (
+    <div className="py-sm">
+      <Row label={label} value={current === undefined ? "…" : `${fmt6(current)} USDT`} />
+      <div className="mt-xs flex gap-sm">
+        <input dir="ltr" inputMode="decimal" className={inputCls} placeholder={t("newCap")} value={v} onChange={(e) => setV(e.target.value)} />
+        <button className={btnCls} disabled={cap === null || tx.state.status === "pending"}
+          onClick={async () => { await tx.send({ address: a.protocolGuard, abi: guardAbi, functionName: fn, args: [cap!] }); qc.invalidateQueries({ queryKey: ["v1d-admin"] }); }}>
+          {t("set")}
+        </button>
+      </div>
+      <TxStatus state={tx.state} />
+    </div>
+  );
+}
+
+function Override() {
+  const t = useTranslations("v1d");
+  const a = useV1();
+  const pc = usePublicClient();
+  const tx = useTx();
+  const [kind, setKind] = useState<"wallet" | "sarraf">("wallet");
+  const [who, setWho] = useState("");
+  const [v, setV] = useState("");
+  const ok = isAddress(who);
+  let cap: bigint | null = null;
+  try { cap = v !== "" ? parseUnits(v, 6) : null; } catch { /* invalid */ }
+  const cur = useQuery({
+    queryKey: ["v1d-admin", "cap", kind, who, tx.state.status],
+    enabled: ok,
+    queryFn: () => pc!.readContract({ address: a.protocolGuard, abi: guardAbi, functionName: kind === "wallet" ? "walletCapOf" : "sarrafCapOf", args: [who as Hex] }),
+  });
+  return (
+    <div className="py-sm">
+      <div className="flex gap-sm">
+        <select className={`${inputCls} max-w-[9rem]`} value={kind} onChange={(e) => setKind(e.target.value as "wallet" | "sarraf")}>
+          <option value="wallet">{t("capWallet")}</option>
+          <option value="sarraf">{t("capSarraf")}</option>
+        </select>
+        <input dir="ltr" className={inputCls} placeholder="0x…" value={who} onChange={(e) => setWho(e.target.value)} />
+      </div>
+      {ok && cur.data !== undefined ? <p className="mt-xs text-xs text-muted">{t("currentCap")}: <span dir="ltr">{fmt6(cur.data)} USDT</span></p> : null}
+      <div className="mt-xs flex gap-sm">
+        <input dir="ltr" inputMode="decimal" className={inputCls} placeholder={t("overrideCap")} value={v} onChange={(e) => setV(e.target.value)} />
+        <button className={btnCls} disabled={!ok || cap === null || tx.state.status === "pending"}
+          onClick={() => tx.send({ address: a.protocolGuard, abi: guardAbi, functionName: kind === "wallet" ? "setWalletCap" : "setSarrafCap", args: [who as Hex, cap!] })}>
+          {t("set")}
+        </button>
+      </div>
+      <p className="mt-xs text-xs text-muted">{t("overrideZero")}</p>
+      <TxStatus state={tx.state} />
+    </div>
+  );
+}
+
+function SarrafLookup() {
+  const t = useTranslations("v1d");
+  const a = useV1();
+  const pc = usePublicClient();
+  const [who, setWho] = useState("");
+  const ok = isAddress(who);
+  const q = useQuery({
+    queryKey: ["v1d-admin", "sarraf", who],
+    enabled: ok,
+    queryFn: async () => {
+      const addr = who as Hex;
+      const [cert, backing, out, twab] = await Promise.all([
+        pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "isCertified", args: [addr] }),
+        pc!.readContract({ address: a.reservePool, abi: poolAbi, functionName: "backingOf", args: [addr] }),
+        pc!.readContract({ address: a.reservePool, abi: poolAbi, functionName: "outstandingOf", args: [addr] }),
+        pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "twabOf", args: [addr] }),
+      ]);
+      const profile = await indexer.sarrafProfile(addr).then((r) => r.profile).catch(() => null);
+      return { cert, backing, out, twab, profile };
+    },
+  });
+  return (
+    <>
+      <input dir="ltr" className={inputCls} placeholder="0x…" value={who} onChange={(e) => setWho(e.target.value)} />
+      {q.data ? (
+        <div className="mt-sm">
+          <Row label={t("profileName")} value={q.data.profile?.name ?? "—"} />
+          <Row label={t("certStatus")} value={q.data.cert ? t("certified") : t("notCertified")} />
+          <Row label={t("backing")} value={`${fmt6(q.data.backing)} USDT`} />
+          <Row label={t("outstanding")} value={`${fmt6(q.data.out)} USDT`} />
+          <Row label={t("twabNow")} value={`${fmt6(q.data.twab)} USDT`} />
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+type Editing = { sarraf: string; name: string; logo?: string; listed: boolean };
+
+/** Every sarraf the indexer knows, with live on-chain figures per row. */
+function AllSarrafs({ onEdit }: { onEdit: (e: Editing) => void }) {
+  const t = useTranslations("v1g3");
+  const a = useV1();
+  const pc = usePublicClient();
+  const q = useQuery({
+    queryKey: ["v1d-admin", "all-sarrafs"],
+    enabled: !!pc,
+    refetchInterval: 30_000,
+    retry: 0,
+    queryFn: async ({ signal }) => {
+      const { sarrafs } = await indexerAdmin.sarrafs(signal);
+      return Promise.all(
+        sarrafs.map(async (s) => {
+          const addr = s.sarraf as Hex;
+          const [cert, backing, out, cap] = await Promise.all([
+            pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "isCertified", args: [addr] }),
+            pc!.readContract({ address: a.reservePool, abi: poolAbi, functionName: "backingOf", args: [addr] }),
+            pc!.readContract({ address: a.reservePool, abi: poolAbi, functionName: "outstandingOf", args: [addr] }),
+            pc!.readContract({ address: a.protocolGuard, abi: guardAbi, functionName: "sarrafCapOf", args: [addr] }),
+          ]);
+          // Issuance is bounded by both the backing and the cap.
+          const limit = cap < backing ? cap : backing;
+          const headroom = limit > out ? limit - out : 0n;
+          return { ...s, cert, backing, out, cap, headroom, fees: BigInt(s.feesGenerated) };
+        }),
+      );
+    },
+  });
+  if (q.isLoading) return <p className="text-sm text-muted">{t("loading")}</p>;
+  if (q.isError) return <Msg tone="danger">{t("loadError")}</Msg>;
+  const rows = q.data ?? [];
+  if (!rows.length) return <p className="text-sm text-muted">{t("empty")}</p>;
+  const usdt = (v: bigint) => <span dir="ltr">{fmt6(v)}</span>;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-xs" data-testid="all-sarrafs">
+        <thead>
+          <tr className="text-start text-muted">
+            {["colName", "colCertified", "colBacking", "colOutstanding", "colCap", "colHeadroom", "colFees", "colListed", ""].map((k) => (
+              <th key={k} className="px-xs py-xs text-start font-medium">{k ? t(k) : ""}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border">
+          {rows.map((r) => (
+            <tr key={r.sarraf} className="text-foreground">
+              <td className="px-xs py-xs">
+                <div className="flex items-center gap-xs">
+                  {logoUrl(r.profile?.logo) ? <img src={logoUrl(r.profile?.logo)} alt="" className="h-5 w-5 rounded-sm object-contain" /> : null}
+                  <span dir="auto">{r.profile?.name ?? t("unnamed")}</span>
+                </div>
+                <span dir="ltr" className="font-mono text-muted">{short(r.sarraf)}</span>
+              </td>
+              <td className="px-xs py-xs">{r.cert ? t("yes") : t("no")}</td>
+              <td className="px-xs py-xs">{usdt(r.backing)}</td>
+              <td className="px-xs py-xs">{usdt(r.out)}</td>
+              <td className="px-xs py-xs">{usdt(r.cap)}</td>
+              <td className="px-xs py-xs">{usdt(r.headroom)}</td>
+              <td className="px-xs py-xs">{usdt(r.fees)}</td>
+              <td className="px-xs py-xs">{r.profile ? (r.profile.listed ? t("yes") : t("no")) : "—"}</td>
+              <td className="px-xs py-xs">
+                <button type="button" className="text-primary underline"
+                  onClick={() => onEdit({ sarraf: r.sarraf, name: r.profile?.name ?? "", logo: r.profile?.logo, listed: r.profile?.listed ?? true })}>
+                  {t("edit")}
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="mt-xs text-xs text-muted">{t("unitNote")}</p>
+    </div>
+  );
+}
+
+const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"];
+const LOGO_MAX = 256 * 1024;
+
+/** Maintainer-signed write of a sarraf's display name, logo and listing. */
+function ProfileEditor({ initial }: { initial: Editing | null }) {
+  const t = useTranslations("v1g3");
+  const a = useV1();
+  const qc = useQueryClient();
+  const { signTypedDataAsync } = useSignTypedData();
+  const [sarraf, setSarraf] = useState("");
+  const [name, setName] = useState("");
+  const [listed, setListed] = useState(true);
+  const [mode, setMode] = useState<"keep" | "none" | "url" | "upload">("none");
+  const [keep, setKeep] = useState<string | undefined>();
+  const [url, setUrl] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [state, setState] = useState<{ s: "idle" | "busy" | "done" | "error"; msg?: string }>({ s: "idle" });
+
+  useEffect(() => {
+    if (!initial) return;
+    setSarraf(initial.sarraf);
+    setName(initial.name);
+    setListed(initial.listed);
+    setKeep(initial.logo);
+    setMode(initial.logo ? "keep" : "none");
+    setFile(null);
+    setState({ s: "idle" });
+  }, [initial]);
+
+  const fileError = file && (!LOGO_TYPES.includes(file.type) || file.size > LOGO_MAX) ? t("logoRules") : null;
+  const ok = isAddress(sarraf) && name.trim().length > 0 && name.trim().length <= 64 &&
+    (mode !== "url" || /^https:\/\/\S+$/.test(url)) && (mode !== "upload" || (!!file && !fileError));
+
+  async function save() {
+    setState({ s: "busy" });
+    try {
+      let logo = "";
+      let logoUpload: { mime: string; dataBase64: string } | undefined;
+      if (mode === "url") logo = url.trim();
+      if (mode === "keep" && keep) {
+        const m = keep.match(/^\/sarraf-logos\/([0-9a-f]{64})\./);
+        logo = m ? `sha256:${m[1]}` : keep;
+      }
+      if (mode === "upload" && file) {
+        const dataBase64 = await fileToBase64(file);
+        logo = `sha256:${(await sha256Base64(dataBase64)).slice(2)}`;
+        logoUpload = { mime: file.type, dataBase64 };
+      }
+      const issuedAt = Math.floor(Date.now() / 1000);
+      const update = { sarraf: sarraf as Hex, name: name.trim(), logo, listed, issuedAt: BigInt(issuedAt) };
+      const signature = await signTypedDataAsync(buildSarrafProfileUpdateTypedData(update, getChainId(), a.protocolGuard) as never);
+      await saveSarrafProfile({ update: { ...update, issuedAt }, signature, logoUpload });
+      setState({ s: "done" });
+      qc.invalidateQueries({ queryKey: ["v1d-admin"] });
+    } catch (e) {
+      const msg = (e as { shortMessage?: string; message?: string }).shortMessage ?? (e as Error).message;
+      setState({ s: "error", msg: msg.slice(0, 240) });
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-sm">
+      <label className="text-xs text-muted">{t("address")}
+        <input dir="ltr" className={inputCls} placeholder="0x…" value={sarraf} onChange={(e) => setSarraf(e.target.value)} />
+      </label>
+      <label className="text-xs text-muted">{t("name")}
+        <input dir="auto" maxLength={64} className={inputCls} value={name} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <fieldset className="text-xs text-foreground">
+        <legend className="mb-xs text-muted">{t("logo")}</legend>
+        <div className="flex flex-wrap gap-md">
+          {keep ? <label className="flex items-center gap-xs"><input type="radio" checked={mode === "keep"} onChange={() => setMode("keep")} />{t("logoKeep")}</label> : null}
+          <label className="flex items-center gap-xs"><input type="radio" checked={mode === "none"} onChange={() => setMode("none")} />{t("logoNone")}</label>
+          <label className="flex items-center gap-xs"><input type="radio" checked={mode === "url"} onChange={() => setMode("url")} />{t("logoUrl")}</label>
+          <label className="flex items-center gap-xs"><input type="radio" checked={mode === "upload"} onChange={() => setMode("upload")} />{t("logoUpload")}</label>
+        </div>
+        {mode === "url" ? <input dir="ltr" className={`${inputCls} mt-xs`} placeholder="https://…" value={url} onChange={(e) => setUrl(e.target.value)} /> : null}
+        {mode === "upload" ? (
+          <input type="file" accept={LOGO_TYPES.join(",")} className="mt-xs block text-xs" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+        ) : null}
+        <p className="mt-xs text-muted">{t("logoRules")}</p>
+        {fileError ? <p className="text-danger">{fileError}</p> : null}
+      </fieldset>
+      <label className="flex items-center gap-xs text-xs text-foreground">
+        <input type="checkbox" checked={listed} onChange={(e) => setListed(e.target.checked)} /> {t("listed")}
+      </label>
+      <p className="text-xs text-muted">{t("listedHint")}</p>
+      <button className={btnCls} disabled={!ok || state.s === "busy"} onClick={save}>
+        {state.s === "busy" ? t("saving") : t("save")}
+      </button>
+      {state.s === "done" ? <Msg tone="success">{t("saved")}</Msg> : null}
+      {state.s === "error" ? <Msg tone="danger">{state.msg}</Msg> : null}
+    </div>
+  );
+}
+
+export default function AdminPage() {
+  const t = useTranslations("v1d");
+  const { address } = useAccount();
+  const pc = usePublicClient();
+  const a = useV1();
+  const qc = useQueryClient();
+  const pauseTx = useTx();
+  const tg = useTranslations("v1g3");
+  const [editing, setEditing] = useState<Editing | null>(null);
+
+  const data = useQuery({
+    queryKey: ["v1d-admin", address],
+    enabled: !!address && !!pc,
+    refetchInterval: 15_000,
+    queryFn: async () => {
+      const [maintainer, paused, until, dw, ds, deposit, eth] = await Promise.all([
+        pc!.readContract({ address: a.protocolGuard, abi: guardAbi, functionName: "maintainer" }),
+        pc!.readContract({ address: a.protocolGuard, abi: guardAbi, functionName: "paused" }),
+        pc!.readContract({ address: a.protocolGuard, abi: guardAbi, functionName: "pausedUntil" }),
+        pc!.readContract({ address: a.protocolGuard, abi: guardAbi, functionName: "defaultWalletCap" }),
+        pc!.readContract({ address: a.protocolGuard, abi: guardAbi, functionName: "defaultSarrafCap" }),
+        pc!.readContract({ address: a.paymaster, abi: paymasterAbi, functionName: "getDeposit" }),
+        pc!.getBalance({ address: address! }),
+      ]);
+      return { maintainer, paused, until: Number(until), dw, ds, deposit, eth };
+    },
+  });
+  const stats = useQuery({ queryKey: ["v1d-admin", "stats"], retry: 0, queryFn: ({ signal }) => indexer.stats(signal) });
+
+  if (!address)
+    return (
+      <div className="flex flex-col gap-md">
+        <Msg>{t("connectFirst")}</Msg>
+        <BrowserWalletConnect />
+      </div>
+    );
+  if (data.isLoading) return <p className="text-sm text-muted">{t("loading")}</p>;
+  const d = data.data;
+  if (!d || d.maintainer.toLowerCase() !== address.toLowerCase())
+    return (
+      <div className="flex flex-col gap-md">
+        <Msg tone="danger">{t("notAuthorised")}</Msg>
+        <BrowserWalletConnect />
+      </div>
+    );
+
+  const now = Math.floor(Date.now() / 1000);
+  const cooldownEnds = d.until ? d.until + 7 * 86400 : 0;
+  const canPause = !d.paused && now >= cooldownEnds;
+
+  return (
+    <div className="flex flex-col gap-xl">
+      <Card title={t("dashboard")}>
+        <Row label={t("paymasterDeposit")} value={`${Number(formatEther(d.deposit)).toFixed(5)} ${COIN}`} />
+        <Row label={t("yourEth", { coin: COIN })} value={`${Number(formatEther(d.eth)).toFixed(5)} ${COIN}`} />
+        <Row label={t("certifiedSarrafs")} value={stats.data ? stats.data.sarrafCount : "—"} />
+        <Row label={t("protocolState")} value={d.paused ? t("paused") : t("running")} />
+        {d.until ? <Row label={t("pausedUntil")} value={new Date(d.until * 1000).toLocaleString()} /> : null}
+        <p className="mt-sm text-xs text-muted">{t("adminGasNote", { coin: COIN })}</p>
+      </Card>
+
+      <Card title={t("capsTitle")} hint={t("capsHint")}>
+        <CapSetter label={t("defaultWalletCap")} fn="setDefaultWalletCap" current={d.dw} />
+        <CapSetter label={t("defaultSarrafCap")} fn="setDefaultSarrafCap" current={d.ds} />
+        <h3 className="mt-md text-sm font-medium text-foreground">{t("overrides")}</h3>
+        <Override />
+      </Card>
+
+      <Card title={t("pauseTitle")} hint={t("pauseRules")}>
+        <div className="flex gap-sm">
+          <button className={btnCls} disabled={!canPause || pauseTx.state.status === "pending"}
+            onClick={async () => { await pauseTx.send({ address: a.protocolGuard, abi: guardAbi, functionName: "pause" }); qc.invalidateQueries({ queryKey: ["v1d-admin"] }); }}>
+            {t("pause")}
+          </button>
+          <button className={btn2Cls} disabled={!d.paused || pauseTx.state.status === "pending"}
+            onClick={async () => { await pauseTx.send({ address: a.protocolGuard, abi: guardAbi, functionName: "unpause" }); qc.invalidateQueries({ queryKey: ["v1d-admin"] }); }}>
+            {t("unpause")}
+          </button>
+        </div>
+        {!d.paused && !canPause ? <p className="mt-xs text-xs text-muted">{t("cooldownUntil")}: <span dir="ltr">{new Date(cooldownEnds * 1000).toLocaleString()}</span></p> : null}
+        <TxStatus state={pauseTx.state} />
+      </Card>
+
+      <Card title={tg("allTitle")} hint={tg("allHint")}>
+        <AllSarrafs onEdit={(e) => { setEditing(e); document.getElementById("profile-editor")?.scrollIntoView({ behavior: "smooth" }); }} />
+      </Card>
+
+      <div id="profile-editor">
+        <Card title={tg("profileTitle")} hint={tg("profileHint")}>
+          <ProfileEditor initial={editing} />
+        </Card>
+      </div>
+
+      <Card title={t("profilesTitle")} hint={t("profilesHint")}>
+        <SarrafLookup />
+        <p className="mt-sm text-xs text-muted" dir="ltr">{short(address)}</p>
+      </Card>
+    </div>
+  );
+}
+
+/** The maintainer is a hardware wallet (via a browser wallet such as Rabby or
+ *  MetaMask + Ledger), not a phone passkey: offer the injected connector here. */
+function BrowserWalletConnect() {
+  const t = useTranslations("v1d");
+  const { connectors, connect, isPending } = useConnect();
+  const { disconnect } = useDisconnect();
+  const injected = connectors.find((c) => c.type === "injected");
+  if (!injected) return null;
+  return (
+    <button type="button" className={btn2Cls} disabled={isPending}
+      onClick={() => { disconnect(); connect({ connector: injected }); }}>
+      {t("connectBrowserWallet")}
+    </button>
+  );
+}

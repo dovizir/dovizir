@@ -1,47 +1,110 @@
+import { defaultFiat } from "@/lib/fiat";
 "use client";
 
 import Link from "next/link";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { useMyRate } from "@/lib/hooks/use-my-rate";
+import { fiatEquivalent, formatLocaleNumber } from "@/lib/ramp";
 import { useAccount } from "wagmi";
 import { formatIou } from "@dovizir/sdk";
 import { UnitMark } from "@/components/unit-mark";
 import { NotDeployedBanner } from "@/components/not-deployed-banner";
-import { FriendlyTxCard } from "@/components/friendly-tx-card";
 import { useActivity, useIouBalance } from "@/lib/hooks";
+import { useQuery } from "@tanstack/react-query";
+import { indexer } from "@/lib/indexer";
+import { useDovizirWallet } from "@/lib/embedded/use-wallet";
+import { SarrafAvatar } from "@/components/sarraf-avatar";
+import { V1cAwaitingApproval } from "@/components/v1c-awaiting-approval";
+import { V1cHandleCard } from "@/components/v1c-handle-form";
+import { V1cRecoveryBanner } from "@/components/v1c-recovery-banner";
+import { useIsMember } from "@/lib/v1c/hooks";
 
 /** Home: ONE aggregated IOU number (tranches hidden) + recent activity. */
 export default function HomePage() {
   const t = useTranslations("home");
+  const tV1 = useTranslations("v1c");
   const tCommon = useTranslations("common");
   const tRamp = useTranslations("ramp.nav");
   const { isConnected } = useAccount();
   const { total, isLoading } = useIouBalance();
+  const tG = useTranslations("v1g1");
+  const locale = useLocale();
+  const tO = useTranslations("v1orders");
+  // Rial equivalent at the own sarraf's posted buy rate (what they pay per
+  // unit). No posted rate, or nothing held → no figure at all, never a 0.
+  const myRate = useMyRate(defaultFiat(locale));
+  const irr = !isLoading && total > 0n ? fiatEquivalent(total, myRate.rate?.buyRate) : null;
   const activity = useActivity();
+  const { joinedSarraf } = useDovizirWallet();
+  const member = useIsMember();
+
+  // The party standing behind the money, named where the backing claim is
+  // made. The indexer serves a profile only while the sarraf is certified.
+  const profile = useQuery({
+    queryKey: ["sarraf-profile", joinedSarraf],
+    queryFn: () => indexer.sarrafProfile(joinedSarraf as string),
+    enabled: !!joinedSarraf,
+    staleTime: 5 * 60_000,
+  }).data?.profile;
+
+  if (isConnected && !member.isMember && !member.loading) {
+    return (
+      <div className="flex flex-col gap-xl">
+        <V1cRecoveryBanner />
+        <V1cAwaitingApproval />
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-xl">
+      <V1cRecoveryBanner />
       <NotDeployedBanner />
+      <V1cHandleCard />
 
-      <section className="rounded-lg bg-primary p-xl text-primary-foreground shadow-card">
-        <p className="text-sm opacity-90">{t("balanceLabel")}</p>
-        <p className="mt-sm font-heading text-4xl font-extrabold" dir="ltr">
-          {isLoading ? "…" : formatIou(total)}
-          <span className="ms-sm text-base font-medium opacity-90">
-            <UnitMark onBrand />
-          </span>
-        </p>
-        <p className="mt-sm text-xs opacity-80">{t("balanceHint")}</p>
+      {/* Two columns when the sarraf has a profile: balance at the start,
+          their logo big at the end (right in LTR, left in RTL — flex handles
+          the mirroring). Fallback stays the single-column generic card. */}
+      <section className="flex items-center gap-lg rounded-lg bg-primary p-xl text-primary-foreground shadow-card">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm opacity-90">{t("balanceLabel")}</p>
+          <p className="mt-sm font-heading text-4xl font-extrabold" dir="ltr">
+            {isLoading ? "…" : formatIou(total)}
+            <span className="ms-sm text-base font-medium opacity-90">
+              <UnitMark onBrand />
+            </span>
+          </p>
+          {irr !== null && (
+            <p
+              data-testid="balance-irr"
+              title={tG("balanceIrrHint")}
+              className="mt-xs text-sm font-medium opacity-90"
+            >
+              {tG("balanceIrr", { amount: formatLocaleNumber(irr, locale) })}
+            </p>
+          )}
+          {profile ? (
+            <p className="mt-sm text-xs opacity-90">
+              {t("balanceHintNamed", { name: profile.name })}
+            </p>
+          ) : (
+            <p className="mt-sm text-xs opacity-80">{t("balanceHint")}</p>
+          )}
+        </div>
+        {profile && (
+          <SarrafAvatar name={profile.name} logo={profile.logo} size="lg" onBrand />
+        )}
       </section>
 
       <div className="grid grid-cols-3 gap-md">
         <Link
-          href="/deposit"
+          href="/receive"
           className="rounded-md bg-surface p-lg text-center text-sm font-medium text-foreground shadow-sm"
         >
-          {t("quickDeposit")}
+          {tV1("navReceive")}
         </Link>
         <Link
-          href="/send"
+          href="/pay"
           className="rounded-md bg-surface p-lg text-center text-sm font-medium text-foreground shadow-sm"
         >
           {t("quickSend")}
@@ -75,7 +138,15 @@ export default function HomePage() {
         </Link>
       </div>
 
-      <FriendlyTxCard />
+      <Link
+        href="/orders"
+        data-testid="home-my-orders"
+        className="rounded-md bg-surface p-lg text-center text-sm font-medium text-foreground shadow-sm"
+      >
+        {tO("myOrders")}
+      </Link>
+
+      {/* v1: every transfer is sponsored — no daily "friendly transfer" quota card. */}
 
       <section>
         <h2 className="mb-md text-lg font-medium text-foreground">

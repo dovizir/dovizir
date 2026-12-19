@@ -1,5 +1,6 @@
 "use client";
 
+import { trancheHex } from "@/lib/notes/tranche.mjs";
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import {
@@ -97,7 +98,7 @@ export default function DemoPage() {
         const salt = ("0x" + crypto.getRandomValues(new Uint8Array(32)).reduce((s, b) => s + b.toString(16).padStart(2, "0"), "")) as Hex;
         const batch = carveBatch({
           carver: CARVER.offline,
-          trancheId: `0x${BigInt(0).toString(16)}` as Hex,
+          trancheId: trancheHex(0n),
           denominations: [NOTE, REMAINDER],
           expiry,
           batchSalt: salt,

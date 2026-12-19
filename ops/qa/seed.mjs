@@ -1,0 +1,107 @@
+#!/usr/bin/env node
+/**
+ * seed.mjs — the qa demo world, idempotent (safe to re-run).
+ *
+ *   صرافی گلستان (anvil #1) — deposits backing, waits out the 7-day TWAB by
+ *     time-warp, certifies; profile name + logo.
+ *   Offline-notes personas (carver, seller1, seller2, redeemer) — members,
+ *     carver holds hawala, the double-spend insurance fund holds reserves.
+ *
+ * Only for a DEV chain: it time-warps and signs with public anvil keys.
+ */
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { resolve, dirname } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const REPO = resolve(here, "../..");
+// ops/ is not a workspace package: borrow viem from the indexer's deps.
+const req = createRequire(`${REPO}/services/indexer/package.json`);
+const load = (m) => import(pathToFileURL(req.resolve(m)).href);
+const { createPublicClient, createTestClient, createWalletClient, http } = await load("viem");
+const { privateKeyToAccount } = await load("viem/accounts");
+const RPC = process.env.ANVIL_RPC ?? "http://127.0.0.1:8645";
+const CHAIN_ID = Number(process.env.CHAIN_ID ?? 31337);
+const QA_HOME = process.env.QA_HOME ?? resolve(process.env.HOME, "dovizir-qa");
+if (CHAIN_ID !== 31337) throw new Error(`seed.mjs refuses chain ${CHAIN_ID}: dev chain only`);
+
+const dep = JSON.parse(readFileSync(`${QA_HOME}/deployments/${CHAIN_ID}.json`, "utf8"));
+const out = `${REPO}/packages/contracts/out`;
+const abi = (n) => JSON.parse(readFileSync(`${out}/${n}.sol/${n}.json`, "utf8")).abi;
+
+// Same keys as apps/spa/src/lib/notes/personas.ts (anvil's public dev keys).
+const KEYS = {
+  sarraf: "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d",
+  carver: "0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a",
+  seller1: "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6",
+  seller2: "0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a",
+  redeemer: "0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba",
+};
+const A = Object.fromEntries(Object.entries(KEYS).map(([k, v]) => [k, privateKeyToAccount(v)]));
+
+const chain = { id: CHAIN_ID, name: "dovizir-qa", nativeCurrency: { name: "ETH", symbol: "ETH", decimals: 18 }, rpcUrls: { default: { http: [RPC] } } };
+const pub = createPublicClient({ chain, transport: http(RPC) });
+const testc = createTestClient({ chain, mode: "anvil", transport: http(RPC) });
+const send = async (who, address, a, functionName, args = []) => {
+  const w = createWalletClient({ account: who, chain, transport: http(RPC) });
+  const hash = await w.writeContract({ address, abi: a, functionName, args });
+  const r = await pub.waitForTransactionReceipt({ hash });
+  if (r.status !== "success") throw new Error(`${functionName} reverted`);
+  return r;
+};
+const read = (address, a, functionName, args = []) => pub.readContract({ address, abi: a, functionName, args });
+const usd = (v) => (Number(v) / 1e6).toLocaleString("en-US");
+
+const [usdtAbi, poolAbi, sarregAbi, memregAbi, fundAbi, iouAbi] =
+  ["MockUsdt", "ReservePool", "SarrafRegistry", "MemberRegistry", "InsuranceFund", "IouToken"].map(abi);
+const TRANCHE = BigInt(A.sarraf.address);
+
+async function main() {
+  console.log(`   seeding ${RPC} (chain ${CHAIN_ID})`);
+
+  // 1. Sarraf: backing → 7-day TWAB (time-warped) → certified.
+  if (!(await read(dep.sarrafRegistry, sarregAbi, "isCertified", [A.sarraf.address]))) {
+    const DEPOSIT = 3_000_000_000000n; // 3M mUSDT (6 dp)
+    await send(A.sarraf, dep.usdt, usdtAbi, "mint", [A.sarraf.address, DEPOSIT]);
+    await send(A.sarraf, dep.usdt, usdtAbi, "approve", [dep.reservePool, DEPOSIT]);
+    await send(A.sarraf, dep.reservePool, poolAbi, "deposit", [DEPOSIT]);
+    await testc.increaseTime({ seconds: 7 * 86400 + 1 });
+    await testc.mine({ blocks: 1 });
+    await send(A.sarraf, dep.sarrafRegistry, sarregAbi, "evaluate");
+    console.log("   ✓ صرافی گلستان certified");
+  } else console.log("   · sarraf already certified");
+
+  // 2. Members.
+  for (const name of ["carver", "seller1", "seller2", "redeemer"]) {
+    if (!(await read(dep.memberRegistry, memregAbi, "isMember", [A[name].address]))) {
+      await send(A.sarraf, dep.memberRegistry, memregAbi, "addMember", [A[name].address]);
+      console.log(`   ✓ member ${name} ${A[name].address}`);
+    }
+  }
+
+  // 3. Carver holds hawala to carve into offline notes.
+  if ((await read(dep.iouToken, iouAbi, "balanceOf", [A.carver.address, TRANCHE])) < 50_000_000000n) {
+    await send(A.sarraf, dep.reservePool, poolAbi, "issue", [A.carver.address, 80_000_000000n]);
+    console.log("   ✓ issued 80,000 to carver");
+  }
+
+  // 4. The double-spend insurance fund needs reserves to make a victim whole;
+  //    the 0.9% redemption fee is what fills it.
+  if ((await read(dep.insuranceFund, fundAbi, "totalReserves")) < 10_000_000000n) {
+    await send(A.sarraf, dep.reservePool, poolAbi, "issue", [A.redeemer.address, 1_200_000_000000n]);
+    await send(A.redeemer, dep.reservePool, poolAbi, "redeem", [A.sarraf.address, 1_120_000_000000n]);
+    console.log("   ✓ insurance reserves funded via a redemption");
+  }
+
+  // 5. Profile (served by the indexer only while the sarraf is certified).
+  const profiles = `${QA_HOME}/sarraf-profiles.json`;
+  const map = existsSync(profiles) ? JSON.parse(readFileSync(profiles, "utf8")) : {};
+  map[A.sarraf.address] = { name: "صرافی گلستان", logo: "/logos/golestan.svg" };
+  writeFileSync(profiles, JSON.stringify(map, null, 2) + "\n");
+
+  console.log(`   backing   ${usd(await read(dep.reservePool, poolAbi, "backingOf", [A.sarraf.address]))} USDT`);
+  console.log(`   insurance ${usd(await read(dep.insuranceFund, fundAbi, "totalReserves"))} USDT reserves`);
+  console.log(`   invite    ${process.env.PUBLIC_ORIGIN ?? "https://qa.dovizir.com"}/?sarraf=${A.sarraf.address}`);
+}
+main().catch((e) => { console.error(e.shortMessage ?? e); process.exit(1); });

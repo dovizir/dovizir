@@ -1,0 +1,74 @@
+# qa.dovizir.com — the demo stack
+
+Runs on rewo as an **unprivileged user** (no sudo needed). The root-owned main
+Caddy terminates TLS and routes:
+
+| Public path | Port | Component |
+|---|---|---|
+| `/_rpc` | 8545 | `rpc-guard.mjs` → anvil on **8645** (private) |
+| `/_indexer/*` | 4000 | indexer (Fastify + sqlite) |
+| everything else | 3000 | user-level caddy serving `~/dovizir-qa/www` |
+
+The qa chain is a **local anvil with its own chain id, 31337**. It is not a public
+chain (production is Celo, 42220), and never shares a public chain's `deployments/` files. The chain is persisted
+in `~/dovizir-qa/state/anvil.json` (`--state`, dumped every 30 s and on stop).
+
+## qa on Celo Sepolia (public testnet)
+
+qa can also run on **Celo Sepolia** (chain 11142220), Celo's public testnet. That gives real 1-second
+blocks, Celo's fee market and a public explorer, so it doubles as the dress rehearsal for the
+Celo mainnet deploy. Which chain qa uses is stored in `~/dovizir-qa/target` (`anvil` or `celo-sepolia`).
+
+```bash
+ops/qa/celo-sepolia.sh keys      # testnet-only keys → ~/dovizir-qa/celo-sepolia/keys.env (600)
+ops/qa/celo-sepolia.sh status    # addresses and balances: fund the DEPLOYER (~14 CELO)
+ops/qa/celo-sepolia.sh faucet    # 3 CELO via the faucet API (needs ~/dovizir-qa/faucet.env)
+ops/qa/celo-sepolia.sh deploy    # factory replay, Alto sims, DeployV1, paymaster, qa sarraf
+ops/qa/celo-sepolia.sh certify   # 15 minutes after deploy: the qa sarraf is certified
+ops/qa/celo-sepolia.sh switch    # point bundler, guard and indexer at it; republish the SPA
+```
+
+Differences from the local chain:
+- **Coinbase Smart Wallet:** the factory isn't on Celo Sepolia, so `deploy` replays its original
+  Celo mainnet deployment transactions through the Safe singleton factory. That gives the same
+  addresses, and the script checks the bytecode is identical.
+- **USDT:** a 6-decimal, open-mint test token, because Tether has none on the testnet.
+- **Time:** the clock can't be moved. The backing average uses a **15-minute** window (`TWAB_WINDOW`;
+  mainnet uses 7 days), and `warp.sh twab` waits it out. The 72-hour recovery delay is real, so
+  the browser e2e stops after the recovery request is started and withdrawn.
+- **Dev demos:** off (`NEXT_PUBLIC_DEV_CHAIN=0`): the app behaves like production.
+
+## Commands
+
+```bash
+ops/qa/deploy-local.sh --fresh   # wipe, deploy all contracts, seed the demo world
+ops/qa/deploy-local.sh           # re-seed only (idempotent)
+ops/qa/publish-spa.sh            # build the SPA for qa and publish additively
+ops/qa/stack.sh status           # anvil guard indexer web
+ops/qa/stack.sh restart indexer
+```
+
+A crontab `@reboot` entry runs `stack.sh start`. The September stack ran under
+nohup and died with the next reboot.
+
+## Why the RPC guard exists
+
+Anvil exposes cheat methods (`anvil_reset`, `evm_increaseTime`, `anvil_setBalance`),
+and its accounts are **unlocked**: #0 is the maintainer, #1 the demo sarraf.
+Without the guard, anyone on the internet could wipe the demo mid-pitch, or act
+as the maintainer through `eth_sendTransaction`. The guard passes only what a
+real chain accepts from a stranger: reads and already-signed raw transactions
+(`rpc-guard.test.mjs`). Operators and scripts use `127.0.0.1:8645` directly.
+
+## State and secrets (`~/dovizir-qa`, never committed)
+
+- `deployments/31337.{json,env}`: addresses, read by the indexer and the SPA build
+- `secrets.env`: directory pepper and admin token, generated once
+- `sarraf-profiles.json`: sponsor branding, served only while the sarraf is certified
+- `logs/`: one log per component, plus `deploy.log`, `spa-build.log` and `boot.log`
+
+## Demo world (seed.mjs)
+
+- **صرافی گلستان** (anvil #1): certified after a time-warped 7-day backing average.
+- **Offline-notes personas**: members, with insurance reserves funded.
+- **Invite link**: `https://qa.dovizir.com/?sarraf=0x70997970C51812dc3A010C7d01b50e0d17dc79C8`

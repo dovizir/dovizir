@@ -5,8 +5,11 @@ import { useNavigate } from "react-router-dom";
 import { useTranslations } from "next-intl";
 import { useQuery } from "@tanstack/react-query";
 import { useDovizirWallet } from "@/lib/embedded/use-wallet";
+import { supportsPasskeys } from "@/lib/embedded/passkey";
+import { isDevChain } from "@dovizir/sdk";
 import { JoinCapture } from "@/components/join-capture";
 import { indexer } from "@/lib/indexer";
+import { SarrafAvatar } from "@/components/sarraf-avatar";
 // @ts-expect-error — plain-JS module, tested standalone (steps.test.mjs)
 import { deriveOnboardingStep } from "@/lib/onboarding/steps.mjs";
 import { getWelcomed, setWelcomed, hasStoredWallet } from "@/lib/onboarding/state";
@@ -115,6 +118,7 @@ function PrimaryButton({
 export default function WelcomePage() {
   const t = useTranslations("onboarding");
   const tCommon = useTranslations("common");
+  const tV1 = useTranslations("v1c");
   const navigate = useNavigate();
   const { address, isReady, isPending, create, reset, joinedSarraf: storedSarraf } = useDovizirWallet();
 
@@ -129,6 +133,7 @@ export default function WelcomePage() {
   // The derived entry step, plus the single local advance (join -> create).
   const [accepted, setAccepted] = useState(false);
   const [failed, setFailed] = useState(false);
+  const tSec = useTranslations("v1sec");
   const derived: LocalStep = deriveOnboardingStep({
     hasWallet: hasStoredWallet(),
     isConnected: isReady,
@@ -149,6 +154,12 @@ export default function WelcomePage() {
     enabled: step === "join" && !!joinedSarraf,
     retry: false,
   });
+  const sarrafProfile = useQuery({
+    queryKey: ["sarraf-profile", joinedSarraf],
+    queryFn: () => indexer.sarrafProfile(joinedSarraf as string),
+    enabled: step === "join" && !!joinedSarraf,
+    retry: false,
+  }).data?.profile;
 
   const begin = useMemo(
     () => async () => {
@@ -178,17 +189,26 @@ export default function WelcomePage() {
             <div className="flex flex-col gap-sm">
               <h1 className="font-heading text-2xl font-extrabold text-primary">{t("join.title")}</h1>
               <p className="text-sm text-muted">{t("join.subtitle")}</p>
+              <a href="/security" className="text-sm font-medium text-primary underline">{tV1("haveAccount")}</a>
             </div>
 
             {joinedSarraf ? (
               <div className="flex items-center gap-md rounded-lg border border-border bg-surface p-lg shadow-sm">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary/10 text-base font-medium text-primary">
-                  S
-                </div>
+                {sarrafProfile ? (
+                  <SarrafAvatar name={sarrafProfile.name} logo={sarrafProfile.logo} />
+                ) : (
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary/10 text-base font-medium text-primary">
+                    S
+                  </div>
+                )}
                 <div className="min-w-0">
-                  <p className="text-base font-medium text-foreground" dir="ltr">
-                    {shortAddress(joinedSarraf)}
-                  </p>
+                  {sarrafProfile ? (
+                    <p className="text-base font-medium text-foreground">{sarrafProfile.name}</p>
+                  ) : (
+                    <p className="text-base font-medium text-foreground" dir="ltr">
+                      {shortAddress(joinedSarraf)}
+                    </p>
+                  )}
                   <div className="mt-xs flex flex-wrap items-center gap-sm">
                     {sarrafInfo.data?.certBand === "certified" && (
                       <span className="rounded-pill bg-success/10 px-md py-xs text-xs font-medium text-success">
@@ -236,7 +256,7 @@ export default function WelcomePage() {
               <Bullet icon={CHECK} tone="success">{t("create.pointFree")}</Bullet>
             </ul>
 
-            {failed && <p className="text-sm text-danger">{t("create.failed")}</p>}
+            {failed && <p className="text-sm text-danger">{!isDevChain() && !supportsPasskeys() ? tSec("noPasskeys") : t("create.failed")}</p>}
             <PrimaryButton onClick={begin} disabled={isPending}>
               {isPending ? t("create.creating") : t("create.cta")}
             </PrimaryButton>
@@ -285,7 +305,7 @@ export default function WelcomePage() {
               <p className="text-sm text-muted">{t("unlock.subtitle")}</p>
             </div>
 
-            {failed && <p className="text-sm text-danger">{t("create.failed")}</p>}
+            {failed && <p className="text-sm text-danger">{!isDevChain() && !supportsPasskeys() ? tSec("noPasskeys") : t("create.failed")}</p>}
             <PrimaryButton onClick={begin} disabled={isPending}>
               {isPending ? t("unlock.unlocking") : t("unlock.cta")}
             </PrimaryButton>

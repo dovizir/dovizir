@@ -14,7 +14,8 @@ export function useSarraf() {
     abi: memberRegistryAbi,
     functionName: "sarrafOf",
     args: address ? [address] : undefined,
-    query: { enabled: deployed && !!address },
+    // Until the member has a sarraf, keep asking: approval happens at the desk.
+    query: { enabled: deployed && !!address, refetchInterval: (q) => (q.state.data && q.state.data !== ZERO_ADDRESS ? false : 5_000) },
   });
 
   const sarraf = query.data && query.data !== ZERO_ADDRESS ? query.data : undefined;

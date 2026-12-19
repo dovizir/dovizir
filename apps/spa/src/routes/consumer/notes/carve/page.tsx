@@ -1,5 +1,6 @@
 "use client";
 
+import { trancheHex } from "@/lib/notes/tranche.mjs";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
@@ -59,7 +60,7 @@ export default function CarvePage() {
       const denominations = splitDenominations(parsed);
       const batch = carveBatch({
         carver: CARVER.offline,
-        trancheId: `0x${TRANCHE_ID.toString(16)}` as Hex,
+        trancheId: trancheHex(TRANCHE_ID),
         denominations,
         expiry,
       });
