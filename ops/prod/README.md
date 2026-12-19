@@ -31,10 +31,10 @@ Rehearse first. Run `ops/qa/celo-fork-rehearsal.sh`, a local fork that takes no 
 
 ## 2. Go live: the hosting stack (after `deploy-mainnet.sh`)
 
-> **MAINTAINER, CONFIRM THE DOMAIN.** The app is served at `PROD_ORIGIN`, default
-> **`https://app.dovizir.com`**: `dovizir.com` itself is the marketing landing site on
-> Cloudflare Pages. If you choose another host, set `PROD_ORIGIN` in `~/.dovizir-prod/env`
-> **before** step 4 (it is baked into the SPA bundle) and use the same host in step 6.
+> **Domain (decided 2026-12-19):** the app is served at **`https://app.dovizir.com`**
+> (`PROD_ORIGIN`); `dovizir.com` stays the marketing landing site on Cloudflare Pages.
+> The host is baked into the SPA bundle, so a change means setting `PROD_ORIGIN` in
+> `~/.dovizir-prod/env` **before** step 4 and using the same host in step 6.
 
 The whole sequence below is rehearsed by **`ops/prod/rehearse-fork.sh`** (an anvil fork of
 Celo mainnet, throwaway dirs, private ports; it ends with a sponsored first op through the
@@ -81,14 +81,16 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
    also `stop|restart [component]`, `rotate`).
    - **RPC proxy decision:** the app reads through `PROD_ORIGIN/_rpc`, i.e. `ops/qa/rpc-guard.mjs` (reads + signed raw
      transactions only) in front of the paid RPC, so the API key never ships in the bundle. The cost: anyone can spend the
-     paid plan's quota through it. Watch the provider's usage; add a rate limit if it is abused.
+     paid plan's quota through it, so (decided 2026-12-19) the proxy is rate-limited: `RPC_RATE_PER_MIN_IP`
+     (default 1200, generous for carrier CGNAT), `RPC_RATE_PER_MIN_GLOBAL` (default 20000; **size it to the plan**) and
+     `RPC_MAX_BATCH` (100), set in `ops/prod/env.sh` and overridable in `~/.dovizir-prod/env`. Over the limit → HTTP 429.
 6. **Root Caddy (sudo):** install `ops/prod/Caddyfile.example` as described at its top, then
    `sudo caddy validate … && sudo systemctl reload caddy`, and point DNS for the host at the box. The block sets a CSP
    (`default-src 'self'`, all calls same-origin, no inline script, `frame-ancestors 'none'`), HSTS, `X-Frame-Options DENY`,
    `nosniff`, `Referrer-Policy no-referrer`, and a `Permissions-Policy` allowing only camera (QR scan) and passkeys.
    The bundle mentions many third-party hosts (library dead code: wagmi/WalletConnect chain metadata); none is called at runtime
    while `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` is unset. Setting it, or adding any third-party host, needs a CSP change.
-   HSTS is sent with `includeSubDomains` — confirm every `*.app.dovizir.com` will be HTTPS (no preload is requested).
+   HSTS is sent with `includeSubDomains` (decided 2026-12-19): every `*.app.dovizir.com` must be HTTPS (no preload is requested).
 7. **Check from outside:** open `PROD_ORIGIN`, then run `health.mjs` once by hand (command below); all lines must say `ok`.
 8. **Cron** (`crontab -e` as the service user; not installed by any script):
    ```
@@ -118,7 +120,8 @@ requests, rates and ramp orders.
 
 ## 5. Launch checklist
 - [ ] `ops/qa/celo-fork-rehearsal.sh` ends with **E2E OK** and `ops/prod/rehearse-fork.sh` ends with **REHEARSAL OK**.
-- [ ] The app's host (`PROD_ORIGIN`, default `app.dovizir.com`) is confirmed and its DNS points at the box.
+- [ ] DNS for `app.dovizir.com` points at the box.
+- [ ] `RPC_RATE_PER_MIN_GLOBAL` is sized to the paid RPC plan.
 - [ ] `verify-deployment.mjs` passes on 42220 with the paymaster staked and funded.
 - [ ] A test sarraf goes through the product's own sign-up: deposit, then the 7-day average, then certified.
 - [ ] A test customer gets through: join link → passkey → desk approval → cash-in at the counter → pay a shop by @handle → cash-out.

@@ -1,12 +1,12 @@
+import { CORRIDORS, defaultFiat, type Corridor } from "@/lib/fiat";
 "use client";
 
 import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { formatFiat, ramp, type IndicativeRateRecord } from "@/lib/ramp";
 
-const CORRIDORS = ["IRR", "TRY"] as const;
 
 function shortAddr(a: string): string {
   return `${a.slice(0, 6)}…${a.slice(-4)}`;
@@ -16,7 +16,8 @@ function shortAddr(a: string): string {
 export default function RatesPage() {
   const t = useTranslations("ramp.board");
   const tCommon = useTranslations("common");
-  const [fiat, setFiat] = useState<(typeof CORRIDORS)[number]>("IRR");
+  const locale = useLocale();
+  const [fiat, setFiat] = useState<Corridor>(defaultFiat(locale));
   const unit = tCommon("unit");
 
   const rates = useQuery<{ rates: IndicativeRateRecord[] }>({

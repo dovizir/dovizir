@@ -352,7 +352,7 @@ export function RfqDetailPage() {
                 rows={2}
                 value={bank}
                 onChange={(e) => setBank(e.target.value)}
-                placeholder={method === "card" ? "6037 0000 0000 0000" : "IR00 0000 0000 0000 0000 0000 00"}
+                placeholder={rfq.fiat !== "IRR" ? undefined : method === "card" ? "6037 0000 0000 0000" : "IR00 0000 0000 0000 0000 0000 00"}
                 className="w-full rounded-md border border-border bg-surface-alt p-md text-sm text-foreground outline-none focus:border-focus"
               />
             </>
