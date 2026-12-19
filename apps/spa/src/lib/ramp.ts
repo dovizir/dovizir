@@ -81,6 +81,14 @@ export interface OrderRecord {
   updatedAt: number;
 }
 
+/** A refused ramp call; `status` is the HTTP code (401 = sign in again). */
+export class RampError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message);
+    this.name = "RampError";
+  }
+}
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const session = rampSessionHeaders();
   const res = await fetch(`${INDEXER_URL}${path}`, {
@@ -98,7 +106,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       /* ignore */
     }
-    throw new Error(`ramp ${path}: ${msg}`);
+    throw new RampError(`ramp ${path}: ${msg}`, res.status);
   }
   return (await res.json()) as T;
 }

@@ -1,3 +1,4 @@
+import { defaultFiat } from "@/lib/fiat";
 "use client";
 
 import Link from "next/link";
@@ -28,9 +29,10 @@ export default function HomePage() {
   const { total, isLoading } = useIouBalance();
   const tG = useTranslations("v1g1");
   const locale = useLocale();
+  const tO = useTranslations("v1orders");
   // Rial equivalent at the own sarraf's posted buy rate (what they pay per
   // unit). No posted rate, or nothing held → no figure at all, never a 0.
-  const myRate = useMyRate("IRR");
+  const myRate = useMyRate(defaultFiat(locale));
   const irr = !isLoading && total > 0n ? fiatEquivalent(total, myRate.rate?.buyRate) : null;
   const activity = useActivity();
   const { joinedSarraf } = useDovizirWallet();
@@ -135,6 +137,14 @@ export default function HomePage() {
           {tRamp("cashOut")}
         </Link>
       </div>
+
+      <Link
+        href="/orders"
+        data-testid="home-my-orders"
+        className="rounded-md bg-surface p-lg text-center text-sm font-medium text-foreground shadow-sm"
+      >
+        {tO("myOrders")}
+      </Link>
 
       {/* v1: every transfer is sponsored — no daily "friendly transfer" quota card. */}
 

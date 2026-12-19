@@ -52,6 +52,9 @@ export const router = createBrowserRouter([
       { path: "rates", element: L(() => import("./routes/consumer/rates/page")) },
       { path: "cash-in", element: L(() => import("./routes/consumer/cash-in/page")) },
       { path: "cash-out", element: L(() => import("./routes/consumer/cash-out/page")) },
+      { path: "orders", element: L(() => import("./routes/consumer/orders/page")) },
+      { path: "orders/rfq/:id", element: L(() => import("./routes/consumer/orders/detail").then((m) => ({ default: m.RfqDetailPage }))) },
+      { path: "orders/:id", element: L(() => import("./routes/consumer/orders/detail")) },
     ],
   },
   {

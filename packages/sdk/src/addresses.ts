@@ -77,3 +77,11 @@ export function isDeployed(addresses: DovizirAddresses = getAddresses()): boolea
   }
   return deployed;
 }
+
+/**
+ * The deployment's ProtocolGuard (NEXT_PUBLIC_PROTOCOL_GUARD_ADDRESS): the
+ * verifyingContract of every off-chain signature domain (see domain.ts).
+ */
+export function getProtocolGuard(): Hex {
+  return addr(process.env.NEXT_PUBLIC_PROTOCOL_GUARD_ADDRESS);
+}

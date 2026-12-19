@@ -141,12 +141,12 @@ describe("shop marks", () => {
     const db = openDb(":memory:");
     initMembersSchema(db);
     const app = Fastify();
-    registerMembersRoutes(app, { db, chainId: CHAIN, chain, now: () => NOW, sarrafOf: async () => home });
+    registerMembersRoutes(app, { db, chainId: CHAIN, guard: GUARD, chain, now: () => NOW, sarrafOf: async () => home });
     return app;
   }
   const mark = async (signer: PrivateKeyAccount, shop = true, issuedAt = NOW, as = sarraf.address) => {
     const m = { sarraf: as, member: MEMBER as `0x${string}`, shop, issuedAt: BigInt(issuedAt) };
-    const signature = await signer.signTypedData(buildShopMarkTypedData(m, CHAIN) as never);
+    const signature = await signer.signTypedData(buildShopMarkTypedData(m, CHAIN, GUARD) as never);
     return { mark: { ...m, issuedAt }, signature };
   };
 

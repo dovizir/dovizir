@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useAccount, usePublicClient, useWriteContract, useSignTypedData } from "wagmi";
 import { isAddress, type Abi, type Hex } from "viem";
-import { buildDeskAccessTypedData } from "@dovizir/sdk";
+import { buildDeskAccessTypedData, getChainId, getProtocolGuard } from "@dovizir/sdk";
 import { useAddresses } from "@/lib/hooks/use-addresses";
 import { INDEXER_URL } from "@/lib/indexer";
 
@@ -63,7 +63,7 @@ export function useDeskQueue() {
     const nowS = Math.floor(Date.now() / 1000);
     // A dismiss consumes its signature server-side: always sign afresh for one.
     if (dismiss || !cached || cached.sarraf !== address || nowS - Number(cached.issuedAt) > 540) {
-      const typed = buildDeskAccessTypedData({ sarraf: address, purpose: "members-queue", issuedAt: BigInt(nowS) });
+      const typed = buildDeskAccessTypedData({ sarraf: address, purpose: "members-queue", issuedAt: BigInt(nowS) }, getChainId(), getProtocolGuard());
       const signature = await signTypedDataAsync(typed as never);
       cached = { sarraf: address, at: nowS, issuedAt: String(nowS), signature };
     }
