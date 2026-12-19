@@ -28,6 +28,12 @@ interface IERC1155Receiver {
 ///    anyone (courier mode) with a one-time nonce per signer.
 /// ERC-1155 core is implemented self-contained (no external deps): balance /
 /// approval bookkeeping, safe transfer receiver checks, ERC-165.
+/// v1 guard hook (see ProtocolGuard). View-only: it can veto, never move funds.
+interface IProtocolGuardHook {
+    function checkInflow(address to, uint256 newTotal) external view;
+    function checkOutflow() external view;
+}
+
 contract IouToken is IIouToken {
     // ------------------------------------------------------------- constants
     /// secp256k1 group order / 2 — reject malleable high-s signatures.
@@ -43,6 +49,11 @@ contract IouToken is IIouToken {
     mapping(address => mapping(address => bool)) internal _operatorApprovals;
     /// EIP-3009 one-time nonces: from => nonce => used.
     mapping(address => mapping(bytes32 => bool)) internal _authorizationUsed;
+    /// v1: a wallet's balance summed across ALL tranches (the wallet cap
+    /// counts this, else holding two sarrafs' hawala would double the cap).
+    mapping(address => uint256) internal _totalBalance;
+    /// v1: optional guard rails (caps + bounded pause). Zero = unguarded.
+    IProtocolGuardHook public guard;
 
     // ---------------------------------------------------------------- events
     event TransferSingle(
@@ -66,6 +77,27 @@ contract IouToken is IIouToken {
         noteVault = noteVault_;
     }
 
+    /// @notice v1: one-time wiring of the optional ProtocolGuard.
+    function initGuard(address guard_) external {
+        require(msg.sender == deployer, "IouToken: only deployer");
+        require(address(guard) == address(0), "IouToken: guard already set");
+        require(guard_ != address(0), "IouToken: zero address");
+        guard = IProtocolGuardHook(guard_);
+    }
+
+    /// @notice A wallet's balance summed across every tranche.
+    function totalBalanceOf(address account) external view returns (uint256) {
+        return _totalBalance[account];
+    }
+
+    function _guardInflow(address to) internal view {
+        if (address(guard) != address(0)) guard.checkInflow(to, _totalBalance[to]);
+    }
+
+    function _guardOutflow() internal view {
+        if (address(guard) != address(0)) guard.checkOutflow();
+    }
+
     // ------------------------------------------------------------ mint/burn
 
     modifier onlyProtocol() {
@@ -77,6 +109,8 @@ contract IouToken is IIouToken {
     function mint(address to, uint256 trancheId, uint256 amount) external onlyProtocol {
         require(to != address(0), "IouToken: mint to zero");
         _balances[trancheId][to] += amount;
+        _totalBalance[to] += amount;
+        _guardInflow(to);
         emit TransferSingle(msg.sender, address(0), to, trancheId, amount);
         _checkReceiver(msg.sender, address(0), to, trancheId, amount, "");
     }
@@ -87,6 +121,7 @@ contract IouToken is IIouToken {
         require(bal >= amount, "IouToken: burn exceeds balance");
         unchecked {
             _balances[trancheId][from] = bal - amount;
+            _totalBalance[from] -= amount; // >= tranche balance >= amount
         }
         emit TransferSingle(msg.sender, from, address(0), trancheId, amount);
     }
@@ -177,14 +212,18 @@ contract IouToken is IIouToken {
         require(from == msg.sender || isApprovedForAll(from, msg.sender), "IouToken: not owner nor approved");
         require(ids.length == amounts.length, "IouToken: length mismatch");
         require(to != address(0), "IouToken: transfer to zero");
+        _guardOutflow();
         for (uint256 i; i < ids.length; ++i) {
             uint256 bal = _balances[ids[i]][from];
             require(bal >= amounts[i], "IouToken: insufficient balance");
             unchecked {
                 _balances[ids[i]][from] = bal - amounts[i];
+                _totalBalance[from] -= amounts[i];
             }
             _balances[ids[i]][to] += amounts[i];
+            _totalBalance[to] += amounts[i];
         }
+        _guardInflow(to);
         emit TransferBatch(msg.sender, from, to, ids, amounts);
         if (to.code.length > 0) {
             require(
@@ -211,12 +250,16 @@ contract IouToken is IIouToken {
         bytes memory data
     ) internal {
         require(to != address(0), "IouToken: transfer to zero");
+        _guardOutflow();
         uint256 bal = _balances[id][from];
         require(bal >= amount, "IouToken: insufficient balance");
         unchecked {
             _balances[id][from] = bal - amount;
+            _totalBalance[from] -= amount;
         }
         _balances[id][to] += amount;
+        _totalBalance[to] += amount;
+        _guardInflow(to);
         emit TransferSingle(operator, from, to, id, amount);
         _checkReceiver(operator, from, to, id, amount, data);
     }

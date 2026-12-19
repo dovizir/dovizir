@@ -80,6 +80,20 @@ export interface SarrafProfile {
   logo?: string;
 }
 
+/** Queue a signed join request with the sarraf's desk. */
+export async function joinRequest(body: {
+  request: { account: string; sarraf: string; name: string; issuedAt: string };
+  signature: string;
+}) {
+  const res = await fetch(`${INDEXER_URL}/members/join`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`join: ${res.status}`);
+  return (await res.json()) as { ok: true };
+}
+
 export const indexer = {
   health: (signal?: AbortSignal) => get<IndexerHealth>("/health", signal),
   sarrafProfile: (addr: string, signal?: AbortSignal) =>
@@ -90,4 +104,66 @@ export const indexer = {
   member: (addr: string, signal?: AbortSignal) => get(`/member/${addr}`, signal),
   insurance: (addr: string, signal?: AbortSignal) =>
     get<SarrafInsuranceView>(`/sarraf/${addr}/insurance`, signal),
+};
+
+// ------------------------------------------------------------ admin (G3)
+
+/** One row of GET /admin/sarrafs (bigints as strings). */
+export interface AdminSarrafRow {
+  sarraf: string;
+  certifiedOnChain: boolean;
+  backing: string;
+  outstanding: string;
+  memberCount: number;
+  feesGenerated: string;
+  profile: { name: string; logo?: string; listed: boolean; issuedAt: number } | null;
+}
+
+/** Profile logos may be indexer-relative (/sarraf-logos/…); make them absolute. */
+export function logoUrl(logo?: string): string | undefined {
+  if (!logo) return undefined;
+  if (logo.startsWith("/sarraf-logos/")) return `${INDEXER_URL}${logo}`;
+  return logo.startsWith("https://") ? logo : undefined;
+}
+
+async function post<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(`${INDEXER_URL}${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    let msg = `${res.status}`;
+    try {
+      msg = ((await res.json()) as { error?: string }).error ?? msg;
+    } catch {
+      /* not json */
+    }
+    throw new Error(`indexer ${path}: ${msg}`);
+  }
+  return (await res.json()) as T;
+}
+
+/** Maintainer-signed profile write (sign with buildSarrafProfileUpdateTypedData). */
+export function saveSarrafProfile(body: {
+  update: { sarraf: string; name: string; logo: string; listed: boolean; issuedAt: number };
+  signature: string;
+  logoUpload?: { mime: string; dataBase64: string };
+}) {
+  return post<{ ok: true }>("/admin/sarraf-profile", body);
+}
+
+/** Desk-signed shop mark (sign with buildShopMarkTypedData; see lib/ramp-auth.ts useShopMark). */
+export function setShopMark(body: {
+  mark: { sarraf: string; member: string; shop: boolean; issuedAt: number };
+  signature: string;
+}) {
+  return post<{ ok: true }>("/members/shop", body);
+}
+
+export const indexerAdmin = {
+  sarrafs: (signal?: AbortSignal) => get<{ sarrafs: AdminSarrafRow[] }>("/admin/sarrafs", signal),
+  /** Public: is this member marked as a shop by its (current) sarraf? */
+  shopMark: (member: string, signal?: AbortSignal) =>
+    get<{ member: string; shop: boolean; sarraf: string | null }>(`/members/${member}/shop`, signal),
 };

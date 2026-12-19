@@ -34,7 +34,7 @@ function readInitialLocale(): Locale {
     .find((c) => c.startsWith(`${LOCALE_COOKIE}=`))
     ?.split("=")[1];
   if (isLocale(cookie)) return cookie;
-  // Default to English; do NOT auto-switch to the visitor's browser language.
+  // Default to Persian (the v1 market); do NOT auto-switch to the browser language.
   // A user's explicit choice is honoured above (localStorage/cookie).
   return defaultLocale;
 }
