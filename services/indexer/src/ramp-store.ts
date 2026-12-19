@@ -36,6 +36,7 @@ export function initRampSchema(db: DB): void {
       created_at  INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS rfqs_by_sarraf ON rfqs (sarraf, status);
+    CREATE INDEX IF NOT EXISTS rfqs_by_customer ON rfqs (customer, status);
     CREATE TABLE IF NOT EXISTS firm_quotes (
       quote_id    TEXT PRIMARY KEY,
       rfq_id      TEXT NOT NULL,
@@ -240,6 +241,14 @@ export function listRfqs(db: DB, filter: { sarraf?: string; customer?: string })
   if (clauses.length) sql += ` WHERE ${clauses.join(" AND ")}`;
   sql += " ORDER BY created_at DESC";
   return (db.prepare(sql).all(...args) as Record<string, unknown>[]).map(rowToRfq);
+}
+
+/** Unanswered RFQs filed by `customer` since `since` (unix seconds). */
+export function countOpenRfqs(db: DB, customer: string, since: number): number {
+  const row = db
+    .prepare("SELECT COUNT(*) AS n FROM rfqs WHERE customer = ? AND status = 'pending' AND created_at > ?")
+    .get(customer.toLowerCase(), since) as { n: number };
+  return row.n;
 }
 
 export function markRfqQuoted(db: DB, id: string, quoteId: string): void {

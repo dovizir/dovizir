@@ -8,6 +8,7 @@ import { openDb } from "../src/db.js";
 import { initMembersSchema, registerMembersRoutes } from "../src/members.js";
 
 const CHAIN = 31337;
+const GUARD = "0x3333333333333333333333333333333333333333";
 const NOW = 1_800_000_000;
 const user = privateKeyToAccount("0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d");
 const sarraf = privateKeyToAccount("0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a");
@@ -17,17 +18,17 @@ function app() {
   const db = openDb(":memory:");
   initMembersSchema(db);
   const a = Fastify();
-  registerMembersRoutes(a, { db, chainId: CHAIN, chain: { verifyTypedData: (x: any) => verifyTypedData(x) }, now: () => NOW });
+  registerMembersRoutes(a, { db, chainId: CHAIN, guard: GUARD, chain: { verifyTypedData: (x: any) => verifyTypedData(x) }, now: () => NOW });
   return a;
 }
 const join = async (signer = user, name = "Sara") => {
   const request = { account: user.address, sarraf: sarraf.address, name, issuedAt: BigInt(NOW) };
-  const signature = await signer.signTypedData(buildJoinRequestTypedData(request, CHAIN));
+  const signature = await signer.signTypedData(buildJoinRequestTypedData(request, CHAIN, GUARD) as never);
   return { request: { ...request, issuedAt: String(NOW) }, signature };
 };
 const access = async (signer = sarraf, issuedAt = NOW) => {
   const a = { sarraf: sarraf.address, purpose: "members-queue" as const, issuedAt: BigInt(issuedAt) };
-  const signature = await signer.signTypedData(buildDeskAccessTypedData(a, CHAIN));
+  const signature = await signer.signTypedData(buildDeskAccessTypedData(a, CHAIN, GUARD) as never);
   return { access: { ...a, issuedAt: String(issuedAt) }, signature };
 };
 
@@ -40,6 +41,18 @@ describe("join queue", () => {
     expect(q.json().requests).toEqual([{ account: user.address.toLowerCase(), name: "Sara", createdAt: NOW }]);
     const d = await a.inject({ method: "POST", url: "/members/queue", payload: { ...(await access()), dismiss: user.address } });
     expect(d.json().requests).toEqual([]);
+  });
+
+  it("a dismiss consumes its desk-access signature (no replayed wipes)", async () => {
+    const a = app();
+    await a.inject({ method: "POST", url: "/members/join", payload: await join() });
+    const proof = await access();
+    expect((await a.inject({ method: "POST", url: "/members/queue", payload: { ...proof, dismiss: stranger.address } })).statusCode).toBe(200);
+    const replay = await a.inject({ method: "POST", url: "/members/queue", payload: { ...proof, dismiss: user.address } });
+    expect(replay.statusCode).toBe(409);
+    // Reads with the same proof still work, and the entry survived the replay.
+    const q = await a.inject({ method: "POST", url: "/members/queue", payload: proof });
+    expect(q.json().requests).toHaveLength(1);
   });
 
   it("nobody can queue an account they don't control", async () => {

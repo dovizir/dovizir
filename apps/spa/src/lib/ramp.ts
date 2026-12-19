@@ -81,6 +81,14 @@ export interface OrderRecord {
   updatedAt: number;
 }
 
+/** A refused ramp call; `status` is the HTTP code (401 = sign in again). */
+export class RampError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message);
+    this.name = "RampError";
+  }
+}
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const session = rampSessionHeaders();
   const res = await fetch(`${INDEXER_URL}${path}`, {
@@ -88,7 +96,9 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { "content-type": "application/json", ...session, ...(init?.headers ?? {}) },
   });
   // A read refused for the token (expired, or the indexer restarted): sign in again next time.
-  if (res.status === 401 && session.authorization && (init?.method ?? "GET") === "GET") clearRampSession();
+  // POST /rfq and /orders are session-authenticated too (no signed action).
+  const sessionAuthed = (init?.method ?? "GET") === "GET" || path === "/rfq" || path === "/orders";
+  if (res.status === 401 && session.authorization && sessionAuthed) clearRampSession();
   if (!res.ok) {
     let msg = `${res.status}`;
     try {
@@ -96,7 +106,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       /* ignore */
     }
-    throw new Error(`ramp ${path}: ${msg}`);
+    throw new RampError(`ramp ${path}: ${msg}`, res.status);
   }
   return (await res.json()) as T;
 }

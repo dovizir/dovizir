@@ -1,8 +1,9 @@
 /**
  * Signed, short-lived authorisations for the indexer's write (and private-read)
- * endpoints. Off-chain EIP-712 messages like rates.ts / members.ts — no
- * verifyingContract, pinned by name/version/chainId — each in its OWN domain
- * and primaryType so a signature for one purpose can never verify for another.
+ * endpoints. Off-chain EIP-712 messages like rates.ts / members.ts, every
+ * domain pinned to the deployment (chainId + verifyingContract = ProtocolGuard,
+ * see domain.ts) and each in its OWN name and primaryType, so a signature for
+ * one purpose or one deployment can never verify for another.
  *
  * The indexer RE-BUILDS every message from the request context (route order
  * id, action, payload from the body); the client's claimed fields are never
@@ -14,7 +15,14 @@
  *  - ShopMark:            a desk marks (or unmarks) one of its members as a shop.
  */
 import type { Address } from "viem";
-import { getChainId } from "./chain";
+import { membersDomain } from "./members";
+import { deploymentDomain } from "./domain";
+
+export const RAMP_AUTH_DOMAIN_NAME = "Dovizir Ramp Auth";
+/** v2: + verifyingContract (ProtocolGuard). */
+export const RAMP_AUTH_DOMAIN_VERSION = "2";
+export const ADMIN_DOMAIN_NAME = "Dovizir Admin";
+export const ADMIN_DOMAIN_VERSION = "1";
 
 /** Longest lifetime the indexer accepts for a RampAction (expiresAt - now). */
 export const RAMP_AUTH_MAX_TTL_SECONDS = 600;
@@ -32,9 +40,9 @@ export interface RampAction {
   expiresAt: bigint; // unix seconds
 }
 
-export function buildRampActionTypedData(a: RampAction, chainId: number = getChainId()) {
+export function buildRampActionTypedData(a: RampAction, chainId: number, guard: Address) {
   return {
-    domain: { name: "Dovizir Ramp Auth", version: "1", chainId },
+    domain: deploymentDomain(RAMP_AUTH_DOMAIN_NAME, RAMP_AUTH_DOMAIN_VERSION, chainId, guard),
     types: {
       RampAction: [
         { name: "party", type: "address" },
@@ -76,7 +84,7 @@ export function buildSarrafProfileUpdateTypedData(
   guard: Address,
 ) {
   return {
-    domain: { name: "Dovizir Admin", version: "1", chainId, verifyingContract: guard },
+    domain: deploymentDomain(ADMIN_DOMAIN_NAME, ADMIN_DOMAIN_VERSION, chainId, guard),
     types: {
       SarrafProfileUpdate: [
         { name: "sarraf", type: "address" },
@@ -98,9 +106,9 @@ export interface ShopMark {
   issuedAt: bigint; // unix seconds; must be fresh and strictly increase per member
 }
 
-export function buildShopMarkTypedData(m: ShopMark, chainId: number = getChainId()) {
+export function buildShopMarkTypedData(m: ShopMark, chainId: number, guard: Address) {
   return {
-    domain: { name: "Dovizir Members", version: "1", chainId },
+    domain: membersDomain(chainId, guard),
     types: {
       ShopMark: [
         { name: "sarraf", type: "address" },
@@ -129,9 +137,9 @@ export interface RampSession {
 
 export const RAMP_SESSION_TTL_SECONDS = 1800;
 
-export function buildRampSessionTypedData(s: RampSession, chainId: number = getChainId()) {
+export function buildRampSessionTypedData(s: RampSession, chainId: number, guard: Address) {
   return {
-    domain: { name: "Dovizir Ramp Auth", version: "1", chainId },
+    domain: deploymentDomain(RAMP_AUTH_DOMAIN_NAME, RAMP_AUTH_DOMAIN_VERSION, chainId, guard),
     types: {
       RampSession: [
         { name: "party", type: "address" },

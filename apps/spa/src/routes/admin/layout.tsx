@@ -9,18 +9,18 @@ export default function AdminLayout() {
   return (
     <div className="min-h-dvh">
       <header className="border-b border-border">
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-md px-xl py-lg">
-          <h1 className="flex items-center gap-xs font-heading text-xl font-semibold text-foreground">
-            <img src="/logo.svg" alt="" width="24" height="24" />
+        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-md px-lg py-md md:px-xl md:py-lg">
+          <h1 className="flex min-w-0 items-center gap-xs font-heading text-lg font-semibold text-foreground md:text-xl">
+            <img src="/logo.svg" alt="" width="24" height="24" className="block shrink-0" />
             {t("adminTitle")}
           </h1>
-          <div className="flex items-center gap-sm">
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-sm">
             <LocaleSwitcher />
             <ConnectButton />
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-4xl px-xl py-xl">
+      <main className="mx-auto max-w-4xl px-lg py-xl md:px-xl">
         <Outlet />
       </main>
     </div>

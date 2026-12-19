@@ -35,7 +35,7 @@ describe("GET /rates/:sarraf/:fiat — no rate yet is null, not a 404", () => {
     const d = openDb(":memory:");
     initRampSchema(d);
     const app = Fastify();
-    registerRampRoutes(app, { db: d, chainId: 31337, chain: { verifyTypedData: async () => true }, now: () => 1 });
+    registerRampRoutes(app, { db: d, chainId: 31337, guard: "0x3333333333333333333333333333333333333333", chain: { verifyTypedData: async () => true }, isCertified: async () => true, now: () => 1 });
     const url = `/rates/${rec(1, "600000").sarraf}/IRR`;
     const none = await app.inject({ method: "GET", url });
     expect(none.statusCode).toBe(200);

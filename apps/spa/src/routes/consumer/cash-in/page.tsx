@@ -1,9 +1,11 @@
+import { defaultFiat } from "@/lib/fiat";
 "use client";
 
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
 import { useRampAuth, useRampSession } from "@/lib/ramp-auth";
 import { formatIou, parseIou } from "@dovizir/sdk";
@@ -35,6 +37,7 @@ function CashInInner() {
   const tStatus = useTranslations("ramp.status");
   const tCommon = useTranslations("common");
   const tG = useTranslations("v1g1");
+  const tO = useTranslations("v1orders");
   const params = useSearchParams();
   const { address, isConnected } = useAccount();
   const sign = useRampAuth();
@@ -42,7 +45,9 @@ function CashInInner() {
   const unit = tCommon("unit");
   const nowSec = useNowSec();
 
-  const fiat = params.get("fiat") ?? "IRR";
+  const locale = useLocale();
+
+  const fiat = params.get("fiat") ?? defaultFiat(locale);
   // Default to the member's own sarraf; ?sarraf= (picked on /rates) overrides.
   const my = useMyRate(fiat, params.get("sarraf"));
   const sarraf = my.sarraf;
@@ -80,13 +85,15 @@ function CashInInner() {
     try {
       setBusy(true);
       const usdtAmount = parseIou(amount).toString();
-      const created = await ramp.createRfq({
-        sarraf,
-        customer: address,
-        direction: "on-ramp",
-        fiat,
-        usdtAmount,
-      });
+      const created = await session.wrap(() =>
+        ramp.createRfq({
+          sarraf,
+          customer: address,
+          direction: "on-ramp",
+          fiat,
+          usdtAmount,
+        }),
+      );
       setRfqId(created.id);
     } catch (e) {
       setError((e as Error).message);
@@ -100,7 +107,7 @@ function CashInInner() {
     setError(null);
     try {
       setBusy(true);
-      const created = await ramp.acceptQuote(quote.quoteId, undefined, method);
+      const created = await session.wrap(() => ramp.acceptQuote(quote.quoteId, undefined, method));
       setOrderId(created.id);
     } catch (e) {
       setError((e as Error).message);
@@ -133,7 +140,16 @@ function CashInInner() {
       <header>
         <h1 className="text-xl font-medium text-foreground">{t("title")}</h1>
         <p className="mt-xs text-sm text-muted">{t("subtitle", { unit })}</p>
+        <Link href="/orders" data-testid="my-orders-link" className="mt-xs inline-block text-sm text-primary underline">
+          {tO("myOrders")}
+        </Link>
       </header>
+
+      {my.overrideRejected && (
+        <p data-testid="override-rejected" role="alert" className="rounded-md border border-warning/40 bg-warning/10 p-md text-sm text-foreground">
+          {tO("overrideRejected")}
+        </p>
+      )}
 
       {!sarraf ? (
         <NoSarraf loading={my.sarrafLoading} text={tG("noSarrafYet")} />

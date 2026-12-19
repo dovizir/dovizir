@@ -7,6 +7,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { DB } from "./db.js";
+import { consumeOnce, initAuthSchema } from "./auth.js";
 import {
   buildShopMarkTypedData,
   buildDeskAccessTypedData,
@@ -69,6 +70,8 @@ const shopBody = z.object({
 export interface MembersDeps {
   db: DB;
   chainId: number;
+  /** The deployment's ProtocolGuard: verifyingContract of the members domain. */
+  guard: string;
   chain: TypedDataVerifier;
   now?: () => number; // seconds
   /** MemberRegistry.sarrafOf(member) on-chain; null/throw = unknown (fails closed). */
@@ -77,7 +80,9 @@ export interface MembersDeps {
 
 export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): void {
   const { db, chainId, chain } = deps;
+  const guard = deps.guard as `0x${string}`;
   const now = deps.now ?? (() => Math.floor(Date.now() / 1000));
+  initAuthSchema(db);
   const fresh = (t: bigint) => Math.abs(now() - Number(t)) <= DESK_ACCESS_TTL_SECONDS;
 
   const verify = async (address: string, typed: Record<string, unknown>, sig: string) => {
@@ -93,9 +98,12 @@ export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): 
     if (!b.success) return reply.code(400).send({ error: b.error.issues[0]?.message ?? "bad request" });
     const r = { ...b.data.request, issuedAt: BigInt(b.data.request.issuedAt) } as const;
     if (!fresh(r.issuedAt)) return reply.code(400).send({ error: "stale request" });
-    const typed = buildJoinRequestTypedData(r as never, chainId);
+    const typed = buildJoinRequestTypedData(r as never, chainId, guard);
     if (!(await verify(r.account, typed, b.data.signature)))
       return reply.code(401).send({ error: "signature does not match the account" });
+    // Single-use: a captured JoinRequest cannot re-queue an entry the desk dismissed.
+    if (!consumeOnce(db, typed, Number(r.issuedAt) + DESK_ACCESS_TTL_SECONDS, now()))
+      return reply.code(409).send({ error: "join request already used; sign again" });
     db.prepare(
       `INSERT INTO join_requests (account, sarraf, name, issued_at, created_at)
        VALUES (?, ?, ?, ?, ?)
@@ -124,7 +132,7 @@ export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): 
     if (!b.success) return reply.code(400).send({ error: b.error.issues[0]?.message ?? "bad request" });
     const m = { ...b.data.mark, issuedAt: BigInt(b.data.mark.issuedAt) };
     if (!fresh(m.issuedAt)) return reply.code(401).send({ error: "stale mark" });
-    const typed = buildShopMarkTypedData(m as never, chainId);
+    const typed = buildShopMarkTypedData(m as never, chainId, guard);
     if (!(await verify(m.sarraf, typed, b.data.signature)))
       return reply.code(401).send({ error: "signature does not match the sarraf" });
     const sarraf = m.sarraf.toLowerCase();
@@ -162,10 +170,15 @@ export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): 
     if (!b.success) return reply.code(400).send({ error: b.error.issues[0]?.message ?? "bad request" });
     const a = { ...b.data.access, issuedAt: BigInt(b.data.access.issuedAt) };
     if (!fresh(a.issuedAt)) return reply.code(401).send({ error: "desk access expired" });
-    const typed = buildDeskAccessTypedData(a as never, chainId);
+    const typed = buildDeskAccessTypedData(a as never, chainId, guard);
     if (!(await verify(a.sarraf, typed, b.data.signature)))
       return reply.code(401).send({ error: "signature does not match the sarraf" });
     const sarraf = a.sarraf.toLowerCase();
+    // A dismiss mutates the queue: its DeskAccess signature is single-use, so
+    // a captured one cannot be replayed to wipe entries. (Reads may reuse one
+    // within its 10-minute freshness window, which the desk relies on.)
+    if (b.data.dismiss && !consumeOnce(db, typed, Number(a.issuedAt) + DESK_ACCESS_TTL_SECONDS, now()))
+      return reply.code(409).send({ error: "desk access already used for a change; sign again" });
     if (b.data.dismiss)
       db.prepare(`DELETE FROM join_requests WHERE account = ? AND sarraf = ?`).run(b.data.dismiss.toLowerCase(), sarraf);
     const rows = db

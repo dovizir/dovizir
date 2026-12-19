@@ -13,6 +13,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { loadLocale, placeholderMismatches } from "../../scripts/check-placeholders.mjs";
 
 const LOCALES = ["fa", "fa-AF", "ar", "tr", "ur", "ckb", "ps"] as const;
 
@@ -59,6 +60,7 @@ function onlyTokens(value: string): boolean {
 }
 
 const en = flatten(load("en"));
+const enMap = loadLocale("en");
 
 describe("message catalogues", () => {
   it("en.json is non-trivial", () => {
@@ -86,6 +88,13 @@ describe("message catalogues", () => {
           .filter(([k, v]) => !SAME_AS_EN_KEYS.has(k) && !allowed.has(k) && !onlyTokens(v))
           .map(([k, v]) => `${k} = ${JSON.stringify(v)}`);
         expect(untranslated).toEqual([]);
+      });
+
+      it("has ICU placeholder parity with en (scripts/check-placeholders.mjs)", () => {
+        const problems = placeholderMismatches(enMap, loadLocale(locale)).map(
+          ({ key, problem }) => `${key}: ${problem}`,
+        );
+        expect(problems).toEqual([]);
       });
 
       it("keeps every {placeholder} of the English value", () => {

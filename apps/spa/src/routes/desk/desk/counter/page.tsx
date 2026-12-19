@@ -21,6 +21,7 @@ const issueAbi = parseAbi(["function issue(address member, uint256 amount)"]);
  */
 export default function CounterPage() {
   const t = useTranslations("v1d");
+  const tu = useTranslations("v1ui");
   const a = useV1();
   const tx = useTx();
   const [to, setTo] = useState("");
@@ -32,7 +33,7 @@ export default function CounterPage() {
     <div className="flex flex-col gap-xl">
       <Card title={t("counterTitle")} hint={t("counterHint")}>
         <ScanButton onText={(txt) => { const p = parsePayInput(txt); setTo(p.to); if (p.amount) setAmount(p.amount); }} />
-        <input dir="ltr" className={inputCls} value={to} onChange={(e) => setTo(e.target.value)} placeholder="@handle / 0x…" aria-label={t("customerAccount")} />
+        <input dir="ltr" className={inputCls} value={to} onChange={(e) => setTo(e.target.value)} placeholder={tu("handleOrAddress")} aria-label={t("customerAccount")} />
         {target.state === "notFound" && <Msg tone="danger">{t("badAddress")}</Msg>}
         <input dir="ltr" inputMode="decimal" className={inputCls} value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" aria-label={t("counterAmount")} />
         <button type="button" className={btnCls}

@@ -71,6 +71,7 @@ function MemberKycRow({ member, tier, onDone }: { member: Hex; tier: number; onD
 export function MemberKycPanel() {
   const t = useTranslations("v1g2");
   const tv = useTranslations("v1d");
+  const tu = useTranslations("v1ui");
   const { address } = useAccount();
   const pc = usePublicClient();
   const a = useV1();
@@ -115,7 +116,7 @@ export function MemberKycPanel() {
   return (
     <Card title={t("kycTitle")} hint={t("kycHint")}>
       <div className="flex flex-wrap items-start gap-sm">
-        <input dir="ltr" className={`${inputCls} flex-1`} placeholder="@handle / 0x…" aria-label={t("findMember")} value={raw} onChange={(e) => setRaw(e.target.value)} />
+        <input dir="ltr" className={`${inputCls} flex-1`} placeholder={tu("handleOrAddress")} aria-label={t("findMember")} value={raw} onChange={(e) => setRaw(e.target.value)} />
         <ScanButton onText={setRaw} />
       </div>
       {target.state === "invalid" ? <p className="mt-sm text-xs text-danger">{tv("badAddress")}</p> : null}

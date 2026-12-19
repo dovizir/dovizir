@@ -51,6 +51,8 @@ try {
 
 const browser = await pw.chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+// The selectors below are English; Persian is now the default locale.
+await ctx.addInitScript(() => { try { localStorage.setItem("dovizir.locale", "en"); } catch {} });
 const page = await ctx.newPage();
 const problems = [];
 
