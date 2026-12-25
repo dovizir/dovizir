@@ -75,6 +75,8 @@ else console.log(`  · sarraf backing average window ${twab}s (testnet)`);
 console.log("accounts");
 ok(eq(await r(d.handleRegistry, "memberRegistry() view returns (address)"), d.memberRegistry), "HandleRegistry.memberRegistry");
 ok(eq(await r(d.recoveryModule, "memberRegistry() view returns (address)"), d.memberRegistry), "RecoveryModule.memberRegistry");
+// Unset, leave() reverts and the deployer could still wire any module (one-time slot).
+ok(eq(await r(d.memberRegistry, "recovery() view returns (address)"), d.recoveryModule), "MemberRegistry.recovery = RecoveryModule");
 ok(!eq(d.maintainer, await r(d.iouToken, "deployer() view returns (address)")), "maintainer ≠ deployer (IouToken.deployer)");
 
 console.log("paymaster");

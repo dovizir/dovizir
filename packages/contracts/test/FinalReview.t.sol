@@ -1,0 +1,247 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+import {ArmBase} from "./ArmBase.sol";
+import {DeployV1} from "../script/DeployV1.s.sol";
+import {MockUsdt} from "../src/MockUsdt.sol";
+import {UserOperation} from "../src/DovizirPaymaster.sol";
+import {Test} from "forge-std/Test.sol";
+import {ReservePool} from "../src/ReservePool.sol";
+import {IouToken} from "../src/IouToken.sol";
+import {SarrafRegistry} from "../src/SarrafRegistry.sol";
+import {MemberRegistry} from "../src/MemberRegistry.sol";
+
+contract ArmFunder is ArmBase {
+    function boot() external returns (ReservePool, IouToken, SarrafRegistry, MemberRegistry) {
+        setUp();
+        return (pool, iou, sarrafRegistry, registry);
+    }
+
+    function deposit(address sa, uint256 a) external {
+        _deposit(sa, a);
+    }
+
+    function usdtBal(address a) external view returns (uint256) {
+        return usdt.balanceOf(a);
+    }
+
+    function reserves() external view returns (uint256, uint256) {
+        return (usdt.balanceOf(address(fund)), fund.totalReserves());
+    }
+}
+
+contract FRHandler is Test {
+    uint256 public migrations;
+    uint256 public withdrawals;
+    ReservePool pool;
+    IouToken iou;
+    SarrafRegistry reg;
+    MemberRegistry mr;
+    ArmFunder funder;
+    address[3] s;
+    address[4] m;
+
+    constructor(
+        ReservePool p,
+        IouToken i,
+        SarrafRegistry r,
+        MemberRegistry mr_,
+        ArmFunder f,
+        address[3] memory s_,
+        address[4] memory m_
+    ) {
+        (pool, iou, reg, mr, funder, s, m) = (p, i, r, mr_, f, s_, m_);
+    }
+
+    function dep(uint256 i, uint256 a) external {
+        funder.deposit(s[i % 3], bound(a, 1, 300_000e6));
+    }
+
+    function issue(uint256 i, uint256 j, uint256 a) external {
+        address sa = s[i % 3];
+        address me = m[j % 4];
+        uint256 h = pool.backingOf(sa) - pool.outstandingOf(sa);
+        if (h == 0 || !reg.isCertified(sa)) return;
+        if (mr.sarrafOf(me) == address(0)) {
+            vm.prank(sa);
+            mr.addMember(me);
+        }
+        if (mr.sarrafOf(me) != sa) return;
+        vm.prank(sa);
+        pool.issue(me, bound(a, 1, h));
+    }
+
+    function redeem(uint256 i, uint256 j, uint256 a) external {
+        address sa = s[i % 3];
+        address me = m[j % 4];
+        uint256 b = iou.balanceOf(me, uint256(uint160(sa)));
+        if (b == 0) return;
+        a = bound(a, 1, b);
+        vm.prank(me);
+        pool.redeem(sa, a);
+    }
+
+    function withdraw(uint256 i, uint256 a) external {
+        address sa = s[i % 3];
+        uint256 w = pool.withdrawableExcessOf(sa);
+        if (w == 0) return;
+        a = bound(a, 1, w);
+        vm.prank(sa);
+        pool.withdrawExcess(a); // the view must never overstate
+        ++withdrawals;
+        if (reg.isCertified(sa)) {
+            assertGe(pool.backingOf(sa), reg.floor());
+            assertGe(pool.backingOf(sa), 1_000e6);
+        }
+    }
+
+    /// The view must not understate either: one unit above it must revert.
+    function overdraw(uint256 i) external {
+        address sa = s[i % 3];
+        if (block.timestamp < uint256(pool.lastDepositAt(sa)) + 24 hours) return;
+        uint256 w = pool.withdrawableExcessOf(sa);
+        vm.prank(sa);
+        try pool.withdrawExcess(w + 1) {
+            fail();
+        } catch {}
+    }
+
+    function migrate(uint256 i, uint256 k, uint256 j, uint256 a) external {
+        address from = s[i % 3];
+        address to = s[k % 3];
+        address me = m[j % 4];
+        uint256 b = iou.balanceOf(me, uint256(uint160(from)));
+        if (b == 0 || reg.isCertified(from) || !reg.isCertified(to)) return;
+        a = bound(a, 1, b);
+        vm.prank(to);
+        reg.setAccepting(true);
+        vm.prank(me);
+        pool.migrate(from, to, a);
+        ++migrations;
+    }
+
+    function evaluate(uint256 i, bool third) external {
+        address sa = s[i % 3];
+        if (third && reg.isCertified(sa)) {
+            try reg.evaluateFor(sa) {} catch {}
+        } else {
+            vm.prank(sa);
+            try reg.evaluate() {} catch {}
+        }
+    }
+
+    function warp(uint256 d) external {
+        vm.warp(block.timestamp + bound(d, 1 hours, 4 days));
+    }
+}
+
+contract FinalReviewInvariant is Test {
+    FRHandler h;
+    ArmFunder f;
+    ReservePool pool;
+    IouToken iou;
+    SarrafRegistry reg;
+    address[3] s;
+    address[4] m;
+
+    function setUp() public {
+        f = new ArmFunder();
+        MemberRegistry mr;
+        (pool, iou, reg, mr) = f.boot();
+        s = [makeAddr("s0"), makeAddr("s1"), makeAddr("s2")];
+        m = [makeAddr("m0"), makeAddr("m1"), makeAddr("m2"), makeAddr("m3")];
+        for (uint256 i; i < 3; ++i) f.deposit(s[i], 50_000e6);
+        vm.warp(block.timestamp + 7 days);
+        for (uint256 i; i < 3; ++i) {
+            vm.prank(s[i]);
+            reg.evaluate();
+        }
+        h = new FRHandler(pool, iou, reg, mr, f, s, m);
+        targetContract(address(h));
+    }
+
+    /// forge-config: default.invariant.runs = 300
+    /// forge-config: default.invariant.depth = 200
+    /// forge-config: default.invariant.fail-on-revert = true
+    function invariant_reserveSolvent() public view {
+        uint256 b;
+        for (uint256 i; i < 3; ++i) {
+            uint256 id = uint256(uint160(s[i]));
+            assertGe(pool.backingOf(s[i]), pool.outstandingOf(s[i]));
+            uint256 held;
+            for (uint256 j; j < 4; ++j) held += iou.balanceOf(m[j], id);
+            assertEq(held, pool.outstandingOf(s[i]));
+            b += pool.backingOf(s[i]);
+        }
+        assertEq(b, pool.totalDeposits());
+        assertEq(f.usdtBal(address(pool)), b);
+        (uint256 c, uint256 r) = f.reserves();
+        assertEq(c, r);
+    }
+
+    function afterInvariant() public {
+        emit log_named_uint("migrations", h.migrations());
+        emit log_named_uint("withdrawals", h.withdrawals());
+    }
+
+    /// Finding (Medium): a third party with capital decertifies a fully funded
+    /// sarraf that never asked to be evaluated (floor is SPOT, evaluateFor is open).
+    function test_griefing_whaleDecertifiesHonestSarraf() public {
+        address whale = makeAddr("whale");
+        vm.warp(block.timestamp + 24 hours);
+        f.deposit(whale, 2_000_000e6);
+        for (uint256 k; k < 3; ++k) {
+            vm.prank(whale);
+            reg.evaluateFor(s[0]);
+            vm.warp(block.timestamp + 24 hours);
+        }
+        assertEq(pool.backingOf(s[0]), 50_000e6);
+        assertFalse(reg.isCertified(s[0]));
+        vm.prank(whale);
+        pool.withdrawExcess(2_000_000e6); // whale exits; total cost 0.9%
+        assertEq(f.usdtBal(whale), 1_982_000e6);
+    }
+}
+
+/// Finding (Medium, part 2): a decertified desk is neither certified nor a
+/// member, so the paymaster refuses even its own evaluate / withdrawExcess.
+contract FinalReviewDesk is Test {
+    function test_decertifiedDeskLosesSponsorship() public {
+        vm.warp(1_800_000_000);
+        DeployV1 d = new DeployV1();
+        MockUsdt usdt = new MockUsdt();
+        DeployV1.V1 memory v = d.deploy(address(d), makeAddr("maintainer"), address(usdt));
+        address desk = makeAddr("desk");
+        usdt.mint(desk, 1_000e6);
+        vm.startPrank(desk);
+        usdt.approve(address(v.pool), 1_000e6);
+        v.pool.deposit(1_000e6);
+        vm.warp(block.timestamp + 7 days);
+        v.sarrafRegistry.evaluate();
+        vm.stopPrank();
+
+        UserOperation memory op;
+        op.sender = desk;
+        op.callData = abi.encodeWithSelector(
+            bytes4(0xb61d27f6), address(v.sarrafRegistry), uint256(0), abi.encodeWithSignature("evaluate()")
+        );
+        vm.prank(v.entryPoint);
+        v.paymaster.validatePaymasterUserOp(op, bytes32(0), 0); // certified: sponsored
+
+        address whale = makeAddr("whale");
+        vm.warp(block.timestamp + 24 hours);
+        usdt.mint(whale, 100_000e6);
+        vm.startPrank(whale);
+        usdt.approve(address(v.pool), 100_000e6);
+        v.pool.deposit(100_000e6);
+        for (uint256 k; k < 3; ++k) {
+            v.sarrafRegistry.evaluateFor(desk);
+            vm.warp(block.timestamp + 24 hours);
+        }
+        vm.stopPrank();
+
+        vm.prank(v.entryPoint);
+        vm.expectRevert(bytes("Paymaster: not a member"));
+        v.paymaster.validatePaymasterUserOp(op, bytes32(0), 0);
+    }
+}
