@@ -12,7 +12,7 @@ import {
   type Hex,
 } from "viem";
 import { getChain, getRpcUrl, readPaymasterCaps, sendSponsoredUserOperation, SponsorshipError, type PaymasterCaps } from "@dovizir/sdk";
-import { parseAbi, encodeFunctionData } from "viem";
+import { parseAbi, parseAbiItem, encodeFunctionData } from "viem";
 import { createBundlerClient } from "viem/account-abstraction";
 import {
   getEmbeddedAccount,
@@ -22,7 +22,8 @@ import {
 } from "./account";
 // @ts-expect-error — plain-JS config module, tested standalone (aa-config.test.mjs)
 import { resolveAaConfig } from "./aa-config.mjs";
-import { autoRecovererDecision, isRecoveryOptedOut } from "../v1c/recovery-opt";
+import { autoRecovererDecision, everSetRecoverer } from "../v1c/recovery-opt";
+import { INDEXER_URL } from "../indexer";
 // @ts-expect-error — plain-JS module, tested standalone (sponsor-check.test.mjs)
 import { mayOptInRecovery } from "../onboarding/sponsor-check.mjs";
 import {
@@ -121,8 +122,31 @@ function buildProvider(): EIP1193Provider {
       pub.readContract({ address: members, abi: parseAbi(["function sarrafOf(address) view returns (address)"]), functionName: "sarrafOf", args: [account] }),
       pub.readContract({ address: recovery, abi: parseAbi(["function recovererOf(address) view returns (address)"]), functionName: "recovererOf", args: [account] }),
     ]);
-    // ...and never against the member's own opt-out (an opt-out must stick).
-    const d = autoRecovererDecision({ chosen, sponsor, current, optedOut: isRecoveryOptedOut(account) });
+    // ...and only for an account that never set or cleared a recoverer (chain
+    // events, so an opt-out made on any device sticks).
+    const d = await autoRecovererDecision({
+      chosen,
+      sponsor,
+      current,
+      history: () =>
+        everSetRecoverer({
+          module: recovery,
+          indexed: async () => {
+            const res = await fetch(`${INDEXER_URL}/recovery/history/${account}`, { signal: AbortSignal.timeout(5000) });
+            if (!res.ok) throw new Error(`indexer ${res.status}`);
+            return res.json();
+          },
+          head: () => pub.getBlockNumber({ cacheTime: 0 }),
+          logs: async (fromBlock, toBlock) =>
+            (await pub.getLogs({
+              address: recovery,
+              event: parseAbiItem("event RecovererSet(address indexed account, address indexed sarraf)"),
+              args: { account },
+              fromBlock,
+              toBlock,
+            })).length,
+        }),
+    });
     if (d === "done") { recovererSet.add(account); return null; }
     if (d === "skip") return null;
     // A different sarraf that added the account first is never opted in; the
@@ -197,14 +221,12 @@ function buildProvider(): EIP1193Provider {
             const call = { to: tx.to as Address, data: tx.data ?? ("0x" as Hex), value: tx.value ? BigInt(tx.value) : 0n };
             if (paymaster) {
               const b = plainBundler(acct);
-              // The recovery VETO goes out alone: the paymaster sponsors it only
-              // as a single execute(recoveryModule, 0, cancel(self)) (its veto
-              // path needs no membership or quota). Batched with a recoverer
-              // opt-in it would hit the member path, and setRecoverer to a new
-              // sarraf already cancels the request, so cancel() would revert.
-              const isVeto =
-                !!recovery && call.to.toLowerCase() === recovery.toLowerCase() && call.data.slice(0, 10).toLowerCase() === "0x4c33fe94";
-              const opt = isVeto ? null : await recovererCall(acct.address);
+              // A call to the RecoveryModule goes out alone. The veto is
+              // sponsored only as a single execute(recoveryModule, 0,
+              // cancel(self)), and the member's own setRecoverer is never
+              // combined with the automatic one.
+              const isRecoveryCall = !!recovery && call.to.toLowerCase() === recovery.toLowerCase();
+              const opt = isRecoveryCall ? null : await recovererCall(acct.address);
               const calls = opt ? [opt, call] : [call];
               let hash: Hex;
               try {
