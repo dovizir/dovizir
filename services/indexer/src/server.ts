@@ -51,6 +51,7 @@ import { registerTradeRoutes } from "./trade-routes.js";
 import { initMembersSchema, registerMembersRoutes } from "./members.js";
 import { registerAdminRoutes } from "./admin-routes.js";
 import { registerOpsRoutes } from "./ops.js";
+import { redactErrorReplies, redactProcessOutput } from "./redact.js";
 import { entryPointViews, insuranceFundViews } from "./ops-abi.js";
 import { parseAbi, parseEventLogs } from "viem";
 import {
@@ -122,6 +123,7 @@ async function main() {
   const trustEnv = process.env.INDEXER_TRUST_PROXY;
   const trustProxy = trustEnv === undefined ? "loopback" : /^\d+$/.test(trustEnv) ? Number(trustEnv) : trustEnv;
   const app = Fastify({ logger: false, bodyLimit: 12 * 1024 * 1024, trustProxy });
+  redactErrorReplies(app);
   await app.register(cors, { origin: true });
 
   const configured = addressesConfigured(cfg);
@@ -397,6 +399,7 @@ async function main() {
   );
 }
 
+redactProcessOutput();
 main().catch((err) => {
   console.error(err);
   process.exit(1);

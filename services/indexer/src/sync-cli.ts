@@ -1,6 +1,7 @@
 /** One-shot sync to chain head (no server) — handy for the e2e proof. */
 import { addressesConfigured, loadConfig, makeClient } from "./config.js";
 import { eventCount, openDb } from "./db.js";
+import { redactProcessOutput } from "./redact.js";
 import { buildSources, syncOnce } from "./sync.js";
 
 async function main() {
@@ -16,6 +17,7 @@ async function main() {
   console.log(`[sync] done — head ${head}, ${eventCount(db)} events in ${cfg.dbPath}`);
 }
 
+redactProcessOutput();
 main().catch((err) => {
   console.error(err);
   process.exit(1);
