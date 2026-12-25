@@ -34,7 +34,7 @@ export function RouteError() {
   if (autoReload) return null; // reloading — don't flash an error
 
   return (
-    <div className="mx-auto flex min-h-[60vh] max-w-md flex-col items-center justify-center gap-lg p-xl text-center">
+    <div className="mx-auto flex min-h-[60vh] max-w-[28rem] flex-col items-center justify-center gap-lg p-xl text-center">
       <p className="text-lg font-medium text-foreground">
         {chunk ? t("updatedTitle") : t("title")}
       </p>
