@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {ArmBase} from "./ArmBase.sol";
 import {DeployV1} from "../script/DeployV1.s.sol";
+import {ProtocolGuard} from "../src/ProtocolGuard.sol";
 import {MockUsdt} from "../src/MockUsdt.sol";
 import {UserOperation} from "../src/DovizirPaymaster.sol";
 import {Test} from "forge-std/Test.sol";
@@ -14,6 +15,11 @@ import {MemberRegistry} from "../src/MemberRegistry.sol";
 contract ArmFunder is ArmBase {
     function boot() external returns (ReservePool, IouToken, SarrafRegistry, MemberRegistry) {
         setUp();
+        // evaluateFor reads the maintainer from the pool's guard.
+        ProtocolGuard g =
+            new ProtocolGuard(makeAddr("maintainer"), sarrafRegistry, type(uint128).max, type(uint128).max);
+        iou.initGuard(address(g));
+        pool.initGuard(address(g));
         return (pool, iou, sarrafRegistry, registry);
     }
 
@@ -123,6 +129,7 @@ contract FRHandler is Test {
     function evaluate(uint256 i, bool third) external {
         address sa = s[i % 3];
         if (third && reg.isCertified(sa)) {
+            vm.prank(makeAddr("maintainer"));
             try reg.evaluateFor(sa) {} catch {}
         } else {
             vm.prank(sa);
@@ -184,33 +191,29 @@ contract FinalReviewInvariant is Test {
         emit log_named_uint("withdrawals", h.withdrawals());
     }
 
-    /// Finding (Medium): a third party with capital decertifies a fully funded
-    /// sarraf that never asked to be evaluated (floor is SPOT, evaluateFor is open).
-    function test_griefing_whaleDecertifiesHonestSarraf() public {
-        address whale = makeAddr("whale");
+    /// Regression: a funded third party used to decertify a fully backed sarraf
+    /// (floor is SPOT, evaluateFor was open). Its call now reverts.
+    function test_regression_whaleCannotDecertifyHonestSarraf() public {
         vm.warp(block.timestamp + 24 hours);
+        address whale = makeAddr("whale");
         f.deposit(whale, 2_000_000e6);
-        for (uint256 k; k < 3; ++k) {
-            vm.prank(whale);
-            reg.evaluateFor(s[0]);
-            vm.warp(block.timestamp + 24 hours);
-        }
-        assertEq(pool.backingOf(s[0]), 50_000e6);
-        assertFalse(reg.isCertified(s[0]));
         vm.prank(whale);
-        pool.withdrawExcess(2_000_000e6); // whale exits; total cost 0.9%
-        assertEq(f.usdtBal(whale), 1_982_000e6);
+        vm.expectRevert("SarrafRegistry: not maintainer");
+        reg.evaluateFor(s[0]);
+        assertTrue(reg.isCertified(s[0]));
+        assertEq(reg.lowStreak(s[0]), 0);
     }
 }
 
-/// Finding (Medium, part 2): a decertified desk is neither certified nor a
+/// Accepted: a decertified desk is neither certified nor a
 /// member, so the paymaster refuses even its own evaluate / withdrawExcess.
 contract FinalReviewDesk is Test {
     function test_decertifiedDeskLosesSponsorship() public {
         vm.warp(1_800_000_000);
+        address maintainer = makeAddr("maintainer");
         DeployV1 d = new DeployV1();
         MockUsdt usdt = new MockUsdt();
-        DeployV1.V1 memory v = d.deploy(address(d), makeAddr("maintainer"), address(usdt));
+        DeployV1.V1 memory v = d.deploy(address(d), maintainer, address(usdt));
         address desk = makeAddr("desk");
         usdt.mint(desk, 1_000e6);
         vm.startPrank(desk);
@@ -234,6 +237,8 @@ contract FinalReviewDesk is Test {
         vm.startPrank(whale);
         usdt.approve(address(v.pool), 100_000e6);
         v.pool.deposit(100_000e6);
+        vm.stopPrank();
+        vm.startPrank(maintainer);
         for (uint256 k; k < 3; ++k) {
             v.sarrafRegistry.evaluateFor(desk);
             vm.warp(block.timestamp + 24 hours);
