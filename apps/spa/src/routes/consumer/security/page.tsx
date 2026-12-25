@@ -11,6 +11,7 @@ import { smartWalletOwnerAbi } from "@/lib/v1c/abis";
 import { createPendingDeviceKey, encodeDeviceKey, parseDeviceKey, peekPendingDeviceKey } from "@/lib/v1c/device-key";
 import { linkExistingAccount } from "@/lib/embedded/passkey";
 import { PushToggle } from "@/components/push-toggle";
+import { V1cRecoveryChoice } from "@/components/v1c-recovery-choice";
 
 const card = "flex flex-col gap-md rounded-lg bg-surface p-xl shadow-card";
 const btn = "rounded-pill bg-primary py-md text-sm font-bold text-primary-foreground disabled:opacity-50";
@@ -136,6 +137,8 @@ export default function SecurityPage() {
           </div>
         )}
       </section>
+
+      <V1cRecoveryChoice />
 
       <section className={card}>
         <div className="flex items-center justify-between gap-md">

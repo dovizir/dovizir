@@ -22,6 +22,7 @@ import {
 } from "./account";
 // @ts-expect-error — plain-JS config module, tested standalone (aa-config.test.mjs)
 import { resolveAaConfig } from "./aa-config.mjs";
+import { autoRecovererDecision, isRecoveryOptedOut } from "../v1c/recovery-opt";
 import {
   createCredential,
   getSmartAccount,
@@ -118,8 +119,10 @@ function buildProvider(): EIP1193Provider {
       pub.readContract({ address: members, abi: parseAbi(["function sarrafOf(address) view returns (address)"]), functionName: "sarrafOf", args: [account] }),
       pub.readContract({ address: recovery, abi: parseAbi(["function recovererOf(address) view returns (address)"]), functionName: "recovererOf", args: [account] }),
     ]);
-    if (current.toLowerCase() === chosen.toLowerCase()) { recovererSet.add(account); return null; }
-    if (sponsor.toLowerCase() !== chosen.toLowerCase()) return null;
+    // ...and never against the member's own opt-out (an opt-out must stick).
+    const d = autoRecovererDecision({ chosen, sponsor, current, optedOut: isRecoveryOptedOut(account) });
+    if (d === "done") { recovererSet.add(account); return null; }
+    if (d === "skip") return null;
     return { to: recovery, data: encodeFunctionData({ abi: parseAbi(["function setRecoverer(address)"]), args: [chosen] }), value: 0n };
   }
 
