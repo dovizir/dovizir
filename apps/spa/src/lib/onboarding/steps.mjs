@@ -26,11 +26,17 @@ export function deriveOnboardingStep({ hasWallet, isConnected, joinedSarraf, wel
   return "join";
 }
 
-/** Avatar initials: first letter of the first two words. Works for scripts
- *  without case (Arabic/Persian); never returns an empty string. */
+/** Avatar initials: first letter of the first two words. Never empty.
+ *  Arabic-script names get ONE letter, of the first word that is not the generic
+ *  "exchange": two letters side by side join into a word («صرافی گلستان» gave
+ *  «صگ», which reads as "dog"). */
 export function initialsOf(name) {
   const words = String(name ?? "").trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) return "?";
+  if (/\p{Script=Arabic}/u.test(words[0])) {
+    const own = words.find((w) => !/^(صرافی|صرافي|صرافة)$/u.test(w)) ?? words[0];
+    return [...own][0];
+  }
   return words
     .slice(0, 2)
     .map((w) => [...w][0])
