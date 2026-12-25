@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.24;
 
+import {CourierRelay} from "./CourierRelay.sol";
+
 /// ERC-4337 EntryPoint v0.6 types (Coinbase Smart Wallet v1.1 targets 0.6).
 struct UserOperation {
     address sender;
@@ -80,6 +82,15 @@ interface IRecoveryRequests {
 /// may spend today's AND the "tomorrow" budget (≤ 2× quota); the postOp roll
 /// then pins the day and later bundles get at most the quota. Must be staked (uses context, and its own storage for sarraf
 /// budgets).
+///
+/// v1.1 courier mode (`courier` != 0): a relay of an offline-signed note is
+/// sponsored ONLY when the sender IS the note's payee and the note is
+/// statically well-formed; validation reads calldata only, never state a
+/// third party can change (see _checkCourier). The note's
+/// validity window becomes the op's validAfter/validUntil, so an expired or
+/// premature note is refused by the EntryPoint before any gas is charged.
+/// Every other call on the relay is refused, except a payer cancelling one of
+/// its own unused notes. See docs/design/courier-mode.md.
 contract DovizirPaymaster {
     bytes4 internal constant EXECUTE = 0xb61d27f6; // execute(address,uint256,bytes)
     bytes4 internal constant EXECUTE_BATCH = 0x34fcd5be; // executeBatch((address,uint256,bytes)[])
@@ -96,6 +107,24 @@ contract DovizirPaymaster {
     /// estimate with ~35% headroom; the veto path's drain bound
     /// (CANCELS_PER_REQUEST x MAX_INITIATIONS_PER_DAY ops) moves accordingly.
     uint256 public constant CANCEL_CALL_GAS = 150_000;
+    bytes4 internal constant COURIER_RELAY = CourierRelay.relay.selector;
+    bytes4 internal constant COURIER_CANCEL = CourierRelay.cancelAuthorization.selector;
+    /// == CourierRelay.MAX_VALIDITY (pinned by test/VerifyCourier.t.sol).
+    uint256 public constant COURIER_MAX_VALIDITY = 30 days;
+    /// The callGasLimit cap for an op that relays ONE courier note, in place
+    /// of maxCallGasLimit (which may be lower or higher). Measured on a Celo
+    /// mainnet fork (test_fork_measure_relayCallGas, 2026-12-25, 200 gwei base
+    /// fee): the smallest CGL with which a payee's relay of a deployed passkey
+    /// payer's note settles is 414k-460k (P-256 cost varies per signature),
+    /// ~530k with the app's 15% pad; the whole op uses ~0.65M gas, ~0.13 CELO.
+    /// 600k leaves ~13% over the worst padded sample. The cap is deliberately
+    /// TIGHT: a courier relay is the one sponsored call whose failure
+    /// validation cannot rule out (signature, balance and nonce are checked in
+    /// execution, verify #87 V1), so this cap times the quota is the
+    /// residual cost. A counterfactual (ERC-6492) payer does not fit and is
+    /// not sponsored (~0.69M, ~0.79M padded): in production the payer's
+    /// opt-in op already deployed it.
+    uint256 public constant COURIER_CALL_GAS = 600_000;
 
     struct Config {
         IEntryPointV06 entryPoint;
@@ -113,6 +142,7 @@ contract DovizirPaymaster {
         uint256 maxCallGasLimit;
         uint256 maxFeePerGas;
         uint256 maxPriorityFeePerGas;
+        address courier; // v1.1 CourierRelay; zero = courier relays not sponsored
     }
 
     IEntryPointV06 public immutable entryPoint;
@@ -130,6 +160,7 @@ contract DovizirPaymaster {
     uint256 public immutable maxCallGasLimit;
     uint256 public immutable maxFeePerGas;
     uint256 public immutable maxPriorityFeePerGas;
+    CourierRelay public immutable courier;
 
     /// Protocol contracts a member's calls may target.
     mapping(address => bool) public isTarget;
@@ -174,8 +205,12 @@ contract DovizirPaymaster {
         maxCallGasLimit = c.maxCallGasLimit;
         maxFeePerGas = c.maxFeePerGas;
         maxPriorityFeePerGas = c.maxPriorityFeePerGas;
+        courier = CourierRelay(c.courier);
         for (uint256 i; i < targets.length; ++i) {
-            require(targets[i] != address(0) && targets[i] != c.usdt, "Paymaster: bad target");
+            // The relay is never a plain target: its calls take the courier path only.
+            require(
+                targets[i] != address(0) && targets[i] != c.usdt && targets[i] != c.courier, "Paymaster: bad target"
+            );
             isTarget[targets[i]] = true;
         }
     }
@@ -190,8 +225,8 @@ contract DovizirPaymaster {
         require(maxCost <= maxCostPerOp, "Paymaster: too expensive");
         require(
             op.preVerificationGas <= maxPreVerificationGas && op.verificationGasLimit <= maxVerificationGasLimit
-                && op.callGasLimit <= maxCallGasLimit && op.maxFeePerGas <= maxFeePerGas
-                && op.maxPriorityFeePerGas <= maxPriorityFeePerGas,
+                && op.callGasLimit <= _callGasCap(op.callData)
+                && op.maxFeePerGas <= maxFeePerGas && op.maxPriorityFeePerGas <= maxPriorityFeePerGas,
             "Paymaster: gas over cap"
         );
         if (op.initCode.length != 0) {
@@ -214,7 +249,7 @@ contract DovizirPaymaster {
 
         bool certified = sarrafs.isCertified(op.sender);
         require(certified || members.isMember(op.sender), "Paymaster: not a member");
-        _checkCalls(op.sender, op.callData, certified);
+        (uint48 notBefore, uint48 notAfter) = _checkCalls(op.sender, op.callData, certified);
 
         // A certified sarraf's own ops (the desk: issuing, approving members)
         // count once, against its sarraf budget; a member's count against its
@@ -222,12 +257,17 @@ contract DovizirPaymaster {
         address sarraf = certified ? op.sender : members.sarrafOf(op.sender);
         (bool deferA, uint64 dayA) = certified ? (false, 0) : _reserve(usageOf[op.sender], opsPerDay);
         (bool deferB, uint64 dayB) = _reserve(sarrafUsageOf[sarraf], sarrafOpsPerDay);
+        uint256 validAfter = notBefore;
         if (deferA || deferB) {
             // validAfter = next midnight after the budget's day; validUntil 0 =
             // no expiry. v0.6 layout: aggregator | validUntil<<160 | validAfter<<208.
             uint256 day = deferA && deferB ? (dayA > dayB ? dayA : dayB) : (deferA ? dayA : dayB);
-            validationData = ((day + 1) * 1 days) << 208;
+            uint256 midnight = (day + 1) * 1 days;
+            if (midnight > validAfter) validAfter = midnight;
         }
+        // A courier note's window (notAfter) is kept even when deferred: a
+        // note expiring before midnight is then simply never executed.
+        validationData = (uint256(notAfter) << 160) | (validAfter << 208);
         context = abi.encode(op.sender, sarraf);
     }
 
@@ -279,6 +319,35 @@ contract DovizirPaymaster {
         bytes data;
     }
 
+    /// The op's callGasLimit cap. Exactly one call, execute(courier, 0,
+    /// relay(...)), gets COURIER_CALL_GAS in place of maxCallGasLimit. A batch
+    /// that contains a relay gets the LOWER of the two (verify #93: with the
+    /// general cap above COURIER_CALL_GAS, as RC1's 1M is, wrapping one relay
+    /// in executeBatch otherwise lifted it to the general cap, so a payer
+    /// contract burning gas in isValidSignature cost more than the courier
+    /// cap promises). Calldata only.
+    function _callGasCap(bytes calldata callData) internal view returns (uint256) {
+        if (address(courier) == address(0) || callData.length < 4) return maxCallGasLimit;
+        bytes4 sel = bytes4(callData[0:4]);
+        if (sel == EXECUTE) {
+            (address target, uint256 value, bytes memory data) = abi.decode(callData[4:], (address, uint256, bytes));
+            return _isRelayCall(target, value, data) ? COURIER_CALL_GAS : maxCallGasLimit;
+        }
+        if (sel == EXECUTE_BATCH) {
+            Call[] memory calls = abi.decode(callData[4:], (Call[]));
+            for (uint256 i; i < calls.length; ++i) {
+                if (_isRelayCall(calls[i].target, calls[i].value, calls[i].data)) {
+                    return COURIER_CALL_GAS < maxCallGasLimit ? COURIER_CALL_GAS : maxCallGasLimit;
+                }
+            }
+        }
+        return maxCallGasLimit;
+    }
+
+    function _isRelayCall(address target, uint256 value, bytes memory data) internal view returns (bool) {
+        return target == address(courier) && value == 0 && data.length >= 4 && bytes4(data) == COURIER_RELAY;
+    }
+
     /// The readyAt of the request this op vetoes, or 0 if it is not a veto.
     function _pendingRecoveryCancel(address sender, bytes calldata callData) internal view returns (uint64) {
         if (callData.length < 4 || bytes4(callData[0:4]) != EXECUTE) return 0;
@@ -289,28 +358,41 @@ contract DovizirPaymaster {
         return r.started ? 0 : r.readyAt;
     }
 
-    function _checkCalls(address sender, bytes calldata callData, bool certified) internal view {
+    /// Returns the op's time window [notBefore, notAfter] (0 = unbounded)
+    /// implied by any courier notes it relays: the intersection of theirs.
+    function _checkCalls(address sender, bytes calldata callData, bool certified)
+        internal
+        view
+        returns (uint48 notBefore, uint48 notAfter)
+    {
         require(callData.length >= 4, "Paymaster: no call");
         bytes4 sel = bytes4(callData[0:4]);
         if (sel == EXECUTE) {
             (address target, uint256 value, bytes memory data) = abi.decode(callData[4:], (address, uint256, bytes));
-            _checkCall(sender, target, value, data, certified);
+            (notBefore, notAfter) = _checkCall(sender, target, value, data, certified);
         } else if (sel == EXECUTE_BATCH) {
             Call[] memory calls = abi.decode(callData[4:], (Call[]));
             require(calls.length > 0, "Paymaster: empty batch");
             for (uint256 i; i < calls.length; ++i) {
-                _checkCall(sender, calls[i].target, calls[i].value, calls[i].data, certified);
+                (uint48 a, uint48 b) = _checkCall(sender, calls[i].target, calls[i].value, calls[i].data, certified);
+                if (a > notBefore) notBefore = a;
+                if (b != 0 && (notAfter == 0 || b < notAfter)) notAfter = b;
             }
         } else {
             revert("Paymaster: unsupported call");
         }
+        // A statically empty window can never execute: refuse it now rather
+        // than reserve quota for it.
+        require(notAfter == 0 || notBefore <= notAfter, "Paymaster: courier window");
     }
 
     function _checkCall(address sender, address target, uint256 value, bytes memory data, bool certified)
         internal
         view
+        returns (uint48, uint48)
     {
         require(value == 0, "Paymaster: value transfer");
+        if (target == address(courier) && target != address(0)) return _checkCourier(sender, data);
         if (target == sender) {
             // Self-calls re-enter execute() as the account itself; allow ONLY
             // owner management, never a nested execute to anywhere.
@@ -321,10 +403,68 @@ contract DovizirPaymaster {
                 s == ADD_OWNER_PUBLIC_KEY || s == REMOVE_OWNER_AT_INDEX || s == REMOVE_LAST_OWNER,
                 "Paymaster: target not allowed"
             );
-            return;
+            return (0, 0);
         }
         bool ok = isTarget[target] || (certified && target == usdt && usdt != address(0));
         require(ok, "Paymaster: target not allowed");
+        return (0, 0);
+    }
+
+    /// Courier policy. CALLDATA ONLY (verify #87, V1): validation must not read
+    /// state that anyone other than the op's sender can change. The payer's
+    /// approval and balance, the note's nonce (anyone may relay a note
+    /// directly), the payee's cap headroom and the payer's membership can all
+    /// be flipped by a third party between mempool admission and bundling; the
+    /// op then fails the bundler's second validation with AA33, which Alto
+    /// charges to THIS paymaster's reputation (one payer tx flips every queued
+    /// relay of its notes: throttle, then ban, of the only paymaster) or, in
+    /// the same block, reverts the whole handleOps. So:
+    ///  - payee binding: the sender must be the note's payee (a member cannot
+    ///    spend our gas couriering third-party notes; non-members are refused
+    ///    above);
+    ///  - static note checks: parties, non-zero amount, a non-empty window of
+    ///    at most MAX_VALIDITY;
+    ///  - time: returned as the op's window — the EntryPoint enforces it.
+    /// A doomed relay (double-spend loser, replay, cap, not opted in, pause,
+    /// bad signature) reverts in execution, bounded by the sender's and its
+    /// sarraf's daily quotas like any other reverting member call. The app
+    /// runs CourierRelay.preflight before it sends, so honest clients don't.
+    function _checkCourier(address sender, bytes memory data) internal pure returns (uint48, uint48) {
+        require(data.length >= 4, "Paymaster: courier call not allowed");
+        bytes4 s = bytes4(data);
+        if (s == COURIER_CANCEL) {
+            abi.decode(_args(data), (bytes32)); // well-formed; the relay scopes it to msg.sender
+            return (0, 0);
+        }
+        require(s == COURIER_RELAY, "Paymaster: courier call not allowed");
+        (CourierRelay.Authorization memory a,) = abi.decode(_args(data), (CourierRelay.Authorization, bytes));
+        require(a.to == sender, "Paymaster: courier payee must relay");
+        require(a.from != sender && a.from != address(0) && a.amount != 0, "Paymaster: courier bad note");
+        // relay() requires validAfter < now < validBefore; the EntryPoint
+        // accepts validAfter <= now <= validUntil. validBefore >= validAfter + 2
+        // keeps the window non-empty AND validUntil >= 1 (validUntil 0 means
+        // "no expiry" to the EntryPoint — verify #87, V2).
+        require(a.validAfter < type(uint48).max - 1, "Paymaster: courier window");
+        require(a.validBefore >= a.validAfter + 2, "Paymaster: courier window");
+        require(a.validBefore - a.validAfter <= COURIER_MAX_VALIDITY,"Paymaster: courier bad note");
+        uint48 notBefore = uint48(a.validAfter + 1);
+        uint48 notAfter = a.validBefore - 1 >= type(uint48).max ? type(uint48).max : uint48(a.validBefore - 1);
+        return (notBefore, notAfter);
+    }
+
+    /// data[4:] as a fresh bytes (memory has no slices). Word-wise copy: a
+    /// passkey note is ~1 KB and this runs in validation. Caller ensures
+    /// data.length >= 4.
+    function _args(bytes memory data) internal pure returns (bytes memory out) {
+        assembly ("memory-safe") {
+            let n := sub(mload(data), 4)
+            out := mload(0x40)
+            mstore(out, n)
+            let src := add(data, 36)
+            let dst := add(out, 32)
+            for { let i := 0 } lt(i, n) { i := add(i, 32) } { mstore(add(dst, i), mload(add(src, i))) }
+            mstore(0x40, add(dst, and(add(n, 31), not(31))))
+        }
     }
 
     // --------------------------------------------------- maintainer: funding

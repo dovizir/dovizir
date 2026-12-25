@@ -52,10 +52,10 @@ async function login(app: ReturnType<typeof setup>, signer: PrivateKeyAccount) {
   return { authorization: `Bearer ${r.json().token}` };
 }
 
-const paths = (m: string, s: string) => [`/member/${m}`, `/member/${m}/activity`, `/sarraf/${s}/activity`];
+const paths = (m: string, s: string) => [`/member/${m}`, `/member/${m}/activity`, `/sarraf/${s}/activity`, `/courier/${m}`];
 
 describe("private reads: who may read whose history", () => {
-  it("no session: 401 on all three; a bad address is still 400", async () => {
+  it("no session: 401 on all of them; a bad address is still 400", async () => {
     const app = setup();
     for (const url of paths(member.address, sarraf.address)) expect((await app.inject({ url })).statusCode, url).toBe(401);
     expect((await app.inject({ url: "/member/0x1234" })).statusCode).toBe(400);
@@ -68,6 +68,9 @@ describe("private reads: who may read whose history", () => {
     const own = await app.inject({ url: `/member/${member.address}/activity`, headers: h });
     expect(own.statusCode).toBe(200);
     expect(own.json().transfers.map((t: { direction: string }) => t.direction)).toEqual(["out", "in"]);
+    // v1.1 offline-note history is the account's own, not even the home sarraf's.
+    expect((await app.inject({ url: `/courier/${member.address}`, headers: h })).statusCode).toBe(200);
+    expect((await app.inject({ url: `/courier/${otherSarraf.address}`, headers: h })).statusCode).toBe(403);
     expect((await app.inject({ url: `/member/${member.address}`, headers: h })).statusCode).toBe(200);
     expect((await app.inject({ url: `/member/${otherSarraf.address}/activity`, headers: h })).statusCode).toBe(403);
     expect((await app.inject({ url: `/sarraf/${sarraf.address}/activity`, headers: h })).statusCode).toBe(403);

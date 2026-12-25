@@ -102,6 +102,15 @@ for (const k of ["iouToken", "reservePool", "memberRegistry", "sarrafRegistry", 
 ok(!(await r(P, "isTarget(address) view returns (bool)", [d.usdt])), "USDT is NOT a general target");
 for (const k of ["insuranceFund", "protocolGuard", "paymaster"])
   ok(!(await r(P, "isTarget(address) view returns (bool)", [d[k]])), `not a target: ${k}`);
+// v1.1 courier notes: DeployV1 wires its relay into this one paymaster (a
+// call path, never a plain target). Absent from pre-RC1 deployment files.
+if (d.courierRelay) {
+  ok((await pub.getCode({ address: d.courierRelay }))?.length > 2, `courierRelay ${d.courierRelay}`);
+  ok(eq(await r(P, "courier() view returns (address)"), d.courierRelay), "Paymaster.courier = CourierRelay");
+  ok(!(await r(P, "isTarget(address) view returns (bool)", [d.courierRelay])), "CourierRelay is NOT a plain target");
+  ok(eq(await r(d.courierRelay, "iou() view returns (address)"), d.iouToken), "CourierRelay.iou = IouToken");
+  ok(eq(await r(d.courierRelay, "accountFactory() view returns (address)"), d.cbFactory), "CourierRelay 6492 factory = Coinbase factory");
+} else console.log("  · no courierRelay in the deployment file (pre-RC1 stack: script/DeployCourier.s.sol)");
 const dep = await r(P, "getDeposit() view returns (uint256)");
 const [, , , , info] = [0, 0, 0, 0, await pub.readContract({ address: d.entryPoint, abi: parseAbi(["function getDepositInfo(address) view returns ((uint112 deposit, bool staked, uint112 stake, uint32 unstakeDelaySec, uint48 withdrawTime))"]), functionName: "getDepositInfo", args: [P] })];
 console.log(`  · deposit ${Number(dep) / 1e18} ${SYM}, stake ${Number(info.stake) / 1e18} ${SYM}, unstake delay ${info.unstakeDelaySec}s`);

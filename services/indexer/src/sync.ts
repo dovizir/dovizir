@@ -13,6 +13,7 @@ import {
   memberRegistryAbi,
   noteVaultAbi,
   escrowAbi,
+  courierRelayAbi,
 } from "@dovizir/sdk";
 import type { IndexerConfig } from "./config.js";
 import { makeClient } from "./config.js";
@@ -67,6 +68,7 @@ export function buildSources(cfg: IndexerConfig): Source[] {
     ["memberRegistry", cfg.addresses.memberRegistry, memberRegistryAbi],
     ["noteVault", cfg.addresses.noteVault, noteVaultAbi],
     ["escrow", cfg.addresses.escrow, escrowAbi],
+    ["courierRelay", cfg.addresses.courierRelay, courierRelayAbi],
   ];
   const ZERO = "0x0000000000000000000000000000000000000000";
   const a = cfg.addresses;

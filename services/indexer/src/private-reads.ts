@@ -5,6 +5,7 @@
  *   GET /member/:addr            balance, sponsor, tx history
  *   GET /member/:addr/activity   recent IOU transfers (consumer home)
  *   GET /sarraf/:addr/activity   desk ledger: history + every holder's balance
+ *   GET /courier/:addr           settled / cancelled offline notes (v1.1)
  *
  * Who may read:
  *   - the account itself (a member its own data; a sarraf its own ledger);
@@ -19,6 +20,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { allEvents, type DB } from "./db.js";
 import { holderActivity, sarrafActivity } from "./activity.js";
+import { courierActivity } from "./courier.js";
 import { sponsorOf } from "./derive.js";
 import { memberView } from "./store.js";
 
@@ -80,5 +82,11 @@ export function registerPrivateReads(app: FastifyInstance, deps: PrivateReadsDep
     const g = await gate(req, reply, false);
     if ("done" in g) return g.done;
     return sarrafActivity(g.events, g.target);
+  });
+
+  app.get("/courier/:addr", async (req, reply) => {
+    const g = await gate(req, reply, false);
+    if ("done" in g) return g.done;
+    return { notes: courierActivity(g.events, g.target) };
   });
 }
