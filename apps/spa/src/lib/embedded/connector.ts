@@ -12,20 +12,14 @@ import {
   type Hex,
 } from "viem";
 import { getChain, getRpcUrl, readPaymasterCaps, sendSponsoredUserOperation, SponsorshipError, type PaymasterCaps } from "@dovizir/sdk";
-import { parseAbi, parseAbiItem, encodeFunctionData } from "viem";
 import { createBundlerClient } from "viem/account-abstraction";
 import {
   getEmbeddedAccount,
-  getJoinedSarraf,
   hasEmbeddedWallet,
   peekEmbeddedAddress,
 } from "./account";
 // @ts-expect-error — plain-JS config module, tested standalone (aa-config.test.mjs)
 import { resolveAaConfig } from "./aa-config.mjs";
-import { autoRecovererDecision, everSetRecoverer } from "../v1c/recovery-opt";
-import { INDEXER_URL } from "../indexer";
-// @ts-expect-error — plain-JS module, tested standalone (sponsor-check.test.mjs)
-import { mayOptInRecovery } from "../onboarding/sponsor-check.mjs";
 import {
   createCredential,
   getSmartAccount,
@@ -94,8 +88,6 @@ function buildProvider(): EIP1193Provider {
   // v1: DovizirPaymaster — an on-chain policy, no signing service. When set,
   // every write is a SPONSORED UserOperation (see @dovizir/sdk sponsor.ts).
   const paymaster = (process.env.NEXT_PUBLIC_PAYMASTER_ADDRESS || undefined) as Address | undefined;
-  const recovery = (process.env.NEXT_PUBLIC_RECOVERY_MODULE_ADDRESS || undefined) as Address | undefined;
-  const members = (process.env.NEXT_PUBLIC_MEMBER_REGISTRY_ADDRESS || undefined) as Address | undefined;
   const plainBundler = (account: NonNullable<typeof aaAccount>) =>
     createBundlerClient({ account, client: pub, transport: http(aa.bundlerUrls[0]) });
   /** The deployed paymaster's caps (immutables; chain-specific), read once. */
@@ -107,54 +99,6 @@ function buildProvider(): EIP1193Provider {
     const tip = 1_000_000n; // 0.001 gwei
     return { maxFeePerGas: (block.baseFeePerGas ?? 0n) * 2n + tip, maxPriorityFeePerGas: tip };
   };
-  const recovererSet = new Set<string>();
-  /**
-   * Recovery needs the account's own opt-in (RecoveryModule.setRecoverer).
-   * Batched into the first write once the desk has approved the member — but
-   * ONLY for the sarraf the user chose by its invite link: a sarraf that added
-   * the account unasked must never be auto-chosen (review F4).
-   */
-  async function recovererCall(account: Address) {
-    if (!recovery || !members || recovererSet.has(account)) return null;
-    const chosen = getJoinedSarraf();
-    if (!chosen) return null;
-    const [sponsor, current] = await Promise.all([
-      pub.readContract({ address: members, abi: parseAbi(["function sarrafOf(address) view returns (address)"]), functionName: "sarrafOf", args: [account] }),
-      pub.readContract({ address: recovery, abi: parseAbi(["function recovererOf(address) view returns (address)"]), functionName: "recovererOf", args: [account] }),
-    ]);
-    // ...and only for an account that never set or cleared a recoverer (chain
-    // events, so an opt-out made on any device sticks).
-    const d = await autoRecovererDecision({
-      chosen,
-      sponsor,
-      current,
-      history: () =>
-        everSetRecoverer({
-          module: recovery,
-          indexed: async () => {
-            const res = await fetch(`${INDEXER_URL}/recovery/history/${account}`, { signal: AbortSignal.timeout(5000) });
-            if (!res.ok) throw new Error(`indexer ${res.status}`);
-            return res.json();
-          },
-          head: () => pub.getBlockNumber({ cacheTime: 0 }),
-          logs: async (fromBlock, toBlock) =>
-            (await pub.getLogs({
-              address: recovery,
-              event: parseAbiItem("event RecovererSet(address indexed account, address indexed sarraf)"),
-              args: { account },
-              fromBlock,
-              toBlock,
-            })).length,
-        }),
-    });
-    if (d === "done") { recovererSet.add(account); return null; }
-    if (d === "skip") return null;
-    // A different sarraf that added the account first is never opted in; the
-    // app warns instead (components/v1leave-sponsor-warning.tsx).
-    if (!mayOptInRecovery({ sponsor, invited: chosen })) return null;
-    return { to: recovery, data: encodeFunctionData({ abi: parseAbi(["function setRecoverer(address)"]), args: [chosen] }), value: 0n };
-  }
-
   /**
    * After a confirmed op, wait (bounded) until OUR RPC also sees the account
    * deployed. Public RPCs (Celo's forno) load-balance over replicas that can lag
@@ -221,13 +165,9 @@ function buildProvider(): EIP1193Provider {
             const call = { to: tx.to as Address, data: tx.data ?? ("0x" as Hex), value: tx.value ? BigInt(tx.value) : 0n };
             if (paymaster) {
               const b = plainBundler(acct);
-              // A call to the RecoveryModule goes out alone. The veto is
-              // sponsored only as a single execute(recoveryModule, 0,
-              // cancel(self)), and the member's own setRecoverer is never
-              // combined with the automatic one.
-              const isRecoveryCall = !!recovery && call.to.toLowerCase() === recovery.toLowerCase();
-              const opt = isRecoveryCall ? null : await recovererCall(acct.address);
-              const calls = opt ? [opt, call] : [call];
+              // Exactly the call the user made: nothing is ever batched in
+              // (recovery is switched on only by the member's own choice).
+              const calls = [call];
               let hash: Hex;
               try {
                 hash = await sendSponsoredUserOperation({ bundler: b, account: acct, calls, paymaster, fees, caps: await caps() });
@@ -240,7 +180,6 @@ function buildProvider(): EIP1193Provider {
                 hash = await b.sendUserOperation({ account: acct, calls, ...(await fees()) });
               }
               const receipt = await b.waitForUserOperationReceipt({ hash });
-              if (opt) recovererSet.add(acct.address);
               await settled(acct, receipt.receipt.blockNumber);
               return receipt.receipt.transactionHash;
             }

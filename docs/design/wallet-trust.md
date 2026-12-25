@@ -131,6 +131,13 @@ first increment; layer 4 is the endgame that makes directory betrayal
 
 ## 3. Recovery safeguards — restore must never equal spend
 
+> **Correction (v1 as built).** Sarraf recovery CAN move money, indirectly:
+> the RecoveryModule only adds and removes keys, but after 72 hours without a
+> cancel the member's sarraf chooses the new key, and whoever holds that key
+> controls the funds. "Restore is not spend" below is a design goal, not a
+> property of v1. So recovery is off until the member switches it on, on a
+> screen that says exactly this.
+
 Recovery is deliberately unbuilt (the passkey module says why: whoever can
 restore an account must not be able to spend from it). When it is built, these
 are the rails. The failure mode being excluded: a "helpful" sarraf-assisted

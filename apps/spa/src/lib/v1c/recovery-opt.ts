@@ -1,13 +1,9 @@
 /**
- * The automatic recovery opt-in (RecoveryModule.setRecoverer).
- *
- * The app opts a NEW member in by itself: the first sponsored write after the
- * desk approves them batches setRecoverer(<the sarraf of their invite link>).
- * Once the account has ever set or cleared a recoverer (on any device), the
- * choice is the member's alone (the /security switch). recovererOf == 0 cannot
- * tell "never chose" from "turned off", so the chain's events decide: the
- * indexer answers up to a block, the RPC logs cover the rest. When that cannot
- * be established, no auto opt-in.
+ * Recovery history (RecoveryModule.RecovererSet). Nothing here ever switches
+ * recovery on: that is the member's explicit choice (v1h-recovery-consent).
+ * recovererOf == 0 cannot tell "never chose" from "turned off", so the chain's
+ * events decide whether to ask: the indexer answers up to a block, the RPC
+ * logs cover the rest. When that cannot be established, do not ask.
  */
 
 /** Widest block range read from the RPC (public RPCs cap eth_getLogs). */
@@ -42,27 +38,6 @@ export async function everSetRecoverer(d: RecoveryHistoryDeps): Promise<boolean 
 
 const ZERO = "0x0000000000000000000000000000000000000000";
 
-/**
- * Should the next write batch an automatic setRecoverer(chosen)?
- *   chosen   the sarraf of the invite link (null: none, never auto-choose, F4)
- *   sponsor  MemberRegistry.sarrafOf(account)
- *   current  RecoveryModule.recovererOf(account)
- *   history  everSetRecoverer(), read only when everything else says yes
- * "done": the choice exists (cache it); "set": batch it; "skip": leave it.
- */
-export async function autoRecovererDecision(i: {
-  chosen: string | null;
-  sponsor: string;
-  current: string;
-  history: () => Promise<boolean | null>;
-}): Promise<"done" | "set" | "skip"> {
-  if (i.current !== ZERO) return "done";
-  if (!i.chosen || i.sponsor.toLowerCase() !== i.chosen.toLowerCase()) return "skip";
-  const ever = await i.history();
-  if (ever === null) return "skip";
-  return ever ? "done" : "set";
-}
-
 export interface RecoveryTail {
   /** The account's RecovererSet logs, in chain order. */
   sets: { sarraf: string; txHash: string }[];
@@ -71,7 +46,7 @@ export interface RecoveryTail {
 }
 
 /**
- * For the recovery PROMPT (never for an automatic opt-in): was the account's
+ * For the recovery PROMPT: was the account's
  * recoverer last cleared by leaving a sarraf, not by the member's own "off"?
  * Returns that tx hash, else null (turned off, never set, on, or unknown: an
  * opt-out is never nagged, so any doubt means no prompt).
