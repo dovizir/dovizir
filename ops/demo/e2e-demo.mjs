@@ -134,8 +134,8 @@ try {
   await sleep(20_000);
   await until(async () => (await (await fetch(`${BASE}/_indexer/sarraf/${deskAddr}`)).json()).certifiedOnChain === true, "indexed certification");
   await desk.goto(`${BASE}/desk/rates`);
-  await desk.getByLabel(/Buy rate/).fill("1000000");
-  await desk.getByLabel(/Sell rate/).fill("1020000");
+  await desk.getByLabel(/Buy rate \(Toman/).fill("100000");
+  await desk.getByLabel(/Sell rate \(Toman/).fill("102000");
   await desk.getByRole("button", { name: "Sign & publish" }).click();
   await desk.getByText(/Published/).first().waitFor();
   const pushKey = await (await fetch(`${BASE}/_indexer/push/key`)).json();

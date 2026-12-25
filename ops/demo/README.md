@@ -57,7 +57,7 @@ ops/demo/demo.sh publish                    # rebuild the app
 
 `up` deploys, starts the stack, builds the app with the flags on, and seeds: a
 certified sarraf (صرافی گلستان), a member holding 5,000 USDT, two shops with
-cash-in on, and a rial rate. The seeded accounts are server-side test keys
+cash-in on, and an IRR rate (shown as toman). The seeded accounts are server-side test keys
 (`demo-keys.env`); they show a living network but no phone can sign in as them.
 Phones make their own accounts, as below.
 

@@ -1,7 +1,7 @@
 /**
  * The demo's background world, on top of the qa sarraf that the deploy already
  * certified: profile, one member holding well over $2,000, two shops with cash-in
- * switched on, and a posted rial rate. Idempotent. Works on anvil and Celo
+ * switched on, and a posted IRR rate. Idempotent. Works on anvil and Celo
  * Sepolia (no cheat codes). Run by demo.sh with tsx (it imports the SDK source)
  * while the indexer is up.
  *
@@ -174,7 +174,7 @@ const signature = await sarraf.signTypedData(
   buildIndicativeRateTypedData({ ...rate, effectiveFrom: BigInt(t), nonce: BigInt(t) }, CHAIN_ID, dep.protocolGuard),
 );
 await until("rate", () => api("/rates", { rate, signature }), (r) => r.status === 201 || r.status === 409);
-console.log("  ✓ rial rate posted");
+console.log("  ✓ rate posted: 102,000 toman (signed as 1,020,000 IRR)");
 
 const nonce = (await api("/session/challenge")).json.nonce;
 const session = await api("/session", {
