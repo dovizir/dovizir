@@ -62,7 +62,10 @@ async function rpc(url, method, params = []) {
   if (r.error) throw Object.assign(new Error(r.error.message), { rpcError: r.error });
   return r.result;
 }
-const bundler = (m, p) => rpc(BUNDLER, m, p);
+// The harness's own debug_* calls go to Alto itself (BUNDLER_ADMIN): with
+// PROD_TOPOLOGY=1, BUNDLER is bundler-guard, which refuses them.
+const BUNDLER_ADMIN = process.env.BUNDLER_ADMIN || BUNDLER;
+const bundler = (m, p) => rpc(m.startsWith("debug_") ? BUNDLER_ADMIN : BUNDLER, m, p);
 const anvil = (m, p) => rpc(RPC, m, p);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -344,7 +347,7 @@ const bystander = await newAccount("bystander");
 await addMembers([bystander]);
 if (!(await honestBaseline([bystander]))) {
   console.log("== SUMMARY\n   Alto rejects EVERY sponsored v0.6 op in safe mode (no reputation is touched): see ALTO_V06_TRACER_FIX in reputation-repro.sh");
-  process.exit(0);
+  process.exit(process.env.REQUIRE_HONEST === "1" ? 1 : 0);
 }
 estCache = undefined;
 if (on("second-validation")) await scenarioSecondValidation(K, ROUNDS);
@@ -363,4 +366,9 @@ console.log(`== honest op after the attacks: ${after}`);
 console.log("== SUMMARY");
 for (const l of results) console.log(`   ${l}`);
 console.log(`   final ${fmt(await rep())}; honest op afterwards: ${after}`);
+if (process.env.REQUIRE_HONEST === "1") {
+  const ok = after === "sponsored + included";
+  console.log(ok ? "REPUTATION GATE OK: an honest op is still sponsored and included after the attacks" : "REPUTATION GATE FAILED");
+  process.exit(ok ? 0 : 1);
+}
 process.exit(0);

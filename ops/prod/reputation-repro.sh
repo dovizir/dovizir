@@ -12,6 +12,11 @@
 #       … the same with a non-zero --min-entity-stake instead of production's 0/0
 #   SAFE_MODE=false ALTO_PATCHES=1 ops/prod/reputation-repro.sh starvation same-block quota
 #       … production as fixed: unsafe mode (no reputation manager) + alto-patch.mjs
+#   PROD_TOPOLOGY=1 ops/prod/reputation-repro.sh second-validation same-block quota starvation recovery-cancel
+#       … production AS CONFIGURED (the release gate): env.sh's ALTO_SAFE_MODE,
+#         alto-patch.mjs, and the attackers' ops sent through ops/prod/bundler-guard.mjs
+#         on $BPORT with Alto private on $BAPORT. Exits 1 unless an honest op is
+#         still sponsored and included after every attack.
 #
 # Fork-only: anvil's PUBLIC dev keys, throwaway dirs, private ports (never the
 # qa 3000/4000/4337/8545/8645 nor prod 3100/4100/4437/8555). anvil >= 1.x runs
@@ -23,9 +28,13 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 C="$REPO/packages/contracts"
 export PATH="$HOME/.foundry/bin:$PATH"
 FORK_URL="${FORK_URL:-https://forno.celo.org}"
-APORT="${APORT:-18791}" BPORT="${BPORT:-19437}"
+APORT="${APORT:-18791}" BPORT="${BPORT:-19437}" BAPORT="${BAPORT:-19438}"
+if [ "${PROD_TOPOLOGY:-0}" = 1 ]; then
+  SAFE_MODE="$(bash -c 'source "$1/ops/prod/env.sh" >/dev/null 2>&1; echo "$ALTO_SAFE_MODE"' _ "$REPO")"; ALTO_PATCHES=1
+  [ -z "${ALTO_V06_TRACER_FIX:-}" ] || { echo "PROD_TOPOLOGY=1 runs production's Alto: no ALTO_V06_TRACER_FIX"; exit 1; }
+fi
 MIN_ENTITY_STAKE="${MIN_ENTITY_STAKE:-0}" MIN_ENTITY_UNSTAKE_DELAY="${MIN_ENTITY_UNSTAKE_DELAY:-0}"
-for p in $APORT $BPORT; do
+for p in $APORT $BPORT $BAPORT; do
   case $p in 3000|4000|4337|8545|8645|3100|4100|4437|8555) echo "refusing qa/prod port $p"; exit 1;; esac
   ! ss -ltn "( sport = :$p )" | grep -q LISTEN || { echo "port $p busy"; exit 1; }
 done
@@ -54,6 +63,7 @@ EP=0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789
 cleanup() {
   set +e
   [ -n "${ALTO_PID:-}" ] && kill "$ALTO_PID" 2>/dev/null
+  [ -n "${GUARD_PID:-}" ] && kill "$GUARD_PID" 2>/dev/null
   [ -n "${PIN_PID:-}" ] && kill "$PIN_PID" 2>/dev/null
   [ -n "${ANVIL_PID:-}" ] && kill "$ANVIL_PID" 2>/dev/null
   for f in json env startblock; do rm -f "$C/deployments/42220.$f"; done
@@ -145,21 +155,38 @@ if [ "${ALTO_PATCHES:-0}" = 1 ]; then
 fi
 QA_HOME="$(dirname "$ALTO_SRC")" ANVIL_RPC="$RPC" BUNDLER_UTILITY_KEY="$UTILITY_KEY" DEPLOYER_KEY="$DEPLOYER_KEY" \
   node "$REPO/ops/qa/alto-sims.mjs" > "$T/sims.log" 2>&1 || { tail -5 "$T/sims.log"; exit 1; }
+# PROD_TOPOLOGY=1: Alto on the private $BAPORT behind bundler-guard on $BPORT
+# (stack.sh's layout); the attacks' ops go through the guard, the harness's own
+# debug_* calls (reputation dump, manual bundling) go to Alto directly.
+ALTO_PORT="$BPORT"; [ "${PROD_TOPOLOGY:-0}" = 1 ] && ALTO_PORT="$BAPORT"
 ALTO_EXECUTOR_PRIVATE_KEYS="$EXECUTOR_KEY" ALTO_UTILITY_PRIVATE_KEY="$UTILITY_KEY" ALTO_RPC_URL="$RPC" \
   "$ALTO_HOME/node_modules/.bin/alto" \
-  --entrypoints "$EP" --port "$BPORT" \
+  --entrypoints "$EP" --port "$ALTO_PORT" \
   --safe-mode "${SAFE_MODE:-true}" --min-entity-stake "$MIN_ENTITY_STAKE" --min-entity-unstake-delay "$MIN_ENTITY_UNSTAKE_DELAY" \
   --block-time 1000 --log-level info --enable-debug-endpoints true \
   > "$T/alto.log" 2>&1 & ALTO_PID=$!
+BUNDLER_ADMIN="http://127.0.0.1:$ALTO_PORT"
+if [ "${PROD_TOPOLOGY:-0}" = 1 ]; then
+  GUARD_PORT="$BPORT" UPSTREAM="$BUNDLER_ADMIN" RPC_URL="$RPC" PAYMASTER="$PM" \
+    node "$REPO/ops/prod/bundler-guard.mjs" > "$T/guard.log" 2>&1 & GUARD_PID=$!
+  echo "   PRODUCTION TOPOLOGY: attackers -> bundler-guard :$BPORT -> Alto 127.0.0.1:$BAPORT (safe mode $SAFE_MODE, patched)"
+  echo "   ! repro-only Alto flags: --enable-debug-endpoints true, --log-level info (the harness's reputation dump and"
+  echo "   !   manual bundling, on the private port only; the guard refuses debug_* on the attackers' side)"
+fi
 jrpc() { curl -sf -X POST -H 'content-type: application/json' -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$1\",\"params\":${2:-[]}}" "$BUNDLER"; }
 for _ in $(seq 120); do jrpc eth_supportedEntryPoints >/dev/null 2>&1 && break; sleep 1; done
-jrpc eth_supportedEntryPoints >/dev/null || { tail -30 "$T/alto.log"; exit 1; }
+jrpc eth_supportedEntryPoints >/dev/null || { tail -30 "$T/alto.log"; tail -5 "$T/guard.log" 2>/dev/null; exit 1; }
+if [ "${PROD_TOPOLOGY:-0}" = 1 ]; then
+  jrpc debug_bundler_dumpMempool "[\"$EP\"]" | jq -e '.error.message | test("not available")' >/dev/null \
+    || { echo "the guard forwarded debug_*: not production's topology"; exit 1; }
+fi
 
 if [ "${HOLD:-0}" = 1 ]; then
   printf 'DEP=%s RPC=%s BUNDLER=%s REPUTATION_RAW=%s\n' "$DEP" "$RPC" "$BUNDLER" "${REPUTATION_RAW:-}" > "$T/env"
   echo "   HOLD=1: stack up (env in $T/env); Ctrl-C to tear down"; while true; do sleep 3600; done
 fi
 echo "== 5. attacks"
-REPUTATION_RAW="${REPUTATION_RAW:-}" DEP="$DEP" RPC="$RPC" BUNDLER="$BUNDLER" SARRAF_KEY="$SARRAF_KEY" DEPLOYER_KEY="$DEPLOYER_KEY" BYSTANDER_KEY="$BYSTANDER_KEY" \
+REPUTATION_RAW="${REPUTATION_RAW:-}" DEP="$DEP" RPC="$RPC" BUNDLER="$BUNDLER" BUNDLER_ADMIN="$BUNDLER_ADMIN" \
+  REQUIRE_HONEST="${PROD_TOPOLOGY:-0}" SARRAF_KEY="$SARRAF_KEY" DEPLOYER_KEY="$DEPLOYER_KEY" BYSTANDER_KEY="$BYSTANDER_KEY" \
   "$REPO/services/indexer/node_modules/.bin/tsx" "$REPO/ops/prod/reputation-repro.mjs" "$@" 2>&1 | tee "$T/repro.log"
 exit "${PIPESTATUS[0]}"

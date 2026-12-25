@@ -10,6 +10,10 @@
 //   UTILITY       bundler utility address  (alert below MIN_UTILITY, native coin)
 //   MIN_PAYMASTER alert threshold for the paymaster deposit, native coin
 //   MIN_PAYMASTER_DAYS  alert when the deposit covers fewer days of burn (default 7)
+//   MAX_REVERTED_BUNDLES  alert when more of the executor's handleOps txs REVERTED
+//                 in the last REVERT_WINDOW_BLOCKS blocks (defaults 2 / 3600, ~1h on Celo)
+//   MIN_EXECUTOR_DAYS  alert when the executor balance covers fewer days of its
+//                 own burn (default 3; burn = balance drops, top-ups ignored)
 //   HEALTH_STATE  JSON state file (default: health-state.json in $PROD_LOGS, next to health.log)
 //   Defaults: Celo (42220/11142220) 200 / 20 / 5 CELO (~4k sponsored ops of headroom);
 //   ETH chains 0.05 / 0.02 / 0.01 ETH. (MIN_*_ETH are still read as aliases.)
@@ -23,7 +27,8 @@ import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  addGas, burnPerDay, depositDays, eventNotices, flushAlerts, loadState, pruneSeen, ranges, redact, saveState,
+  addGas, balanceBurnPerDay, bundleSummary, burnPerDay, depositDays, eventNotices, flushAlerts, loadState, noteBundles,
+  pruneSeen, ranges, redact, sampleBalance, saveState, scanExecutorTxs,
 } from "./health-lib.mjs";
 const require = createRequire(new URL("../../services/indexer/package.json", import.meta.url));
 const { createPublicClient, http, parseAbi, formatEther, formatUnits, parseEther, parseEventLogs } = require("viem");
@@ -46,6 +51,12 @@ const CHUNK = BigInt(env.LOG_CHUNK ?? "5000");
 // longer than the 72h recovery and 7-day payout windows).
 const LOOKBACK = BigInt(env.HEALTH_LOOKBACK_BLOCKS ?? "700000");
 const REORG = 20n;
+const MAX_REVERTED = Number(env.MAX_REVERTED_BUNDLES ?? "2");
+const REVERT_WINDOW = BigInt(env.REVERT_WINDOW_BLOCKS ?? "3600");
+// Blocks health.mjs will read one by one to find reverted bundles (only when
+// the executor's nonce moved more than its landed bundles explain): ~4 cron runs.
+const SCAN_MAX = BigInt(env.REVERT_SCAN_MAX_BLOCKS ?? "1200");
+const MIN_EX_DAYS = Number(env.MIN_EXECUTOR_DAYS ?? "3");
 const problems = [];
 const notices = [];
 // Error text goes to health.log AND to the third-party webhook: viem errors
@@ -138,11 +149,44 @@ await check("paymaster deposit", async () => {
   if (days < MIN_DAYS) throw new Error(`LOW: ${formatEther(d)} ${SYM} covers ${days} day(s) at ${formatEther(burn)} ${SYM}/day (< ${MIN_DAYS})`);
   return `${formatEther(d)} ${SYM}${burn ? `, ${days} day(s) at ${formatEther(burn)} ${SYM}/day` : ""}`;
 });
+// Reverted bundles: each one burnt the executor's gas with nothing paid back
+// (the same-block flip grief in ops/prod/reputation-repro.sh; unsafe mode cannot
+// get the paymaster banned for it, but it can drain the executor).
+if (has(env.EXECUTOR) && has(dep.entryPoint)) await check("reverted bundles", async () => {
+  needHead();
+  const nonce = BigInt(await pub.getTransactionCount({ address: env.EXECUTOR, blockNumber: head }));
+  const last = state.exec;
+  let records = [];
+  if (last && BigInt(last.block) < head) {
+    records = await scanExecutorTxs(pub, {
+      executor: env.EXECUTOR, entryPoint: dep.entryPoint, from: BigInt(last.block) + 1n, to: head,
+      sent: nonce - BigInt(last.nonce), chunk: CHUNK, scanMax: SCAN_MAX,
+    });
+  }
+  state.exec = { block: head.toString(), nonce: nonce.toString() };
+  noteBundles(state, records, head, REVERT_WINDOW);
+  saveState(STATE, state);
+  const s = bundleSummary(state, head, REVERT_WINDOW);
+  const line = `${s.reverted} reverted (${formatEther(s.wastedWei)} ${SYM} burnt), ${s.ok} landed` +
+    `${s.unverified ? `, ${s.unverified} unverified (gap > ${SCAN_MAX} blocks)` : ""} in the last ${REVERT_WINDOW} blocks` +
+    `${last ? "" : " (first run: baseline nonce " + nonce + ")"}`;
+  if (s.reverted + s.unverified > MAX_REVERTED) throw new Error(`${line} (> ${MAX_REVERTED}): a validation-flip grief or a bundler fault (see bundler.log)`);
+  return line;
+});
 for (const [name, addr, min] of [["bundler executor", env.EXECUTOR, MIN_EX], ["bundler utility", env.UTILITY, MIN_UT]]) {
   if (addr) await check(name, async () => {
     const b = await pub.getBalance({ address: addr });
     if (b < parseEther(min)) throw new Error(`LOW: ${formatEther(b)} ${SYM} (< ${min})`);
-    return `${formatEther(b)} ${SYM}`;
+    if (addr !== env.EXECUTOR) return `${formatEther(b)} ${SYM}`;
+    // The executor is paid back by every bundle that lands, so a steady drop is
+    // reverted bundles or underpriced gas: alert on how long the balance lasts.
+    const now = Math.floor(Date.now() / 1000);
+    sampleBalance(state, now, b);
+    saveState(STATE, state);
+    const burn = balanceBurnPerDay(state.execBalance, now);
+    const days = depositDays(b, burn);
+    if (days < MIN_EX_DAYS) throw new Error(`BURNING: ${formatEther(b)} ${SYM} covers ${days} day(s) at ${formatEther(burn)} ${SYM}/day (< ${MIN_EX_DAYS})`);
+    return `${formatEther(b)} ${SYM}${burn ? `, burn ${formatEther(burn)} ${SYM}/day (${days} day(s))` : ", no burn"}`;
   });
 }
 await check("protocol", async () => {

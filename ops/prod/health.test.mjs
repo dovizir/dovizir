@@ -7,7 +7,8 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  DAY, addGas, burnPerDay, depositDays, emptyState, eventNotices, flushAlerts, loadState, pruneSeen, ranges, redact, saveState,
+  DAY, HANDLE_OPS, addGas, balanceBurnPerDay, bundleSummary, burnPerDay, classifyExecutorTx, depositDays, emptyState,
+  eventNotices, flushAlerts, loadState, noteBundles, pruneSeen, ranges, redact, sampleBalance, saveState, scanExecutorTxs,
 } from "./health-lib.mjs";
 
 const ACCT = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
@@ -114,4 +115,117 @@ test("error text never carries the RPC URL (API key) or the webhook URL", () => 
   assert.doesNotMatch(redact(`posting to ${hook}?x=1 failed`), /XXXXSECRET/);
   assert.doesNotMatch(redact("https://user:pw@rpc.example.org/key"), /pw|key/);
   assert.match(redact("https://rpc.example.org/key"), /rpc\.example\.org/);
+});
+
+// ---- rc2: reverted bundles + executor burn ----
+const EP = "0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789";
+const EXEC = "0xa0Ee7A142d267C1f36714E4a8F75612F20a79720";
+const OTHER_BUNDLER = "0x1111111111111111111111111111111111111111";
+const GWEI = 10n ** 9n;
+
+/** A fake chain: txs [{hash, block, from, to, input, ok}]; BeforeExecution only for landed handleOps. */
+function fakeChain(txs) {
+  const calls = { getLogs: [], getBlock: 0 };
+  const bundle = (t) => t.to === EP && t.input.startsWith(HANDLE_OPS);
+  return {
+    calls,
+    async getLogs({ address, event, fromBlock, toBlock }) {
+      assert.equal(address, EP);
+      assert.equal(event.name, "BeforeExecution");
+      assert.ok(toBlock - fromBlock + 1n <= 5000n, `log page of ${toBlock - fromBlock + 1n} blocks (forno's limit is 5,000)`);
+      calls.getLogs.push([fromBlock, toBlock]);
+      return txs.filter((t) => bundle(t) && t.ok && BigInt(t.block) >= fromBlock && BigInt(t.block) <= toBlock)
+        .map((t) => ({ transactionHash: t.hash, blockNumber: BigInt(t.block) }));
+    },
+    async getTransaction({ hash }) { const t = txs.find((x) => x.hash === hash); return { ...t, blockNumber: BigInt(t.block) }; },
+    async getBlock({ blockNumber }) {
+      calls.getBlock++;
+      return { number: blockNumber, transactions: txs.filter((t) => BigInt(t.block) === blockNumber) };
+    },
+    async getTransactionReceipt({ hash }) {
+      const t = txs.find((x) => x.hash === hash);
+      return { status: t.ok ? "success" : "reverted", gasUsed: 189_000n, effectiveGasPrice: 200n * GWEI };
+    },
+  };
+}
+const hx = (i) => `0x${i.toString(16).padStart(64, "0")}`;
+const handleOps = (i, block, ok, from = EXEC) => ({ hash: hx(i), block, from, to: EP, input: `${HANDLE_OPS}00ab`, ok });
+
+test("reverted handleOps of OUR executor are found and priced; landed ones and other bundlers' are not counted", async () => {
+  const txs = [
+    handleOps(1, 100, true), handleOps(2, 105, false), handleOps(3, 105, true, OTHER_BUNDLER),
+    handleOps(4, 6_200, false), handleOps(5, 6_300, false, OTHER_BUNDLER),
+    { hash: hx(6), block: 6_400, from: EXEC, to: EXEC, input: "0x", ok: true }, // not a bundle
+    handleOps(7, 9_000, true),
+  ];
+  const c = fakeChain(txs);
+  const recs = await scanExecutorTxs(c, { executor: EXEC.toLowerCase(), entryPoint: EP, from: 1n, to: 10_000n, sent: 5n, scanMax: 20_000n });
+  assert.deepEqual(c.calls.getLogs, [[1n, 5000n], [5001n, 10_000n]]); // 5,000-block pages
+  const by = (s) => recs.filter((r) => r.s === s);
+  assert.equal(by("ok").length, 2);
+  assert.deepEqual(by("reverted").map((r) => r.b), [105, 6_200]);
+  assert.equal(by("other").length, 1);
+  assert.equal(by("reverted")[0].wei, (189_000n * 200n * GWEI).toString());
+  const s = emptyState();
+  noteBundles(s, recs, 10_000n, 4000n);
+  const sum = bundleSummary(s, 10_000n, 4000n);
+  assert.equal(sum.reverted, 1); // block 105 is outside the last 4,000 blocks
+  assert.equal(sum.ok, 1);
+  assert.equal(sum.wastedWei, 189_000n * 200n * GWEI);
+});
+
+test("when the nonce is explained by landed bundles, no block is read", async () => {
+  const c = fakeChain([handleOps(1, 10, true), handleOps(2, 11, true)]);
+  const recs = await scanExecutorTxs(c, { executor: EXEC, entryPoint: EP, from: 1n, to: 300n, sent: 2n });
+  assert.equal(recs.length, 2);
+  assert.equal(c.calls.getBlock, 0);
+  assert.deepEqual(await scanExecutorTxs(c, { executor: EXEC, entryPoint: EP, from: 1n, to: 300n, sent: 0n }), []);
+});
+
+test("a gap longer than the scan limit is reported as unverified (and still alerts), not read block by block", async () => {
+  const c = fakeChain([handleOps(1, 10, true), handleOps(2, 20, false), handleOps(3, 30, false), handleOps(4, 40, false)]);
+  const recs = await scanExecutorTxs(c, { executor: EXEC, entryPoint: EP, from: 1n, to: 5_000n, sent: 4n, scanMax: 1_200n });
+  assert.equal(c.calls.getBlock, 0);
+  assert.equal(recs.filter((r) => r.s === "unverified").length, 3);
+  const s = emptyState();
+  noteBundles(s, recs, 5_000n, 3600n);
+  const sum = bundleSummary(s, 5_000n, 3600n);
+  assert.ok(sum.reverted + sum.unverified > 2); // health.mjs default MAX_REVERTED_BUNDLES=2
+});
+
+test("the bundle window drops old records and survives a state round-trip", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "health-")), "s.json");
+  const s = loadState(path);
+  s.exec = { block: "500", nonce: "7" };
+  noteBundles(s, [{ b: 100, s: "reverted", wei: "5" }, { b: 450, s: "reverted", wei: "7" }, { b: 460, s: "ok", wei: "0" }], 500n, 100n);
+  saveState(path, s);
+  const t = loadState(path);
+  assert.deepEqual(t.exec, { block: "500", nonce: "7" });
+  assert.deepEqual(bundleSummary(t, 500n, 100n), { ok: 1, reverted: 1, unverified: 0, other: 0, wastedWei: 7n });
+  noteBundles(t, [], 600n, 100n);
+  assert.equal(t.bundles.length, 0);
+  assert.equal(classifyExecutorTx({ to: EP, input: "0xdeadbeef" }, { status: "reverted" }, EP), "other");
+  assert.equal(classifyExecutorTx({ to: EP.toLowerCase(), input: HANDLE_OPS }, { status: "reverted" }, EP), "reverted");
+  // a garbled exec entry starts a fresh baseline instead of a bogus nonce delta
+  writeFileSync(path, JSON.stringify({ exec: { block: "x", nonce: 1 } }));
+  assert.equal(loadState(path).exec, null);
+});
+
+test("executor burn counts balance drops only; a refill is not negative burn", () => {
+  const E = 10n ** 18n;
+  const now = 10 * DAY;
+  const s = emptyState();
+  sampleBalance(s, now - 9 * DAY, 100n * E); // dropped: older than 7 days
+  sampleBalance(s, now - 3 * DAY, 30n * E);
+  sampleBalance(s, now - 2 * DAY, 23n * E); // -7
+  sampleBalance(s, now - 2 * DAY + 60, 50n * E); // refill +27: ignored
+  sampleBalance(s, now - 3600, 50n * E);
+  sampleBalance(s, now - 60, 44n * E); // -6 in the last 24h
+  assert.equal(s.execBalance.length, 5);
+  assert.equal(balanceBurnPerDay(s.execBalance, now), 6n * E); // the 24h burst (6) beats the 7-day average (13/7)
+  assert.equal(depositDays(44n * E, 6n * E), 7.33);
+  const flat = emptyState();
+  sampleBalance(flat, now - 600, 20n * E);
+  sampleBalance(flat, now, 21n * E);
+  assert.equal(balanceBurnPerDay(flat.execBalance, now), 0n);
 });

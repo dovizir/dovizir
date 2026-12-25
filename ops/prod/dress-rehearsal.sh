@@ -36,7 +36,14 @@ FORK_URL="${FORK_URL:-https://forno.celo.org}"
 APORT="${APORT:-8756}" ROOT_PORT="${ROOT_PORT:-3120}" RESTORE_PORT="${RESTORE_PORT:-4111}"
 export RPC_PROXY_PORT="${RPC_PROXY_PORT:-8565}" INDEXER_PORT="${INDEXER_PORT:-4110}"
 export WEB_PORT="${WEB_PORT:-3110}" BUNDLER_PORT="${BUNDLER_PORT:-4447}" BUNDLER_ALTO_PORT="${BUNDLER_ALTO_PORT:-4448}"
-export ALTO_SAFE_MODE=false   # production's setting too (env.sh: 0.0.21 safe mode rejects every v0.6 op)
+# The bundler runs EXACTLY production's topology and flags: stack.sh starts
+# bundler-guard.mjs on the public $BUNDLER_PORT and Alto (patched, env.sh's
+# ALTO_SAFE_MODE) on the private $BUNDLER_ALTO_PORT. No bundler setting may come
+# from the rehearsal: Alto reads every ALTO_* env var as a flag (yargs
+# .env("ALTO")), so none is inherited from the caller's shell. An ALTO_HOME given
+# by the caller is only a SOURCE to copy (stack.sh patches Alto in place).
+ALTO_SRC="${ALTO_HOME:-}"
+for v in $(compgen -e | grep '^ALTO_' || true); do unset "$v"; done
 for p in $APORT $ROOT_PORT $RESTORE_PORT $RPC_PROXY_PORT $INDEXER_PORT $WEB_PORT $BUNDLER_PORT $BUNDLER_ALTO_PORT; do
   case $p in 3000|4000|4337|8545|8645|8555|4100|3100|4437|4438) echo "refusing qa/prod port $p"; exit 1;; esac
   ! ss -ltn "( sport = :$p )" | grep -q LISTEN || { echo "port $p busy"; exit 1; }
@@ -53,7 +60,7 @@ unset PRIVATE_KEY TWAB_WINDOW ETHERSCAN_API_KEY ETH_KEYSTORE ETH_KEYSTORE_ACCOUN
 T="${REHEARSAL_DIR:-$(mktemp -d -t dovizir-dress-rehearsal.XXXX)}"
 export PROD_HOME="$T/prod" PROD_SECRETS="$T/secrets"
 export PROD_ORIGIN="https://localhost:$ROOT_PORT"
-export ALTO_HOME="${ALTO_HOME:-$PROD_HOME/alto}"
+export ALTO_HOME="$PROD_HOME/alto"   # env.sh's default under PROD_HOME
 RPC="http://127.0.0.1:$APORT"; ROOT="$PROD_ORIGIN"
 case "$PROD_SECRETS" in "$HOME/.dovizir-prod"*) echo "refusing the real secrets dir"; exit 1;; esac
 mkdir -p "$PROD_HOME/deployments"; ( umask 077; mkdir -p "$PROD_SECRETS" "$T/keystore" )
@@ -120,10 +127,13 @@ echo "== 4. production secrets layout (throwaway) + Alto"
   echo "$EXECUTOR_KEY $(cast wallet address "$EXECUTOR_KEY")" > "$PROD_SECRETS/executor.key"
   echo "$UTILITY_KEY $(cast wallet address "$UTILITY_KEY")" > "$PROD_SECRETS/utility.key"
   chmod 600 "$PROD_SECRETS"/* )
-if [ ! -x "$ALTO_HOME/node_modules/.bin/alto" ]; then
-  ALTO_VERSION="${ALTO_VERSION:-0.0.21}"
-  npm i --silent --prefix "$ALTO_HOME" "@pimlico/alto@$ALTO_VERSION" > "$T/alto-install.log" 2>&1 || { tail "$T/alto-install.log"; fail "Alto install"; }
+if [ -n "$ALTO_SRC" ]; then   # a COPY: stack.sh patches it, the source is never touched
+  [ -x "$ALTO_SRC/node_modules/.bin/alto" ] || fail "no Alto at ALTO_HOME=$ALTO_SRC"
+  cp -a "$ALTO_SRC" "$ALTO_HOME"
+else                          # README §2.3, verbatim
+  npm i --silent --prefix "$ALTO_HOME" "@pimlico/alto@0.0.21" > "$T/alto-install.log" 2>&1 || { tail "$T/alto-install.log"; fail "Alto install"; }
 fi
+grep -q '"version": "0.0.21"' "$ALTO_HOME/node_modules/@pimlico/alto/package.json" || fail "Alto is not 0.0.21 (alto-patch.mjs is pinned to it)"
 
 echo "== 5. publish-spa.sh + stack.sh start + root caddy (Caddyfile.example, tls internal)"
 "$REPO/ops/prod/publish-spa.sh" | sed 's/^/   /'
@@ -142,6 +152,27 @@ jrpc() { "${CURL[@]}" -X POST -H 'content-type: application/json' -d "{\"jsonrpc
 for _ in $(seq 120); do jrpc "$ROOT/_bundler/rpc" eth_supportedEntryPoints >/dev/null 2>&1 && break; sleep 1; done
 for _ in $(seq 60); do "${CURL[@]}" "$ROOT/_indexer/health" >/dev/null 2>&1 && break; sleep 1; done
 "$REPO/ops/prod/stack.sh" status | sed 's/^/   /'
+
+echo "== 5b. the bundler is production's: guard public, Alto private, stack.sh's flags"
+APID=$(cat "$PROD_HOME/state/bundler.pid"); GPID=$(cat "$PROD_HOME/state/guard.pid")
+ARGV=$(tr '\0' ' ' < "/proc/$APID/cmdline"); echo "   alto: ${ARGV#*node_modules/.bin/}"
+# The flags stack.sh passes (and nothing else), with env.sh's values: compared literally.
+read -r EP06 SAFE < <(bash -c 'source "$1/ops/prod/env.sh" >/dev/null 2>&1; echo "$ENTRYPOINT_V06 $ALTO_SAFE_MODE"' _ "$REPO")
+WANT="--entrypoints $EP06 --port $BUNDLER_ALTO_PORT --safe-mode $SAFE --min-entity-stake 0 --min-entity-unstake-delay 0 --block-time 1000 --log-level warn"
+[ "${ARGV#*node_modules/.bin/alto }" = "$WANT " ] || fail "Alto's argv is not production's: '$ARGV' (want '$WANT')"
+AENV=$(tr '\0' '\n' < "/proc/$APID/environ" | grep '^ALTO_' | cut -d= -f1 | sort | tr '\n' ' ')
+[ "$AENV" = "ALTO_EXECUTOR_PRIVATE_KEYS ALTO_HOME ALTO_RPC_URL ALTO_SAFE_MODE ALTO_UTILITY_PRIVATE_KEY " ] \
+  || fail "Alto's ALTO_* env is not exactly stack.sh's + env.sh's: $AENV"
+[ "$(tr '\0' '\n' < "/proc/$APID/environ" | grep '^ALTO_SAFE_MODE=')" = "ALTO_SAFE_MODE=$SAFE" ] || fail "ALTO_SAFE_MODE is not env.sh's $SAFE"
+node "$REPO/ops/prod/alto-patch.mjs" --check "$ALTO_HOME" >/dev/null || fail "Alto is not patched (alto-patch.mjs --check)"
+grep -q "ops/prod/bundler-guard.mjs" "/proc/$GPID/cmdline" || fail "no bundler-guard on the public port"
+ss -ltnp "( sport = :$BUNDLER_PORT )" | grep -q "pid=$GPID," || fail "the public :$BUNDLER_PORT is not bundler-guard"
+ss -ltnp "( sport = :$BUNDLER_ALTO_PORT )" | grep -q "127.0.0.1:$BUNDLER_ALTO_PORT" || fail "Alto :$BUNDLER_ALTO_PORT is not loopback-only"
+jrpc "$ROOT/_bundler/rpc" debug_bundler_dumpMempool "[\"$EP06\"]" | jq -e '.error.message | test("not available")' >/dev/null \
+  || fail "/_bundler answered a debug_* method: the guard is not in front of Alto"
+echo "   ✓ $ROOT/_bundler → bundler-guard :$BUNDLER_PORT → Alto 127.0.0.1:$BUNDLER_ALTO_PORT (patched, safe mode $SAFE, prod flags); debug_* refused"
+echo "   ! REHEARSAL-ONLY (not bundler flags): the chain is an anvil fork with its base fee pinned to 200 gwei, and the"
+echo "   ! executor/utility keys are anvil dev keys. See ops/prod/README.md \"What the rehearsal cannot reproduce\"."
 
 echo "== 6. through the root caddy"
 H=$("${CURL[@]}" -D - -o "$T/index.html" "$ROOT/") || fail "SPA not served"

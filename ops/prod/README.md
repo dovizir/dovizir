@@ -51,19 +51,41 @@ The whole sequence below is rehearsed by **`ops/prod/dress-rehearsal.sh`** (see 
 under the **default** rate limits below, and the §4 backup + restore. (`ops/prod/rehearse-fork.sh` is the older,
 shorter smoke test: shortcut deploy, one sponsored first op.)
 
+**The bundler in the rehearsal is production's, exactly.** `stack.sh` starts it, so the topology is the same:
+`bundler-guard.mjs` on the public bundler port, Alto (patched by `alto-patch.mjs`) on the private one, and the flags
+`stack.sh` passes with `env.sh`'s values (`ALTO_SAFE_MODE` included). The rehearsal sets no bundler flag of its own,
+and it clears every `ALTO_*` variable it inherits, since Alto reads them as flags. Step 5b then checks the running Alto:
+its argv must equal `stack.sh`'s flags literally, its `ALTO_*` env must be exactly the ones that `stack.sh` and `env.sh`
+set, `alto-patch.mjs --check` must pass, the public port must be the guard, Alto must listen on loopback only, and
+`/_bundler` must refuse `debug_*`. Until rc2, rehearsals forced `ALTO_SAFE_MODE=false` while production defaulted to
+`true`, so they never tested the real config. A caller's `ALTO_HOME` is only copied, never patched in place.
+
+What the rehearsal cannot reproduce. These are **not** bundler flags, and step 5b prints them with `!` on every run:
+- the chain is an anvil fork of Celo mainnet. Its base fee is pinned to Celo's 200 gwei (anvil would decay it on empty
+  blocks), and the 7-day and 72-hour waits are warped;
+- the executor, utility, deployer and maintainer are anvil's public dev keys;
+- the RPC is the local fork, so the paid RPC's rate limits and `eth_getLogs` range limit are not exercised. `health.mjs`
+  pages logs at 5,000 blocks, which is forno's limit.
+
+`ops/prod/reputation-repro.sh` with `PROD_TOPOLOGY=1` is the bundler release gate. It runs the same guard → private Alto
+layout with `env.sh`'s safe mode and the patch, sends every attack through the guard, and exits 1 unless an honest op is
+still sponsored and included afterwards. Its one difference from production is that Alto runs with
+`--enable-debug-endpoints true --log-level info`, because the harness needs manual bundling and the reputation dump.
+The harness reaches those endpoints on the private port only, and the guard refuses them on the public side.
+
 Layout (separate from qa, so both run on one box; no sudo except step 6):
 
 | What | Where |
 |---|---|
 | secrets (mode 700, never in the repo) | `~/.dovizir-prod/{env,executor.key,utility.key,indexer-secrets.env}` |
 | state, logs, static root, deployments | `~/dovizir-prod/{state,logs,www,deployments}` |
-| ports (127.0.0.1 only) | rpc proxy 8555 · indexer 4100 · web 3100 · bundler 4437 (qa: 8545/4000/3000/4337) |
+| ports (127.0.0.1 only) | rpc proxy 8555 · indexer 4100 · web 3100 · bundler-guard 4437 → Alto 4438 (qa: 8545/4000/3000/4337) |
 
 1. **Secrets.**
    ```bash
    install -d -m 700 ~/.dovizir-prod
    cat > ~/.dovizir-prod/env <<'ENV'      # chmod 600
-   RPC_URL=https://<paid celo rpc, with key, debug_traceCall enabled>
+   RPC_URL=https://<paid celo rpc, with key>     # Alto runs unsafe mode: debug_traceCall not needed
    PROD_ORIGIN=https://app.dovizir.com
    SARRAF_ADDRESSES=                       # comma-separated, may be empty
    ENV
@@ -104,7 +126,8 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
      only DovizirPaymaster or self-paid ops, and only the app's methods. It replaces what safe mode did against strangers'
      entities. `node --test ops/prod/bundler-guard.test.mjs` covers it.
    - `ops/prod/reputation-repro.sh` reproduces all of this on a Celo fork with a real Alto (flipped validations, same-block
-     flips, quota collisions, starvation). Re-run it before changing the Alto version or turning safe mode on.
+     flips, quota collisions, starvation). Re-run it (`PROD_TOPOLOGY=1`, the release gate) before changing the Alto
+     version or turning safe mode on.
 4. **Build + publish the SPA:** `ops/prod/publish-spa.sh`. It sets chain 42220, `NEXT_PUBLIC_DEV_CHAIN=0`,
    and the RPC, indexer and bundler as same-origin URLs under `PROD_ORIGIN` (`/_rpc`, `/_indexer`, `/_bundler/rpc`).
    It refuses to publish if the paid RPC's host appears in the bundle. The publish is additive.
@@ -147,6 +170,16 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
 - the paymaster deposit drops below 200 CELO (about 4k ops of headroom), or below `MIN_PAYMASTER_DAYS` (7) days of
   burn at the current rate (the faster of the 7-day average and the last 24h);
 - the executor drops below 20 CELO, or the utility wallet below 5 CELO;
+- **reverted bundles:** more than `MAX_REVERTED_BUNDLES` (2) of the executor's `handleOps` txs reverted in the last
+  `REVERT_WINDOW_BLOCKS` (3600, about 1h). A reverted bundle leaves no EntryPoint log, so `health.mjs` compares the
+  executor's nonce with its landed bundles (`BeforeExecution` logs in 5,000-block pages). Only when the two disagree
+  does it read the blocks since the last run, at most `REVERT_SCAN_MAX_BLOCKS` (1200), to find and price the reverted
+  txs. A longer gap counts as "unverified" and alerts too. This is the same-block validation-flip grief from
+  `reputation-repro.sh`: unsafe mode cannot get the paymaster banned for it, but every round costs the executor gas;
+- **executor burn:** the executor balance covers fewer than `MIN_EXECUTOR_DAYS` (3) days at its own burn rate. Burn
+  counts only balance drops between runs, so top-ups and refills are ignored, and it is the faster of the 7-day average
+  and the last 24h. Alto pays each landed bundle back to the executor, so a steady burn means reverted bundles or
+  underpriced gas;
 - the indexer lags by more than `MAX_LAG` (50) blocks;
 - the protocol is paused.
 
@@ -154,7 +187,7 @@ It also sends a **one-shot notice** (once each; the alerted keys live in `$PROD_
 `health.log`) for: every new pending passkey recovery (`RecoveryInitiated`: the member has 72h to veto, and may not
 notice a malicious sarraf), every FeeTreasury payout proposed (7-day delay), and every pause. The maintainer's
 `/admin` → **Operations** tab shows the same things live (indexer `GET /admin/ops`, maintainer read session).
-`node --test ops/prod/health.test.mjs` covers the notice and burn-rate rules.
+`node --test ops/prod/health.test.mjs` covers the notice, burn-rate, reverted-bundle and executor-burn rules.
 
 ## 4. Backups
 `backup.sh` (cron above) takes a consistent online copy of the indexer DB daily (`indexer-<ts>.db.gz`), plus the

@@ -9,7 +9,10 @@ export const DAY = 86_400;
  * Fresh state. `cursor` = last block scanned for events; `seen` = alerted keys;
  * `pending` = one-shot notices not yet delivered (webhook down), re-sent next run.
  */
-export const emptyState = () => ({ v: 1, cursor: null, seen: {}, gas: [], pending: [] });
+// `exec` = { block, nonce } of the bundler executor at the last run; `bundles`
+// = its tx records of the last REVERT_WINDOW blocks; `execBalance` = its
+// balance samples (7 days).
+export const emptyState = () => ({ v: 1, cursor: null, seen: {}, gas: [], pending: [], exec: null, bundles: [], execBalance: [] });
 
 export function loadState(path) {
   if (!existsSync(path)) return emptyState();
@@ -18,6 +21,9 @@ export function loadState(path) {
     return {
       ...emptyState(), ...s, seen: s.seen ?? {}, gas: Array.isArray(s.gas) ? s.gas : [],
       pending: Array.isArray(s.pending) ? s.pending.filter((x) => typeof x === "string") : [],
+      exec: s.exec && /^\d+$/.test(String(s.exec.block)) && /^\d+$/.test(String(s.exec.nonce)) ? s.exec : null,
+      bundles: Array.isArray(s.bundles) ? s.bundles : [],
+      execBalance: Array.isArray(s.execBalance) ? s.execBalance : [],
     };
   } catch {
     return emptyState(); // a torn file must not stop monitoring
@@ -148,4 +154,120 @@ export function depositDays(deposit, burn) {
 /** Block ranges [from, to] of at most `size` blocks. */
 export function* ranges(from, to, size) {
   for (let s = from; s <= to; s += size) yield [s, s + size - 1n > to ? to : s + size - 1n];
+}
+
+// ---- bundler executor: reverted bundles + balance burn ----------------------
+// Alto's executor is also its handleOps beneficiary (executor.js), so a bundle
+// that lands pays the executor back; a bundle that REVERTS (a same-block
+// validation flip: ops/prod/reputation-repro.sh "same-block") costs it the full
+// gas, is free for the griefer, and leaves no EntryPoint log at all. Logs alone
+// cannot see it, so health.mjs counts the executor's txs (its nonce) against
+// its handleOps that emitted BeforeExecution, and only when the two disagree
+// reads the blocks to find and price the reverted ones.
+
+export const HANDLE_OPS = "0x1fad948c"; // EntryPoint v0.6 handleOps(UserOperation[],address)
+export const HANDLE_AGGREGATED_OPS = "0x4b1d7cf5"; // EntryPoint v0.6 handleAggregatedOps(...)
+export const BEFORE_EXECUTION = { type: "event", name: "BeforeExecution", inputs: [] };
+const lc = (x) => (typeof x === "string" ? x.toLowerCase() : "");
+
+/** One executor tx + its receipt → "ok" | "reverted" (a failed handleOps) | "other" (any other tx). */
+export function classifyExecutorTx(tx, receipt, entryPoint) {
+  const sel = lc(tx.input).slice(0, 10);
+  const bundle = lc(tx.to) === lc(entryPoint) && (sel === HANDLE_OPS || sel === HANDLE_AGGREGATED_OPS);
+  if (!bundle) return "other";
+  return receipt.status === "success" || receipt.status === 1 || receipt.status === "0x1" ? "ok" : "reverted";
+}
+
+/**
+ * The executor's txs in blocks [from, to] (`sent` = its nonce delta over that
+ * range) → records [{ b, s, wei }], s "ok" | "reverted" | "other" | "unverified".
+ * `client` is a viem public client (a fake in the tests):
+ *   1. EntryPoint BeforeExecution logs (one per landed handleOps), in pages of
+ *      at most `chunk` blocks (forno refuses ranges over 5,000), → tx.from;
+ *   2. only if fewer landed than were sent, the blocks of the range are read
+ *      (at most `scanMax` of them; a longer gap, e.g. health down for hours, is
+ *      reported as "unverified" instead of being read block by block).
+ */
+export async function scanExecutorTxs(client, { executor, entryPoint, from, to, sent, chunk = 5000n, scanMax = 1200n, concurrency = 20 }) {
+  const ex = lc(executor);
+  const out = [];
+  if (sent <= 0n || from > to) return out;
+  const landed = new Set();
+  for (const [a, b] of ranges(from, to, chunk)) {
+    const logs = await client.getLogs({ address: entryPoint, event: BEFORE_EXECUTION, fromBlock: a, toBlock: b });
+    for (const h of new Set(logs.map((l) => lc(l.transactionHash)))) {
+      const tx = await client.getTransaction({ hash: h });
+      if (lc(tx.from) !== ex) continue;
+      landed.add(h);
+      out.push({ b: Number(tx.blockNumber), s: "ok", wei: "0" });
+    }
+  }
+  let left = sent - BigInt(landed.size);
+  if (left <= 0n) return out;
+  if (to - from + 1n > scanMax) {
+    for (let i = 0n; i < left; i++) out.push({ b: Number(to), s: "unverified", wei: "0" });
+    return out;
+  }
+  const blocks = [];
+  for (let n = from; n <= to; n++) blocks.push(n);
+  for (let i = 0; i < blocks.length && left > 0n; i += concurrency) {
+    const got = await Promise.all(blocks.slice(i, i + concurrency).map((n) => client.getBlock({ blockNumber: n, includeTransactions: true })));
+    for (const blk of got) {
+      for (const tx of blk.transactions) {
+        if (lc(tx.from) !== ex || landed.has(lc(tx.hash))) continue;
+        const rc = await client.getTransactionReceipt({ hash: tx.hash });
+        const s = classifyExecutorTx(tx, rc, entryPoint);
+        const wei = BigInt(rc.gasUsed ?? 0n) * BigInt(rc.effectiveGasPrice ?? tx.gasPrice ?? 0n);
+        out.push({ b: Number(blk.number), s, wei: s === "reverted" ? wei.toString() : "0" });
+        left--;
+      }
+    }
+  }
+  return out;
+}
+
+/** Keep the executor tx records of the last `window` blocks (state.bundles). */
+export function noteBundles(state, records, head, window) {
+  const keep = Number(head) - Number(window);
+  state.bundles = [...(Array.isArray(state.bundles) ? state.bundles : []), ...records].filter((r) => r.b > keep);
+}
+
+/** Counts over the last `window` blocks: landed, reverted (+ the gas they burnt), other, unverified. */
+export function bundleSummary(state, head, window) {
+  const keep = Number(head) - Number(window);
+  const s = { ok: 0, reverted: 0, unverified: 0, other: 0, wastedWei: 0n };
+  for (const r of state.bundles ?? []) {
+    if (r.b <= keep || !(r.s in s)) continue;
+    s[r.s]++;
+    if (r.s === "reverted") s.wastedWei += BigInt(r.wei ?? 0);
+  }
+  return s;
+}
+
+/**
+ * Executor balance samples [time, wei-string], kept 7 days (state.execBalance).
+ * Burn counts only the DROPS between consecutive samples (a top-up or Alto's
+ * utility refill is not negative burn), with burnPerDay's rule: the faster of
+ * the 7-day average and the last 24h, wei per day.
+ */
+export function sampleBalance(state, now, wei) {
+  const s = Array.isArray(state.execBalance) ? state.execBalance : [];
+  s.push([Number(now), String(wei)]);
+  state.execBalance = s.filter(([t]) => t > now - 7 * DAY);
+}
+
+export function balanceBurnPerDay(samples, now) {
+  let d7 = 0n;
+  let d1 = 0n;
+  for (let i = 1; i < samples.length; i++) {
+    const [t0, w0] = samples[i - 1];
+    const [, w] = samples[i];
+    if (t0 <= now - 7 * DAY) continue;
+    const drop = BigInt(w0) - BigInt(w);
+    if (drop <= 0n) continue;
+    d7 += drop;
+    if (t0 > now - DAY) d1 += drop;
+  }
+  const avg = d7 / 7n;
+  return d1 > avg ? d1 : avg;
 }
