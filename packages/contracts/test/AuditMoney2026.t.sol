@@ -126,21 +126,28 @@ contract AuditMoney2026Test is Test {
 
     // ------------------------------------------- DECISION (documented, unfixed)
 
-    /// DECISION D-A (excess backing is a one-way door): there is no withdrawal
-    /// of backing above outstanding. A depositor that never certifies (or a
-    /// sarraf that is decertified) can never recover it — not even at the 0.9%
-    /// fee — because issue() needs certification. Passes today; pins the gap.
-    function test_DECISION_excessBacking_lockedForNonCertifiedDepositor() public {
+    /// D-A (decided: option 1, withdrawExcess at the 0.9% fee). Formerly
+    /// test_DECISION_excessBacking_lockedForNonCertifiedDepositor: a depositor
+    /// that never certifies is no longer stranded; it gets its backing back,
+    /// minus the same fee a redeem pays, booked into the InsuranceFund.
+    function test_DA_excessBacking_withdrawableByNonCertifiedDepositor() public {
         _deposit(sarraf, 50_000e6);
         _deposit(makeAddr("whale"), 1_000_000e6); // floor jumps to $210k
         vm.warp(block.timestamp + 7 days);
         vm.prank(sarraf);
         v.sarrafRegistry.evaluate();
         assertFalse(v.sarrafRegistry.isCertified(sarraf));
-        assertEq(v.pool.backingOf(sarraf), 50_000e6, "stranded");
+        assertEq(v.pool.backingOf(sarraf), 50_000e6, "excess before");
+        assertEq(v.pool.withdrawableExcessOf(sarraf), 50_000e6, "all of it is withdrawable");
+
+        uint256 fundBefore = v.fund.totalReserves();
         vm.prank(sarraf);
-        vm.expectRevert("ReservePool: caller not certified");
-        v.pool.issue(sarraf, 1);
+        v.pool.withdrawExcess(50_000e6);
+        assertEq(usdt.balanceOf(sarraf), 50_000e6 - 450e6, "net of 0.9%");
+        assertEq(v.fund.totalReserves() - fundBefore, 450e6, "fee booked in the fund");
+        assertEq(usdt.balanceOf(address(v.fund)), 450e6, "fee held by the fund");
+        assertEq(v.pool.backingOf(sarraf), 0);
+        assertEq(v.pool.totalDeposits(), 1_000_000e6, "floor input drops too");
     }
 
     /// DECISION D-B (sticky certification): only the sarraf's own evaluate()

@@ -975,5 +975,21 @@
     "actAccept": "Accept quote",
     "requestAgain": "Request a new quote",
     "overrideRejected": "This link points to a sarraf that isn't certified; we're using your own sarraf instead."
+  },
+  "v1wx": {
+    "title": "Withdraw excess backing",
+    "hint": "Backing above the hawala you have issued can come back to your account. The same 0.9% fee as a redemption goes to the insurance fund.",
+    "excess": "Excess backing",
+    "available": "Withdrawable now",
+    "amount": "Amount (USDT)",
+    "max": "Max",
+    "fee": "Fee (0.9%)",
+    "net": "You receive",
+    "submit": "Withdraw excess backing",
+    "certifiedLimit": "While you are certified, your backing must stay at or above the floor, so only the part above it can be withdrawn.",
+    "locked": "Backing can be withdrawn 24 hours after your last deposit.",
+    "paused": "Withdrawals are paused for now. Try again later.",
+    "tooMuch": "That is more than you can withdraw right now.",
+    "kindWithdraw": "Excess backing withdrawn"
   }
 }

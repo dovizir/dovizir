@@ -7,7 +7,13 @@
 import * as d from "./derive.js";
 import type { IndexedEvent } from "./types.js";
 
-export type ActivityKind = "deposit" | "issue" | "redeem" | "migrate-in" | "migrate-out";
+export type ActivityKind =
+  | "deposit"
+  | "issue"
+  | "redeem"
+  | "migrate-in"
+  | "migrate-out"
+  | "withdraw-excess";
 
 export interface ActivityRow {
   kind: ActivityKind;
@@ -17,7 +23,7 @@ export interface ActivityRow {
   /** Member issued to, holder who redeemed, or the migrating holder. */
   counterparty?: string;
   amount: string;
-  /** Redeem only: the 90 bps sent to the InsuranceFund. */
+  /** Redeem / withdraw-excess: the 90 bps sent to the InsuranceFund. */
   fee?: string;
 }
 
@@ -58,6 +64,8 @@ export function sarrafActivity(events: IndexedEvent[], sarraf: string, limit = 2
         history.push({ kind: "issue", ...base, counterparty: lc(e.args.to) });
       else if (e.event === "Redeemed" && lc(e.args.sarraf) === s)
         history.push({ kind: "redeem", ...base, counterparty: lc(e.args.holder), fee: e.args.fee });
+      else if (e.event === "ExcessWithdrawn" && lc(e.args.sarraf) === s)
+        history.push({ kind: "withdraw-excess", ...base, fee: e.args.fee });
       else if (e.event === "Migrated" && lc(e.args.toSarraf) === s)
         history.push({ kind: "migrate-in", ...base, counterparty: lc(e.args.holder) });
       else if (e.event === "Migrated" && lc(e.args.fromSarraf) === s)

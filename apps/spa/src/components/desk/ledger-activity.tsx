@@ -8,7 +8,7 @@ import { INDEXER_URL } from "@/lib/indexer";
 import { formatUsdt } from "@/lib/v1d/desk-math";
 import { short } from "@/lib/v1d/use-v1d";
 
-type Kind = "deposit" | "issue" | "redeem" | "migrate-in" | "migrate-out";
+type Kind = "deposit" | "issue" | "redeem" | "migrate-in" | "migrate-out" | "withdraw-excess";
 export type SarrafActivity = {
   sarraf: string;
   history: { kind: Kind; txHash: string; blockNumber: number; blockTime: number; counterparty?: string; amount: string; fee?: string }[];
@@ -16,13 +16,14 @@ export type SarrafActivity = {
   totals: { issued: string; redeemed: string; fees: string; feeSplit: { maintenance: string; overseeing: string }; redemptionCount: number };
 };
 
-const KIND_KEY: Record<Kind, string> = {
+const KIND_KEY: Record<Exclude<Kind, "withdraw-excess">, string> = {
   deposit: "kindDeposit",
   issue: "kindIssue",
   redeem: "kindRedeem",
   "migrate-in": "kindMigrateIn",
   "migrate-out": "kindMigrateOut",
 };
+const OUTFLOW: ReadonlySet<Kind> = new Set<Kind>(["redeem", "migrate-out", "withdraw-excess"]);
 
 const u = (v: string) => `${formatUsdt(BigInt(v))} USDT`;
 
@@ -44,6 +45,7 @@ export function useSarrafActivity() {
 /** Ledger additions: fees, per-holder circulation, and the issue/redeem history. */
 export function LedgerActivity() {
   const t = useTranslations("v1g2");
+  const tx = useTranslations("v1wx");
   const { address } = useAccount();
   const q = useSarrafActivity();
   if (!address) return null;
@@ -94,7 +96,7 @@ export function LedgerActivity() {
             {d.history.map((h) => (
               <li key={`${h.txHash}-${h.kind}-${h.counterparty ?? ""}`} className="flex flex-wrap items-center justify-between gap-sm py-sm text-sm" data-kind={h.kind}>
                 <span className="flex flex-col">
-                  <span className="font-medium text-foreground">{t(KIND_KEY[h.kind])}</span>
+                  <span className="font-medium text-foreground">{h.kind === "withdraw-excess" ? tx("kindWithdraw") : t(KIND_KEY[h.kind])}</span>
                   <span className="text-[11px] text-muted">
                     {h.blockTime ? new Date(h.blockTime * 1000).toLocaleString() : `#${h.blockNumber}`}
                     {h.counterparty ? (
@@ -106,8 +108,8 @@ export function LedgerActivity() {
                   </span>
                 </span>
                 <span className="flex flex-col items-end">
-                  <span dir="ltr" className={`font-medium ${h.kind === "redeem" || h.kind === "migrate-out" ? "text-danger" : "text-foreground"}`}>
-                    {h.kind === "redeem" || h.kind === "migrate-out" ? "−" : "+"}
+                  <span dir="ltr" className={`font-medium ${OUTFLOW.has(h.kind) ? "text-danger" : "text-foreground"}`}>
+                    {OUTFLOW.has(h.kind) ? "−" : "+"}
                     {u(h.amount)}
                   </span>
                   {h.fee ? (
