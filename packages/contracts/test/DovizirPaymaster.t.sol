@@ -283,7 +283,7 @@ contract DovizirPaymasterTest is ArmBase {
         rec.initiate(acct, bytes32(uint256(7)), bytes32(uint256(8)));
         UserOperation memory op = _op(acct, abi.encodeWithSelector(bytes4(0xb61d27f6), address(rec), 0,
             abi.encodeCall(RecoveryModule.cancel, (acct))));
-        op.callGasLimit = 100_001;
+        op.callGasLimit = pm.CANCEL_CALL_GAS() + 1;
         vm.prank(ep);
         vm.expectRevert(bytes("Paymaster: gas over cap"));
         pm.validatePaymasterUserOp(op, bytes32(0), MAXCOST);

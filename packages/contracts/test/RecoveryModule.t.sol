@@ -243,4 +243,58 @@ contract RecoveryModuleTest is ArmBase {
         rec.setRecoverer(sarrafB); // sets sarrafA's OWN recoverer, not acct's
         assertEq(rec.recovererOf(address(acct)), sarrafA);
     }
+
+    // ------------------------------------- decision 2026-12: certification gate
+
+    function _decertify(address sarraf) internal {
+        // Decertification is routine (the TWAB floor grows with TVL); model it
+        // directly so the test pins the module, not the registry's math.
+        vm.mockCall(
+            address(sarrafRegistry), abi.encodeWithSignature("isCertified(address)", sarraf), abi.encode(false)
+        );
+        assertFalse(sarrafRegistry.isCertified(sarraf));
+    }
+
+    function test_decertifiedSarraf_cannotStartRecovery() public {
+        _decertify(sarrafA);
+        vm.prank(sarrafA);
+        vm.expectRevert(bytes("Recovery: sarraf not certified"));
+        rec.initiate(address(acct), NEW_X, NEW_Y);
+    }
+
+    function test_decertifiedSarraf_cannotRestartPendingRecovery() public {
+        _initiate();
+        _decertify(sarrafA);
+        vm.prank(sarrafA);
+        vm.expectRevert(bytes("Recovery: sarraf not certified"));
+        rec.initiate(address(acct), NEW_X, NEW_Y); // no clock restart either
+    }
+
+    function test_pendingRecovery_stillExecutes_afterDecertification() public {
+        uint256 t0 = _initiate();
+        _decertify(sarrafA);
+        vm.warp(t0 + 72 hours);
+        assertTrue(rec.execute(address(acct)), "lost-device member is not stranded");
+        assertTrue(acct.isOwnerPublicKey(NEW_X, NEW_Y));
+        assertFalse(acct.isOwnerPublicKey(OLD_X, OLD_Y));
+    }
+
+    function test_pendingRecovery_canStillBeVetoed_afterDecertification() public {
+        _initiate();
+        _decertify(sarrafA);
+        vm.prank(address(acct));
+        rec.cancel(address(acct));
+        assertEq(rec.requestOf(address(acct)).readyAt, 0);
+    }
+
+    function test_recertifiedSarraf_canInitiateAgain() public {
+        _decertify(sarrafA);
+        vm.clearMockedCalls();
+        _initiate();
+        assertGt(rec.requestOf(address(acct)).readyAt, 0);
+    }
+
+    function test_module_readsSarrafRegistry_fromMemberRegistry() public view {
+        assertEq(address(rec.sarrafRegistry()), address(sarrafRegistry));
+    }
 }
