@@ -5,6 +5,7 @@
 // failure. Run it on qa after deploy-v1.sh and on Celo before announcing.
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
+import { redact } from "./health-lib.mjs";
 const require = createRequire(new URL("../../services/indexer/package.json", import.meta.url));
 const { createPublicClient, http, parseAbi, getAddress } = require("viem");
 
@@ -12,6 +13,8 @@ const [file, rpcArg] = process.argv.slice(2);
 if (!file) { console.error("usage: verify-deployment.mjs <deployments/<chainId>.json> [rpcUrl]"); process.exit(2); }
 const d = JSON.parse(readFileSync(file, "utf8"));
 const rpc = rpcArg ?? process.env.RPC_URL ?? "http://127.0.0.1:8645";
+// viem errors quote the RPC URL, API key included: not into a terminal log.
+process.on("uncaughtException", (e) => { console.error(redact(e?.stack ?? String(e), [rpc])); process.exit(1); });
 const pub = createPublicClient({ transport: http(rpc) });
 const DEAD = "0x000000000000000000000000000000000000dEaD";
 const CAPS = { wallet: BigInt(process.env.EXPECT_WALLET_CAP ?? 2_000e6), sarraf: BigInt(process.env.EXPECT_SARRAF_CAP ?? 100_000e6) };

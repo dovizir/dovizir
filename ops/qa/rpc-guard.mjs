@@ -163,6 +163,21 @@ export function safeOrigin(url) {
   try { return new URL(url).origin; } catch { return "<upstream>"; }
 }
 
+/**
+ * Some providers quote the request URL in an error body: blank it, and the key
+ * on its own, before the reply leaves. Literal matches only, so results that
+ * merely contain links are relayed byte for byte.
+ */
+export function hideUpstream(text, upstream) {
+  let u;
+  try { u = new URL(upstream); } catch { return text; }
+  const keys = [...u.pathname.split("/"), ...u.searchParams.values(), u.password].filter((x) => x.length >= 8);
+  const whole = u.pathname.length > 1 || u.search ? [upstream, u.pathname + u.search] : [];
+  let out = text;
+  for (const x of [...whole, ...keys]) out = out.split(x).join("<redacted>").split(x.replaceAll("/", "\\/")).join("<redacted>");
+  return out;
+}
+
 function serve() {
   const port = Number(process.env.GUARD_PORT ?? 8545);
   const upstream = process.env.UPSTREAM ?? "http://127.0.0.1:8645";
@@ -210,7 +225,7 @@ function serve() {
             body: raw,
           });
           res.writeHead(r.status, { "content-type": "application/json" });
-          res.end(await r.text());
+          res.end(hideUpstream(await r.text(), upstream));
         } catch (e) {
           reply(502, { jsonrpc: "2.0", id: body?.id ?? null, error: { code: -32603, message: "upstream down" } });
         }

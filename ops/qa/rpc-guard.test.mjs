@@ -5,7 +5,7 @@
 // must make the public RPC behave like a real chain's: reads + signed raw txs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isAllowedMethod, guardBody, makeLimiter, makeFairLimiter, subnetOf, safeOrigin, clientIp } from "./rpc-guard.mjs";
+import { isAllowedMethod, guardBody, makeLimiter, makeFairLimiter, subnetOf, safeOrigin, clientIp, hideUpstream } from "./rpc-guard.mjs";
 
 test("ordinary dapp reads and signed transactions pass", () => {
   for (const m of [
@@ -169,4 +169,16 @@ test("fair limiter: memory holds only the clients of the last minute, at most ma
   clock.t = 61_000;
   lim.take("late");
   assert.equal(lim.stats().active, 1);
+});
+
+test("a provider that echoes the request URL cannot leak the key through /_rpc", () => {
+  const up = "https://rpc.example.com/v2/s3cretApiKey123";
+  const echoed = JSON.stringify({ error: { message: `limit for ${up}, key s3cretApiKey123, path /v2/s3cretApiKey123` } });
+  assert.ok(!hideUpstream(echoed, up).includes("s3cretApiKey123"));
+  assert.ok(!hideUpstream(echoed.replaceAll("/", "\\/"), up).includes("s3cretApiKey123"));
+  assert.ok(!hideUpstream("bad token abcdefgh12345678", "https://x.io/?apikey=abcdefgh12345678").includes("abcdefgh"));
+  // A result that merely contains a link is relayed byte for byte.
+  const ok = '{"result":"https://example.org/logo.png"}';
+  assert.equal(hideUpstream(ok, up), ok);
+  assert.equal(hideUpstream(ok, "https://forno.celo.org"), ok);
 });
