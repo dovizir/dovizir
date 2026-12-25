@@ -120,6 +120,9 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
      to start an unpatched Alto. As shipped, 0.0.21 puts every op that fails its second validation back in the mempool, and
      pops the cheapest first: in safe mode (the only mode that runs that validation, `mempool.js` `shouldSkip`) ten
      flipped ops starve the bundler for everyone. The patch is a guard for the day safe mode comes back.
+     The patch also makes Alto **listen on 127.0.0.1**. 0.0.21 hard-codes `0.0.0.0` (`rpc/server.js`) and has no flag
+     for it, so the "private" `:4438` was reachable from the network and anyone could go around `bundler-guard`. The rc2
+     dress rehearsal found this: its step 5b checks that Alto is on loopback only.
    - Safe mode is **off** (`ALTO_SAFE_MODE=false`). 0.0.21's safe mode rejects every EntryPoint v0.6 op, and unsafe mode has
      no reputation manager, so nothing can get the paymaster throttled or banned. `ops/prod/bundler-guard.mjs` (the `guard`
      component, the public `:4437`; Alto itself listens on the private `:4438`) admits only Coinbase Smart Wallet senders,

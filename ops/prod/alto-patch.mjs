@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// alto-patch.mjs: two source fixes for @pimlico/alto 0.0.21 (the latest
+// alto-patch.mjs: three source fixes for @pimlico/alto 0.0.21 (the latest
 // release), applied in place to an install. Idempotent; refuses any other
 // version or any source that does not match byte-for-byte what was reviewed.
 //
@@ -22,6 +22,8 @@
 //    the v0.7 PimlicoSimulations wrapper, so safe mode rejects EVERY v0.6 op
 //    with a raw-hex error. Production runs unsafe mode (env.sh); this only
 //    keeps `ALTO_SAFE_MODE=true` from being an instant outage.
+// 3. Listen on 127.0.0.1, not the hard-coded 0.0.0.0 (rpc/server.js): Alto is
+//    meant to be reachable only through ops/prod/bundler-guard.mjs.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -60,6 +62,16 @@ import { bundlerCollectorTracer as bundlerCollectorTracerV06 } from "./BundlerCo
             })
         }, {
             tracer: bundlerCollectorTracerV06, ${MARK}`,
+  },
+  {
+    // 0.0.21 hard-codes host 0.0.0.0 (no flag), so the "private" Alto port was
+    // reachable from the network and bundler-guard could simply be bypassed
+    // (debug_*, strangers' paymasters and accounts). Found by the rc2 dress
+    // rehearsal's topology check. Production's Alto listens on loopback only.
+    name: "listen on loopback only",
+    file: "esm/rpc/server.js",
+    from: `        this.fastify.listen({ port: this.config.port, host: "0.0.0.0" });`,
+    to: `        this.fastify.listen({ port: this.config.port, host: "127.0.0.1" }); ${MARK}`,
   },
 ];
 
