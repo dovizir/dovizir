@@ -975,5 +975,31 @@
     "actAccept": "Accept quote",
     "requestAgain": "Request a new quote",
     "overrideRejected": "This link points to a sarraf that isn't certified; we're using your own sarraf instead."
+  },
+  "v1leave": {
+    "mismatchTitle": "A different sarraf added your account",
+    "mismatchBody": "You accepted the invite of {invited}, but {actual} added this account first.",
+    "mismatchRecoveryOff": "Account recovery was not switched on for {actual}. You can leave {actual} and join the sarraf you chose.",
+    "mismatchCta": "Review on the Security page",
+    "sectionTitle": "Your sarraf",
+    "currentSarraf": "Your account is with {sarraf}.",
+    "noSarraf": "Your account is not with any sarraf right now. Ask a sarraf to add you with their invite.",
+    "leaveCta": "Leave this sarraf",
+    "confirmTitle": "Leave {sarraf}?",
+    "consequenceBalance": "Your hawala balance stays in your wallet and can still be cashed out at {sarraf}.",
+    "consequenceHandle": "Your handle stops receiving payments until another sarraf adds you.",
+    "consequenceKyc": "Your identity check no longer counts. Your next sarraf will check you again.",
+    "consequenceRecovery": "Account recovery is switched off, and any recovery in progress is cancelled.",
+    "consequenceGas": "Free transactions stop until another sarraf adds you.",
+    "consequenceRejoin": "For 72 hours, only the sarraf you name below can add you.",
+    "nextLabel": "Your next sarraf's address (from their invite; optional)",
+    "nextInvalid": "Enter a valid address that is not your current sarraf.",
+    "typeToConfirm": "Type {word} to confirm.",
+    "confirmWord": "LEAVE",
+    "confirmButton": "Leave {sarraf}",
+    "keep": "Keep my sarraf",
+    "leaving": "Leaving…",
+    "left": "You have left your sarraf. Ask your new sarraf to add you.",
+    "failed": "Could not leave. If a recovery of this account is already running, wait for it to finish, then try again."
   }
 }

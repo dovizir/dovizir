@@ -37,6 +37,12 @@ export const memberReadAbi = parseAbi([
   "function sarrafOf(address) view returns (address)",
 ]);
 
+/** MemberRegistry.leave (extension; not in the frozen interface). */
+export const memberLeaveAbi = parseAbi([
+  "function leave(address nextSarraf)",
+  "function REJOIN_COOLDOWN() view returns (uint256)",
+]);
+
 /** Mirrors HandleRegistry.isValid: 3-32 of [a-z0-9-], no leading/trailing/double hyphen. */
 export function isValidHandle(h: string): boolean {
   return /^[a-z0-9-]{3,32}$/.test(h) && !h.startsWith("-") && !h.endsWith("-") && !h.includes("--");
