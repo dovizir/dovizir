@@ -8,7 +8,8 @@
  * These are server-side test accounts: phones make their own passkey accounts.
  * Their keys are generated once into $QA_HOME/demo-keys.env (mode 600).
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { buildCashInTypedData, cashInSettingsPayload } from "../../packages/sdk/src/cashin.ts";
@@ -111,10 +112,51 @@ for (const [who, tier, amount] of [
 }
 console.log("  ✓ member (5,000 USDT) and two shops (KYC 2, 500 USDT each)");
 
+// Branding: our own artwork, stored the way an admin upload stores it.
 const profiles = `${QA_HOME}/sarraf-profiles.json`;
-const map = existsSync(profiles) ? JSON.parse(readFileSync(profiles, "utf8")) : {};
-map[sarraf.address] ??= { name: "صرافی گلستان" };
-writeFileSync(profiles, JSON.stringify(map, null, 2) + "\n");
+const png = readFileSync(new URL("./assets/golestan.png", import.meta.url));
+const logo = `${createHash("sha256").update(png).digest("hex")}.png`;
+mkdirSync(`${QA_HOME}/sarraf-logos`, { recursive: true });
+writeFileSync(`${QA_HOME}/sarraf-logos/${logo}`, png);
+// Only the demo sarraf: entries left by an earlier chain are stale.
+writeFileSync(
+  profiles,
+  JSON.stringify({ [sarraf.address.toLowerCase()]: { name: "صرافی گلستان", logo: `/sarraf-logos/${logo}`, listed: true, issuedAt: Math.floor(Date.now() / 1000) } }, null, 2) + "\n",
+);
+
+// Names people can read, and a little payment history between them.
+const people = parseAbi([
+  "function claim(string)",
+  "function handleOf(address) view returns (string)",
+  "function safeTransferFrom(address,address,uint256,uint256,bytes)",
+]);
+async function as(account, address, functionName, args) {
+  const w = createWalletClient({ account, chain, transport: http(RPC) });
+  const hash = await w.writeContract({ address, abi: people, functionName, args });
+  const r = await pub.waitForTransactionReceipt({ hash });
+  if (r.status !== "success") throw new Error(`${functionName} reverted`);
+}
+if (CHAIN_ID === 31337) {
+  // Local chain only: gas for the seeded accounts, set directly.
+  const named = [[member, "sara-ahmadi"], [shops[0], "nanvaei-saadat"], [shops[1], "miveh-baharan"]];
+  let fresh = false;
+  for (const [who, handle] of named) {
+    await pub.request({ method: "anvil_setBalance", params: [who.address, "0xde0b6b3a7640000"] });
+    if ((await pub.readContract({ address: dep.handleRegistry, abi: people, functionName: "handleOf", args: [who.address] })) === "") {
+      await as(who, dep.handleRegistry, "claim", [handle]);
+      fresh = true;
+    }
+  }
+  if (fresh) {
+    const tranche = BigInt(sarraf.address);
+    for (const [from, to, usdt] of [
+      [member, shops[0], 4n], [member, shops[1], 18n], [member, shops[0], 3n],
+      [shops[1], member, 2n], [member, shops[1], 27n], [member, shops[0], 5n],
+    ])
+      await as(from, dep.iouToken, "safeTransferFrom", [from.address, to.address, tranche, usdt * 1_000000n, "0x"]);
+  }
+  console.log("  ✓ handles @sara-ahmadi, @nanvaei-saadat, @miveh-baharan, with payment history");
+}
 
 const now = () => Math.floor(Date.now() / 1000);
 const t = now();
