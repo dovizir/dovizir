@@ -58,7 +58,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { makeLimiter } from "../qa/rpc-guard.mjs";
 import {
-  DEFAULTS, MIN, healthReverts, loadBook, makeBook, makeTracker, parseLadder, revertData, saveBook, simulateCalldata,
+  DEFAULTS, GET_NONCE_ABI, MIN, healthReverts, loadBook, makeBook, makeTracker, parseLadder, revertData, saveBook, simulateCalldata,
 } from "./bundler-book.mjs";
 const require = createRequire(new URL("../../services/indexer/package.json", import.meta.url));
 const {
@@ -195,7 +195,7 @@ async function rpc(url, method, params) {
 }
 
 /** One JSON-RPC call → null (forward it) or a refusal response. */
-export async function guardCall(call, { paymaster, rpcUrl, chainId, read = rpc, book = null }) {
+export async function guardCall(call, { paymaster, rpcUrl, chainId, read = rpc, book = null, ip = "" }) {
   if (!call || typeof call !== "object" || !ALLOWED.has(call.method)) {
     return err(call?.id, `method not available on this bundler: ${call?.method}`);
   }
@@ -204,7 +204,7 @@ export async function guardCall(call, { paymaster, rpcUrl, chainId, read = rpc, 
   if (s.refusal) return err(call.id, s.refusal, -32602);
   const op = call.params[0];
   // Penalty / in-flight cap / breaker: memory only, before any chain read.
-  const held = book?.admit(op);
+  const held = book?.admit(op, ip);
   if (held) return err(call.id, held, -32005);
   const w = decodeWrapper(op.signature);
   if (!w) return err(call.id, "signature is not a Coinbase Smart Wallet signature", -32602);
@@ -331,6 +331,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       return r.error ? revertData(r.error) : null;
     },
     receipt: (h) => rpc(ctx.rpcUrl, "eth_getTransactionReceipt", [h]),
+    // AA25 only: is the op's nonce used (blamed) or ahead of the account's (a gap behind a dropped op: not)?
+    nonceOf: async (sender, key) => decodeFunctionResult({ abi: GET_NONCE_ABI, functionName: "getNonce",
+      data: await rpc(ctx.rpcUrl, "eth_call", [{ to: ENTRYPOINT_V06, data: encodeFunctionData({ abi: GET_NONCE_ABI, functionName: "getNonce", args: [sender, key] }) }, "latest"]) }),
   });
   // health.mjs's state (the executor's own txs, read every 5 min) also feeds the breaker.
   const HEALTH = env.HEALTH_STATE || null;
@@ -360,15 +363,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     let body;
     try { body = JSON.parse(raw); } catch { return send(400, err(null, "parse error", -32700)); }
     const n = Array.isArray(body) ? Math.max(1, body.length) : 1;
-    if ((ipLim && !ipLim.take(clientIp(req), n)) || (lim && !lim.take("*", n))) {
+    const ip = clientIp(req);
+    if ((ipLim && !ipLim.take(ip, n)) || (lim && !lim.take("*", n))) {
       res.setHeader("retry-after", "5");
       return send(429, err(Array.isArray(body) ? null : body?.id, "rate limited", -32005));
     }
-    const g = await guardBody(body, ctx);
+    const g = await guardBody(body, { ...ctx, ip });
     if (!g.forward) return send(200, g.response);
     // Hold the in-flight slots (re-checked: requests interleave across the guard's awaits).
     const ops = sendCalls(body).map((c) => c.params[0]);
-    const held = ops.length ? book.reserve(ops) : null;
+    const held = ops.length ? book.reserve(ops, ip) : null;
     if (held) {
       const out = (Array.isArray(body) ? body : [body]).map((c) => err(c?.id, held, -32005));
       return send(200, Array.isArray(body) ? out : out[0]);
@@ -387,7 +391,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     } catch {
       send(502, err(null, "bundler unavailable", -32603));
     } finally {
-      if (ops.length) { book.release(ops); persist(); }
+      if (ops.length) { book.release(ops, ip); persist(); }
     }
   }).listen(port, "127.0.0.1", () => console.log(`bundler-guard :${port} → ${upstream} (paymaster ${ctx.paymaster}, chain ${ctx.chainId}, ` +
     `${perMin > 0 ? `${perMin}/min` : "no global limit"}, ${perIp > 0 ? `${perIp}/min/IP` : "no per-IP limit"}, ` +

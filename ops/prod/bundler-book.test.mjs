@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 import {
-  DAY, EP_ABI, MIN, attributeRevert, emptyBook, healthReverts, loadBook, makeBook, makeTracker, parseLadder, revertData, saveBook,
+  DAY, EP_ABI, MIN, attributeRevert, emptyBook, healthReverts, loadBook, makeBook, makeTracker, parseLadder, penaltyKey, revertData, saveBook,
   simulateCalldata,
 } from "./bundler-book.mjs";
 import { clientIp, guardCall, sendResults } from "./bundler-guard.mjs";
@@ -240,4 +240,83 @@ test("client IP: X-Real-IP only from a loopback peer", () => {
   assert.equal(clientIp(req("198.51.100.2", "203.0.113.7")), "198.51.100.2"); // not our caddy: header ignored
   assert.equal(clientIp(req("127.0.0.1", "evil, 1.2.3.4")), "127.0.0.1"); // garbage: the peer
   assert.equal(clientIp(req("127.0.0.1")), "127.0.0.1");
+});
+
+// --- verify/v1-rc3-guard ----------------------------------------------------
+const { encodeAbiParameters } = require("viem");
+const wrap = (ownerIndex) => encodeAbiParameters([{ type: "tuple", components: [{ name: "ownerIndex", type: "uint256" }, { name: "signatureData", type: "bytes" }] }],
+  [{ ownerIndex, signatureData: "0x" + "ab".repeat(65) }]);
+
+test("in-flight: a stranger's pending requests naming a member do not hold the member's slots", () => {
+  const b = makeBook({ paymaster: PM, now: clock().now, cfg: { maxInflight: 4 } });
+  // the attacker (6.6.6.6) keeps 4 junk-signature ops for A on their way to Alto
+  assert.equal(b.reserve([op(A), op(A), op(A), op(A)], "6.6.6.6"), null);
+  assert.match(b.admit(op(A), "6.6.6.6"), /too many pending/); // the attacker's own requests are capped
+  assert.equal(b.admit(op(A), "203.0.113.7"), null); // the member, from its own IP, is not
+  assert.equal(b.reserve([op(A)], "203.0.113.7"), null);
+  // ops Alto ACCEPTED (valid signatures) count for everyone
+  for (let i = 1; i <= 4; i++) b.track(h(i), op(A));
+  assert.match(b.admit(op(A), "198.51.100.1"), /too many pending/);
+  b.release([op(A), op(A), op(A), op(A)], "6.6.6.6");
+  b.release([op(A)], "203.0.113.7");
+  assert.equal(b.reserved.size, 0);
+  assert.equal(b.inflight(A, "6.6.6.6"), 4);
+});
+
+test("penalty is held per signing key: a recovered account's new owner is not paused by the old key", () => {
+  const b = makeBook({ paymaster: PM, now: clock().now });
+  b.strike(penaltyKey(op(A, { signature: wrap(0n) })), "AA23 reverted"); // old key, removed by RecoveryModule.execute
+  assert.match(b.admit(op(A, { signature: wrap(0n) })), /paused/);
+  assert.equal(b.admit(op(A, { signature: wrap(2n) })), null); // the new passkey
+  assert.equal(penaltyKey(op(A, { signature: "0x" })), A); // not a wrapper: the sender
+  b.strike(A, "legacy entry"); // a sender-wide entry (an rc3 state file) still pauses every key
+  assert.match(b.admit(op(A, { signature: wrap(2n) })), /paused/);
+});
+
+test("tracker: AA25 blames a USED nonce, not a gap behind a dropped op, nor a failed nonce read", async () => {
+  const c = clock();
+  const b = makeBook({ paymaster: PM, now: c.now });
+  const key = 7n << 64n;
+  const used = op(A, { nonce: `0x${(key + 3n).toString(16)}`, signature: wrap(0n) }); // account is at 5: 3 was used
+  const gap = op(B, { nonce: `0x${(key + 6n).toString(16)}`, signature: wrap(0n) }); // account is at 5: 5 was dropped first
+  const unknown = op(C, { nonce: `0x${(key + 9n).toString(16)}`, signature: wrap(0n) });
+  b.track(h(1), used); b.track(h(2), gap); b.track(h(3), unknown);
+  const asked = [];
+  const pass = makeTracker(b, { now: c.now, statuses: async (hs) => hs.map(() => ({ status: "rejected" })),
+    simulate: async () => failedOp("AA25 invalid account nonce"), receipt: async () => null,
+    nonceOf: async (s, k) => { asked.push([s, k]); if (s === C) throw new Error("rpc down"); return key + 5n; } });
+  await pass();
+  assert.ok(b.penaltyLeft(`${A}#0`) > 0);
+  assert.equal(b.penaltyLeft(`${B}#0`), 0);
+  assert.equal(b.penaltyLeft(`${C}#0`), 0);
+  assert.deepEqual(asked.map(([, k]) => k), [7n, 7n, 7n]);
+});
+
+test("breaker: a known sender that is struck is no longer known", () => {
+  const c = clock();
+  const b = makeBook({ paymaster: PM, now: c.now });
+  b.included(B);
+  for (let i = 0; i < 5; i++) b.noteRevert(h(i));
+  assert.equal(b.admit(op(B, { signature: wrap(1n) })), null);
+  b.strike(penaltyKey(op(B, { signature: wrap(0n) })), "AA25");
+  assert.equal(b.isGood(B), false);
+  assert.match(b.admit(op(B, { signature: wrap(1n) })), /protective mode/); // even with its other key
+  b.included(B);
+  assert.equal(b.admit(op(B, { signature: wrap(1n) })), null);
+});
+
+test("state: strike histories are bounded, and malformed entries are dropped on load", () => {
+  const c = clock();
+  const b = makeBook({ paymaster: PM, now: c.now, cfg: { maxSenders: 3 } });
+  for (const i of [1, 2, 3]) b.strike(`0x${String(i).repeat(40)}`, "x");
+  c.t += 11 * MIN; // senders 1..3 are past their 10 min (their strikes are still remembered)
+  for (const i of [4, 5, 6]) b.strike(`0x${String(i).repeat(40)}`, "x");
+  b.prune();
+  const left = Object.keys(b.state.senders);
+  assert.equal(left.length, 3);
+  for (const s of ["4", "5", "6"]) assert.ok(left.includes(`0x${s.repeat(40)}`), s); // active penalties are kept
+  const dir = mkdtempSync(join(tmpdir(), "guard-"));
+  const path = join(dir, "bundler-guard.json");
+  writeFileSync(path, JSON.stringify({ senders: { [A]: {}, [B]: { strikes: "x", until: 1 }, [C]: { strikes: [1], until: 2 } } }));
+  assert.deepEqual(Object.keys(loadBook(path).senders), [C]);
 });

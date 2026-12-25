@@ -12,11 +12,19 @@
 #
 # The fork's addresses are throwaway: the deployment files are moved OUT of the
 # repo at once (and the run refuses to start if a real deployments/42220.json exists).
-#   ops/qa/celo-fork-rehearsal.sh            (needs anvil/cast/forge + ~/dovizir-qa/alto)
+#   ops/qa/celo-fork-rehearsal.sh            (needs anvil/cast/forge + an Alto install: ALTO_HOME, default ~/dovizir-qa/alto, read-only)
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 C="$REPO/packages/contracts"
-QA_HOME="${QA_HOME:-$HOME/dovizir-qa}"
+# verify/v1-rc3-guard: never the live qa home. ops/qa/env.sh (sourced below)
+# reads $QA_HOME/target and, on celo-sepolia, SOURCES $QA_HOME/celo-sepolia/keys.env
+# (the testnet keys would replace the anvil dev keys), and it writes
+# $QA_HOME/secrets.env and state dirs. So QA_HOME is a throwaway dir, the target
+# is forced to anvil, and only Alto's install is used from ~/dovizir-qa (read-only).
+ALTO_SRC="${ALTO_HOME:-$HOME/dovizir-qa/alto}"
+[ -x "$ALTO_SRC/node_modules/.bin/alto" ] || { echo "no Alto at $ALTO_SRC (set ALTO_HOME)"; exit 1; }
+QA_HOME="$(mktemp -d -t dovizir-celo-fork.XXXX)"; ln -s "$ALTO_SRC" "$QA_HOME/alto"
+export QA_TARGET=anvil
 export PATH="$PATH:$HOME/.foundry/bin"
 PORT="${PORT:-8746}"; BPORT="${BPORT:-4338}"
 FORK_URL="${FORK_URL:-https://forno.celo.org}"
