@@ -17,6 +17,32 @@
   --max-width-2xl: 42rem;
 }
 
+/* Same clash for w-*, min-w-* and basis-*: Tailwind 4 resolves them from
+ * --width-* / --min-width-* / --flex-basis-*, then --spacing-*, so w-sm was 8px
+ * and min-w-md 12px (no source used them yet: latent). Restore the standard
+ * container widths for these too. h-*, min-h-*, max-h-* and size-* have no
+ * standard t-shirt meaning; the guard test forbids them with a spacing key. */
+@theme {
+  --width-xs: 20rem;
+  --width-sm: 24rem;
+  --width-md: 28rem;
+  --width-lg: 32rem;
+  --width-xl: 36rem;
+  --width-2xl: 42rem;
+  --min-width-xs: 20rem;
+  --min-width-sm: 24rem;
+  --min-width-md: 28rem;
+  --min-width-lg: 32rem;
+  --min-width-xl: 36rem;
+  --min-width-2xl: 42rem;
+  --flex-basis-xs: 20rem;
+  --flex-basis-sm: 24rem;
+  --flex-basis-md: 28rem;
+  --flex-basis-lg: 32rem;
+  --flex-basis-xl: 36rem;
+  --flex-basis-2xl: 42rem;
+}
+
 /* next/font provided these CSS vars in the Next build; in Vite the faces come
  * from @fontsource (imported in main.tsx) and we bind the vars to the family
  * names here so tokens.css (--font-body/--font-heading) resolves unchanged. */
