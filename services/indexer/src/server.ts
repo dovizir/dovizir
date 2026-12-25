@@ -58,6 +58,7 @@ import {
   webPushSender,
   type Notifier,
 } from "./push.js";
+import { createRecoveryAlerter, initRecoveryAlertSchema } from "./recovery-alerts.js";
 
 const guardAbi = parseAbi(["function maintainer() view returns (address)"]);
 const memberRegistryAbi = parseAbi(["function sarrafOf(address member) view returns (address)"]);
@@ -80,11 +81,13 @@ async function main() {
   initP2pSchema(db);
   initMembersSchema(db);
   initPushSchema(db);
+  initRecoveryAlertSchema(db);
 
   // Web push. Keys live in the indexer's secrets file (PUSH_SECRETS_FILE, the
   // stack scripts point it at indexer-secrets.env / qa secrets.env) and are
   // generated there on first start. Unset = push off; the app works without it.
   let notify: Notifier | undefined;
+  let recoveryTick: (() => void) | undefined;
   let vapidPublic: string | null = null;
   const vapidFile = process.env.PUSH_SECRETS_FILE;
   if (vapidFile) {
@@ -97,6 +100,11 @@ async function main() {
         log: (m) => console.log(`[push] ${m}`),
       });
       notify = push.notify;
+      // Recovery alerts: durable schedule in sqlite, ticked after each sync pass
+      // and every minute (so reminders still go out while the RPC is down).
+      const alerter = createRecoveryAlerter({ db, push, log: (m) => console.log(`[push] ${m}`) });
+      recoveryTick = () => void alerter.tick();
+      setInterval(recoveryTick, 60_000).unref();
     } catch (e) {
       console.warn(`[push] disabled: ${(e as Error).message}`);
     }
@@ -117,7 +125,7 @@ async function main() {
   if (configured) {
     const client = makeClient(cfg.rpcUrl);
     const sources = buildSources(cfg);
-    void runSyncLoop({ db, cfg, client, sources, notify, log: (m) => console.log(`[sync] ${m}`) }, stop);
+    void runSyncLoop({ db, cfg, client, sources, notify, afterSync: recoveryTick, log: (m) => console.log(`[sync] ${m}`) }, stop);
   } else {
     console.warn(
       "[indexer] contract addresses unset — API serving empty state. " +

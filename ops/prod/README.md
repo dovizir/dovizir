@@ -74,6 +74,9 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
    the file, `GET /push/key` answers 503, the toggle says notifications are unavailable, and nothing else changes. Sends go out from the indexer to the browser
    push services (`fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.notify.windows.com`, `*.push.apple.com`;
    override with `PUSH_ENDPOINT_HOSTS`), so the box needs outbound HTTPS to them; payloads are a type and an order id only.
+   The "recovery started" alert has its own durable schedule in the indexer DB (`recovery_alerts`): an alert at once,
+   then reminders at about 24h and 60h while the request is pending, retried after a push-service outage or a restart.
+   It is best effort, **not** a full fix for the 72h recovery window: the out-of-band alert channel is still undecided.
 2. **Deployment files.**
    ```bash
    mkdir -p ~/dovizir-prod/deployments

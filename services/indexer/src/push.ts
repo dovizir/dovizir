@@ -281,6 +281,18 @@ interface Job {
   opts: { TTL: number; urgency: "normal" | "high" };
   attempt: number;
   due: number; // ms
+  /** Outcome sink of a tracked delivery (deliver()). */
+  report?: (o: "ok" | "transient" | "permanent") => void;
+}
+
+/** Per-device outcome of a tracked delivery. */
+export interface DeliveryResult {
+  devices: number;
+  ok: number;
+  /** Gave up after the retries on 429/5xx/network errors: worth trying again later. */
+  transient: number;
+  /** Pruned (404/410) or refused (other 4xx). */
+  permanent: number;
 }
 
 export interface PushServiceOpts {
@@ -299,6 +311,12 @@ export interface PushService {
   notify: Notifier;
   /** Resolves once nothing is queued or in flight (tests, shutdown). */
   idle(): Promise<void>;
+  /**
+   * Like notify(), but resolves with each device's outcome once every send
+   * has finished (retries included), so a caller can persist "delivered"
+   * only after the fact (recovery alerts, recovery-alerts.ts).
+   */
+  deliver(account: string, type: PushType, id?: string): Promise<DeliveryResult>;
   stats(): { queued: number; inFlight: number; sent: number; pruned: number; dropped: number };
 }
 
@@ -362,11 +380,17 @@ export function createPushService(o: PushServiceOpts): PushService {
     try {
       await o.sender({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, job.payload, job.opts);
       counts.sent++;
+      job.report?.("ok");
     } catch (e) {
       const code = (e as { statusCode?: number }).statusCode;
       if (code === 404 || code === 410) {
-        deleteSubscription(o.db, sub.endpoint);
+        try {
+          deleteSubscription(o.db, sub.endpoint);
+        } catch {
+          /* store closed */
+        }
         counts.pruned++;
+        job.report?.("permanent");
         return;
       }
       const retryable = code === undefined || code === 429 || code >= 500;
@@ -375,6 +399,7 @@ export function createPushService(o: PushServiceOpts): PushService {
         return;
       }
       counts.dropped++;
+      job.report?.(retryable ? "transient" : "permanent");
       log(`push dropped (${code ?? (e as Error).message ?? "error"}) for ${new URL(sub.endpoint).host}`);
     }
   }
@@ -398,8 +423,30 @@ export function createPushService(o: PushServiceOpts): PushService {
     }
   };
 
+  const deliver = (account: string, type: PushType, id?: string): Promise<DeliveryResult> =>
+    new Promise((resolve) => {
+      const r: DeliveryResult = { devices: 0, ok: 0, transient: 0, permanent: 0 };
+      let subs: PushSubscriptionRow[];
+      try {
+        subs = subscriptionsOf(o.db, account);
+      } catch {
+        return resolve(r);
+      }
+      r.devices = subs.length;
+      if (!subs.length) return resolve(r);
+      let left = subs.length;
+      const report = (x: "ok" | "transient" | "permanent") => {
+        r[x]++;
+        if (--left === 0) resolve(r);
+      };
+      const payload = pushPayload(type, id);
+      for (const sub of subs) queue.push({ sub, payload, opts: sendOptions(type), attempt: 0, due: Date.now(), report });
+      setImmediate(pump);
+    });
+
   return {
     notify,
+    deliver,
     idle: () =>
       new Promise<void>((r) => {
         waiters.push(r);

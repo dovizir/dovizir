@@ -56,7 +56,8 @@
       case "joined":
         return "/";
       case "recovery":
-        return "/security";
+        // Straight to the cancel button (V1cRecoveryBanner focuses it).
+        return "/security#cancel-recovery";
       default:
         return "/";
     }
@@ -141,6 +142,8 @@
           icon: "/icon-192.png",
           badge: "/icon-192.png",
           requireInteraction: n.urgent,
+          // Reminders reuse the tag: re-alert (sound/vibration) instead of a silent replace.
+          renotify: n.urgent,
           data: { url: n.url },
         });
       }),

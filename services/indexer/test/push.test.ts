@@ -334,20 +334,19 @@ describe("push triggers: chain events", () => {
     contract, event, args, logIndex, blockTime, blockNumber: 1, txHash: "0xabc",
   });
 
-  it("MemberAdded → joined, RecoveryInitiated → recovery (high urgency), each once, fresh only", async () => {
+  it("MemberAdded → joined, once per log, fresh only; recovery is not sent from here", async () => {
     const { app, push, sent } = setup();
     await subscribe(app, await login(app, customer), fcm("c"));
     const who = customer.address.toLowerCase();
     const batch = [
       ev("memberRegistry", "MemberAdded", { member: who, sarraf: sarraf.address.toLowerCase() }, 0),
-      ev("recoveryModule", "RecoveryInitiated", { account: who, sarraf: sarraf.address.toLowerCase(), x: "0x1", y: "0x2", readyAt: "1" }, 1),
-      ev("recoveryModule", "RecoveryInitiated", { account: who }, 2, NOW - CHAIN_PUSH_MAX_AGE_S - 1), // old: silent
+      ev("memberRegistry", "MemberAdded", { member: who }, 1, NOW - CHAIN_PUSH_MAX_AGE_S - 1), // old: silent
+      ev("recoveryModule", "RecoveryInitiated", { account: who, readyAt: "1" }, 2), // recovery-alerts.ts owns this
     ];
     pushChainEvents(batch, push.notify, NOW);
     pushChainEvents(batch, push.notify, NOW); // the reorg window re-scans the same logs
     await push.idle();
-    expect(sent.map((s) => JSON.parse(s.payload))).toEqual([{ t: "joined" }, { t: "recovery" }]);
-    expect(sent[1].opts.urgency).toBe("high");
+    expect(sent.map((s) => JSON.parse(s.payload))).toEqual([{ t: "joined" }]);
     expect(sent[0].opts.urgency).toBe("normal");
   });
 });

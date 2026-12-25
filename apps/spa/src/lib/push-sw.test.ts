@@ -41,7 +41,7 @@ describe("push routing map", () => {
     [{ t: "rejected", id: ID }, `/orders/${ID}`],
     [{ t: "settled" }, "/orders"],
     [{ t: "joined" }, "/"],
-    [{ t: "recovery" }, "/security"],
+    [{ t: "recovery" }, "/security#cancel-recovery"],
     [{ t: "something-new" }, "/"],
     [null, "/"],
   ])("%j → %s", (data, route) => {
@@ -111,6 +111,16 @@ describe("service worker events", () => {
     await wait;
     expect(showNotification).toHaveBeenCalledWith(en.v1push.n.quote.title, expect.objectContaining({
       body: en.v1push.n.quote.body, dir: "ltr", lang: "en", data: { url: `/orders/rfq/${ID}` },
+    }));
+  });
+
+  it("recovery: stays until acted on, re-alerts on reminders, opens the cancel action", async () => {
+    const { handlers, showNotification } = sw(stored("en", en));
+    let wait: Promise<unknown> = Promise.resolve();
+    handlers.push({ data: { json: () => ({ t: "recovery" }) }, waitUntil: (p: Promise<unknown>) => (wait = p) });
+    await wait;
+    expect(showNotification).toHaveBeenCalledWith(en.v1push.n.recovery.title, expect.objectContaining({
+      requireInteraction: true, renotify: true, tag: "recovery", data: { url: "/security#cancel-recovery" },
     }));
   });
 

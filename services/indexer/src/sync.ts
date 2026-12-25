@@ -30,8 +30,9 @@ import { findClaimedOnRampOrder, updateOrder } from "./ramp-store.js";
 import { statusFromEvent } from "./p2p.js";
 import { patchOrderFromChain, upsertCreatedOrder } from "./p2p-store.js";
 import { CHAIN_PUSH_MAX_AGE_S, type Notifier } from "./push.js";
+import { recordRecoveryEvents } from "./recovery-alerts.js";
 
-/** RecoveryModule (v1): indexed only to warn the account owner (push). */
+/** RecoveryModule (v1): indexed to warn the account owner (recovery-alerts.ts). */
 const recoveryModuleAbi = parseAbi([
   "event RecoveryInitiated(address indexed account, address indexed sarraf, bytes32 x, bytes32 y, uint64 readyAt)",
   "event RecoveryCancelled(address indexed account)",
@@ -86,6 +87,8 @@ export interface SyncDeps {
   log?: (msg: string) => void;
   /** Web push for chain-driven events (join approved, recovery started, on-ramp settled). */
   notify?: Notifier;
+  /** Runs after every successful pass (the recovery-alert schedule tick). */
+  afterSync?: () => void;
 }
 
 /** One sync pass from `fromBlock` to the chain head. Returns the new cursor. */
@@ -141,11 +144,17 @@ export async function syncOnce(deps: SyncDeps): Promise<bigint> {
       reconcileSerials(db, batch);
       settleOnRampOrders(db, batch, deps.notify);
       applyEscrowEvents(db, batch);
+      recordRecoveryEvents(db, batch);
       if (deps.notify) pushChainEvents(batch, deps.notify);
     }
   }
 
   setLastBlock(db, head);
+  try {
+    deps.afterSync?.();
+  } catch {
+    /* best effort */
+  }
   return head;
 }
 
@@ -188,11 +197,11 @@ function settleOnRampOrders(db: DB, batch: IndexedEvent[], notify?: Notifier): v
 }
 
 /**
- * Chain events that concern a person: the desk approved a join (MemberAdded)
- * and, security-critical, someone STARTED a recovery of the account
- * (RecoveryInitiated: "if this wasn't you, cancel now"). The reorg window is
- * re-scanned every poll, so each log pushes once (keyed by tx + log index),
- * and only while fresh: a resync from genesis does not replay history.
+ * Chain events that concern a person: the desk approved a join (MemberAdded).
+ * The reorg window is re-scanned every poll, so each log pushes once (keyed
+ * by tx + log index), and only while fresh: a resync does not replay history.
+ * Recovery alerts are NOT sent from here: they have their own durable
+ * schedule with reminders (recovery-alerts.ts).
  */
 export function pushChainEvents(batch: IndexedEvent[], notify: Notifier, nowS = Math.floor(Date.now() / 1000)): void {
   for (const e of batch) {
@@ -201,8 +210,6 @@ export function pushChainEvents(batch: IndexedEvent[], notify: Notifier, nowS = 
     try {
       if (e.contract === "memberRegistry" && e.event === "MemberAdded" && e.args.member)
         notify(e.args.member, "joined", undefined, { once });
-      else if (e.contract === "recoveryModule" && e.event === "RecoveryInitiated" && e.args.account)
-        notify(e.args.account, "recovery", undefined, { once });
     } catch {
       /* best effort */
     }

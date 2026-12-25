@@ -1,0 +1,137 @@
+/**
+ * "Recovery STARTED on your account" alerts: the main out-of-app defence
+ * against a sarraf recovering a member who does not open the app during the
+ * 72-hour RecoveryModule delay (accounts audit, PR #75). BEST EFFORT, not a
+ * full fix: it rides web push, which FCM filtering in Iran can block; the
+ * out-of-band alert channel is still an open decision.
+ *
+ * Schedule, per RecoveryInitiated log: an alert at once, then reminders at
+ * +24h and +60h, while the request is still pending (no RecoveryCancelled /
+ * RecoveryExecuted, and no newer initiation, for the account).
+ *
+ * Durable: the schedule lives in sqlite (recovery_alerts), written by the sync
+ * loop from chain events. A stage is marked sent only AFTER a delivery
+ * attempt finished (deliver() resolves per device), so a restart, a crash or
+ * an unreachable push service just means the next tick sends it again. The
+ * in-memory push queue only carries the request while it is in flight.
+ */
+import type { DB } from "./db.js";
+import type { IndexedEvent } from "./types.js";
+import type { PushService } from "./push.js";
+
+/** Offsets from the initiation (seconds): now, ~24h, ~60h. */
+export const RECOVERY_ALERT_STAGES_S = [0, 24 * 3600, 60 * 3600];
+/** Retry a stage whose every device failed transiently (FCM unreachable) after this long. */
+export const RECOVERY_ALERT_RETRY_S = 600;
+/** Past readyAt + this, a never-closed request is stale (resync safety): no more alerts. */
+export const RECOVERY_ALERT_GRACE_S = 24 * 3600;
+
+export function initRecoveryAlertSchema(db: DB): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS recovery_alerts (
+      id           TEXT PRIMARY KEY,     -- txHash:logIndex of RecoveryInitiated
+      account      TEXT NOT NULL,
+      block        INTEGER NOT NULL,
+      initiated_at INTEGER NOT NULL,     -- block time
+      ready_at     INTEGER NOT NULL,
+      closed       INTEGER NOT NULL DEFAULT 0,
+      stage_sent   INTEGER NOT NULL DEFAULT -1,
+      next_try     INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS recovery_alerts_open ON recovery_alerts(closed, account);
+  `);
+}
+
+/**
+ * Fold one sync batch into the schedule. Idempotent: the sync loop re-scans
+ * its reorg window every poll, so the same logs arrive again and again.
+ */
+export function recordRecoveryEvents(db: DB, batch: IndexedEvent[]): void {
+  if (!batch.some((e) => e.contract === "recoveryModule")) return;
+  initRecoveryAlertSchema(db); // sync-cli and tests may not have created it
+  const insert = db.prepare(
+    `INSERT OR IGNORE INTO recovery_alerts (id, account, block, initiated_at, ready_at) VALUES (?, ?, ?, ?, ?)`,
+  );
+  // A cancel/execute closes every request of the account at or before its block;
+  // a new initiation supersedes older ones (the contract keeps one request per account).
+  const closeUpTo = db.prepare(`UPDATE recovery_alerts SET closed = 1 WHERE account = ? AND block <= ? AND closed = 0`);
+  const supersede = db.prepare(`UPDATE recovery_alerts SET closed = 1 WHERE account = ? AND block < ? AND closed = 0`);
+  const sorted = batch
+    .filter((e) => e.contract === "recoveryModule" && e.args.account)
+    .sort((a, b) => a.blockNumber - b.blockNumber || a.logIndex - b.logIndex);
+  db.transaction(() => {
+    for (const e of sorted) {
+      const account = e.args.account.toLowerCase();
+      if (e.event === "RecoveryInitiated") {
+        insert.run(`${e.txHash}:${e.logIndex}`, account, e.blockNumber, e.blockTime, Number(e.args.readyAt ?? 0));
+        supersede.run(account, e.blockNumber);
+      } else if (e.event === "RecoveryCancelled" || e.event === "RecoveryExecuted") {
+        closeUpTo.run(account, e.blockNumber);
+      }
+    }
+  })();
+}
+
+interface Row {
+  id: string;
+  account: string;
+  initiated_at: number;
+  ready_at: number;
+  stage_sent: number;
+}
+
+/** The highest stage due at `now` that was not sent yet, or -1. Catch-up sends one alert, not three. */
+export function dueStage(r: Pick<Row, "initiated_at" | "ready_at" | "stage_sent">, now: number): number {
+  if (r.ready_at && now > r.ready_at + RECOVERY_ALERT_GRACE_S) return -1;
+  let k = -1;
+  RECOVERY_ALERT_STAGES_S.forEach((off, i) => {
+    if (now >= r.initiated_at + off) k = i;
+  });
+  return k > r.stage_sent ? k : -1;
+}
+
+/** One pass over the open schedule. Safe to call often and concurrently with itself. */
+export function createRecoveryAlerter(o: {
+  db: DB;
+  push: Pick<PushService, "deliver">;
+  now?: () => number;
+  log?: (m: string) => void;
+}): { tick(): Promise<void> } {
+  const now = o.now ?? (() => Math.floor(Date.now() / 1000));
+  const inflight = new Set<string>();
+  return {
+    async tick() {
+      let rows: Row[];
+      try {
+        rows = o.db
+          .prepare(
+            `SELECT id, account, initiated_at, ready_at, stage_sent FROM recovery_alerts
+             WHERE closed = 0 AND next_try <= ? AND stage_sent < ?`,
+          )
+          .all(now(), RECOVERY_ALERT_STAGES_S.length - 1) as Row[];
+      } catch {
+        return;
+      }
+      await Promise.all(
+        rows.map(async (r) => {
+          const stage = dueStage(r, now());
+          if (stage < 0 || inflight.has(r.id)) return;
+          inflight.add(r.id);
+          try {
+            const res = await o.push.deliver(r.account, "recovery");
+            // Every device failed in a way worth retrying (push service unreachable):
+            // keep the stage pending and try again later, across restarts too.
+            const retry = res.devices > 0 && res.ok === 0 && res.transient > 0;
+            // The request may have been closed while we were sending: never reopen it.
+            if (retry) o.db.prepare(`UPDATE recovery_alerts SET next_try = ? WHERE id = ?`).run(now() + RECOVERY_ALERT_RETRY_S, r.id);
+            else o.db.prepare(`UPDATE recovery_alerts SET stage_sent = MAX(stage_sent, ?), next_try = 0 WHERE id = ?`).run(stage, r.id);
+          } catch (e) {
+            o.log?.(`recovery alert failed: ${(e as Error).message}`);
+          } finally {
+            inflight.delete(r.id);
+          }
+        }),
+      );
+    },
+  };
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useAccount, useWriteContract } from "wagmi";
 import { useAddresses } from "@/lib/hooks/use-addresses";
@@ -16,6 +16,15 @@ export function V1cRecoveryBanner() {
   const { writeContractAsync } = useWriteContract();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  // Opened from the "recovery started" notification (/security#cancel-recovery):
+  // bring the cancel action into view and focus it.
+  useEffect(() => {
+    if (pending && window.location.hash === "#cancel-recovery") {
+      cancelRef.current?.scrollIntoView({ block: "center" });
+      cancelRef.current?.focus();
+    }
+  }, [pending]);
   if (!pending || !address) return null;
 
   async function cancel() {
@@ -32,13 +41,14 @@ export function V1cRecoveryBanner() {
   }
 
   return (
-    <section role="alert" className="flex flex-col gap-sm rounded-lg border-2 border-danger bg-danger/10 p-lg">
+    <section id="cancel-recovery" role="alert" className="flex flex-col gap-sm rounded-lg border-2 border-danger bg-danger/10 p-lg">
       <h2 className="text-base font-bold text-danger">{t("recoveryBannerTitle")}</h2>
       <p className="text-sm text-foreground">
         {t("recoveryBannerBody", { when: new Date(readyAt * 1000).toLocaleString() })}
       </p>
       {error && <p className="text-xs text-danger">{t("requestFailed")}</p>}
       <button
+        ref={cancelRef}
         type="button"
         onClick={cancel}
         disabled={busy}
