@@ -589,7 +589,8 @@ async function scenarioFlood() {
   const HONEST_IP = "198.51.100.7";
   const tally = { calls: 0, refused: 0, errors: [] };
   const bc = createBundlerClient({ account: member.account, client: pub, transport: http(BUNDLER, {
-    retryCount: 0, fetchOptions: { headers: { "x-real-ip": HONEST_IP } },
+    // No retries (a 429 must show); 30 s timeout: the fork's single anvil, not the guard, is slow under this load.
+    retryCount: 0, timeout: 30_000, fetchOptions: { headers: { "x-real-ip": HONEST_IP } },
     onFetchResponse: (r) => { tally.calls++; if (r.status === 429) tally.refused++; },
   }) });
   /** One payment as the app makes it (sdk sponsor.ts): estimate unsponsored, sponsor, sign, send, poll. */
@@ -605,11 +606,11 @@ async function scenarioFlood() {
       const op = { ...draft, ...est, ...sponsoredGasFields({ ...est }, f, dep.paymaster, caps) };
       op.signature = await member.account.signUserOperation(op);
       const h = await bc.request({ method: "eth_sendUserOperation", params: [formatUserOperationRequest(op), EP] });
-      for (let i = 0; i < 40; i++) {
+      for (let i = 0; i < 60; i++) {
         if (await bc.request({ method: "eth_getUserOperationReceipt", params: [h] })) return true;
         await sleep(1000);
       }
-      tally.errors.push(`op ${h.slice(0, 10)}… not included in 40 s`);
+      tally.errors.push(`op ${h.slice(0, 10)}… not included in 60 s`);
     } catch (e) {
       tally.errors.push(String(e?.shortMessage ?? e?.message).slice(0, 120));
     }
