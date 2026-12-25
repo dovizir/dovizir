@@ -3,11 +3,11 @@
 // and the paymaster burn-rate / days-left rule.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  DAY, HANDLE_OPS, addGas, balanceBurnPerDay, balanceDropWithin, bundleSummary, burnPerDay, classifyExecutorTx, depositDays, emptyState,
+  DAY, HANDLE_OPS, addGas, backingNotices, balanceBurnPerDay, balanceDropWithin, bundleSummary, burnPerDay, classifyExecutorTx, depositDays, emptyState,
   eventNotices, flushAlerts, loadState, noteBundles, pruneSeen, ranges, redact, sampleBalance, saveState, scanExecutorTxs,
 } from "./health-lib.mjs";
 
@@ -289,4 +289,28 @@ test("fast burn: drops within the window only, refills ignored", () => {
   assert.ok(balanceDropWithin(s.execBalance, now, 3600) > 2n * E); // env.sh default: 2 CELO / 60 min → alerts
   // the days-of-burn rule alone would not fire yet: 57 CELO at this burn lasts > 3 days
   assert.ok(depositDays(57n * E, balanceBurnPerDay(s.execBalance, now)) > 3);
+});
+
+// ---- certified desks below the exit line (evaluateFor is maintainer-only) ----
+test("a drained certified desk alerts once per episode, pointing at the runbook", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "health-")), "s.json");
+  const s = loadState(path);
+  const desk = (twab, certified = true) => [{ address: SARRAF, certified, twab, threshold: 900_000_000n }];
+  const fmtUsdt = (v) => (Number(v) / 1e6).toFixed(2);
+  assert.deepEqual(backingNotices(desk(900_000_000n), s, { fmtUsdt }), []); // AT the line is not low (contract: strictly below)
+  const first = backingNotices(desk(899_999_999n), s, { fmtUsdt });
+  assert.equal(first.length, 1);
+  assert.match(first[0], new RegExp(SARRAF));
+  assert.match(first[0], /below the exit line 900\.00 USDT/);
+  assert.match(first[0], /ops\/prod\/README\.md "Decertifying a drained desk"/);
+  assert.match(readFileSync(new URL("./README.md", import.meta.url), "utf8"), /^### Decertifying a drained desk/m);
+  saveState(path, s);
+  const t = loadState(path);
+  assert.deepEqual(backingNotices(desk(1n), t), []); // next cron run
+  assert.deepEqual(backingNotices([], t), []); // indexer lists nothing for a run
+  assert.deepEqual(backingNotices(desk(1n), t), []);
+  backingNotices(desk(1_000_000_000n), t); // recovered
+  assert.equal(backingNotices(desk(1n), t).length, 1); // a new episode
+  assert.deepEqual(backingNotices(desk(1n, false), t), []); // decertified: done
+  assert.deepEqual(t.lowBacking, {});
 });

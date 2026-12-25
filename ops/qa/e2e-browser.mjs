@@ -186,6 +186,15 @@ async function expectChecklist(page, want, label, timeoutMs = 120_000) {
   return got;
 }
 
+/** Load the home, wait for the app to ask the recovery history, and expect no prompt. */
+async function homeWithoutRecoveryPrompt(page) {
+  const asked = page.waitForResponse((res) => res.url().includes("/recovery/history/"));
+  await page.goto(`${BASE}/`);
+  await asked;
+  await page.waitForTimeout(2000);
+  if (await page.getByTestId("recovery-prompt").count()) throw new Error("recovery prompt shown where it must not be");
+}
+
 // Gas for the desk's pre-certification (unsponsored) deposit. Mainnet Celo's
 // 200 gwei base fee needs far more than Celo Sepolia; see E2E_DESK_NATIVE.
 const NATIVE_FOR_DESK = process.env.E2E_DESK_NATIVE ?? (FORK ? "1.5" : PUBLIC_CHAIN ? "0.5" : "0.01");
@@ -746,6 +755,9 @@ try {
   await cust.getByText("Paid").first().waitFor({ timeout: 120_000 });
   if ((await recovererOf(custAddr)) !== zeroAddress) throw new Error("a later write silently re-opted the member into recovery");
   console.log("  ✓ a later sponsored payment (1 USDT) leaves recovery off");
+  // ...and the home never nags about it: the member turned it off.
+  await homeWithoutRecoveryPrompt(cust);
+  console.log("  ✓ no recovery prompt after the member's own opt-out");
   await cust.goto(`${BASE}/security`);
   await cust.locator("[data-testid=recovery-choice][data-on=false]").waitFor({ timeout: 60_000 });
   await choice.getByRole("button", { name: "Turn on recovery by my sarraf" }).click();
@@ -806,6 +818,56 @@ try {
   await phone2.getByText("Paid").first().waitFor({ timeout: 120_000 });
   const bal2 = await r(dep.iouToken, ["totalBalanceOf", ["address"], "uint256"], [custAddr]);
   console.log(`  new phone paid 5 from the recovered account → balance ${Number(bal2) / 1e6} USDT (expect 144: 150 − 1 − 5)`);
+  step("9. leave and rejoin: leaving cleared recovery, so the member is asked (once, dismissible) to switch it on again");
+  const sarrafOf = () => r(dep.memberRegistry, ["sarrafOf", ["address"], "address"], [custAddr]);
+  await phone2.goto(`${BASE}/security`);
+  await phone2.locator("[data-testid=recovery-choice][data-on=true]").waitFor({ timeout: 60_000 }).catch(async () => {
+    await phone2.getByTestId("recovery-choice").getByRole("button", { name: "Turn on recovery by my sarraf" }).click();
+    await phone2.locator("[data-testid=recovery-choice][data-on=true]").waitFor({ timeout: 120_000 });
+  });
+  await phone2.getByRole("button", { name: "Leave this sarraf" }).click();
+  await phone2.locator("#leave-confirm").fill("LEAVE");
+  await phone2.locator("#leave [role=alertdialog]").getByRole("button", { name: /^Leave / }).click();
+  await until("left the sarraf", async () => (await sarrafOf()) === zeroAddress);
+  if ((await recovererOf(custAddr)) !== zeroAddress) throw new Error("leaving did not clear the recoverer");
+  console.log("  " + sh("warp.sh", "73h")); // leave(0): nobody may add the account for 72 h
+  await desk.goto(`${BASE}/desk/members`);
+  await desk.getByPlaceholder("@handle / 0x…").fill(custAddr);
+  await desk.getByRole("button", { name: "Approve" }).click();
+  await until("rejoined", async () => (await sarrafOf()).toLowerCase() === deskAddr.toLowerCase());
+  const prompt = phone2.getByTestId("recovery-prompt");
+  await phone2.setViewportSize({ width: 360, height: 780 });
+  for (const loc of ["fa", "en"].filter((l) => l !== LOCALE).concat(LOCALE)) {
+    await phone2.addInitScript((l) => { try { localStorage.setItem("dovizir.locale", l); } catch {} }, loc);
+    await phone2.goto(`${BASE}/`);
+    await prompt.waitFor();
+    const wide = await phone2.evaluate(() => document.documentElement.scrollWidth);
+    if (wide > 360) throw new Error(`recovery prompt (${loc}): horizontal scroll, ${wide}px`);
+    await phone2.waitForTimeout(1000); // fonts and the sarraf profile
+    await shot(phone2, `recovery-prompt-360-${loc}`);
+  }
+  await prompt.getByRole("button", { name: "Not now" }).click();
+  await prompt.waitFor({ state: "detached" });
+  await homeWithoutRecoveryPrompt(phone2);
+  console.log("  ✓ prompt shown after leave + rejoin; \"Not now\" holds across a reload");
+  await phone2.evaluate((a) => localStorage.removeItem(`dovizir.recovery.prompt.dismissed.${a.toLowerCase()}`), custAddr);
+  await phone2.goto(`${BASE}/`);
+  await prompt.getByRole("link", { name: "Set up recovery" }).click();
+  await phone2.locator("[data-testid=recovery-choice][data-on=false]").waitFor({ timeout: 60_000 });
+  await shot(phone2, "recovery-prompt-target-360");
+  if ((await recovererOf(custAddr)) !== zeroAddress) throw new Error("the prompt switched recovery on by itself");
+  await phone2.getByTestId("recovery-choice").getByRole("button", { name: "Turn on recovery by my sarraf" }).click();
+  await phone2.locator("[data-testid=recovery-choice][data-on=true]").waitFor({ timeout: 120_000 });
+  await phone2.goto(`${BASE}/`);
+  await phone2.getByText(`@${handle}`).first().waitFor({ timeout: 60_000 });
+  if (await prompt.count()) throw new Error("the prompt is still shown with recovery on");
+  await phone2.goto(`${BASE}/security`);
+  await phone2.getByTestId("recovery-choice").getByRole("button", { name: "Turn off recovery" }).click();
+  await phone2.getByTestId("recovery-off-confirm").getByRole("button", { name: "Turn off", exact: true }).click();
+  await phone2.locator("[data-testid=recovery-choice][data-on=false]").waitFor({ timeout: 120_000 });
+  await homeWithoutRecoveryPrompt(phone2);
+  console.log("  ✓ the link leads to the opt-in; after the member's own \"off\" the prompt does not come back");
+
   await dumpPersonas({ deskAddr, custAddr, handle, maintainerKeys: MAINTAINER_KEYS });
   finish(bal2 === 144_000_000n);
 } catch (e) {

@@ -686,7 +686,11 @@
     "recoveryTurnOn": "Sarrafım aracılığıyla kurtarmayı aç",
     "recoveryOffConfirmTitle": "Kurtarma kapatılsın mı?",
     "recoveryOffConfirmBody": "Bu telefonu kaybederseniz hesabınızı ve içindeki parayı kimse, sarrafınız bile, kurtaramaz. Kurtarmayı istediğiniz zaman yeniden açabilirsiniz.",
-    "recoveryOffConfirm": "Kapat"
+    "recoveryOffConfirm": "Kapat",
+    "recoveryPromptTitle": "Kurtarma kapalı",
+    "recoveryPromptBody": "Önceki sarrafınızdan ayrılmanız kurtarmayı kapattı. Bu telefonu şimdi kaybederseniz hesabınızı kimse kurtaramaz. Sarrafınız için kurtarmayı açabilirsiniz.",
+    "recoveryPromptCta": "Kurtarmayı ayarla",
+    "recoveryPromptDismiss": "Şimdi değil"
   },
   "v1d": {
     "nav": {
@@ -1271,7 +1275,7 @@
       "fees": {
         "title": "Komisyon: 0.9% ve nereye gittiği",
         "summary": "Tek komisyon, USDT'ye çevirirken alınır ve sigorta fonuna gider.",
-        "body": "Dovizir tek bir komisyon alır: dijital dolar her yeniden USDT'ye çevrildiğinde **0.9%**. Hesaplar arasında para göndermek ve ödemek ücretsizdir.\n\n- Komisyon masanıza değil, Celo ağındaki bir sözleşme olan **sigorta fonuna** gider.\n- Bir masa fazla teminatı çektiğinde de aynı 0.9% (yukarı yuvarlanarak) alınır.\n- Fon iki eşit yarıya bölünür: biri sistemin **denetimi**, diğeri **bakımı** için.\n- Müşterilerin gişede size ödediği parayı USDT'ye çevirdiğinizde 0.9%'u siz ödersiniz. Bunu nakit çekme fiyatınıza katabilirsiniz.\n- Uzaktan para çekmede önerilen teklif, komisyonu müşterinin tutarından zaten düşer.\n\nKazancınız, bugün olduğu gibi alış ve satış kurlarınız arasındaki farktan gelir. Onaydan sonra masanızın ve üyelerinizin ağ ücretlerini Dovizir öder, yani artık CELO'ya ihtiyacınız kalmaz."
+        "body": "Dovizir tek bir komisyon alır: dijital dolar her yeniden USDT'ye çevrildiğinde **0.9%**. Hesaplar arasında para göndermek ve ödemek ücretsizdir.\n\n- Komisyon masanıza değil, Celo ağındaki bir sözleşme olan **sigorta fonuna** gider.\n- Bir masa fazla teminatı çektiğinde de aynı 0.9% (yukarı yuvarlanarak) alınır.\n- Fon iki eşit yarıya bölünür: biri sistemin **denetimi**, diğeri **bakımı** için.\n- Müşterilerin gişede size ödediği parayı USDT'ye çevirdiğinizde 0.9%'u siz ödersiniz. Bunu nakit çekme fiyatınıza katabilirsiniz.\n- Uzaktan para çekmede önerilen teklif, komisyonu müşterinin tutarından zaten düşer.\n\nKazancınız, bugün olduğu gibi alış ve satış kurlarınız arasındaki farktan gelir. Masanız onaylı olduğu sürece masanızın ve üyelerinizin ağ ücretlerini Dovizir öder, ancak masa hesabında bir miktar CELO bulundurun, çünkü onayını kaybeden bir masa ücretlerini yine kendisi öder."
       },
       "security": {
         "title": "Masanızı güvende tutmak",

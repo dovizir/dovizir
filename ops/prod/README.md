@@ -295,7 +295,8 @@ run, after which the bounded block scan reads only the executor's own txs.
 
 It also sends a **one-shot notice** (once each; the alerted keys live in `$PROD_LOGS/health-state.json`, next to
 `health.log`) for: every new pending passkey recovery (`RecoveryInitiated`: the member has 72h to veto, and may not
-notice a malicious sarraf), every FeeTreasury payout proposed (7-day delay), and every pause. The maintainer's
+notice a malicious sarraf), every FeeTreasury payout proposed (7-day delay), every pause, and every certified desk
+whose backing drops below the exit line (see "Decertifying a drained desk"). The maintainer's
 `/admin` → **Operations** tab shows the same things live (indexer `GET /admin/ops`, maintainer read session).
 `node --test ops/prod/health.test.mjs` covers the notice, burn-rate, reverted-bundle and executor-burn rules.
 
@@ -315,8 +316,11 @@ cast call $REG "exitThreshold()(uint256)" --rpc-url $RPC_URL              # low 
 cast send $REG "evaluateFor(address)" $DESK --rpc-url $RPC_URL --ledger   # or --account maintainer (keystore)
 cast call $REG "lowStreak(address)(uint8)" $DESK --rpc-url $RPC_URL       # 1, 2; the third call decertifies (0)
 ```
-Never pass a raw private key. If the maintainer is a Safe, send the same call from the Safe. `health.mjs` does not
-watch for drained desks: check the certified desks' averages weekly.
+Never pass a raw private key. If the maintainer is a Safe, send the same call from the Safe.
+
+`health.mjs` watches this: a certified desk whose average is below `exitThreshold()` sends a `LOW BACKING` notice
+to the webhook, **once** per episode (again only after the desk recovered and fell again). Nothing repeats it, so
+plan the second and third call yourself, 24h apart. The `desk backing` line in `health.log` shows the current count.
 
 ## 4. Backups
 `backup.sh` (cron above) takes a consistent online copy of the indexer DB daily (`indexer-<ts>.db.gz`), plus the

@@ -12,7 +12,7 @@ export const DAY = 86_400;
 // `exec` = { block, nonce } of the bundler executor at the last run; `bundles`
 // = its tx records of the last REVERT_WINDOW blocks; `execBalance` = its
 // balance samples (7 days).
-export const emptyState = () => ({ v: 1, cursor: null, seen: {}, gas: [], pending: [], exec: null, bundles: [], execBalance: [] });
+export const emptyState = () => ({ v: 1, cursor: null, seen: {}, gas: [], pending: [], exec: null, bundles: [], execBalance: [], lowBacking: {} });
 
 export function loadState(path) {
   if (!existsSync(path)) return emptyState();
@@ -24,6 +24,7 @@ export function loadState(path) {
       exec: s.exec && /^\d+$/.test(String(s.exec.block)) && /^\d+$/.test(String(s.exec.nonce)) ? s.exec : null,
       bundles: Array.isArray(s.bundles) ? s.bundles : [],
       execBalance: Array.isArray(s.execBalance) ? s.execBalance : [],
+      lowBacking: s.lowBacking && typeof s.lowBacking === "object" ? s.lowBacking : {},
     };
   } catch {
     return emptyState(); // a torn file must not stop monitoring
@@ -115,6 +116,32 @@ export function eventNotices(logs, state, { fmtUsdt = (v) => String(v) } = {}) {
         break;
     }
   });
+  return out;
+}
+
+/**
+ * Certified desks whose backing is below the exit line → one-shot notices.
+ * `desks` = [{ address, certified, twab, threshold }], read from the chain:
+ * `threshold` is SarrafRegistry.exitThreshold() (90% of max(floor,
+ * MIN_ENTRY_TWAB)), the rule evaluateFor applies. Only the maintainer can call
+ * evaluateFor, so the notice names the runbook. One notice per episode: the key
+ * stays in state.lowBacking until the desk recovers or is decertified (a desk
+ * not listed keeps its key, so a short indexer gap does not alert twice).
+ */
+export function backingNotices(desks, state, { fmtUsdt = (v) => String(v) } = {}) {
+  const out = [];
+  state.lowBacking ??= {};
+  for (const d of desks) {
+    const key = String(d.address).toLowerCase();
+    if (!d.certified || d.twab >= d.threshold) {
+      delete state.lowBacking[key];
+      continue;
+    }
+    if (state.lowBacking[key]) continue;
+    state.lowBacking[key] = Math.floor(Date.now() / 1000);
+    out.push(`LOW BACKING: certified desk ${d.address} averages ${fmtUsdt(d.twab)} USDT, below the exit line ${fmtUsdt(d.threshold)} USDT. ` +
+      `Only the maintainer can decertify it (3 evaluateFor calls, 24h apart): see ops/prod/README.md "Decertifying a drained desk"`);
+  }
   return out;
 }
 

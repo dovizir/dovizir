@@ -145,6 +145,9 @@ describe("the paid RPC URL never leaves the process", () => {
       BUNDLER_UTILITY_ADDRESS: A(9),
     });
     await until(() => out.text.includes("API on"));
+    // The first pass clears everything from START_BLOCK: seed only after it, or
+    // the Certified row can be deleted again (rates then answer 403).
+    await until(() => out.text.includes("synced to block"));
     const db = openDb(dbPath);
     upsertEvents(db, [
       { contract: "sarrafRegistry", event: "Certified", blockNumber: 1, blockTime: 1, logIndex: 0, txHash: "0x01", args: { sarraf: sarraf.address.toLowerCase() } },

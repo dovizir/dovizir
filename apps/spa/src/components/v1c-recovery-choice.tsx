@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useAccount, useReadContract, useWriteContract } from "wagmi";
 import { zeroAddress } from "viem";
@@ -35,6 +35,11 @@ export function V1cRecoveryChoice() {
     args: address ? [address] : undefined,
     query: { enabled: !!address && addresses.recoveryModule !== zeroAddress, refetchInterval: 30_000 },
   });
+  // Arriving from the home prompt (/security#recovery): bring the switch into view.
+  const ready = !!address && !!sarraf && q.data !== undefined;
+  useEffect(() => {
+    if (ready && window.location.hash === "#recovery") document.getElementById("recovery")?.scrollIntoView({ block: "center" });
+  }, [ready]);
   if (!address || !sarraf || q.data === undefined) return null;
   const current = q.data;
   const on = current !== zeroAddress;
@@ -53,7 +58,7 @@ export function V1cRecoveryChoice() {
   }
 
   return (
-    <section className="flex flex-col gap-md rounded-lg bg-surface p-xl shadow-card" data-testid="recovery-choice" data-on={on}>
+    <section id="recovery" className="flex flex-col gap-md rounded-lg bg-surface p-xl shadow-card" data-testid="recovery-choice" data-on={on}>
       <h2 className="text-base font-medium text-foreground">{t("recoveryChoiceTitle")}</h2>
       <p className="text-sm text-muted">
         {on ? t("recoveryChoiceOn", { sarraf: `⁦${short(current)}⁩` }) : t("recoveryChoiceOff")}

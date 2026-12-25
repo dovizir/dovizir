@@ -23,6 +23,8 @@
 //   Defaults: Celo (42220/11142220) 200 / 20 / 5 CELO (~4k sponsored ops of headroom);
 //   ETH chains 0.05 / 0.02 / 0.01 ETH. (MIN_*_ETH are still read as aliases.)
 //
+// Certified desks (listed by the indexer) below SarrafRegistry.exitThreshold()
+// send a one-shot notice: the maintainer has to call evaluateFor by hand.
 // Event notices (alerted ONCE each, keys kept in HEALTH_STATE): a new pending
 // passkey recovery (RecoveryModule.RecoveryInitiated — a member may not notice
 // a malicious sarraf's 72h recovery), a FeeTreasury payout proposed (7-day
@@ -32,7 +34,7 @@ import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  addGas, balanceBurnPerDay, balanceDropWithin, bundleSummary, burnPerDay, depositDays, eventNotices, flushAlerts, loadState, noteBundles,
+  addGas, backingNotices, balanceBurnPerDay, balanceDropWithin, bundleSummary, burnPerDay, depositDays, eventNotices, flushAlerts, loadState, noteBundles,
   pruneSeen, ranges, redact, sampleBalance, saveState, scanExecutorTxs,
 } from "./health-lib.mjs";
 const require = createRequire(new URL("../../services/indexer/package.json", import.meta.url));
@@ -148,6 +150,29 @@ await check("events", async () => {
     saveState(STATE, state);
   }
   return `${found} new notice(s), ${ops} sponsored op(s) since last run`;
+});
+
+// Drained desks (audit D-B): evaluateFor is maintainer-only, so someone has to
+// be told. Level data is read on-chain; the indexer only supplies the list.
+if (has(dep.sarrafRegistry)) await check("desk backing", async () => {
+  const rAbi = parseAbi([
+    "function isCertified(address) view returns (bool)",
+    "function twabOf(address) view returns (uint256)",
+    "function exitThreshold() view returns (uint256)",
+  ]);
+  const read = (functionName, args) => pub.readContract({ address: dep.sarrafRegistry, abi: rAbi, functionName, args });
+  const r = await timed(`${env.INDEXER_URL}/sarrafs/certified`); if (!r.ok) throw new Error(`indexer HTTP ${r.status}`);
+  const listed = (await r.json()).sarrafs.map((s) => s.address).filter(has);
+  const threshold = await read("exitThreshold");
+  const desks = await Promise.all(listed.map(async (address) => ({
+    address, threshold,
+    certified: await read("isCertified", [address]),
+    twab: await read("twabOf", [address]),
+  })));
+  const fresh = backingNotices(desks, state, { fmtUsdt: (v) => formatUnits(v, 6) });
+  notices.push(...fresh);
+  const low = desks.filter((d) => d.certified && d.twab < d.threshold).length;
+  return `${desks.length} certified, ${low} below the exit line (${formatUnits(threshold, 6)} USDT), ${fresh.length} new notice(s)`;
 });
 
 await check("paymaster deposit", async () => {

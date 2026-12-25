@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { autoRecovererDecision, everSetRecoverer, MAX_TAIL_BLOCKS, type RecoveryHistoryDeps } from "./recovery-opt";
+import { autoRecovererDecision, clearedByLeaving, everSetRecoverer, MAX_TAIL_BLOCKS, type RecoveryHistoryDeps } from "./recovery-opt";
 
 const S = "0x00000000000000000000000000000000000000aa";
 const OTHER = "0x00000000000000000000000000000000000000bb";
@@ -41,5 +41,30 @@ describe("automatic recovery opt-in", () => {
   });
   it("leaves an existing recoverer alone", async () => {
     expect(await decide(deps(), { current: OTHER })).toBe("done");
+  });
+});
+
+describe("recovery prompt: cleared by leaving vs turned off", () => {
+  const run = (o: { indexed?: string | null; sets?: { sarraf: string; txHash: string }[]; leftTxs?: string[]; known?: boolean; head?: bigint } = {}) =>
+    clearedByLeaving({
+      module: M,
+      indexed: async () => ({ module: M, known: o.known ?? true, clearedByLeave: o.indexed ?? null, completeTo: "100" }),
+      head: async () => o.head ?? 110n,
+      tail: async () => ({ sets: o.sets ?? [], leftTxs: o.leftTxs ?? [] }),
+    });
+  it("prompts after a leave, indexed or still only on the RPC", async () => {
+    expect(await run({ indexed: "0x02" })).toBe("0x02");
+    expect(await run({ sets: [{ sarraf: ZERO, txHash: "0x09" }], leftTxs: ["0x09"] })).toBe("0x09");
+  });
+  it("never prompts after an explicit opt-out, even one newer than the index", async () => {
+    expect(await run()).toBeNull();
+    expect(await run({ indexed: "0x02", sets: [{ sarraf: ZERO, txHash: "0x0a" }] })).toBeNull();
+    expect(await run({ indexed: "0x02", sets: [{ sarraf: S, txHash: "0x0a" }] })).toBeNull();
+  });
+  it("never prompts when the history cannot be determined", async () => {
+    expect(await run({ indexed: "0x02", known: false })).toBeNull();
+    expect(await run({ indexed: "0x02", head: 101n + MAX_TAIL_BLOCKS })).toBeNull();
+    const down = async () => { throw new Error("down"); };
+    expect(await clearedByLeaving({ module: M, indexed: down, head: async () => 1n, tail: async () => ({ sets: [], leftTxs: [] }) })).toBeNull();
   });
 });

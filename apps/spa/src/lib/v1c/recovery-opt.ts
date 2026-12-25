@@ -62,3 +62,40 @@ export async function autoRecovererDecision(i: {
   if (ever === null) return "skip";
   return ever ? "done" : "set";
 }
+
+export interface RecoveryTail {
+  /** The account's RecovererSet logs, in chain order. */
+  sets: { sarraf: string; txHash: string }[];
+  /** Tx hashes of the account's MemberLeft logs. */
+  leftTxs: string[];
+}
+
+/**
+ * For the recovery PROMPT (never for an automatic opt-in): was the account's
+ * recoverer last cleared by leaving a sarraf, not by the member's own "off"?
+ * Returns that tx hash, else null (turned off, never set, on, or unknown: an
+ * opt-out is never nagged, so any doubt means no prompt).
+ */
+export async function clearedByLeaving(d: {
+  module: string;
+  indexed: () => Promise<{ module: string; known: boolean; clearedByLeave?: string | null; completeTo: string }>;
+  head: () => Promise<bigint>;
+  tail: (from: bigint, to: bigint) => Promise<RecoveryTail>;
+}): Promise<string | null> {
+  try {
+    const h = await d.indexed();
+    if (h.module.toLowerCase() !== d.module.toLowerCase() || h.known !== true) return null;
+    const head = await d.head();
+    const from = BigInt(h.completeTo) + 1n;
+    if (from <= head) {
+      if (head - from >= MAX_TAIL_BLOCKS) return null;
+      const t = await d.tail(from, head);
+      const last = t.sets.at(-1);
+      // A change newer than the index decides.
+      if (last) return last.sarraf === ZERO && t.leftTxs.includes(last.txHash) ? last.txHash : null;
+    }
+    return h.clearedByLeave ?? null;
+  } catch {
+    return null;
+  }
+}
