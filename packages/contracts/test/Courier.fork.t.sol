@@ -286,7 +286,12 @@ contract CourierForkTest is Test {
         assertEq(v.iou.balanceOf(payee, tranche), 20e6);
     }
 
-    function test_fork_doubleSpend_loserRefusedBeforeGas() public {
+    /// verify #87 V1: the loser is NOT refused in validation any more (that
+    /// read third-party state: see DovizirPaymaster._checkCourier). It is
+    /// sponsored, reverts inside the userop, moves nothing, and costs one op
+    /// of the payee's quota. The app's preflight keeps honest clients from
+    /// sending it at all.
+    function test_fork_doubleSpend_loserRevertsInExecution_bounded() public {
         if (!forked) {
             vm.skip(true);
             return;
@@ -300,14 +305,63 @@ contract CourierForkTest is Test {
 
         uint256 depositBefore = EP.balanceOf(address(c.paymaster));
         UserOperation memory op = _payeeRelayOp(a2, s2, 1);
-        UserOperation[] memory ops = new UserOperation[](1);
-        ops[0] = op;
-        vm.prank(payeeEoa, payeeEoa);
-        vm.expectRevert(); // FailedOp(0, "AA33 reverted: Paymaster: courier insufficient balance")
-        EP.handleOps(ops, payable(makeAddr("bundler")));
-        assertEq(EP.balanceOf(address(c.paymaster)), depositBefore, "refused in validation: no gas spent");
-        assertEq(v.iou.balanceOf(payee, tranche), 300e6);
+        _handle(op);
+        uint256 spent = depositBefore - EP.balanceOf(address(c.paymaster));
+        assertLe(
+            spent,
+            (op.callGasLimit + 3 * op.verificationGasLimit + op.preVerificationGas) * op.maxFeePerGas,
+            "bounded by the op's caps"
+        );
+        assertEq(v.iou.balanceOf(payee, tranche), 300e6, "the loser moved nothing");
         assertEq(uint8(c.relay.stateOf(payer, a2.nonce)), uint8(CourierRelay.State.Unused), "still a pending promise");
+    }
+
+    /// verify #87 V1, end to end: a stranger front-runs the payee's queued
+    /// relay by relaying the same note directly. Before the fix the payee's op
+    /// then failed validation ON-CHAIN (AA33) and the WHOLE handleOps reverted,
+    /// taking an unrelated honest member's op down with it (and, off-chain,
+    /// costing the paymaster its bundler reputation). Now the bundle lands.
+    function test_fork_verify_thirdPartyFlip_doesNotRevertTheBundle() public {
+        if (!forked) {
+            vm.skip(true);
+            return;
+        }
+        _optInWithPasskey();
+        CourierRelay.Authorization memory a = _note(payer, 50e6, keccak256("front-run"));
+        bytes memory sig = _signNote(PASSKEY, payerOwners, a);
+        UserOperation memory relayOp = _payeeRelayOp(a, sig, 0);
+
+        // An unrelated honest member's op in the same bundle.
+        (address byEoa, uint256 byPk) = makeAddrAndKey("bystander-phone");
+        bytes[] memory o = new bytes[](2);
+        o[0] = abi.encode(byEoa);
+        o[1] = abi.encode(address(v.recoveryModule));
+        address bystander = FACTORY.createAccount(o, 0);
+        _member(bystander);
+        UserOperation memory honest;
+        honest.sender = bystander;
+        honest.callData = abi.encodeWithSelector(
+            EXECUTE, address(v.iou), 0, abi.encodeCall(IouToken.setApprovalForAll, (address(v.pool), true))
+        );
+        honest.callGasLimit = 150_000;
+        honest.verificationGasLimit = 300_000;
+        honest.preVerificationGas = 100_000;
+        _fees(honest);
+        honest.paymasterAndData = abi.encodePacked(address(c.paymaster));
+        (uint8 vv, bytes32 r, bytes32 s) = vm.sign(byPk, EP.getUserOpHash(honest));
+        honest.signature = abi.encode(SignatureWrapper(0, abi.encodePacked(r, s, vv)));
+
+        // The stranger (no membership, no IOUs) lands first.
+        vm.prank(makeAddr("stranger"), makeAddr("stranger"));
+        c.relay.relay(a, sig);
+
+        UserOperation[] memory ops = new UserOperation[](2);
+        ops[0] = honest;
+        ops[1] = relayOp;
+        vm.prank(payeeEoa, payeeEoa);
+        EP.handleOps(ops, payable(makeAddr("bundler"))); // reverted with FailedOp(1, "AA33 ...") before the fix
+        assertTrue(v.iou.isApprovedForAll(bystander, address(v.pool)), "the honest op went through");
+        assertEq(v.iou.balanceOf(payee, tranche), 50e6, "paid once (by the stranger's relay)");
     }
 
     /// A note produced by the SPA's own signer + codec (apps/spa/src/lib/courier,

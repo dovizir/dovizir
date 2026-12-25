@@ -79,9 +79,9 @@ interface IRecoveryRequests {
 /// budgets).
 ///
 /// v1.1 courier mode (`courier` != 0): a relay of an offline-signed note is
-/// sponsored ONLY when the sender IS the note's payee, the payer is a member
-/// (or certified sarraf), and the relay's time-free preflight passes (nonce
-/// unused, payer opted in and funded, payee under its wallet cap). The note's
+/// sponsored ONLY when the sender IS the note's payee and the note is
+/// statically well-formed; validation reads calldata only, never state a
+/// third party can change (see _checkCourier). The note's
 /// validity window becomes the op's validAfter/validUntil, so an expired or
 /// premature note is refused by the EntryPoint before any gas is charged.
 /// Every other call on the relay is refused, except a payer cancelling one of
@@ -98,6 +98,8 @@ contract DovizirPaymaster {
     uint256 public constant CANCEL_CALL_GAS = 100_000;
     bytes4 internal constant COURIER_RELAY = CourierRelay.relay.selector;
     bytes4 internal constant COURIER_CANCEL = CourierRelay.cancelAuthorization.selector;
+    /// == CourierRelay.MAX_VALIDITY (pinned by test/VerifyCourier.t.sol).
+    uint256 public constant COURIER_MAX_VALIDITY = 30 days;
 
     struct Config {
         IEntryPointV06 entryPoint;
@@ -347,43 +349,43 @@ contract DovizirPaymaster {
         return (0, 0);
     }
 
-    /// Courier policy. Each check turns a relay that would REVERT in execution
-    /// (and so still cost the maintainer gas) into a free validation refusal:
-    ///  - payee binding: the sender must be the note's payee, so a member
-    ///    cannot spend our gas couriering arbitrary third-party notes, and a
-    ///    non-member payee is never sponsored (the sender is a member, above);
-    ///  - the payer must be a member/sarraf: notes from outside the system are
-    ///    relayed at the relayer's own cost;
-    ///  - preflight: nonce unused (replays, races, cancels), payer opted in and
-    ///    funded (the double-spend loser), payee under its wallet cap;
+    /// Courier policy. CALLDATA ONLY (verify #87, V1): validation must not read
+    /// state that anyone other than the op's sender can change. The payer's
+    /// approval and balance, the note's nonce (anyone may relay a note
+    /// directly), the payee's cap headroom and the payer's membership can all
+    /// be flipped by a third party between mempool admission and bundling; the
+    /// op then fails the bundler's second validation with AA33, which Alto
+    /// charges to THIS paymaster's reputation (one payer tx flips every queued
+    /// relay of its notes: throttle, then ban, of the only paymaster) or, in
+    /// the same block, reverts the whole handleOps. So:
+    ///  - payee binding: the sender must be the note's payee (a member cannot
+    ///    spend our gas couriering third-party notes; non-members are refused
+    ///    above);
+    ///  - static note checks: parties, non-zero amount, a non-empty window of
+    ///    at most MAX_VALIDITY;
     ///  - time: returned as the op's window — the EntryPoint enforces it.
-    /// What still costs us gas: a bad signature, or a state change between
-    /// validation and execution in the same bundle — both bounded by the
-    /// sender's and its sarraf's daily quotas like any other reverting call.
-    function _checkCourier(address sender, bytes memory data) internal view returns (uint48, uint48) {
+    /// A doomed relay (double-spend loser, replay, cap, not opted in, pause,
+    /// bad signature) reverts in execution, bounded by the sender's and its
+    /// sarraf's daily quotas like any other reverting member call. The app
+    /// runs CourierRelay.preflight before it sends, so honest clients don't.
+    function _checkCourier(address sender, bytes memory data) internal pure returns (uint48, uint48) {
         require(data.length >= 4, "Paymaster: courier call not allowed");
         bytes4 s = bytes4(data);
         if (s == COURIER_CANCEL) {
-            (bytes32 nonce) = abi.decode(_args(data), (bytes32));
-            require(courier.stateOf(sender, nonce) == CourierRelay.State.Unused, "Paymaster: courier nonce used");
+            abi.decode(_args(data), (bytes32)); // well-formed; the relay scopes it to msg.sender
             return (0, 0);
         }
         require(s == COURIER_RELAY, "Paymaster: courier call not allowed");
         (CourierRelay.Authorization memory a,) = abi.decode(_args(data), (CourierRelay.Authorization, bytes));
         require(a.to == sender, "Paymaster: courier payee must relay");
-        require(members.isMember(a.from) || sarrafs.isCertified(a.from), "Paymaster: courier payer not a member");
-        CourierRelay.Preflight p = courier.preflight(a);
-        if (p != CourierRelay.Preflight.Ok) {
-            if (p == CourierRelay.Preflight.NonceUsed) revert("Paymaster: courier nonce used");
-            if (p == CourierRelay.Preflight.InsufficientBalance) revert("Paymaster: courier insufficient balance");
-            if (p == CourierRelay.Preflight.WalletCap) revert("Paymaster: courier wallet cap");
-            if (p == CourierRelay.Preflight.NotOptedIn) revert("Paymaster: courier payer not opted in");
-            revert("Paymaster: courier bad note");
-        }
+        require(a.from != sender && a.from != address(0) && a.amount != 0, "Paymaster: courier bad note");
         // relay() requires validAfter < now < validBefore; the EntryPoint
-        // accepts validAfter <= now <= validUntil. preflight bounds the window
-        // (validBefore > validAfter), so validBefore >= 1 here.
+        // accepts validAfter <= now <= validUntil. validBefore >= validAfter + 2
+        // keeps the window non-empty AND validUntil >= 1 (validUntil 0 means
+        // "no expiry" to the EntryPoint — verify #87, V2).
         require(a.validAfter < type(uint48).max - 1, "Paymaster: courier window");
+        require(a.validBefore >= a.validAfter + 2, "Paymaster: courier window");
+        require(a.validBefore - a.validAfter <= COURIER_MAX_VALIDITY,"Paymaster: courier bad note");
         uint48 notBefore = uint48(a.validAfter + 1);
         uint48 notAfter = a.validBefore - 1 >= type(uint48).max ? type(uint48).max : uint48(a.validBefore - 1);
         return (notBefore, notAfter);

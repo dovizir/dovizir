@@ -49,13 +49,13 @@ contract CourierPaymasterTest is CourierBase {
         assertEq(uint160(vd), 0, "no aggregator / sig failure");
     }
 
-    function test_payerCancelsOwnNote_sponsored() public {
+    function test_payerCancel_sponsoredWhateverTheNonceState() public {
         bytes memory cd =
             abi.encodeWithSelector(EXECUTE, address(relay), 0, abi.encodeCall(CourierRelay.cancelAuthorization, (bytes32("n"))));
         assertEq(_validate(_op(payer, cd)), 0);
         vm.prank(payer);
         relay.cancelAuthorization(bytes32("n"));
-        _expectRefusal(_op(payer, cd), "Paymaster: courier nonce used");
+        _validate(_op(payer, cd)); // verify #87 V1: state-dependent, so decided in execution (quota-bounded)
     }
 
     function test_batch_intersectsWindows() public {
@@ -89,7 +89,7 @@ contract CourierPaymasterTest is CourierBase {
         _expectRefusal(_op(outsider, _relayCall(a, _sign(payerPk, a))), "Paymaster: not a member");
     }
 
-    function test_nonMemberPayer_notSponsored() public {
+    function test_nonMemberPayer_sponsoredForMemberPayee() public {
         (address stranger, uint256 strangerPk) = makeAddrAndKey("stranger");
         // A stranger can hold hawala (it is transferable) and opt in...
         vm.prank(payer);
@@ -97,37 +97,48 @@ contract CourierPaymasterTest is CourierBase {
         vm.prank(stranger);
         v.iou.setApprovalForAll(address(relay), true);
         CourierRelay.Authorization memory a = _auth(stranger, payee, 100e6, keccak256("str"));
-        // ...but its notes are relayed at the relayer's own cost, not ours.
-        _expectRefusal(_op(payee, _relayCall(a, _sign(strangerPk, a))), "Paymaster: courier payer not a member");
+        // ...and a member payee's relay of it is sponsored like any member call.
+        _validate(_op(payee, _relayCall(a, _sign(strangerPk, a)))); // verify #87 V1: state-dependent, so decided in execution (quota-bounded)
         // (and they still work unsponsored)
         relay.relay(a, _sign(strangerPk, a));
     }
 
-    function test_doubleSpendLoser_refusedInValidation() public {
+    function test_doubleSpendLoser_sponsoredButRevertsInExecution() public {
         CourierRelay.Authorization memory a1 = _auth(payer, payee, 800e6, keccak256("w"));
         CourierRelay.Authorization memory a2 = _auth(payer, payee, 800e6, keccak256("l"));
         relay.relay(a1, _sign(payerPk, a1));
-        _expectRefusal(_op(payee, _relayCall(a2, _sign(payerPk, a2))), "Paymaster: courier insufficient balance");
+        _validate(_op(payee, _relayCall(a2, _sign(payerPk, a2)))); // verify #87 V1: state-dependent, so decided in execution (quota-bounded)
+        bytes memory doomed = _sign(payerPk, a2);
+        vm.expectRevert(bytes("IouToken: insufficient balance"));
+        relay.relay(a2, doomed);
     }
 
-    function test_replayedNote_refusedInValidation() public {
+    function test_replayedNote_sponsoredButRevertsInExecution() public {
         CourierRelay.Authorization memory a = _auth(payer, payee, 10e6, keccak256("r"));
         bytes memory sig = _sign(payerPk, a);
         relay.relay(a, sig);
-        _expectRefusal(_op(payee, _relayCall(a, sig)), "Paymaster: courier nonce used");
+        _validate(_op(payee, _relayCall(a, sig))); // verify #87 V1: state-dependent, so decided in execution (quota-bounded)
+        vm.expectRevert(bytes("Courier: authorization used"));
+        relay.relay(a, sig);
     }
 
-    function test_payeeOverCap_refusedInValidation() public {
+    function test_payeeOverCap_sponsoredButRevertsInExecution() public {
         _issue(payee, 1_950e6);
         CourierRelay.Authorization memory a = _auth(payer, payee, 100e6, keccak256("cap"));
-        _expectRefusal(_op(payee, _relayCall(a, _sign(payerPk, a))), "Paymaster: courier wallet cap");
+        _validate(_op(payee, _relayCall(a, _sign(payerPk, a)))); // verify #87 V1: state-dependent, so decided in execution (quota-bounded)
+        bytes memory doomed = _sign(payerPk, a);
+        vm.expectRevert(bytes("Guard: wallet cap"));
+        relay.relay(a, doomed);
     }
 
-    function test_payerNotOptedIn_refusedInValidation() public {
+    function test_payerNotOptedIn_sponsoredButRevertsInExecution() public {
         vm.prank(payer);
         v.iou.setApprovalForAll(address(relay), false);
         CourierRelay.Authorization memory a = _auth(payer, payee, 10e6, keccak256("o"));
-        _expectRefusal(_op(payee, _relayCall(a, _sign(payerPk, a))), "Paymaster: courier payer not opted in");
+        _validate(_op(payee, _relayCall(a, _sign(payerPk, a)))); // verify #87 V1: state-dependent, so decided in execution (quota-bounded)
+        bytes memory doomed = _sign(payerPk, a);
+        vm.expectRevert(bytes("IouToken: not owner nor approved"));
+        relay.relay(a, doomed);
     }
 
     function test_badWindow_refusedInValidation() public {

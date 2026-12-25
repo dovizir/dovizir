@@ -124,14 +124,18 @@ these hold:
 2. **Payee binding.** `relay` is sponsored only when `op.sender == note.to`. A member cannot
    spend our gas as a free courier service for other people's notes. Third-party couriers and
    non-member payees pay their own gas: the contract accepts them, the paymaster does not.
-3. **The payer is a member or a sarraf.** Notes from outside the system get no sponsorship.
-4. **`preflight` passes in validation.** Every predictable failure becomes a free AA33 refusal
-   instead of a reverted, paid execution:
-   - replays, and races with a cancel;
-   - the double-spend loser (insufficient balance);
-   - the payee at its cap;
-   - a payer that has not opted in;
-   - bad windows.
+3. **Validation reads calldata only** (verify #87, V1). An earlier draft also required a member
+   payer and ran `preflight` in validation. That state (the payer's approval and balance, the
+   nonce, which anyone can consume by relaying the note directly, the payee's cap headroom, the
+   payer's membership) can be changed by someone other than the op's sender after the op enters
+   the mempool. The op then fails the bundler's second validation with AA33. Alto, in safe mode,
+   charges that failure to the paymaster's reputation: one payer transaction flips every queued
+   relay of its notes, so it can throttle and then ban the only paymaster. If the flip lands in
+   the same block, it reverts the whole `handleOps` on-chain
+   (`test_fork_verify_thirdPartyFlip_doesNotRevertTheBundle`). Validation therefore checks only
+   the payee binding, the parties, a non-zero amount and a non-empty window of at most 30 days.
+   Doomed relays revert in execution, inside the v1 quotas. The **app** runs `preflight` before
+   it sends, so honest clients never send one.
 5. **Time goes through the EntryPoint.** The note's window becomes the op's
    `validAfter = validAfter + 1` and `validUntil = validBefore - 1`, so expired or premature
    notes are dropped before inclusion. They are combined with the quota deferral and
@@ -143,12 +147,13 @@ Residual cost, by design:
 
 - **A bad signature.** It is not checked in validation: calling the payer account's P-256
   verifier there would breach ERC-7562 and add about 300k verification gas.
-- **A state change between validation and execution within one bundle.**
+- **Any relay that cannot settle**: a replay, the double-spend loser, a payee at its cap, a
+  payer that has not opted in, a pause, or a cancel of a used nonce.
 
-Both burn at most one op of the **sender's own** quota and its sarraf's. That is the same bound
-as any other reverting member call; `test_fork_tamperedAmount_neverMovesFunds` shows it. All
-validation reads are view calls into non-entity contracts, allowed for a **staked** paymaster
-under STO-033, and none uses TIMESTAMP.
+Each burns at most one op of the **sender's own** quota and its sarraf's. That is the same bound
+as any other reverting member call; `test_fork_tamperedAmount_neverMovesFunds` and
+`test_fork_doubleSpend_loserRevertsInExecution_bounded` show it. Validation makes no storage
+reads for courier calls and does not use TIMESTAMP.
 
 ## Threat model
 
@@ -161,7 +166,7 @@ under STO-033, and none uses TIMESTAMP.
 | Malicious 6492 factory call from the operator contract | Pinned to the Coinbase factory; deploying a different account fails `account not deployed` |
 | Signature malleability / high-s | EOA low-s and v ∈ {27,28} on-chain; passkey low-s offline (the account enforces it on-chain) |
 | A forged binding (key not the payer's) | Offline: CREATE2 must reproduce `from` from the owners, else `keyOnly`. On-chain: the account's own 1271 decides |
-| Gas drain via relays | Payee-only sponsorship, member payer, preflight, EntryPoint time window, v1 quotas and caps (`CourierPaymaster.t.sol`, fork tests) |
+| Gas drain via relays | Payee-only sponsorship, calldata-only validation (no third-party-mutable reads: reputation / bundle-revert safe), app-side preflight, EntryPoint time window, v1 quotas and caps (`CourierPaymaster.t.sol`, fork tests) |
 | Exceeding wallet caps | Guard at relay time; invariant `walletCapsRespected` |
 | Phishing note links | The note is in the fragment and only decoded locally; wrong chain or relay is shown as "can never settle here" |
 | A lost or forgotten note relayed much later | Window at most 30 days (7 by default); the payer can cancel online |
@@ -184,7 +189,7 @@ under STO-033, and none uses TIMESTAMP.
   - the opt-in userop deploys the account;
   - a passkey note is relayed by the payee through the v1.1 paymaster;
   - a counterfactual payer is deployed by the relay (6492);
-  - the double-spend loser is refused with **zero gas spent**;
+  - the double-spend loser moves nothing, and its cost is bounded by the op's caps and quota;
   - a tampered amount moves nothing;
   - **a note produced by the SPA's own TS signer and codec settles on-chain** (committed
     fixture `test/fixtures/courier-note.json`, regenerated by

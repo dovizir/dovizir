@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAccount, usePublicClient, useReadContract, useWriteContract } from "wagmi";
 import type { Hex, PublicClient } from "viem";
 import {
@@ -134,6 +134,9 @@ export function useOfflineSync() {
   };
 }
 
+/** Module-wide: shared by every mounted copy of useCourierSettlement. */
+const settlementLock = { current: false };
+
 /**
  * The settlement loop. Whenever online: re-check every unsettled note this
  * phone holds (received or signed) and relay the received ones that are
@@ -145,7 +148,9 @@ export function useCourierSettlement() {
   const client = usePublicClient() as PublicClient | undefined;
   const cfg = useCourierConfig();
   const { writeContractAsync } = useWriteContract();
-  const busy = useRef(false);
+  // One settlement loop per page: the hook is mounted in the background AND on
+  // the courier screens, and per-mount locks let two copies relay one note.
+  const busy = settlementLock;
   const [tick, setTick] = useState(0);
 
   const run = useCallback(
@@ -155,7 +160,9 @@ export function useCourierSettlement() {
       try {
         const now = Math.floor(Date.now() / 1000);
         for (const item of await listInbox()) {
-          if (TERMINAL_INBOX.includes(item.status) || item.status === "relaying") continue;
+          // "relaying" is re-read too: the loop lock below is module-wide, so a
+          // "relaying" note seen here is one whose tab died mid-relay.
+          if (TERMINAL_INBOX.includes(item.status)) continue;
           let note: CourierNote;
           try {
             note = parseNoteInput(item.note);
@@ -188,7 +195,16 @@ export function useCourierSettlement() {
               // shape is pinned by relayAbi + the fork fixture test.
               args: [note.auth as never, onchainSignature(note, cfg.factory)],
             });
-            await updateInbox(item.key, { status: "settled", txHash: tx });
+            // A returned hash is NOT settlement: the userop is included even
+            // when relay() reverts inside it (the double-spend loser, a cap, a
+            // forged signature), and the EOA path returns before mining. Only
+            // the chain's stateOf == relayed means the payee was paid.
+            await client.waitForTransactionReceipt({ hash: tx });
+            const after = await readNoteOnchain(client, note).catch(() => null);
+            await updateInbox(
+              item.key,
+              after?.state === "relayed" ? { status: "settled", txHash: tx } : { status: "error" },
+            );
           } catch (e) {
             await updateInbox(item.key, { status: statusFromError(e) });
           }
