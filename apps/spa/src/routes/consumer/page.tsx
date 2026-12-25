@@ -17,7 +17,8 @@ import { SarrafAvatar } from "@/components/sarraf-avatar";
 import { V1cAwaitingApproval } from "@/components/v1c-awaiting-approval";
 import { V1cHandleCard } from "@/components/v1c-handle-form";
 import { V1cRecoveryBanner } from "@/components/v1c-recovery-banner";
-import { useIsMember } from "@/lib/v1c/hooks";
+import { useIsMember, useSponsorCheck } from "@/lib/v1c/hooks";
+import { V1leaveSponsorWarning } from "@/components/v1leave-sponsor-warning";
 
 /** Home: ONE aggregated IOU number (tranches hidden) + recent activity. */
 export default function HomePage() {
@@ -37,13 +38,17 @@ export default function HomePage() {
   const activity = useActivity();
   const { joinedSarraf } = useDovizirWallet();
   const member = useIsMember();
+  // Name the sarraf that ACTUALLY sponsors this account, not merely the one
+  // whose invite was accepted: another sarraf may have added it first.
+  const { sponsor } = useSponsorCheck();
+  const backer = sponsor ?? joinedSarraf;
 
   // The party standing behind the money, named where the backing claim is
   // made. The indexer serves a profile only while the sarraf is certified.
   const profile = useQuery({
-    queryKey: ["sarraf-profile", joinedSarraf],
-    queryFn: () => indexer.sarrafProfile(joinedSarraf as string),
-    enabled: !!joinedSarraf,
+    queryKey: ["sarraf-profile", backer],
+    queryFn: () => indexer.sarrafProfile(backer as string),
+    enabled: !!backer,
     staleTime: 5 * 60_000,
   }).data?.profile;
 
@@ -59,6 +64,7 @@ export default function HomePage() {
   return (
     <div className="flex flex-col gap-xl">
       <V1cRecoveryBanner />
+      <V1leaveSponsorWarning />
       <NotDeployedBanner />
       <V1cHandleCard />
 

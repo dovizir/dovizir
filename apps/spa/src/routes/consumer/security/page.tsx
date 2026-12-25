@@ -6,6 +6,8 @@ import { useAccount, useWriteContract } from "wagmi";
 import { QrCode } from "@/components/notes/qr-code";
 import { V1cScanner } from "@/components/v1c-scanner";
 import { V1cRecoveryBanner } from "@/components/v1c-recovery-banner";
+import { V1leaveSponsorWarning } from "@/components/v1leave-sponsor-warning";
+import { V1leaveSection } from "@/components/v1leave-section";
 import { smartWalletOwnerAbi } from "@/lib/v1c/abis";
 import { createPendingDeviceKey, encodeDeviceKey, parseDeviceKey, peekPendingDeviceKey } from "@/lib/v1c/device-key";
 import { linkExistingAccount } from "@/lib/embedded/passkey";
@@ -65,6 +67,7 @@ export default function SecurityPage() {
   return (
     <div className="flex flex-col gap-xl">
       <V1cRecoveryBanner />
+      <V1leaveSponsorWarning showLink={false} />
       <h1 className="text-xl font-medium text-foreground">{t("securityTitle")}</h1>
 
       <section className={card}>
@@ -137,6 +140,8 @@ export default function SecurityPage() {
         <h2 className="text-base font-medium text-foreground">{t("lostTitle")}</h2>
         <p className="text-sm text-muted">{t("lostBody")}</p>
       </section>
+
+      <V1leaveSection />
     </div>
   );
 }
