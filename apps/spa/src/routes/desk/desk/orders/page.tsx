@@ -8,6 +8,7 @@ import { useAccount } from "wagmi";
 import { useRampAuth, useRampSession } from "@/lib/ramp-auth";
 import { formatIou, type Hex } from "@dovizir/sdk";
 import { useIssue } from "@/lib/hooks";
+import { IssueCostSummary } from "@/components/desk/issuance-fee";
 import {
   fileToBase64,
   formatFiat,
@@ -268,6 +269,7 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
           {o.direction === "on-ramp" && o.status === "FIAT_CLAIMED" && (
             <>
               <p className="text-xs text-warning-ink">{t("verifyManual")}</p>
+              <IssueCostSummary desk={address} amount={BigInt(o.usdtAmount)} />
               <button
                 type="button"
                 disabled={busy}

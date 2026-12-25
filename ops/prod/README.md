@@ -264,6 +264,24 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
    (`ALERT_WEBHOOK_URL` and `RPC_URL` come from `~/.dovizir-prod/env` via `env.sh`.) `stack.sh` rotates any log over
    `LOG_MAX_MB` (50) by copy-and-truncate and keeps `LOG_KEEP` (5) gzipped generations, at every start and hourly from cron.
 
+### The issuance fee
+
+Nothing to configure at deploy. `ReservePool` charges it by itself once cumulative
+network issuance exceeds 10,000,000 USDT (design: `docs/design/issuance-fee.md`).
+The maintainer can only lower the rate, for good:
+
+```sh
+cast send $PROTOCOL_GUARD "lowerIssuanceFee(uint256)" <bps> --rpc-url $RPC_URL <maintainer signer>
+```
+
+Collected fees sit in the `FeeTreasury` (not in the insurance fund). Paying them out
+takes the usual 7-day public delay; `amount` is in USDT base units (6 decimals):
+
+```sh
+cast send $FEE_TREASURY "proposeFees(address,uint96,string)" <to> <amount> "<reason>" --rpc-url $RPC_URL <maintainer signer>
+cast send $FEE_TREASURY "execute(uint256)" <id> --rpc-url $RPC_URL <any signer>   # after 7 days
+```
+
 ## 3. What monitoring alerts on
 `health.mjs` alerts on any of:
 - the app is down;

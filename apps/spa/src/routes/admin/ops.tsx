@@ -10,6 +10,7 @@ import { fmt6, short } from "@/lib/v1d/use-v1d";
 import { useRampSession } from "@/lib/ramp-auth";
 import { rampSessionFor } from "@/lib/ramp-session";
 import { OPS_THRESHOLDS } from "@/lib/ops/thresholds";
+import { FEE_ACTIVATION_VOLUME } from "@/lib/v1d/issuance-fee";
 import {
   coin,
   explorerBase,
@@ -358,6 +359,44 @@ function Protocol({ d }: { d: OpsPayload }) {
   );
 }
 
+function IssuanceFees({ d }: { d: OpsPayload }) {
+  const t = useTranslations("fee");
+  const f = useFmt();
+  const i = d.issuance;
+  if (!i) return null;
+  const s = i.state;
+  return (
+    <OpsCard testId="ops-issuance" title={t("opsTitle")} level={s ? "ok" : "unknown"}>
+      <Line label={t("opsCollected")}>{f.usdt(i.collected)}</Line>
+      {s ? (
+        <>
+          <Line label={t("opsTreasury")}>{f.usdt(s.treasuryBalance)}</Line>
+          <Line label={t("adminRate")}><Ltr>{s.rateBps / 100}%</Ltr></Line>
+          <Line label={t("progress")}><Ltr>{fmt6(BigInt(s.totalIssued))} / {fmt6(FEE_ACTIVATION_VOLUME)} USDT</Ltr></Line>
+          <p className="py-xs text-xs text-muted">{s.activatedAt === 0 ? t("adminInactive") : t("adminActiveSince", { date: autoIso(f.when(s.activatedAt)) })}</p>
+          {s.sarrafs.length ? (
+            <ul className="mt-sm divide-y divide-border text-xs" data-testid="ops-issuance-sarrafs">
+              {s.sarrafs.map((r) => (
+                <li key={r.sarraf} className="flex flex-wrap items-center justify-between gap-sm py-xs text-foreground">
+                  <span><bdi>{r.name ?? f.addr(r.sarraf)}</bdi></span>
+                  <span className="text-muted">
+                    {r.exempt ? t("opsExempt") : r.earlyAdopter ? (s.activatedAt === 0 ? t("opsQualified") : t("opsEnded")) : s.activatedAt === 0 ? t("opsNotYet") : t("opsPays")}
+                    {" · "}
+                    <Ltr>{fmt6(BigInt(r.issuedBeforeFee))}</Ltr>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <p className="mt-xs text-xs text-muted">{t("opsPayoutHint", { fn: ltrIso("FeeTreasury.proposeFees") })}</p>
+        </>
+      ) : (
+        <p className="text-xs text-muted">{t("unreadable")}</p>
+      )}
+    </OpsCard>
+  );
+}
+
 function Indexer({ d }: { d: OpsPayload }) {
   const t = useTranslations("v1ops");
   const i = d.indexer;
@@ -430,6 +469,7 @@ export function OpsDashboard() {
           <Indexer d={d} />
         </div>
         <Treasury d={d} />
+        <IssuanceFees d={d} />
         <Protocol d={d} />
       </div>
     </div>

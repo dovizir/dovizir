@@ -1274,8 +1274,8 @@
       },
       "fees": {
         "title": "Fees: the 0.9% and where it goes",
-        "summary": "One fee, on redemption, paid into the insurance fund.",
-        "body": "Dovizir charges one fee: **0.9%** each time digital dollars are turned back into USDT (a redemption). Sending and paying between accounts is free.\n\n- The fee goes to the **insurance fund**, a contract on the Celo network, not to your desk.\n- The same 0.9% (rounded up) is charged when a desk withdraws excess backing.\n- The fund is split into two equal halves: one for **overseeing** the system and one for its **maintenance**.\n- When you redeem what customers paid you at the counter, you pay the 0.9%. You can include it in your cash-out price.\n- For a remote cash out, the suggested quote already takes the fee off the customer's amount.\n\nYou earn from the difference between your buy and sell rates, as you do today. While your desk is certified, Dovizir pays the network fees for your desk and your members, but keep a little CELO on the desk account, because a desk that loses certification pays its own fees again."
+        "summary": "A fee on redemption, and, once the network is large, a small one on issuing.",
+        "body": "Customers meet one fee: **0.9%** each time digital dollars are turned back into USDT (a redemption). Sending and paying between accounts is free.\n\n- The fee goes to the **insurance fund**, a contract on the Celo network, not to your desk.\n- The same 0.9% (rounded up) is charged when a desk withdraws excess backing.\n- The fund is split into two equal halves: one for **overseeing** the system and one for its **maintenance**.\n- When you redeem what customers paid you at the counter, you pay the 0.9%. You can include it in your cash-out price.\n- For a remote cash out, the suggested quote already takes the fee off the customer's amount.\n\nYou earn from the difference between your buy and sell rates, as you do today. While your desk is certified, Dovizir pays the network fees for your desk and your members, but keep a little CELO on the desk account, because a desk that loses certification pays its own fees again.\n\n**The issuance fee (desks only).** Issuing is free until the whole network has issued more than 10,000,000 USDT, counted over all time. From then on at most **0.1%** of each issue is taken from your free deposit, on top of the amount; your customer still receives all of it. The issue that passes the mark is still free. A desk that was certified in the first 182 days and had itself issued more than 100,000 USDT before the mark pays nothing for 182 days after it. Moving customers over from another desk is not an issue and costs nothing. The Counter page shows the progress, the rate and your standing, and before each issue what your deposit must cover."
       },
       "security": {
         "title": "Keeping your desk safe",
@@ -1382,5 +1382,44 @@
     "leaving": "Leaving…",
     "left": "You have left your sarraf. Ask your new sarraf to add you.",
     "failed": "Could not leave. If a recovery of this account is already running, wait for it to finish, then try again."
+  },
+  "fee": {
+    "title": "Issuance fee",
+    "hint": "Issuing is free until the whole Dovizir network has issued more than {volume}. After that a fee of at most {ceiling} of each issue is taken from your deposit. Your customer still receives the full amount.",
+    "notActive": "No fee now. It will be {rate} once the network passes the mark.",
+    "active": "The fee is {rate} of each issue.",
+    "activeExempt": "The network fee is {rate}. You pay nothing at the moment.",
+    "progress": "Issued by the whole network",
+    "exExempt": "Early adopter: you pay no fee until {date}.",
+    "exQualified": "Early adopter: you qualify. You will pay no fee for 182 days after the fee starts.",
+    "exEnded": "Your early adopter period ended on {date}.",
+    "exNone": "This desk has no early adopter exemption.",
+    "exEarning": "Early adopter exemption: issue more than {volume} yourself before the fee starts. So far: {issued}.",
+    "exEarningUncertified": "Early adopter exemption: get certified by {date} and issue more than {volume} before the fee starts. So far: {issued}.",
+    "costAmount": "Customer receives",
+    "costFee": "Fee ({rate})",
+    "costNeeded": "Taken from your free deposit",
+    "costFree": "Free deposit now",
+    "costShort": "Deposit {amount} more before issuing.",
+    "costCrossing": "This issue takes the network past the mark. It is still free.",
+    "loading": "Reading the fee…",
+    "unreadable": "The fee could not be read.",
+    "ledgerPaid": "Issuance fees you paid",
+    "adminHint": "The fee starts by itself when network issuance passes $10M. You can only lower it, never raise it.",
+    "adminRate": "Fee rate",
+    "adminInactive": "Not active yet.",
+    "adminActiveSince": "Active since {date}.",
+    "adminNewRate": "New lower rate (bps)",
+    "adminLower": "Lower",
+    "adminLowerWarn": "Lowering is permanent. The rate can never be raised again.",
+    "opsTitle": "Issuance fee",
+    "opsCollected": "Fees collected",
+    "opsTreasury": "Waiting in the treasury",
+    "opsExempt": "Exempt",
+    "opsQualified": "Qualified",
+    "opsEnded": "Exemption ended",
+    "opsNotYet": "Not qualified yet",
+    "opsPays": "Pays",
+    "opsPayoutHint": "To pay fees out, propose a payout with {fn}. It waits 7 days."
   }
 }

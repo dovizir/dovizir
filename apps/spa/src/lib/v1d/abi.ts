@@ -30,6 +30,8 @@ export const guardAbi = parseAbi([
   "function setSarrafCap(address sarraf, uint256 cap)",
   "function pause()",
   "function unpause()",
+  "function issuanceFeeBps() view returns (uint256)",
+  "function lowerIssuanceFee(uint256 bps)",
 ]);
 export const poolAbi = parseAbi([
   "function backingOf(address sarraf) view returns (uint256)",
@@ -45,6 +47,11 @@ export const poolAbi = parseAbi([
   "function withdrawFee(uint256 amount) view returns (uint256)",
   "function lastDepositAt(address sarraf) view returns (uint64)",
   "function WITHDRAW_LOCK() view returns (uint256)",
+  // Issuance fee
+  "function totalIssued() view returns (uint256)",
+  "function feeActivatedAt() view returns (uint64)",
+  "function deployedAt() view returns (uint256)",
+  "function issuedBeforeFee(address sarraf) view returns (uint256)",
 ]);
 /** IouToken (ERC-1155): tranche id = uint256(uint160(sarraf)). */
 export const iouAbi = parseAbi([
@@ -65,6 +72,7 @@ export const registryAbi = parseAbi([
   "function lowStreak(address sarraf) view returns (uint8)",
   "function exitThreshold() view returns (uint256)",
   "function isAccepting(address sarraf) view returns (bool)",
+  "function firstCertifiedAt(address sarraf) view returns (uint64)",
   "function setAccepting(bool accepting)",
 ]);
 export const erc20Abi = parseAbi([
