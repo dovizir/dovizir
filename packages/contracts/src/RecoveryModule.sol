@@ -86,13 +86,18 @@ contract RecoveryModule {
     /// request: re-opting in later must not re-arm a stale request that is
     /// already past its delay (no fresh 72h, no fresh RecoveryInitiated).
     function setRecoverer(address sarraf) external {
-        Request storage r = _requests[msg.sender];
-        if (recovererOf[msg.sender] != sarraf && r.readyAt != 0 && !r.started) {
-            delete _requests[msg.sender];
-            emit RecoveryCancelled(msg.sender);
+        _setRecoverer(msg.sender, sarraf);
+    }
+
+    /// The one recoverer-change path ({setRecoverer} and {onLeave}).
+    function _setRecoverer(address account, address sarraf) internal {
+        Request storage r = _requests[account];
+        if (recovererOf[account] != sarraf && r.readyAt != 0 && !r.started) {
+            delete _requests[account];
+            emit RecoveryCancelled(account);
         }
-        recovererOf[msg.sender] = sarraf;
-        emit RecovererSet(msg.sender, sarraf);
+        recovererOf[account] = sarraf;
+        emit RecovererSet(account, sarraf);
     }
 
     /// MemberRegistry.leave: a member that leaves its sarraf loses its
@@ -101,15 +106,14 @@ contract RecoveryModule {
     /// no longer could.
     function onLeave(address account) external {
         require(msg.sender == address(memberRegistry), "Recovery: only registry");
-        Request storage r = _requests[account];
-        if (r.readyAt != 0) {
-            require(!r.started, "Recovery: executing");
+        require(!_requests[account].started, "Recovery: executing");
+        // Same path as an opt-out: clearing the recoverer cancels a pending request.
+        if (recovererOf[account] != address(0)) _setRecoverer(account, address(0));
+        // Defensive: a request can only exist with a recoverer set, but leaving
+        // must never leave one behind.
+        if (_requests[account].readyAt != 0) {
             delete _requests[account];
             emit RecoveryCancelled(account);
-        }
-        if (recovererOf[account] != address(0)) {
-            delete recovererOf[account];
-            emit RecovererSet(account, address(0));
         }
     }
 

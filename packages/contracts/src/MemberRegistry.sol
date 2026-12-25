@@ -39,6 +39,11 @@ contract MemberRegistry is IMemberRegistry {
     }
     mapping(address => Exit) public exitOf;
 
+    /// Bumped whenever a membership ENDS (removal, leave, rehome): a record
+    /// made during one membership (a KYC vouch) is not revived by the next,
+    /// even with the same sarraf.
+    mapping(address => uint256) public membershipEpochOf;
+
     event MemberLeft(address indexed member, address indexed sarraf, address indexed nextSarraf);
 
     /// @notice Emitted on sponsor-initiated removal (extension event; not part
@@ -85,6 +90,7 @@ contract MemberRegistry is IMemberRegistry {
     function removeMember(address member) external {
         require(_sarrafOf[member] == msg.sender, "MemberRegistry: caller not sponsor");
         delete _sarrafOf[member];
+        ++membershipEpochOf[member];
         emit MemberRemoved(member, msg.sender);
     }
 
@@ -104,6 +110,7 @@ contract MemberRegistry is IMemberRegistry {
         require(sarraf != address(0), "MemberRegistry: not a member");
         require(recovery != address(0), "MemberRegistry: recovery not wired");
         delete _sarrafOf[msg.sender];
+        ++membershipEpochOf[msg.sender];
         exitOf[msg.sender] = Exit(nextSarraf, uint64(block.timestamp + REJOIN_COOLDOWN));
         IRecoveryOnLeave(recovery).onLeave(msg.sender);
         emit MemberLeft(msg.sender, sarraf, nextSarraf);
@@ -116,6 +123,7 @@ contract MemberRegistry is IMemberRegistry {
         require(fromSarraf != address(0), "MemberRegistry: not a member");
         require(newSarraf != address(0), "MemberRegistry: zero sarraf");
         _sarrafOf[member] = newSarraf;
+        ++membershipEpochOf[member];
         emit MemberRehomed(member, fromSarraf, newSarraf);
     }
 

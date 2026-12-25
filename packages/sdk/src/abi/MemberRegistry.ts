@@ -135,6 +135,25 @@ export const memberRegistryAbi = [
   },
   {
     "type": "function",
+    "name": "membershipEpochOf",
+    "inputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "recovery",
     "inputs": [],
     "outputs": [

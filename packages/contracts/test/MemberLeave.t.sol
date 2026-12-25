@@ -211,6 +211,45 @@ contract MemberLeaveTest is ArmBase {
         rec.initiate(address(acct), NEW_X, NEW_Y);
     }
 
+    /// #79: leave goes through the same cancel-pending path as an opt-out,
+    /// including a request already past its delay (not yet executing).
+    function test_leave_duringPendingRecovery_pastDelay_cancels() public {
+        vm.prank(sarrafA);
+        rec.initiate(address(acct), NEW_X, NEW_Y);
+        vm.warp(block.timestamp + rec.DELAY() + 1);
+        _leave(sarrafA);
+        assertEq(rec.requestOf(address(acct)).readyAt, 0, "cancelled");
+        vm.prank(sarrafA);
+        registry.addMember(address(acct));
+        vm.prank(address(acct));
+        rec.setRecoverer(sarrafA); // re-opt-in must not re-arm anything
+        vm.expectRevert(bytes("Recovery: no request"));
+        rec.execute(address(acct));
+    }
+
+    function test_kyc_removeAndReAdd_bySameSarraf_doesNotRevive() public {
+        vm.prank(sarrafA);
+        kyc.attest(address(acct), 2);
+        assertEq(kyc.tierOf(address(acct)), 2);
+        vm.prank(sarrafA);
+        registry.removeMember(address(acct));
+        vm.prank(sarrafA);
+        registry.addMember(address(acct));
+        assertEq(kyc.tierOf(address(acct)), 0, "new membership, no old vouch");
+        vm.prank(sarrafA);
+        kyc.attest(address(acct), 1);
+        assertEq(kyc.tierOf(address(acct)), 1, "re-attested");
+    }
+
+    function test_kyc_leaveAndRejoin_sameSarraf_doesNotRevive() public {
+        vm.prank(sarrafA);
+        kyc.attest(address(acct), 1);
+        _leave(sarrafA);
+        vm.prank(sarrafA);
+        registry.addMember(address(acct));
+        assertEq(kyc.tierOf(address(acct)), 0);
+    }
+
     // -------------------------------------------------- kyc, handle, iou
 
     function test_leave_kycLapses() public {
