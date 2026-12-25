@@ -32,7 +32,7 @@ export PATH="$HOME/.foundry/bin:$PATH"
 FORK_URL="${FORK_URL:-https://forno.celo.org}"
 APORT="${APORT:-18791}" BPORT="${BPORT:-19437}" BAPORT="${BAPORT:-19438}"
 if [ "${PROD_TOPOLOGY:-0}" = 1 ]; then
-  SAFE_MODE="$(bash -c 'source "$1/ops/prod/env.sh" >/dev/null 2>&1; echo "$ALTO_SAFE_MODE"' _ "$REPO")"; ALTO_PATCHES=1
+  SAFE_MODE="$(bash -c 'export PROD_HOME="$(mktemp -d)"; export PROD_SECRETS="$PROD_HOME/secrets"; source "$1/ops/prod/env.sh" >/dev/null 2>&1; echo "$ALTO_SAFE_MODE"; rm -rf "$PROD_HOME"' _ "$REPO")"; ALTO_PATCHES=1
   [ -z "${ALTO_V06_TRACER_FIX:-}" ] || { echo "PROD_TOPOLOGY=1 runs production's Alto: no ALTO_V06_TRACER_FIX"; exit 1; }
 fi
 MIN_ENTITY_STAKE="${MIN_ENTITY_STAKE:-0}" MIN_ENTITY_UNSTAKE_DELAY="${MIN_ENTITY_UNSTAKE_DELAY:-0}"
@@ -65,7 +65,7 @@ EP=0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789
 cleanup() {
   set +e
   [ -n "${ALTO_PID:-}" ] && kill "$ALTO_PID" 2>/dev/null
-  [ -n "${GUARD_PID:-}" ] && kill "$GUARD_PID" 2>/dev/null
+  [ -n "${GUARD_PID:-}" ] && kill "$GUARD_PID" 2>/dev/null; [ -f "$T/guard.pid" ] && kill "$(cat "$T/guard.pid")" 2>/dev/null
   [ -n "${PIN_PID:-}" ] && kill "$PIN_PID" 2>/dev/null
   [ -n "${ANVIL_PID:-}" ] && kill "$ANVIL_PID" 2>/dev/null
   for f in json env startblock; do rm -f "$C/deployments/42220.$f"; done
@@ -169,8 +169,28 @@ ALTO_EXECUTOR_PRIVATE_KEYS="$EXECUTOR_KEY" ALTO_UTILITY_PRIVATE_KEY="$UTILITY_KE
   > "$T/alto.log" 2>&1 & ALTO_PID=$!
 BUNDLER_ADMIN="http://127.0.0.1:$ALTO_PORT"
 if [ "${PROD_TOPOLOGY:-0}" = 1 ]; then
-  GUARD_PORT="$BPORT" UPSTREAM="$BUNDLER_ADMIN" RPC_URL="$RPC" PAYMASTER="$PM" \
-    node "$REPO/ops/prod/bundler-guard.mjs" > "$T/guard.log" 2>&1 & GUARD_PID=$!
+  # The guard with production's env.sh settings (rate limits, penalty ladder,
+  # in-flight cap, breaker) and a state file; $T/guard-restart.sh [fresh|keep]
+  # restarts it (the penalty-breaker scenario checks the state survives).
+  GUARD_STATE="$T/bundler-guard.json"
+  cat > "$T/guard-restart.sh" <<EOF
+#!/usr/bin/env bash
+set -e
+# env.sh for its bundler settings only: a throwaway PROD_HOME/PROD_SECRETS (never the real ones).
+export PROD_HOME="$T/envsh-home" PROD_SECRETS="$T/envsh-secrets"
+source "$REPO/ops/prod/env.sh" >/dev/null 2>&1
+[ -f "$T/guard.pid" ] && kill "\$(cat "$T/guard.pid")" 2>/dev/null || true
+for _ in \$(seq 40); do ss -ltn "( sport = :$BPORT )" | grep -q LISTEN || break; sleep 0.25; done
+[ "\${1:-keep}" = fresh ] && rm -f "$GUARD_STATE"
+GUARD_PORT="$BPORT" UPSTREAM="$BUNDLER_ADMIN" RPC_URL="$RPC" PAYMASTER="$PM" GUARD_STATE="$GUARD_STATE" \\
+  BUNDLER_RATE_PER_MIN_GLOBAL="\$BUNDLER_RATE_PER_MIN_GLOBAL" BUNDLER_RATE_PER_MIN_IP="\$BUNDLER_RATE_PER_MIN_IP" \\
+  BUNDLER_MAX_INFLIGHT_PER_SENDER="\$BUNDLER_MAX_INFLIGHT_PER_SENDER" BUNDLER_PENALTY_LADDER_MIN="\$BUNDLER_PENALTY_LADDER_MIN" \\
+  BUNDLER_BREAKER_REVERTS="\$BUNDLER_BREAKER_REVERTS" BUNDLER_BREAKER_WINDOW_MIN="\$BUNDLER_BREAKER_WINDOW_MIN" \\
+  setsid node "$REPO/ops/prod/bundler-guard.mjs" >> "$T/guard.log" 2>&1 < /dev/null &
+echo \$! > "$T/guard.pid"
+EOF
+  chmod +x "$T/guard-restart.sh"
+  "$T/guard-restart.sh" fresh; GUARD_PID=$(cat "$T/guard.pid")
   echo "   PRODUCTION TOPOLOGY: attackers -> bundler-guard :$BPORT -> Alto 127.0.0.1:$BAPORT (safe mode $SAFE_MODE, patched)"
   echo "   ! repro-only Alto flags: --enable-debug-endpoints true, --log-level info (the harness's reputation dump and"
   echo "   !   manual bundling, on the private port only; the guard refuses debug_* on the attackers' side)"
@@ -189,6 +209,6 @@ if [ "${HOLD:-0}" = 1 ]; then
 fi
 echo "== 5. attacks"
 REPUTATION_RAW="${REPUTATION_RAW:-}" DEP="$DEP" RPC="$RPC" BUNDLER="$BUNDLER" BUNDLER_ADMIN="$BUNDLER_ADMIN" \
-  REQUIRE_HONEST="${PROD_TOPOLOGY:-0}" SARRAF_KEY="$SARRAF_KEY" DEPLOYER_KEY="$DEPLOYER_KEY" BYSTANDER_KEY="$BYSTANDER_KEY" \
+  GUARD_STATE="${GUARD_STATE:-}" GUARD_RESTART="$([ "${PROD_TOPOLOGY:-0}" = 1 ] && echo "$T/guard-restart.sh")" REQUIRE_HONEST="${PROD_TOPOLOGY:-0}" SARRAF_KEY="$SARRAF_KEY" DEPLOYER_KEY="$DEPLOYER_KEY" BYSTANDER_KEY="$BYSTANDER_KEY" \
   "$REPO/services/indexer/node_modules/.bin/tsx" "$REPO/ops/prod/reputation-repro.mjs" "$@" 2>&1 | tee "$T/repro.log"
 exit "${PIPESTATUS[0]}"

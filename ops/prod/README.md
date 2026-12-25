@@ -137,10 +137,35 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
        11 of 11 of our bundles on a fork (about 0.056 CELO of executor gas each, nothing for the attacker).
      - `eip7702Auth` is refused, and the guard has a global budget, `BUNDLER_RATE_PER_MIN_GLOBAL` (default 6000 calls/min):
        every bundler call costs Alto several paid-RPC calls, and `/_bundler` is outside `RPC_RATE_PER_MIN_GLOBAL`. Size
-       it to the plan. A per-IP limit is not possible there: the SPA Caddy rewrites `X-Forwarded-For` to 127.0.0.1.
+       it to the plan. rc3 adds a per-IP limit, `BUNDLER_RATE_PER_MIN_IP` (1200/min, generous for CGNAT). The SPA Caddy
+       re-sets `X-Forwarded-For` to 127.0.0.1, so the root Caddy passes the real peer as `X-Real-IP`
+       (`header_up X-Real-IP {client_ip}` in `Caddyfile.example`, overwriting any client value), and the guard trusts
+       that header only from a loopback peer. `/_rpc` did not have the problem (root Caddy → rpc-guard directly; Caddy
+       replaces an untrusted client's `X-Forwarded-For`). If the host is proxied by Cloudflare, configure its ranges as
+       `trusted_proxies`, or every client is a Cloudflare IP.
      - What no guard can stop: a THIRD tx that flips state between Alto's last simulation and the bundle, in the same block
        (an owner removing the signing key or draining a self-paid account, the op front-run straight to the EntryPoint, a
        sarraf removing a member). Each costs the attacker one tx and reverts one bundle; `health.mjs` alerts on it.
+     - **rc3, what the guard does about it** (`ops/prod/bundler-book.mjs`, state in `$PROD_STATE/bundler-guard.json`,
+       mode 0600, kept across restarts):
+       - **per-sender penalty.** The guard follows every op it forwarded through Alto's in-memory status
+         (`pimlico_getUserOperationStatus`, free). When one ends `failed` (its bundle reverted and Alto's re-check on the
+         post-revert state dropped it; innocent ops of that bundle are resubmitted, so they are never looked at) or
+         `rejected` (dropped by the bundle simulation), the guard re-validates it once with
+         `EntryPoint.simulateValidation` (one paid `eth_call`, at most `BUNDLER_ATTRIBUTION_PER_MIN`, 60). Only a failure
+         of the sender's OWN validation is penalised: `AA2x` (nonce used, prefund gone, account validation reverts) or a
+         signature that no longer verifies. `AA10` (anyone can deploy a counterfactual account first), `AA3x`
+         (DovizirPaymaster's verdict: a removed member, the sarraf's budget, a low deposit), an op that validates again
+         (an Alto fault, executor out of gas, shutdown) and a failed check are never penalised. The sender's sends are
+         then refused for `BUNDLER_PENALTY_LADDER_MIN` (10, 60, 1440 minutes; strikes are remembered 7 days, failures
+         within a minute count once).
+       - **in-flight cap:** at most `BUNDLER_MAX_INFLIGHT_PER_SENDER` (4) ops of one sender forwarded and not settled.
+       - **executor circuit breaker:** `BUNDLER_BREAKER_REVERTS` (5) reverted bundles in `BUNDLER_BREAKER_WINDOW_MIN`
+         (30) minutes, counted from the guard's own `failed` ops (their bundle tx's receipt, one read per tx) and from
+         `health.mjs`'s state (`HEALTH_STATE`: the executor's own txs, read every 5 min). While open, only ops sponsored
+         by DovizirPaymaster and ops from senders with an op included in the last 7 days are admitted; a first-time
+         self-paid stranger is told to retry later. Pausing ALL sends was rejected: it would be a one-lever outage for
+         every member, triggered by the same five reverts.
    - `ops/prod/reputation-repro.sh` reproduces all of this on a Celo fork with a real Alto (flipped validations, same-block
      flips, quota collisions, starvation). Re-run it (`PROD_TOPOLOGY=1`, the release gate) before changing the Alto
      version or turning safe mode on.
@@ -196,8 +221,16 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
   counts only balance drops between runs, so top-ups and refills are ignored, and it is the faster of the 7-day average
   and the last 24h. Alto pays each landed bundle back to the executor, so a steady burn means reverted bundles or
   underpriced gas;
+- **executor fast burn** (rc3): the executor balance dropped by more than `EXECUTOR_FAST_BURN` (2 CELO) within
+  `EXECUTOR_FAST_BURN_WINDOW_MIN` (60) minutes (both in `env.sh`). The days-of-burn rule above only fires after about
+  25% of the balance is gone in 24h; a reverted bundle costs about 0.056 CELO at 200 gwei, so 2 CELO/h is about 35;
 - the indexer lags by more than `MAX_LAG` (50) blocks;
 - the protocol is paused.
+
+rc3: the reverted-bundle scan no longer reads every bundler's `handleOps` one by one. Only non-empty bundles
+(`BeforeExecution` plus a `UserOperationEvent` in the same tx, from one `getLogs`) are candidates, so anyone's empty
+`handleOps([])` costs nothing; lookups run 8 at a time, stop once the executor's nonce is explained and stop after 200 a
+run, after which the bounded block scan reads only the executor's own txs.
 
 It also sends a **one-shot notice** (once each; the alerted keys live in `$PROD_LOGS/health-state.json`, next to
 `health.log`) for: every new pending passkey recovery (`RecoveryInitiated`: the member has 72h to veto, and may not

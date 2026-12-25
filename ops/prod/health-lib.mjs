@@ -188,18 +188,58 @@ export function classifyExecutorTx(tx, receipt, entryPoint) {
  *      (at most `scanMax` of them; a longer gap, e.g. health down for hours, is
  *      reported as "unverified" instead of being read block by block).
  */
-export async function scanExecutorTxs(client, { executor, entryPoint, from, to, sent, chunk = 5000n, scanMax = 1200n, concurrency = 20 }) {
+//
+// rc3 (#98 finding 6): step 1 used to read every BeforeExecution tx of ANY
+// bundler one by one, so anyone's empty handleOps([]) inflated the work. Now:
+//   - only NON-EMPTY bundles are candidates (BeforeExecution AND at least one
+//     UserOperationEvent in the same tx, from the same getLogs call): an empty
+//     handleOps costs its sender gas and us nothing;
+//   - lookups run `lookupConcurrency` at a time, stop as soon as the executor's
+//     nonce delta is explained, and stop after `lookupMax` per run; whatever
+//     is still unexplained falls through to step 2, which reads only the
+//     executor's own txs (by `from`) and is itself bounded by scanMax.
+export const USER_OPERATION_EVENT = {
+  type: "event", name: "UserOperationEvent", inputs: [
+    { name: "userOpHash", type: "bytes32", indexed: true }, { name: "sender", type: "address", indexed: true },
+    { name: "paymaster", type: "address", indexed: true }, { name: "nonce", type: "uint256", indexed: false },
+    { name: "success", type: "bool", indexed: false }, { name: "actualGasCost", type: "uint256", indexed: false },
+    { name: "actualGasUsed", type: "uint256", indexed: false },
+  ],
+};
+
+/** EntryPoint logs → tx hashes of non-empty bundles (a BeforeExecution plus at least one UserOperationEvent). */
+export function nonEmptyBundles(logs) {
+  const before = new Set();
+  const withOps = new Set();
+  for (const l of logs) {
+    const h = lc(l.transactionHash);
+    if (l.eventName === "BeforeExecution") before.add(h);
+    else if (l.eventName === "UserOperationEvent") withOps.add(h);
+  }
+  return [...before].filter((h) => withOps.has(h));
+}
+
+export async function scanExecutorTxs(client, {
+  executor, entryPoint, from, to, sent, chunk = 5000n, scanMax = 1200n, concurrency = 20, lookupConcurrency = 8, lookupMax = 200,
+}) {
   const ex = lc(executor);
   const out = [];
   if (sent <= 0n || from > to) return out;
   const landed = new Set();
-  for (const [a, b] of ranges(from, to, chunk)) {
-    const logs = await client.getLogs({ address: entryPoint, event: BEFORE_EXECUTION, fromBlock: a, toBlock: b });
-    for (const h of new Set(logs.map((l) => lc(l.transactionHash)))) {
-      const tx = await client.getTransaction({ hash: h });
-      if (lc(tx.from) !== ex) continue;
-      landed.add(h);
-      out.push({ b: Number(tx.blockNumber), s: "ok", wei: "0" });
+  let lookups = 0;
+  pages: for (const [a, b] of ranges(from, to, chunk)) {
+    const logs = await client.getLogs({ address: entryPoint, events: [BEFORE_EXECUTION, USER_OPERATION_EVENT], fromBlock: a, toBlock: b });
+    const cands = nonEmptyBundles(logs);
+    for (let i = 0; i < cands.length; i += lookupConcurrency) {
+      if (BigInt(landed.size) >= sent || lookups >= lookupMax) break pages;
+      const batch = cands.slice(i, Math.min(i + lookupConcurrency, i + lookupMax - lookups));
+      lookups += batch.length;
+      const txs = await Promise.all(batch.map((hash) => client.getTransaction({ hash })));
+      for (const tx of txs) {
+        if (lc(tx.from) !== ex) continue;
+        landed.add(lc(tx.hash));
+        out.push({ b: Number(tx.blockNumber), s: "ok", wei: "0" });
+      }
     }
   }
   let left = sent - BigInt(landed.size);
@@ -218,7 +258,9 @@ export async function scanExecutorTxs(client, { executor, entryPoint, from, to, 
         const rc = await client.getTransactionReceipt({ hash: tx.hash });
         const s = classifyExecutorTx(tx, rc, entryPoint);
         const wei = BigInt(rc.gasUsed ?? 0n) * BigInt(rc.effectiveGasPrice ?? tx.gasPrice ?? 0n);
-        out.push({ b: Number(blk.number), s, wei: s === "reverted" ? wei.toString() : "0" });
+        // h + t (block time, s): bundler-guard's breaker reads reverted records from this state file.
+        out.push({ b: Number(blk.number), s, wei: s === "reverted" ? wei.toString() : "0",
+          ...(s === "reverted" ? { h: lc(tx.hash), t: Number(blk.timestamp ?? 0) } : {}) });
         left--;
       }
     }
@@ -254,6 +296,25 @@ export function sampleBalance(state, now, wei) {
   const s = Array.isArray(state.execBalance) ? state.execBalance : [];
   s.push([Number(now), String(wei)]);
   state.execBalance = s.filter(([t]) => t > now - 7 * DAY);
+}
+
+/**
+ * Fast burn (rc3): the executor balance DROPS (wei) between samples whose later
+ * sample is within the last `windowS` seconds. Refills are ignored, as in
+ * balanceBurnPerDay. With 5-minute samples a 1h window sees ~12 of them, so
+ * this fires within one cron run of the threshold being crossed, instead of
+ * after ~25% of the balance is gone in 24h (the days-of-burn rule).
+ */
+export function balanceDropWithin(samples, now, windowS) {
+  let d = 0n;
+  for (let i = 1; i < samples.length; i++) {
+    const [, w0] = samples[i - 1];
+    const [t, w] = samples[i];
+    if (t <= now - windowS) continue;
+    const drop = BigInt(w0) - BigInt(w);
+    if (drop > 0n) d += drop;
+  }
+  return d;
 }
 
 export function balanceBurnPerDay(samples, now) {

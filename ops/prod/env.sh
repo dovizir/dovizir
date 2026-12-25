@@ -50,6 +50,27 @@ export BUNDLER_ALTO_PORT="${BUNDLER_ALTO_PORT:-4438}"  # Alto itself; private, o
 # several paid-RPC calls, and /_bundler is outside RPC_RATE_PER_MIN_GLOBAL).
 # The app polls receipts about once a second per pending op; size it to the plan.
 export BUNDLER_RATE_PER_MIN_GLOBAL="${BUNDLER_RATE_PER_MIN_GLOBAL:-6000}"
+# rc3: per client IP (X-Real-IP from the root Caddy; generous for CGNAT, like RPC_RATE_PER_MIN_IP).
+export BUNDLER_RATE_PER_MIN_IP="${BUNDLER_RATE_PER_MIN_IP:-1200}"
+# rc3 bundler-guard book (ops/prod/bundler-book.mjs), state in $PROD_STATE/bundler-guard.json (0600):
+#  - a sender whose op failed at bundling, by its OWN validation (AA2x / bad signature
+#    on re-check), is refused for 10 min, then 1 h, then 24 h (strikes remembered 7 days);
+#  - at most BUNDLER_MAX_INFLIGHT_PER_SENDER ops of one sender in flight;
+#  - breaker: >= BUNDLER_BREAKER_REVERTS reverted bundles in BUNDLER_BREAKER_WINDOW_MIN
+#    minutes → only DovizirPaymaster-sponsored ops and senders with an op included in
+#    the last 7 days are admitted until the window clears.
+export BUNDLER_MAX_INFLIGHT_PER_SENDER="${BUNDLER_MAX_INFLIGHT_PER_SENDER:-4}"
+export BUNDLER_PENALTY_LADDER_MIN="${BUNDLER_PENALTY_LADDER_MIN:-10,60,1440}"
+export BUNDLER_BREAKER_REVERTS="${BUNDLER_BREAKER_REVERTS:-5}"
+export BUNDLER_BREAKER_WINDOW_MIN="${BUNDLER_BREAKER_WINDOW_MIN:-30}"
+# health.mjs's state file (the cron line's default); the guard reads its reverted bundles.
+export HEALTH_STATE="${HEALTH_STATE:-$PROD_LOGS/health-state.json}"
+# health.mjs fast-burn rule (rc3): alert when the executor's balance DROPS by more
+# than EXECUTOR_FAST_BURN CELO within EXECUTOR_FAST_BURN_WINDOW_MIN minutes (the
+# days-of-burn rule only fires after ~25% of the balance is gone in 24h). A
+# reverted bundle costs ~0.056 CELO at 200 gwei, so 2 CELO/h is ~35 of them.
+export EXECUTOR_FAST_BURN="${EXECUTOR_FAST_BURN:-2}"
+export EXECUTOR_FAST_BURN_WINDOW_MIN="${EXECUTOR_FAST_BURN_WINDOW_MIN:-60}"
 export ALTO_HOME="${ALTO_HOME:-$PROD_HOME/alto}"       # npm i @pimlico/alto@0.0.21 there; stack.sh patches it (alto-patch.mjs)
 # Safe mode OFF (2026-12-25, branch fix/v1-paymaster-reputation):
 #  - Alto 0.0.21's safe mode rejects EVERY EntryPoint v0.6 op (SafeValidator.js

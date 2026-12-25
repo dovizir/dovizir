@@ -14,6 +14,9 @@
 //                 in the last REVERT_WINDOW_BLOCKS blocks (defaults 2 / 3600, ~1h on Celo)
 //   MIN_EXECUTOR_DAYS  alert when the executor balance covers fewer days of its
 //                 own burn (default 3; burn = balance drops, top-ups ignored)
+//   EXECUTOR_FAST_BURN / EXECUTOR_FAST_BURN_WINDOW_MIN  alert when the executor's
+//                 balance dropped by more than this within the window (default
+//                 2 CELO / 60 min; set in ops/prod/env.sh)
 //   HEALTH_STATE  JSON state file (default: health-state.json in $PROD_LOGS, next to health.log)
 //   Defaults: Celo (42220/11142220) 200 / 20 / 5 CELO (~4k sponsored ops of headroom);
 //   ETH chains 0.05 / 0.02 / 0.01 ETH. (MIN_*_ETH are still read as aliases.)
@@ -27,7 +30,7 @@ import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  addGas, balanceBurnPerDay, bundleSummary, burnPerDay, depositDays, eventNotices, flushAlerts, loadState, noteBundles,
+  addGas, balanceBurnPerDay, balanceDropWithin, bundleSummary, burnPerDay, depositDays, eventNotices, flushAlerts, loadState, noteBundles,
   pruneSeen, ranges, redact, sampleBalance, saveState, scanExecutorTxs,
 } from "./health-lib.mjs";
 const require = createRequire(new URL("../../services/indexer/package.json", import.meta.url));
@@ -57,6 +60,10 @@ const REVERT_WINDOW = BigInt(env.REVERT_WINDOW_BLOCKS ?? "3600");
 // the executor's nonce moved more than its landed bundles explain): ~4 cron runs.
 const SCAN_MAX = BigInt(env.REVERT_SCAN_MAX_BLOCKS ?? "1200");
 const MIN_EX_DAYS = Number(env.MIN_EXECUTOR_DAYS ?? "3");
+// rc3 fast-burn rule (env.sh): more than EXECUTOR_FAST_BURN native coin dropped
+// from the executor within EXECUTOR_FAST_BURN_WINDOW_MIN minutes.
+const FAST_BURN = env.EXECUTOR_FAST_BURN ?? (celo ? "2" : "0.002");
+const FAST_WINDOW_MIN = Number(env.EXECUTOR_FAST_BURN_WINDOW_MIN ?? "60");
 const problems = [];
 const notices = [];
 // Error text goes to health.log AND to the third-party webhook: viem errors
@@ -183,6 +190,10 @@ for (const [name, addr, min] of [["bundler executor", env.EXECUTOR, MIN_EX], ["b
     const now = Math.floor(Date.now() / 1000);
     sampleBalance(state, now, b);
     saveState(STATE, state);
+    const fast = balanceDropWithin(state.execBalance, now, FAST_WINDOW_MIN * 60);
+    if (fast > parseEther(FAST_BURN)) {
+      throw new Error(`FAST BURN: ${formatEther(fast)} ${SYM} gone in the last ${FAST_WINDOW_MIN} min (> ${FAST_BURN}), ${formatEther(b)} ${SYM} left: reverted bundles or a gas fault (see bundler.log, guard.log)`);
+    }
     const burn = balanceBurnPerDay(state.execBalance, now);
     const days = depositDays(b, burn);
     if (days < MIN_EX_DAYS) throw new Error(`BURNING: ${formatEther(b)} ${SYM} covers ${days} day(s) at ${formatEther(burn)} ${SYM}/day (< ${MIN_EX_DAYS})`);

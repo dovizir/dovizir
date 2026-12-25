@@ -33,6 +33,11 @@
 			max_size 1MB
 		}
 		rewrite * /
+		# rpc-guard keys its per-IP limit on the LAST X-Forwarded-For entry from
+		# a loopback peer: Caddy sets it to the real peer here (it replaces an
+		# untrusted client's value, it does not append to it). If the host is
+		# proxied by Cloudflare, add its ranges as trusted_proxies, or every
+		# client is one Cloudflare IP.
 		reverse_proxy 127.0.0.1:@RPC_PROXY_PORT@
 	}
 
@@ -44,6 +49,13 @@
 	# Everything else, including /_bundler, goes to the user-level caddy
 	# (ops/qa/spa.Caddyfile, started by ops/prod/stack.sh web).
 	handle {
-		reverse_proxy 127.0.0.1:@WEB_PORT@
+		reverse_proxy 127.0.0.1:@WEB_PORT@ {
+			# bundler-guard's per-IP limit: the SPA caddy in between re-sets
+			# X-Forwarded-For to ITS peer (127.0.0.1), so the real client IP
+			# travels as X-Real-IP, set HERE from the peer, overwriting whatever
+			# the client sent. The guard trusts it only from loopback.
+			# {client_ip} = the TCP peer unless trusted_proxies is configured.
+			header_up X-Real-IP {client_ip}
+		}
 	}
 }

@@ -34,8 +34,17 @@
  *     pimlico_sendUserOperationNow / boost_sendUserOperation;
  *   - rate: a global token bucket (BUNDLER_RATE_PER_MIN_GLOBAL, calls/minute),
  *     because every call here costs Alto several paid-RPC calls and /_bundler
- *     is outside rpc-guard's budget. (Per-IP is not possible here: the SPA
- *     Caddy in front rewrites X-Forwarded-For to 127.0.0.1.)
+ *     is outside rpc-guard's budget, and a per-IP one (BUNDLER_RATE_PER_MIN_IP).
+ *     The client IP is the X-Real-IP header, trusted ONLY when the TCP peer is
+ *     loopback (the SPA caddy); the root Caddy sets it from the real peer
+ *     (Caddyfile.example `header_up X-Real-IP {client_ip}`), overwriting any
+ *     value the client sent. (rc2: the SPA caddy rewrote X-Forwarded-For to
+ *     127.0.0.1, so per-IP was impossible.)
+ *   - rc3, bundler-book.mjs: a per-sender PENALTY after an op of that sender
+ *     failed at bundling and the failure is attributable to the sender's own
+ *     validation (escalating 10 min / 1 h / 24 h, persisted in GUARD_STATE), a
+ *     per-sender cap on ops in flight, and an executor CIRCUIT BREAKER (5+
+ *     reverted bundles in 30 min: only sponsored ops and known senders).
  * What it cannot stop: state that a THIRD tx flips between Alto's last
  * simulation and the bundle (an owner removing the signing key, a sarraf
  * removing a member, a front-run of the same op): those still revert a bundle,
@@ -48,6 +57,9 @@ import http from "node:http";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { makeLimiter } from "../qa/rpc-guard.mjs";
+import {
+  DEFAULTS, MIN, healthReverts, loadBook, makeBook, makeTracker, parseLadder, revertData, saveBook, simulateCalldata,
+} from "./bundler-book.mjs";
 const require = createRequire(new URL("../../services/indexer/package.json", import.meta.url));
 const {
   decodeAbiParameters, decodeFunctionData, decodeFunctionResult, encodeAbiParameters, encodeFunctionData, keccak256,
@@ -183,7 +195,7 @@ async function rpc(url, method, params) {
 }
 
 /** One JSON-RPC call → null (forward it) or a refusal response. */
-export async function guardCall(call, { paymaster, rpcUrl, chainId, read = rpc }) {
+export async function guardCall(call, { paymaster, rpcUrl, chainId, read = rpc, book = null }) {
   if (!call || typeof call !== "object" || !ALLOWED.has(call.method)) {
     return err(call?.id, `method not available on this bundler: ${call?.method}`);
   }
@@ -191,6 +203,9 @@ export async function guardCall(call, { paymaster, rpcUrl, chainId, read = rpc }
   const s = checkSendStatic(call.params, paymaster);
   if (s.refusal) return err(call.id, s.refusal, -32602);
   const op = call.params[0];
+  // Penalty / in-flight cap / breaker: memory only, before any chain read.
+  const held = book?.admit(op);
+  if (held) return err(call.id, held, -32005);
   const w = decodeWrapper(op.signature);
   if (!w) return err(call.id, "signature is not a Coinbase Smart Wallet signature", -32602);
   if (!s.needsCode) {
@@ -229,6 +244,34 @@ export async function guardBody(body, ctx) {
   return { forward: false, response: Array.isArray(body) ? out : out[0] };
 }
 
+/**
+ * The client IP for the per-IP limit: X-Real-IP, but ONLY from a loopback peer
+ * (the SPA caddy, which passes on what the root Caddy set from the real peer);
+ * anyone else is keyed by their own TCP address, whatever header they send.
+ */
+export function clientIp(req) {
+  const peer = req.socket?.remoteAddress ?? "";
+  const local = peer === "127.0.0.1" || peer === "::1" || peer === "::ffff:127.0.0.1";
+  const h = req.headers?.["x-real-ip"];
+  if (local && typeof h === "string" && /^[0-9a-fA-F.:]{2,45}$/.test(h.trim())) return h.trim().toLowerCase();
+  return peer;
+}
+
+/** The eth_sendUserOperation calls of a body. */
+export function sendCalls(body) {
+  return (Array.isArray(body) ? body : [body]).filter((c) => c?.method === "eth_sendUserOperation");
+}
+
+/** Alto's answer to a forwarded body → [{ call, hash | null }] for its send calls (matched by id, else by position). */
+export function sendResults(body, response) {
+  const calls = Array.isArray(body) ? body : [body];
+  const res = Array.isArray(response) ? response : [response];
+  const byId = new Map(res.filter((r) => r && r.id !== undefined && r.id !== null).map((r) => [JSON.stringify(r.id), r]));
+  return calls.map((c, i) => ({ c, r: (c?.id !== undefined && c?.id !== null ? byId.get(JSON.stringify(c.id)) : undefined) ?? res[i] }))
+    .filter(({ c }) => c?.method === "eth_sendUserOperation")
+    .map(({ c, r }) => ({ call: c, hash: typeof r?.result === "string" ? r.result : null }));
+}
+
 /** The upstream URL for a request path: Alto's own routes only, never another host. */
 export function upstreamUrl(upstream, path) {
   const p = typeof path === "string" ? path.split("?")[0] : "/";
@@ -252,7 +295,63 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(1);
   }
   const perMin = Number(process.env.BUNDLER_RATE_PER_MIN_GLOBAL ?? 0);
+  const perIp = Number(process.env.BUNDLER_RATE_PER_MIN_IP ?? 0);
   const lim = perMin > 0 ? makeLimiter({ perMin, burst: Math.max(100, perMin / 10), maxKeys: 1 }) : null;
+  const ipLim = perIp > 0 ? makeLimiter({ perMin: perIp, burst: Math.max(50, perIp / 4) }) : null;
+  // rc3: the book (penalties, in-flight cap, breaker), persisted in GUARD_STATE.
+  const env = process.env;
+  const num = (k, d) => (Number(env[k]) > 0 ? Number(env[k]) : d);
+  const STATE = env.GUARD_STATE || null;
+  const book = makeBook({ state: loadBook(STATE), paymaster: ctx.paymaster, cfg: {
+    maxInflight: num("BUNDLER_MAX_INFLIGHT_PER_SENDER", DEFAULTS.maxInflight),
+    ladderMin: parseLadder(env.BUNDLER_PENALTY_LADDER_MIN ?? DEFAULTS.ladderMin.join(",")),
+    breakerReverts: num("BUNDLER_BREAKER_REVERTS", DEFAULTS.breakerReverts),
+    breakerWindow: num("BUNDLER_BREAKER_WINDOW_MIN", DEFAULTS.breakerWindow / MIN) * MIN,
+    attributionPerMin: num("BUNDLER_ATTRIBUTION_PER_MIN", DEFAULTS.attributionPerMin),
+    log: (m) => console.log(`${new Date().toISOString()} ${m}`),
+  } });
+  ctx.book = book;
+  const persist = () => {
+    if (!book.dirty) return;
+    try { saveBook(STATE, book.state); book.dirty = false; } catch (e) { console.error(`bundler-guard: state not saved: ${e.message}`); }
+  };
+  // Alto 0.0.21 refuses JSON-RPC batches ("Expected object, received array"): one call per op, all in parallel
+  // (the tracker hands at most 20 at a time). undefined = Alto unreachable: keep waiting.
+  const altoStatus = (h) => fetch(upstreamUrl(upstream, "/rpc"), { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "pimlico_getUserOperationStatus", params: [h] }), signal: AbortSignal.timeout(10_000) })
+    .then((x) => x.json()).then((r) => (r && "result" in r ? (r.result ?? null) : undefined)).catch(() => undefined);
+  const tracker = makeTracker(book, {
+    // Alto's in-memory status (statusManager): no chain read.
+    statuses: (hashes) => Promise.all(hashes.map(altoStatus)),
+    // simulateValidation always reverts (ValidationResult or FailedOp): the revert data IS the verdict.
+    simulate: async (op) => {
+      const r = await fetch(ctx.rpcUrl, { method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(10_000),
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to: ENTRYPOINT_V06, data: simulateCalldata(op) }, "latest"] }) })
+        .then((x) => x.json());
+      return r.error ? revertData(r.error) : null;
+    },
+    receipt: (h) => rpc(ctx.rpcUrl, "eth_getTransactionReceipt", [h]),
+  });
+  // health.mjs's state (the executor's own txs, read every 5 min) also feeds the breaker.
+  const HEALTH = env.HEALTH_STATE || null;
+  let lastHealth = 0;
+  (async function loop() {
+    for (;;) {
+      try {
+        if (HEALTH && Date.now() - lastHealth > 30_000) {
+          lastHealth = Date.now();
+          for (const r of healthReverts(HEALTH)) book.noteRevert(r.h, r.t);
+        }
+        await tracker();
+      } catch (e) {
+        console.error(`bundler-guard: tracker: ${String(e?.message).replace(/https?:\/\/\S+/g, "<rpc>")}`);
+      }
+      persist();
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  })();
+  for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, () => { persist(); process.exit(0); });
+
   http.createServer(async (req, res) => {
     const send = (status, obj) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(obj)); };
     if (req.method !== "POST") return send(405, err(null, "POST only", -32600));
@@ -260,19 +359,38 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     for await (const chunk of req) { raw += chunk; if (raw.length > 256 * 1024) return send(413, err(null, "too large", -32600)); }
     let body;
     try { body = JSON.parse(raw); } catch { return send(400, err(null, "parse error", -32700)); }
-    if (lim && !lim.take("*", Array.isArray(body) ? Math.max(1, body.length) : 1)) {
+    const n = Array.isArray(body) ? Math.max(1, body.length) : 1;
+    if ((ipLim && !ipLim.take(clientIp(req), n)) || (lim && !lim.take("*", n))) {
       res.setHeader("retry-after", "5");
       return send(429, err(Array.isArray(body) ? null : body?.id, "rate limited", -32005));
     }
     const g = await guardBody(body, ctx);
     if (!g.forward) return send(200, g.response);
+    // Hold the in-flight slots (re-checked: requests interleave across the guard's awaits).
+    const ops = sendCalls(body).map((c) => c.params[0]);
+    const held = ops.length ? book.reserve(ops) : null;
+    if (held) {
+      const out = (Array.isArray(body) ? body : [body]).map((c) => err(c?.id, held, -32005));
+      return send(200, Array.isArray(body) ? out : out[0]);
+    }
     try {
       const up = await fetch(upstreamUrl(upstream, req.url), { method: "POST", headers: { "content-type": "application/json" }, body: raw,
         signal: AbortSignal.timeout(60_000) });
+      const text = await up.text();
+      if (ops.length) {
+        try {
+          for (const { call, hash } of sendResults(body, JSON.parse(text))) if (hash) book.track(hash, call.params[0]);
+        } catch { /* not JSON: nothing to track */ }
+      }
       res.writeHead(up.status, { "content-type": "application/json" });
-      res.end(await up.text());
+      res.end(text);
     } catch {
       send(502, err(null, "bundler unavailable", -32603));
+    } finally {
+      if (ops.length) { book.release(ops); persist(); }
     }
-  }).listen(port, "127.0.0.1", () => console.log(`bundler-guard :${port} → ${upstream} (paymaster ${ctx.paymaster}, chain ${ctx.chainId}, ${perMin > 0 ? `${perMin}/min` : "no rate limit"})`));
+  }).listen(port, "127.0.0.1", () => console.log(`bundler-guard :${port} → ${upstream} (paymaster ${ctx.paymaster}, chain ${ctx.chainId}, ` +
+    `${perMin > 0 ? `${perMin}/min` : "no global limit"}, ${perIp > 0 ? `${perIp}/min/IP` : "no per-IP limit"}, ` +
+    `max ${book.cfg.maxInflight} in flight/sender, penalties ${book.cfg.ladderMin.join("/")} min, ` +
+    `breaker ${book.cfg.breakerReverts}/${book.cfg.breakerWindow / MIN} min, state ${STATE ?? "in memory only"})`));
 }

@@ -8,7 +8,11 @@
 :@WEB_PORT@ {
 	bind 127.0.0.1
 
-	# The ERC-4337 bundler (Alto) — the app sends UserOperations here.
+	# The ERC-4337 bundler (Alto; in production bundler-guard.mjs) — the app
+	# sends UserOperations here. This caddy re-sets X-Forwarded-For to its own
+	# peer (127.0.0.1); the client IP for bundler-guard's per-IP limit is the
+	# X-Real-IP header that the ROOT Caddy sets (ops/prod/Caddyfile.example) and
+	# that passes through here unchanged.
 	handle_path /_bundler* {
 		reverse_proxy 127.0.0.1:@BUNDLER_PORT@
 	}

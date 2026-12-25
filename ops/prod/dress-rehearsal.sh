@@ -170,6 +170,11 @@ ss -ltnp "( sport = :$BUNDLER_PORT )" | grep -q "pid=$GPID," || fail "the public
 ss -ltnp "( sport = :$BUNDLER_ALTO_PORT )" | grep -q "127.0.0.1:$BUNDLER_ALTO_PORT" || fail "Alto :$BUNDLER_ALTO_PORT is not loopback-only"
 jrpc "$ROOT/_bundler/rpc" debug_bundler_dumpMempool "[\"$EP06\"]" | jq -e '.error.message | test("not available")' >/dev/null \
   || fail "/_bundler answered a debug_* method: the guard is not in front of Alto"
+# rc3: the guard runs with env.sh's per-IP limit and its book (penalties, in-flight cap, breaker) in a 0600 state file.
+GLINE=$(grep -m1 "^bundler-guard :$BUNDLER_PORT" "$PROD_HOME/logs/guard.log" || true); echo "   guard: ${GLINE#bundler-guard }"
+grep -q "/min/IP" <<<"$GLINE" || fail "bundler-guard has no per-IP limit (BUNDLER_RATE_PER_MIN_IP)"
+grep -q "state $PROD_HOME/state/bundler-guard.json" <<<"$GLINE" || fail "bundler-guard keeps no state file"
+grep -q "^HEALTH_STATE=$PROD_HOME/logs/health-state.json$" < <(tr '\0' '\n' < "/proc/$GPID/environ") || fail "bundler-guard does not read health.mjs's state"
 echo "   ✓ $ROOT/_bundler → bundler-guard :$BUNDLER_PORT → Alto 127.0.0.1:$BUNDLER_ALTO_PORT (patched, safe mode $SAFE, prod flags); debug_* refused"
 echo "   ! REHEARSAL-ONLY (not bundler flags): the chain is an anvil fork with its base fee pinned to 200 gwei, and the"
 echo "   ! executor/utility keys are anvil dev keys. See ops/prod/README.md \"What the rehearsal cannot reproduce\"."
@@ -193,7 +198,7 @@ echo "   ✓ no inline script in the shell"
 
 echo "== 7. health.mjs"
 HEALTH=(env APP_URL="$ROOT/" INDEXER_URL="$ROOT/_indexer" BUNDLER_URL="$ROOT/_bundler/rpc" RPC_URL="$RPC"
-  DEPLOYMENT="$DEP" HEALTH_STATE="$T/health-state.json" EXECUTOR="$(cast wallet address "$EXECUTOR_KEY")" node "$REPO/ops/prod/health.mjs")
+  DEPLOYMENT="$DEP" HEALTH_STATE="$PROD_HOME/logs/health-state.json" EXECUTOR="$(cast wallet address "$EXECUTOR_KEY")" node "$REPO/ops/prod/health.mjs")
 "${HEALTH[@]}" | sed 's/^/   /'
 
 if [ "$QUICK" = 0 ]; then
@@ -210,6 +215,18 @@ if [ "$QUICK" = 0 ]; then
     echo "   ! a rate limit answered 429 during the e2e (see $T/e2e.log)"
   fi
   "${HEALTH[@]}" | sed 's/^/   /'   # still healthy after the e2e (and after the warps)
+  # rc3: the honest e2e (real passkey ops through the guard) must not have tripped the book.
+  GS="$PROD_HOME/state/bundler-guard.json"
+  [ -f "$GS" ] || fail "no bundler-guard state file after the e2e"
+  [ "$(stat -c %a "$GS")" = 600 ] || fail "$GS has mode $(stat -c %a "$GS"), not 600"
+  NOW_MS=$(($(date +%s) * 1000))
+  PEN=$(jq --argjson now "$NOW_MS" '[.senders[] | select(.until > $now)] | length' "$GS")
+  REV=$(jq --argjson now "$NOW_MS" '[.reverts[] | select(.t > $now - 1800000)] | length' "$GS")
+  GOOD=$(jq '.good | length' "$GS")
+  echo "   guard book after the e2e: $PEN sender(s) penalised, $REV reverted bundle(s) in the breaker window, $GOOD known sender(s)"
+  [ "$PEN" = 0 ] || fail "the honest e2e got $PEN sender(s) penalised (see $PROD_HOME/logs/guard.log)"
+  [ "$GOOD" -gt 0 ] || fail "the guard saw no included op during the e2e (it is not tracking Alto's statuses)"
+  ! grep -q "BREAKER OPEN" "$PROD_HOME/logs/guard.log" || fail "the honest e2e opened the guard's breaker"
 fi
 
 echo "== 9. backup.sh + restore drill"

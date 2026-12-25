@@ -393,6 +393,123 @@ async function scenarioErc1271Owner(rounds) {
 let erc1271Accepted = 0;
 let erc1271Unguarded = 0;
 
+// --- rc3: bundler-guard's per-sender penalty + executor breaker ------------
+// GUARD_STATE = the guard's state file; GUARD_RESTART = a script that restarts
+// the guard ("fresh" = with an empty state file, else keeping it).
+import { execFileSync } from "node:child_process";
+import { existsSync, statSync } from "node:fs";
+const GUARD_STATE = process.env.GUARD_STATE;
+const guardState = () => { try { return JSON.parse(readFileSync(GUARD_STATE, "utf8")); } catch { return {}; } };
+const penalised = (a) => (guardState().senders?.[a.toLowerCase()]?.until ?? 0) > Date.now();
+async function restartGuard(mode = "keep") {
+  execFileSync(process.env.GUARD_RESTART, [mode], { stdio: "ignore" });
+  for (let i = 0; i < 40; i++) { if (await rpc(BUNDLER, "eth_chainId").catch(() => null)) return; await sleep(250); }
+  throw new Error("the guard did not come back");
+}
+async function waitFor(fn, ms = 20_000) { for (let t = 0; t < ms; t += 500) { if (await fn()) return true; await sleep(500); } return false; }
+const EP_NONCE = parseAbi(["function incrementNonce(uint192 key)"]);
+const EXEC = parseAbi(["function execute(address target, uint256 value, bytes data)"]);
+/** A stranger's SELF-PAID op (no paymaster), estimated and signed through the guard. */
+async function selfPaidOp(m) {
+  const bc = createBundlerClient({ account: m.account, client: pub, transport: http(BUNDLER) });
+  const op = await bc.prepareUserOperation({ account: m.account, calls: [{ to: deployer.address, value: 0n, data: "0x" }], ...(await fees()) });
+  op.signature = await m.account.signUserOperation(op);
+  return op;
+}
+async function trySend(op) { try { return { hash: await send(op) }; } catch (e) { return { refused: e.message }; } }
+/** The flip lands in the bundle's block, ahead of it (as same-block); `flip` sends it with a high tip. */
+async function sameBlock(flip) {
+  await pauseMining();
+  await flip({ maxFeePerGas: 1_000n * 10n ** 9n, maxPriorityFeePerGas: 100n * 10n ** 9n });
+  await bundler("debug_bundler_sendBundleNow", []).catch((e) => console.log(`   sendBundleNow: ${e.message}`));
+  let bundleTx;
+  for (let i = 0; i < 40 && !bundleTx; i++) {
+    bundleTx = (await pendingTxs()).find((t) => t.to?.toLowerCase() === EP.toLowerCase());
+    if (!bundleTx) await sleep(250);
+  }
+  await anvil("evm_mine", []);
+  await resumeMining();
+  if (!bundleTx) return "no bundle";
+  return (await pub.waitForTransactionReceipt({ hash: bundleTx.hash })).status;
+}
+const checks = [];
+const check = (ok, what) => { checks.push([ok, what]); console.log(`   ${ok ? "✓" : "✗"} ${what}`); };
+
+async function scenarioPenaltyBreaker(rounds, bystander) {
+  console.log(`== penalty-breaker: bundler-guard's per-sender penalty and executor breaker (fresh guard state)`);
+  await restartGuard("fresh");
+  await bundler("debug_bundler_setBundlingMode", ["manual"]);
+  // (a) AA10 grief: a stranger's counterfactual account is deployed by SOMEONE ELSE in
+  //     the bundle's block. The victim's op fails on-chain, but not by its own doing.
+  const vOwner = privateKeyToAccount(keccak256(toHex(`repro-victim-${Date.now()}`)));
+  const victim = { account: await toCoinbaseSmartAccount({ client: pub, owners: [vOwner], version: "1.1" }), owner: vOwner };
+  await pub.waitForTransactionReceipt({ hash: await dw.sendTransaction({ to: victim.account.address, value: 2n * 10n ** 18n }) });
+  const vOp = await selfPaidOp(victim);
+  const vs = await trySend(vOp);
+  check(!!vs.hash, `victim's counterfactual self-paid op accepted (${vs.refused ?? "ok"})`);
+  const ownersBytes = [encodeAbiParameters([{ type: "address" }], [vOwner.address])];
+  const st = await sameBlock((f) => dw.writeContract({ address: CB_FACTORY, abi: FACTORY, functionName: "createAccount", args: [ownersBytes, 0n], gas: 400_000n, ...f }));
+  console.log(`   AA10 grief: the bundle ${st}`);
+  await sleep(8000); // Alto re-filters the reverted bundle; the guard polls and re-validates
+  check(!penalised(victim.account.address), "AA10 victim NOT penalised (someone else deployed its account)");
+  const v2 = await trySend(await selfPaidOp(victim));
+  check(!!v2.hash, `victim's retry (deployed account now) accepted${v2.refused ? `: ${v2.refused.slice(0, 80)}` : ""}`);
+  await bundler("debug_bundler_sendBundleNow", []).catch(() => {});
+  check(await waitFor(async () => !!(v2.hash && (await receipt(v2.hash)))), "victim's retry included (the victim is now a known sender)");
+
+  // (b) the sender flips ITS OWN validation in the bundle's block (owner bumps the
+  //     EntryPoint nonce directly): AA25, attributable. A sponsored bystander rides along.
+  let reverted = st === "reverted" ? 1 : 0;
+  const culprits = [];
+  for (let r = 0; r < rounds; r++) {
+    const s = await newAccount(`culprit${r}`);
+    await anvil("anvil_setBalance", [s.account.address, "0x1BC16D674EC80000"]);
+    await anvil("anvil_setBalance", [s.owner.address, "0x8AC7230489E80000"]);
+    const sent = await trySend(await selfPaidOp(s));
+    const bh = await send(await signedOp(bystander, harmlessCall()));
+    if (!sent.hash) { check(false, `round ${r + 1}: culprit op refused before the flip: ${sent.refused.slice(0, 100)}`); continue; }
+    const ow = createWalletClient({ account: s.owner, chain, transport: http(RPC) });
+    const res = await sameBlock((f) => ow.writeContract({ address: s.account.address, abi: EXEC, functionName: "execute",
+      args: [EP, 0n, encodeFunctionData({ abi: EP_NONCE, functionName: "incrementNonce", args: [0n] })], gas: 200_000n, ...f }));
+    if (res === "reverted") reverted++;
+    culprits.push(s);
+    const hit = await waitFor(async () => penalised(s.account.address));
+    await bundler("debug_bundler_sendBundleNow", []).catch(() => {});
+    const inc = await waitFor(async () => !!(await receipt(bh)), 15_000);
+    console.log(`   round ${r + 1}: bundle ${res}; culprit penalised ${hit}; bystander included ${inc}`);
+    check(hit && inc && !penalised(bystander.account.address), `round ${r + 1}: culprit penalised, sponsored bystander included and NOT penalised`);
+    const again = await trySend(await selfPaidOp(s));
+    check(/paused on this bundler/.test(again.refused ?? ""), `round ${r + 1}: culprit's next send refused (${(again.refused ?? "ACCEPTED").slice(0, 70)})`);
+  }
+  // (c) breaker: >= 5 reverted bundles in 30 min (the AA10 grief + the rounds).
+  const g = guardState();
+  const recent = (g.reverts ?? []).filter((x) => x.t > Date.now() - 30 * 60_000).length;
+  console.log(`   reverted bundles: ${reverted} on-chain, ${recent} in the guard's breaker window`);
+  check(recent >= 5, `breaker window holds ${recent} reverts (>= 5)`);
+  const stranger = await newAccount("stranger");
+  await anvil("anvil_setBalance", [stranger.account.address, "0x1BC16D674EC80000"]);
+  const sr = await trySend(await selfPaidOp(stranger));
+  check(/protective mode/.test(sr.refused ?? ""), `breaker open: a first-time self-paid stranger is refused (${(sr.refused ?? "ACCEPTED").slice(0, 60)})`);
+  const known = await trySend(await selfPaidOp(victim));
+  check(!!known.hash, `breaker open: a known sender's self-paid op is accepted${known.refused ? `: ${known.refused.slice(0, 80)}` : ""}`);
+  const sp = await trySend(await signedOp(bystander, harmlessCall()));
+  await bundler("debug_bundler_sendBundleNow", []).catch(() => {});
+  check(!!sp.hash && (await waitFor(async () => !!(await receipt(sp.hash)), 15_000)), "breaker open: a sponsored member op is accepted and included");
+  // (d) the state survives a guard restart, owner-only.
+  const mode = existsSync(GUARD_STATE) ? (statSync(GUARD_STATE).mode & 0o777).toString(8) : "missing";
+  check(mode === "600", `guard state file mode ${mode}`);
+  await restartGuard("keep");
+  const after = culprits.length ? await trySend(await selfPaidOp(culprits[0])) : { refused: "" };
+  check(/paused on this bundler/.test(after.refused ?? ""), "after a guard restart: the first culprit is still refused");
+  const sr2 = await trySend(await selfPaidOp(stranger));
+  check(/protective mode/.test(sr2.refused ?? ""), "after a guard restart: the breaker is still open");
+  await bundler("debug_bundler_setBundlingMode", ["auto"]);
+  const bad = checks.filter(([ok]) => !ok).length;
+  penaltyOk = bad === 0;
+  results.push(`penalty-breaker: ${checks.length - bad}/${checks.length} checks passed; ${culprits.length} culprits penalised by AA25, AA10 victim spared, bystander never penalised, breaker at ${recent} reverts`);
+}
+let penaltyOk = null;
+
 // ==========================================================================
 const want = new Set(process.argv.slice(2));
 const on = (s) => want.size === 0 || want.has(s);
@@ -412,7 +529,18 @@ if (on("same-block")) await scenarioSameBlock(K, ROUNDS, bystander);
 if (on("quota")) await scenarioQuota(K, ROUNDS);
 if (want.has("starvation")) await scenarioStarvation(Number(process.env.STARVE ?? 12), bystander); // opt-in only: it wedges the bundler
 if (on("recovery-cancel")) await scenarioRecoveryCancel(3, Math.min(ROUNDS, 4));
-if (on("erc1271-owner") || process.env.REQUIRE_HONEST === "1") await scenarioErc1271Owner(Math.min(ROUNDS, 8));
+// The attacks above open the guard's breaker (same-block reverts 12 bundles):
+// the guard-policy scenarios start from a fresh guard state.
+const GUARDED = !!(process.env.GUARD_RESTART && GUARD_STATE);
+if (on("erc1271-owner") || process.env.REQUIRE_HONEST === "1") {
+  if (GUARDED) {
+    const g = guardState();
+    console.log(`== guard after the attacks: ${Object.keys(g.senders ?? {}).length} sender(s) penalised, ${(g.reverts ?? []).length} reverted bundle(s) seen`);
+    await restartGuard("fresh");
+  }
+  await scenarioErc1271Owner(Math.min(ROUNDS, 8));
+}
+if (GUARDED && (on("penalty-breaker") || process.env.REQUIRE_HONEST === "1")) await scenarioPenaltyBreaker(4, bystander);
 // Can honest users still get sponsored afterwards?
 let after = "n/a";
 try {
@@ -427,9 +555,10 @@ console.log(`   final ${fmt(await rep())}; honest op afterwards: ${after}`);
 if (process.env.REQUIRE_HONEST === "1") {
   // Every ERC-1271-owner op must be refused by the GUARD (Alto alone accepts
   // the ones simulated at an even timestamp, then reverts our bundle).
-  const ok = after === "sponsored + included" && erc1271Accepted === 0 && erc1271Unguarded === 0;
-  console.log(ok ? "REPUTATION GATE OK: an honest op is still sponsored and included after the attacks, and the guard refused every ERC-1271-owner op"
-    : `REPUTATION GATE FAILED${erc1271Unguarded ? ` (${erc1271Unguarded} ERC-1271-owner op(s) not refused by the guard, ${erc1271Accepted} accepted)` : ""}`);
+  const ok = after === "sponsored + included" && erc1271Accepted === 0 && erc1271Unguarded === 0 && penaltyOk === true;
+  console.log(ok ? "REPUTATION GATE OK: an honest op is still sponsored and included after the attacks, the guard refused every ERC-1271-owner op, and its penalty/breaker checks passed"
+    : `REPUTATION GATE FAILED${erc1271Unguarded ? ` (${erc1271Unguarded} ERC-1271-owner op(s) not refused by the guard, ${erc1271Accepted} accepted)` : ""}` +
+      `${penaltyOk !== true ? ` (penalty-breaker: ${penaltyOk === null ? "not run" : "checks failed"})` : ""}`);
   process.exit(ok ? 0 : 1);
 }
 process.exit(0);

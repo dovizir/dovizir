@@ -7,6 +7,8 @@
 #   guard    ops/prod/bundler-guard.mjs on :$BUNDLER_PORT → Alto: only CB accounts
 #            signed by a passkey or plain ECDSA owner, only DovizirPaymaster (or
 #            self-paid), only the app's methods, $BUNDLER_RATE_PER_MIN_GLOBAL calls/min
+#            ($BUNDLER_RATE_PER_MIN_IP per client IP), per-sender penalties + in-flight
+#            cap + executor breaker (bundler-book.mjs, $PROD_STATE/bundler-guard.json)
 #   indexer  services/indexer on :$INDEXER_PORT, db $PROD_STATE/indexer-42220.db
 #   web      user-level caddy on :$WEB_PORT: static SPA + /_bundler
 # rotate: size-based log rotation (copy+truncate, $LOG_MAX_MB MB, keep $LOG_KEEP);
@@ -74,7 +76,10 @@ start_one() {
       pm="$(jq -r .paymaster "$PROD_DEPLOYMENTS/$CHAIN_ID.json" 2>/dev/null || true)"
       grep -Eq '^0x[0-9a-fA-F]{40}$' <<<"$pm" || { echo "  guard: no paymaster in $PROD_DEPLOYMENTS/$CHAIN_ID.json"; return; }
       GUARD_PORT="$BUNDLER_PORT" UPSTREAM="http://127.0.0.1:$BUNDLER_ALTO_PORT" RPC_URL="$RPC_URL" PAYMASTER="$pm" \
-        CHAIN_ID="$CHAIN_ID" BUNDLER_RATE_PER_MIN_GLOBAL="$BUNDLER_RATE_PER_MIN_GLOBAL" \
+        CHAIN_ID="$CHAIN_ID" BUNDLER_RATE_PER_MIN_GLOBAL="$BUNDLER_RATE_PER_MIN_GLOBAL" BUNDLER_RATE_PER_MIN_IP="$BUNDLER_RATE_PER_MIN_IP" \
+        GUARD_STATE="$PROD_STATE/bundler-guard.json" HEALTH_STATE="$HEALTH_STATE" \
+        BUNDLER_MAX_INFLIGHT_PER_SENDER="$BUNDLER_MAX_INFLIGHT_PER_SENDER" BUNDLER_PENALTY_LADDER_MIN="$BUNDLER_PENALTY_LADDER_MIN" \
+        BUNDLER_BREAKER_REVERTS="$BUNDLER_BREAKER_REVERTS" BUNDLER_BREAKER_WINDOW_MIN="$BUNDLER_BREAKER_WINDOW_MIN" \
         setsid node "$REPO/ops/prod/bundler-guard.mjs" >>"$PROD_LOGS/guard.log" 2>&1 < /dev/null &
       ;;
     indexer)

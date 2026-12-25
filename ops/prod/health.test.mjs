@@ -7,7 +7,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  DAY, HANDLE_OPS, addGas, balanceBurnPerDay, bundleSummary, burnPerDay, classifyExecutorTx, depositDays, emptyState,
+  DAY, HANDLE_OPS, addGas, balanceBurnPerDay, balanceDropWithin, bundleSummary, burnPerDay, classifyExecutorTx, depositDays, emptyState,
   eventNotices, flushAlerts, loadState, noteBundles, pruneSeen, ranges, redact, sampleBalance, saveState, scanExecutorTxs,
 } from "./health-lib.mjs";
 
@@ -123,24 +123,38 @@ const EXEC = "0xa0Ee7A142d267C1f36714E4a8F75612F20a79720";
 const OTHER_BUNDLER = "0x1111111111111111111111111111111111111111";
 const GWEI = 10n ** 9n;
 
-/** A fake chain: txs [{hash, block, from, to, input, ok}]; BeforeExecution only for landed handleOps. */
+/**
+ * A fake chain: txs [{hash, block, from, to, input, ok, empty}]. A landed
+ * handleOps emits BeforeExecution, plus a UserOperationEvent unless `empty`
+ * (handleOps([]) emits BeforeExecution only).
+ */
 function fakeChain(txs) {
-  const calls = { getLogs: [], getBlock: 0 };
+  const calls = { getLogs: [], getBlock: 0, getTransaction: 0, inFlight: 0, maxInFlight: 0 };
   const bundle = (t) => t.to === EP && t.input.startsWith(HANDLE_OPS);
   return {
     calls,
-    async getLogs({ address, event, fromBlock, toBlock }) {
+    async getLogs({ address, events, fromBlock, toBlock }) {
       assert.equal(address, EP);
-      assert.equal(event.name, "BeforeExecution");
+      assert.deepEqual(events.map((e) => e.name), ["BeforeExecution", "UserOperationEvent"]);
       assert.ok(toBlock - fromBlock + 1n <= 5000n, `log page of ${toBlock - fromBlock + 1n} blocks (forno's limit is 5,000)`);
       calls.getLogs.push([fromBlock, toBlock]);
       return txs.filter((t) => bundle(t) && t.ok && BigInt(t.block) >= fromBlock && BigInt(t.block) <= toBlock)
-        .map((t) => ({ transactionHash: t.hash, blockNumber: BigInt(t.block) }));
+        .flatMap((t) => [
+          { eventName: "BeforeExecution", transactionHash: t.hash, blockNumber: BigInt(t.block) },
+          ...(t.empty ? [] : [{ eventName: "UserOperationEvent", transactionHash: t.hash, blockNumber: BigInt(t.block) }]),
+        ]);
     },
-    async getTransaction({ hash }) { const t = txs.find((x) => x.hash === hash); return { ...t, blockNumber: BigInt(t.block) }; },
+    async getTransaction({ hash }) {
+      calls.getTransaction++;
+      calls.maxInFlight = Math.max(calls.maxInFlight, ++calls.inFlight);
+      await new Promise((r) => setTimeout(r, 1));
+      calls.inFlight--;
+      const t = txs.find((x) => x.hash === hash);
+      return { ...t, blockNumber: BigInt(t.block) };
+    },
     async getBlock({ blockNumber }) {
       calls.getBlock++;
-      return { number: blockNumber, transactions: txs.filter((t) => BigInt(t.block) === blockNumber) };
+      return { number: blockNumber, timestamp: 1_700_000_000n + blockNumber, transactions: txs.filter((t) => BigInt(t.block) === blockNumber) };
     },
     async getTransactionReceipt({ hash }) {
       const t = txs.find((x) => x.hash === hash);
@@ -228,4 +242,51 @@ test("executor burn counts balance drops only; a refill is not negative burn", (
   sampleBalance(flat, now - 600, 20n * E);
   sampleBalance(flat, now, 21n * E);
   assert.equal(balanceBurnPerDay(flat.execBalance, now), 0n);
+});
+
+// ---- rc3 ----
+test("anyone's empty handleOps([]) costs no lookup; foreign bundles are looked up boundedly and the scan stops once explained", async () => {
+  const spam = Array.from({ length: 500 }, (_, i) => ({ ...handleOps(1000 + i, 10 + i, true, OTHER_BUNDLER), empty: true }));
+  const foreign = Array.from({ length: 40 }, (_, i) => handleOps(5000 + i, 600 + i, true, OTHER_BUNDLER));
+  const ours = [handleOps(1, 5, true), handleOps(2, 6, true)];
+  const c = fakeChain([...ours, ...spam, ...foreign]);
+  const recs = await scanExecutorTxs(c, { executor: EXEC, entryPoint: EP, from: 1n, to: 1_000n, sent: 2n });
+  assert.equal(recs.filter((r) => r.s === "ok").length, 2);
+  assert.ok(c.calls.getTransaction <= 8, `${c.calls.getTransaction} lookups`); // one batch of 8: ours explain the nonce; no spam lookup
+  assert.equal(c.calls.getBlock, 0);
+
+  // Ours AFTER 40 foreign bundles: looked up 8 at a time, never the 500 empty ones.
+  const c2 = fakeChain([...spam, ...foreign, handleOps(3, 900, true)]);
+  const r2 = await scanExecutorTxs(c2, { executor: EXEC, entryPoint: EP, from: 1n, to: 1_000n, sent: 1n });
+  assert.equal(r2.filter((r) => r.s === "ok").length, 1);
+  assert.equal(c2.calls.getTransaction, 41);
+  assert.ok(c2.calls.maxInFlight <= 8 && c2.calls.maxInFlight > 1, `concurrency ${c2.calls.maxInFlight}`);
+
+  // A flood of non-empty foreign bundles: capped at lookupMax, the rest is the
+  // bounded block scan of the executor's own txs, which still finds ours.
+  const flood = Array.from({ length: 300 }, (_, i) => handleOps(9000 + i, 10 + i, true, OTHER_BUNDLER));
+  const c3 = fakeChain([...flood, handleOps(4, 400, true), handleOps(5, 401, false)]);
+  const r3 = await scanExecutorTxs(c3, { executor: EXEC, entryPoint: EP, from: 1n, to: 500n, sent: 2n, lookupMax: 50 });
+  assert.equal(c3.calls.getTransaction, 50);
+  assert.equal(r3.filter((r) => r.s === "ok").length, 1);
+  const rev = r3.filter((r) => r.s === "reverted");
+  assert.equal(rev.length, 1);
+  assert.equal(rev[0].h, hx(5)); // tx hash + block time for bundler-guard's breaker
+  assert.equal(rev[0].t, 1_700_000_401);
+});
+
+test("fast burn: drops within the window only, refills ignored", () => {
+  const E = 10n ** 18n;
+  const now = 10 * DAY;
+  const s = emptyState();
+  sampleBalance(s, now - 7200, 50n * E);
+  sampleBalance(s, now - 3700, 45n * E); // -5, but before the 1h window
+  sampleBalance(s, now - 3000, 44n * E); // -1
+  sampleBalance(s, now - 1800, 60n * E); // refill
+  sampleBalance(s, now - 600, 58n * E); // -2
+  sampleBalance(s, now, 57n * E); // -1
+  assert.equal(balanceDropWithin(s.execBalance, now, 3600), 4n * E);
+  assert.ok(balanceDropWithin(s.execBalance, now, 3600) > 2n * E); // env.sh default: 2 CELO / 60 min → alerts
+  // the days-of-burn rule alone would not fire yet: 57 CELO at this burn lasts > 3 days
+  assert.ok(depositDays(57n * E, balanceBurnPerDay(s.execBalance, now)) > 3);
 });
