@@ -31,6 +31,7 @@
     rejected: "rejected",
     joined: "joined",
     recovery: "recovery",
+    "device-added": "device",
   };
 
   /** The in-app route a notification opens. Never anything but a same-origin path. */
@@ -58,6 +59,8 @@
       case "recovery":
         // Straight to the cancel button (V1cRecoveryBanner focuses it).
         return "/security#cancel-recovery";
+      case "device-added":
+        return "/security#devices";
       default:
         return "/";
     }
@@ -72,6 +75,10 @@
           title: "بازیابی حساب شروع شد",
           body: "کسی بازیابی حساب شما را شروع کرده است. اگر شما نبودید، همین حالا لغوش کنید.",
         },
+        device: {
+          title: "دستگاه تازه‌ای به حساب شما اضافه شد",
+          body: "آن دستگاه می‌تواند پول شما را خرج کند. اگر کار شما نبود، همین حالا حذفش کنید.",
+        },
         generic: { title: "دویزیر", body: "چیزی تغییر کرد. برای دیدنش برنامه را باز کنید." },
       },
     },
@@ -82,6 +89,10 @@
         recovery: {
           title: "Account recovery started",
           body: "Someone started recovering your account. If this wasn't you, cancel now.",
+        },
+        device: {
+          title: "A new device was added to your account",
+          body: "It can spend your money. If this wasn't you, remove it now.",
         },
         generic: { title: "Dovizir", body: "Something changed. Open the app to see it." },
       },
@@ -101,7 +112,7 @@
       lang: typeof s.locale === "string" ? s.locale : "fa",
       tag: key + (id ? ":" + id : ""),
       url: routeFor(data),
-      urgent: key === "recovery",
+      urgent: key === "recovery" || key === "device",
     };
   }
 

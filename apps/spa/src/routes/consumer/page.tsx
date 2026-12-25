@@ -20,6 +20,7 @@ import { V1cAwaitingApproval } from "@/components/v1c-awaiting-approval";
 import { V1cHandleCard } from "@/components/v1c-handle-form";
 import { V1cRecoveryBanner } from "@/components/v1c-recovery-banner";
 import { V1cRecoveryPrompt } from "@/components/v1c-recovery-prompt";
+import { V1hRecoveryOnboarding } from "@/components/v1h-recovery-onboarding";
 import { MigrateBanner } from "@/components/v1ef-migrate";
 import { useIsMember, useSponsorCheck } from "@/lib/v1c/hooks";
 import { V1leaveSponsorWarning } from "@/components/v1leave-sponsor-warning";
@@ -87,6 +88,7 @@ export default function HomePage() {
       <MigrateBanner />
       <V1leaveSponsorWarning />
       <V1cRecoveryPrompt />
+      <V1hRecoveryOnboarding />
       <NotDeployedBanner />
       <V1cHandleCard />
 

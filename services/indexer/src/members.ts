@@ -25,6 +25,7 @@ export function initMembersSchema(db: DB): void {
       name      TEXT NOT NULL,
       issued_at INTEGER NOT NULL,
       created_at INTEGER NOT NULL,
+      signature TEXT,
       PRIMARY KEY (account, sarraf)
     );
     CREATE TABLE IF NOT EXISTS shop_marks (
@@ -35,6 +36,9 @@ export function initMembersSchema(db: DB): void {
       updated_at INTEGER NOT NULL
     );
   `);
+  // Queues from before the desk checked signatures itself (NULL = unverifiable).
+  const cols = db.prepare(`PRAGMA table_info(join_requests)`).all() as { name: string }[];
+  if (!cols.some((c) => c.name === "signature")) db.exec(`ALTER TABLE join_requests ADD COLUMN signature TEXT`);
 }
 
 const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
@@ -111,10 +115,10 @@ export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): 
     if (!consumeOnce(db, typed, Number(r.issuedAt) + DESK_ACCESS_TTL_SECONDS, now()))
       return reply.code(409).send({ error: "join request already used; sign again" });
     db.prepare(
-      `INSERT INTO join_requests (account, sarraf, name, issued_at, created_at)
-       VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(account, sarraf) DO UPDATE SET name=excluded.name, issued_at=excluded.issued_at`,
-    ).run(r.account.toLowerCase(), r.sarraf.toLowerCase(), r.name, Number(r.issuedAt), now());
+      `INSERT INTO join_requests (account, sarraf, name, issued_at, created_at, signature)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(account, sarraf) DO UPDATE SET name=excluded.name, issued_at=excluded.issued_at, signature=excluded.signature`,
+    ).run(r.account.toLowerCase(), r.sarraf.toLowerCase(), r.name, Number(r.issuedAt), now(), b.data.signature);
     try {
       // Anyone can sign a JoinRequest (no session, no rate limit), so a burst
       // of throwaway keys must not become a burst of pushes: one per desk per window.
@@ -198,7 +202,7 @@ export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): 
     if (b.data.dismiss)
       db.prepare(`DELETE FROM join_requests WHERE account = ? AND sarraf = ?`).run(b.data.dismiss.toLowerCase(), sarraf);
     const rows = db
-      .prepare(`SELECT account, name, created_at AS createdAt FROM join_requests WHERE sarraf = ? ORDER BY created_at`)
+      .prepare(`SELECT account, name, issued_at AS issuedAt, signature, created_at AS createdAt FROM join_requests WHERE sarraf = ? ORDER BY created_at`)
       .all(sarraf);
     return { requests: rows };
   });

@@ -6,6 +6,7 @@ import { isAddress, type Abi, type Hex } from "viem";
 import { buildDeskAccessTypedData, getChainId, getProtocolGuard } from "@dovizir/sdk";
 import { useAddresses } from "@/lib/hooks/use-addresses";
 import { INDEXER_URL } from "@/lib/indexer";
+import type { JoinRow } from "@/lib/v1h/verify-join";
 
 export const fmt6 = (v: bigint) =>
   (Number(v) / 1e6).toLocaleString("en-US", { maximumFractionDigits: 2 });
@@ -58,7 +59,7 @@ export function useDeskQueue() {
   const { address } = useAccount();
   const { signTypedDataAsync } = useSignTypedData();
 
-  async function call(dismiss?: string): Promise<{ account: Hex; name: string; createdAt: number }[]> {
+  async function call(dismiss?: string): Promise<(JoinRow & { createdAt: number })[]> {
     if (!address) throw new Error("not connected");
     const nowS = Math.floor(Date.now() / 1000);
     // A dismiss consumes its signature server-side: always sign afresh for one.

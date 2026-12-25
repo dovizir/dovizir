@@ -48,6 +48,7 @@ export const PUSH_TYPES = [
   "rejected", // order rejected by the desk (order id)
   "joined", // the desk approved the membership (on-chain MemberAdded)
   "recovery", // recovery STARTED on the account (on-chain RecoveryInitiated)
+  "device-added", // a passkey became an owner of the account (on-chain AddOwner)
 ] as const;
 export type PushType = (typeof PUSH_TYPES)[number];
 
@@ -92,7 +93,7 @@ export function pushPayload(type: PushType, id?: string): string {
 
 /** Recovery alerts outlive a phone that is off for a few days; the rest are stale after a day. */
 function sendOptions(type: PushType): { TTL: number; urgency: "normal" | "high" } {
-  return type === "recovery" ? { TTL: 7 * 86400, urgency: "high" } : { TTL: 86400, urgency: "normal" };
+  return type === "recovery" || type === "device-added" ? { TTL: 7 * 86400, urgency: "high" } : { TTL: 86400, urgency: "normal" };
 }
 
 // ------------------------------------------------------------- endpoints

@@ -7,10 +7,12 @@ import { useAccount, useWriteContract } from "wagmi";
 import { formatIou, iouTokenAbi, parseIou, trancheId } from "@dovizir/sdk";
 import { AmountField } from "@/components/amount-field";
 import { V1cScanner } from "@/components/v1c-scanner";
+import { V1hConfirmPayment } from "@/components/v1h-confirm-payment";
 import { useAddresses } from "@/lib/hooks/use-addresses";
 import { useIouBalance } from "@/lib/hooks/use-iou-balance";
 import { useMySarraf, useResolveTarget } from "@/lib/v1c/hooks";
 import { parsePayInput } from "@/lib/v1c/pay-link";
+import { rememberPaid, type Paid } from "@/lib/v1h/recipient";
 
 /** v1 pay: to = @handle or address, optional amount/memo (prefilled from the link). */
 export function V1cPay({ initial }: { initial: { to: string; amount: string; memo: string } }) {
@@ -26,6 +28,9 @@ export function V1cPay({ initial }: { initial: { to: string; amount: string; mem
   const [scanning, setScanning] = useState(false);
   const [status, setStatus] = useState<"idle" | "busy" | "done" | "error">("idle");
   const resolved = useResolveTarget(to);
+  // What the person is being asked to confirm, frozen: a later re-resolve of
+  // the handle cannot change where the money goes.
+  const [confirming, setConfirming] = useState<{ address: `0x${string}`; typedHandle: string; amount: bigint } | null>(null);
 
   const amt = (() => {
     try {
@@ -45,10 +50,21 @@ export function V1cPay({ initial }: { initial: { to: string; amount: string; mem
     setScanning(false);
   }, []);
 
-  useEffect(() => setStatus("idle"), [to, amount]);
+  useEffect(() => {
+    setStatus("idle");
+    setConfirming(null);
+  }, [to, amount]);
 
-  async function pay() {
-    if (!resolved.address || !address) return;
+  function review() {
+    if (!resolved.address) return;
+    const v = to.trim();
+    setConfirming({ address: resolved.address as `0x${string}`, typedHandle: v.startsWith("@") ? v.slice(1).toLowerCase() : "", amount: amt });
+  }
+
+  async function pay(recipient: Paid) {
+    if (!confirming || !address) return;
+    const { address: dest, amount: value } = confirming;
+    setConfirming(null);
     setStatus("busy");
     try {
       // v1: one sarraf, so the user's tranche is their sarraf's; fall back to the largest held tranche.
@@ -58,8 +74,9 @@ export function V1cPay({ initial }: { initial: { to: string; amount: string; mem
         address: addresses.iouToken,
         abi: iouTokenAbi,
         functionName: "safeTransferFrom",
-        args: [address, resolved.address, id, amt, "0x"],
+        args: [address, dest, id, value, "0x"],
       });
+      rememberPaid(address, recipient);
       setStatus("done");
     } catch {
       setStatus("error");
@@ -117,12 +134,15 @@ export function V1cPay({ initial }: { initial: { to: string; amount: string; mem
       {status === "error" && <p className="text-sm text-danger">{t("payFailed")}</p>}
       <button
         type="button"
-        onClick={pay}
+        onClick={review}
         disabled={!canPay}
         className="rounded-pill bg-primary py-md text-sm font-bold text-primary-foreground disabled:opacity-50"
       >
         {status === "busy" ? "…" : t("payNow")}
       </button>
+      {confirming && address && (
+        <V1hConfirmPayment me={address} {...confirming} memo={memo} onCancel={() => setConfirming(null)} onConfirm={pay} />
+      )}
     </section>
   );
 }

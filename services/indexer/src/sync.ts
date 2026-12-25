@@ -4,7 +4,7 @@
  * re-scans the last `reorgDepth` blocks (delete-then-reinsert) so a shallow
  * reorg self-heals without a full resync.
  */
-import type { AbiEvent } from "viem";
+import { parseAbiItem, type AbiEvent } from "viem";
 import {
   iouTokenAbi,
   reservePoolAbi,
@@ -155,6 +155,8 @@ export async function syncOnce(deps: SyncDeps): Promise<bigint> {
   const pruned = pruneReorgedRecoveryAlerts(db, Number(from));
   if (pruned) deps.log?.(`dropped ${pruned} reorged-out recovery alert(s)`);
 
+  if (deps.notify) await pushDeviceAlerts(deps, from, head, resolveTime, deps.notify);
+
   setSyncedSources(db, sources);
   setLastBlock(db, head);
   try {
@@ -163,6 +165,41 @@ export async function syncOnce(deps: SyncDeps): Promise<bigint> {
     /* best effort */
   }
   return head;
+}
+
+const addOwnerEvent = parseAbiItem("event AddOwner(uint256 indexed index, bytes owner)");
+
+/**
+ * "A new device can now spend your money." AddOwner is emitted by each member's
+ * OWN account, so it is read by topic across all addresses; only accounts with
+ * a push subscription hear anything (notify drops the rest). Index 0 and the
+ * RecoveryModule (an address owner) are account creation, not a new device.
+ * Best effort: an RPC that refuses the query never stalls the sync.
+ */
+async function pushDeviceAlerts(
+  deps: SyncDeps,
+  from: bigint,
+  to: bigint,
+  resolveTime: (bn: bigint) => Promise<number>,
+  notify: Notifier,
+): Promise<void> {
+  const { cfg, client } = deps;
+  // Older logs are too stale to push anyway (CHAIN_PUSH_MAX_AGE_S, ~1 s blocks).
+  const floor = to - BigInt(CHAIN_PUSH_MAX_AGE_S);
+  try {
+    for (let start = from > floor ? from : floor; start <= to; start += cfg.pageSize + 1n) {
+      const end = start + cfg.pageSize > to ? to : start + cfg.pageSize;
+      const logs = await client.getLogs({ event: addOwnerEvent, fromBlock: start, toBlock: end });
+      for (const l of logs) {
+        const { index, owner } = (l.args ?? {}) as { index?: bigint; owner?: string };
+        if (!index || owner?.length !== 2 + 128 || l.blockNumber == null) continue; // 64 bytes = a passkey
+        if ((await resolveTime(l.blockNumber)) < Math.floor(Date.now() / 1000) - CHAIN_PUSH_MAX_AGE_S) continue;
+        notify(l.address, "device-added", undefined, { once: `chain:${l.transactionHash}:${l.logIndex}` });
+      }
+    }
+  } catch (err) {
+    deps.log?.(`device-alert scan failed: ${redact((err as Error).message, [cfg.rpcUrl])}`);
+  }
 }
 
 /** Scan [from, to] for `sources`, page by page, and persist + apply each batch. */
