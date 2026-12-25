@@ -32,6 +32,8 @@
     joined: "joined",
     recovery: "recovery",
     "device-added": "device",
+    cashin: "cashin",
+    "desk-cashin": "deskCashin",
   };
 
   /** The in-app route a notification opens. Never anything but a same-origin path. */
@@ -46,6 +48,10 @@
       case "desk-iou":
       case "desk-rejected":
         return "/desk/orders";
+      case "cashin":
+        return id ? "/shop-cash-in/" + id : "/shop-cash-in";
+      case "desk-cashin":
+        return "/desk/shop-cash-in";
       case "desk-join":
         return "/desk/members";
       case "quote":

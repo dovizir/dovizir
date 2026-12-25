@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { SHOP_CASH_IN } from "@/lib/cashin/flag";
 
 const items = [
   { href: "/desk", key: "book" },
@@ -13,6 +14,8 @@ const items = [
   { href: "/desk/members", key: "members", v1d: true },
   { href: "/desk/recovery", key: "recovery", v1d: true },
   { href: "/desk/ledger", key: "ledger", v1d: true },
+  // v1.1, behind the flag.
+  ...(SHOP_CASH_IN ? [{ href: "/desk/shop-cash-in", key: "shopCashIn", cashin: true } as const] : []),
   { href: "/desk/help", key: "help", help: true },
 ] as const;
 
@@ -21,6 +24,7 @@ export function DeskNav({ variant = "rail" }: { variant?: "rail" | "strip" } = {
   const t = useTranslations("deskRamp.nav");
   const tv = useTranslations("v1d.nav");
   const th = useTranslations("v1help.center");
+  const tc = useTranslations("cashin.desk");
   const pathname = usePathname();
 
   return (
@@ -43,7 +47,7 @@ export function DeskNav({ variant = "rail" }: { variant?: "rail" | "strip" } = {
               active ? "bg-primary/10 text-primary" : "text-muted hover:text-foreground"
             }`}
           >
-            {"help" in item ? th("helpLink") : "v1d" in item ? tv(item.key) : t(item.key)}
+            {"help" in item ? th("helpLink") : "cashin" in item ? tc("nav") : "v1d" in item ? tv(item.key) : t(item.key)}
           </Link>
         );
       })}

@@ -49,6 +49,8 @@ export const PUSH_TYPES = [
   "joined", // the desk approved the membership (on-chain MemberAdded)
   "recovery", // recovery STARTED on the account (on-chain RecoveryInitiated)
   "device-added", // a passkey became an owner of the account (on-chain AddOwner)
+  "cashin", // shop cash-in: something changed on an order (shop or customer; order id)
+  "desk-cashin", // shop cash-in: an order needs the sarraf (order id)
 ] as const;
 export type PushType = (typeof PUSH_TYPES)[number];
 

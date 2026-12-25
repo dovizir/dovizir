@@ -1066,6 +1066,14 @@
       "device": {
         "title": "A new device was added to your account",
         "body": "It can spend your money. If this wasn't you, remove it now."
+      },
+      "cashin": {
+        "title": "Cash at a shop",
+        "body": "An order changed. Open it to see."
+      },
+      "deskCashin": {
+        "title": "Shop cash-in needs you",
+        "body": "A cash-in needs your check."
       }
     }
   },
@@ -1291,6 +1299,11 @@
         "title": "What if Dovizir disappears?",
         "summary": "Your backing is in the contract, not with us.",
         "body": "Your backing is not held by Dovizir. It sits in a contract on the public Celo network, and no one at Dovizir can move it.\n\n- Every digital dollar is a claim on your backing. Anyone who holds one can redeem it for USDT straight from the contract, at the same 0.9% fee, without this app and without our servers.\n- Dovizir can pause the system in an emergency, but for at most 72 hours at a time, and then must wait 7 days before it can pause again. It cannot freeze money for longer.\n- Limits (caps) only limit money coming in. They never stop anyone from sending or redeeming.\n- The contract code cannot be changed after it is deployed.\n- The app and its server only make things easier: they show your book, carry quotes and receipts, and list rates. If they go away, the money and the rules stay on the blockchain.\n\nIf a desk loses certification, its members can move their balance one for one to another certified desk that accepts them."
+      },
+      "shopCashIn": {
+        "title": "Cash-in at your shops",
+        "summary": "Let a member shop sell small amounts of hawala for rial cash, and stay responsible for it.",
+        "body": "A member shop can take rial cash and send the customer hawala. You decide which shops may do this.\n\n1. The shop must be **your member**, at KYC level **2 (shop)**, and your desk must be certified.\n2. Post your rial rates. The shop sells at your **sell rate** plus its commission.\n3. Enter the shop's @handle, set its daily limit and commission (at most 1%), and switch it on.\n4. Watch the cash-ins. Orders marked **With the sarraf** need you.\n\n- You answer for your shops: check who they are, teach them to send only after they hold the cash, and settle complaints.\n- **Suspend** a shop at once if something looks wrong.\n- Close an order only after you have spoken with both sides. Closing frees the limits.\n- Limits apply to this feature only. A shop can still send an ordinary transfer for cash it took outside the app."
       }
     },
     "customer": {
@@ -1328,6 +1341,11 @@
         "title": "Safety and scams",
         "summary": "How to spot fake desks and fake requests.",
         "body": "- **Join only through a link or QR code you got from your sarraf in person**, or from someone you trust. Fake desk links exist.\n- **Look for Certified.** When you open an invite, the app shows whether the desk is certified, and warns you if it is not. If you see that warning, do not join and do not send money. A cash-in or cash-out link that points to an uncertified desk is ignored, and the app uses your own sarraf instead.\n- **Nobody from Dovizir will ever** ask for your PIN, your fingerprint or a code from your phone, or ask you to send money to \"unlock\", \"verify\" or \"upgrade\" your wallet.\n- **There is no secret word list to steal.** Your key stays in your phone's secure chip. If anyone asks you to type a list of words, it is a scam.\n- **Keep your phone locked**, and do not let others use it unlocked.\n- **A recovery warning you did not expect?** Tap Cancel and call your sarraf.\n- **The app says a different sarraf added you?** Recovery was not switched on for them. Leave that sarraf under **Security** and join the one you chose.\n- **Payments cannot be reversed.** Check the @handle before you pay."
+      },
+      "shopCashIn": {
+        "title": "Buying hawala with cash at a shop",
+        "summary": "Small amounts, paid in rial cash to a shop your sarraf switched on.",
+        "body": "Some shops can give you hawala for rial cash. The amounts are small.\n\n1. The shop enters the amount. Show the shop your receive code, or scan the code the shop shows you.\n2. Read the two numbers: the **rial cash** you pay and the **hawala** you get. Confirm only if they are right.\n3. Check that the **matching code** on your phone is the same as on the shop's phone, then hand over the cash.\n4. The shop sends the hawala. **It has arrived only when your screen says so.**\n\n- You pay the cash **to the shop**. Until the transfer shows, you have not received anything.\n- Limits: **100 USDT** a day and **300 USDT** in 30 days, across all shops. They can be lower.\n- If you paid and the hawala does not arrive, tap the button that asks the sarraf to check, and tell your sarraf."
       }
     }
   },
@@ -1443,5 +1461,140 @@
     "lookupFailed": "Could not check the recipient. Cancel and try again.",
     "checkAddress": "Before you approve, check that this address matches the one on the customer's phone.",
     "unverified": "Signature check failed: this request was not signed by this account. Do not add it."
+  },
+  "cashin": {
+    "title": "Cash at a shop",
+    "connectFirst": "Create your wallet first.",
+    "loading": "Loading…",
+    "retry": "Try again",
+    "working": "Working…",
+    "none": "Nothing yet.",
+    "cancel": "Cancel",
+    "askSarraf": "Ask the sarraf to check",
+    "code": "Matching code",
+    "shopLabel": "Shop",
+    "customerLabel": "Customer",
+    "rial": "{amount} rial",
+    "percent": "{value}%",
+    "cashToPay": "Rial cash to pay the shop",
+    "hawalaAmount": "Hawala to receive",
+    "sellRate": "Sarraf's rate for 1 USDT",
+    "commission": "Shop commission",
+    "honest": "You pay the cash to the shop. Your hawala has arrived only when the transfer shows here.",
+    "status": {
+      "PENDING": "Waiting",
+      "CONFIRMED": "Amounts confirmed",
+      "CASH_RECEIVED": "Cash taken, hawala not arrived",
+      "COMPLETED": "Hawala arrived",
+      "CANCELLED": "Cancelled",
+      "EXPIRED": "Expired",
+      "DISPUTED": "With the sarraf"
+    },
+    "customer": {
+      "title": "Buy hawala with cash",
+      "orderTitle": "Your cash-in",
+      "perSale": "Most per purchase",
+      "leftDay": "Left for you today",
+      "leftMonth": "Left for you in 30 days",
+      "scanShop": "Scan the shop's code",
+      "orShow": "Or let the shop scan",
+      "myCode": "your receive code",
+      "mine": "Your cash-ins",
+      "confirm": "I agree to these amounts",
+      "payShop": "Now give the shop exactly",
+      "paidNotRecorded": "I paid, but the shop did not record it",
+      "notArrived": "The shop says it took your cash. Your hawala has NOT arrived yet. Wait until this screen says it arrived.",
+      "arrived": "Hawala arrived:",
+      "disputed": "Your sarraf is checking this. The hawala has not arrived.",
+      "closed": "This order is closed. No hawala arrived for it.",
+      "paidAnyway": "I had already paid the cash"
+    },
+    "shop": {
+      "title": "Take cash from a customer",
+      "sales": "Your cash sales",
+      "orderTitle": "Cash sale",
+      "leftToday": "Left for your shop today:",
+      "youTake": "Cash to take",
+      "scanCustomer": "Scan the customer's receive code",
+      "scan": "Scan",
+      "handle": "@handle or address",
+      "badCustomer": "No account found for that.",
+      "create": "Create the order",
+      "showCode": "Or show a code for the customer",
+      "askScan": "Ask the customer to scan this and confirm.",
+      "waitConfirm": "Waiting for the customer to confirm on their phone.",
+      "takeCash": "Check that the customer's phone shows the same code. Then take exactly",
+      "gotCash": "I received the cash",
+      "nowSend": "Now send the hawala. The customer sees it as arrived only after the transfer.",
+      "send": "Send the hawala",
+      "sentWaiting": "Sent. Waiting for the transfer to show.",
+      "sendAgain": "It did not arrive: send again",
+      "sendAgainWarn": "Sending again can pay the customer twice. Check your activity first. Send again?",
+      "noBalance": "You do not hold enough hawala to send this.",
+      "sendFailed": "Not sent. Try again.",
+      "disputed": "The sarraf is checking this order.",
+      "done": "The hawala reached the customer."
+    },
+    "desk": {
+      "nav": "Shop cash-in",
+      "title": "Shop cash-in",
+      "hint": "Choose which of your shops may take rial cash for hawala. Only your own members at KYC level 2 (shop).",
+      "shopHandle": "Shop's @handle or address",
+      "badShop": "No account found for that.",
+      "dailyLimit": "Daily limit (USDT, at most 500)",
+      "commission": "Shop commission (%)",
+      "commissionMax": "At most 1%.",
+      "enable": "Switch on for this shop",
+      "saved": "Saved.",
+      "show": "Show shops and cash-ins",
+      "shops": "Shops",
+      "noShops": "No shop is set up yet.",
+      "on": "On",
+      "off": "Off",
+      "suspended": "Suspended",
+      "suspend": "Suspend",
+      "resume": "Resume",
+      "turnOff": "Switch off",
+      "turnOn": "Switch on",
+      "usedToday": "Used today:",
+      "orders": "Cash-ins",
+      "release": "Close and free the limits",
+      "releaseWarn": "Close this order? Do this only after checking with both sides. It will no longer be matched to a transfer.",
+      "shopSaidCash": "The shop recorded that it received the cash.",
+      "cashNotRecorded": "The shop did not record receiving cash.",
+      "reason": {
+        "not-sent": "Reported: the hawala did not arrive.",
+        "no-cash": "Reported: no cash was paid.",
+        "wrong-amount": "Reported: the amount is wrong.",
+        "other": "A check was requested.",
+        "overdue": "No transfer appeared in time."
+      }
+    },
+    "error": {
+      "generic": "That did not work. Try again.",
+      "session": "Sign in again, then retry.",
+      "per-sale": "Over the limit for one purchase.",
+      "too-small": "The smallest purchase is 1 USDT.",
+      "shop-day": "Over the shop's limit for today.",
+      "customer-day": "Over the customer's limit for today.",
+      "customer-month": "Over the customer's 30-day limit.",
+      "customer-busy": "This customer has an unfinished cash-in.",
+      "not-enabled": "Cash-in is not switched on for this shop.",
+      "suspended": "The sarraf has suspended cash-in for this shop.",
+      "not-your-member": "This shop is not your member.",
+      "not-shop-tier": "The shop needs KYC level 2 (shop).",
+      "not-certified": "The sarraf is not certified.",
+      "customer-not-member": "The customer must first be approved by a sarraf.",
+      "self": "The shop or the sarraf cannot be the customer.",
+      "no-rate": "The sarraf has not posted a rial rate.",
+      "state": "This order has changed. Look again.",
+      "not-found": "Order not found.",
+      "chain-unavailable": "Could not check right now. Try again.",
+      "over-max": "Above the maximum.",
+      "slow-down": "Too many requests. Wait a minute."
+    },
+    "cashToTake": "Rial cash to take",
+    "hawalaToSend": "Hawala to send",
+    "validUntil": "Open until {time}. After that, no cash should change hands."
   }
 }
