@@ -4,7 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
 import { Card, Row } from "@/components/v1d-ui";
-import { INDEXER_URL } from "@/lib/indexer";
+import { privateGet } from "@/lib/indexer";
+import { useRampSession } from "@/lib/ramp-auth";
 import { formatUsdt } from "@/lib/v1d/desk-math";
 import { short } from "@/lib/v1d/use-v1d";
 
@@ -28,16 +29,14 @@ const u = (v: string) => `${formatUsdt(BigInt(v))} USDT`;
 
 export function useSarrafActivity() {
   const { address } = useAccount();
+  const session = useRampSession();
   return useQuery<SarrafActivity>({
     queryKey: ["v1g2-activity", address],
     enabled: !!address,
     refetchInterval: 15_000,
     retry: 1,
-    queryFn: async () => {
-      const r = await fetch(`${INDEXER_URL}/sarraf/${address}/activity`);
-      if (!r.ok) throw new Error(String(r.status));
-      return r.json();
-    },
+    // Read session required: the ledger lists every holder's balance.
+    queryFn: () => session.wrap(() => privateGet<SarrafActivity>(`/sarraf/${address}/activity`)),
   });
 }
 

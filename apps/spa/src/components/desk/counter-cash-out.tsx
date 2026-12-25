@@ -9,7 +9,8 @@ import { Card, Row, TxStatus, Msg, inputCls, btnCls, btn2Cls } from "@/component
 import { useSarrafState } from "@/components/v1d-ledger";
 import { useMyHandle } from "@/lib/v1c/hooks";
 import { buildPayLink } from "@/lib/v1c/pay-link";
-import { INDEXER_URL } from "@/lib/indexer";
+import { privateGet } from "@/lib/indexer";
+import { useRampSession } from "@/lib/ramp-auth";
 import { iouAbi, poolAbi, trancheIdOf } from "@/lib/v1d/abi";
 import { formatUsdt, headroomAfterRedeem, parseUsdt, redeemQuote } from "@/lib/v1d/desk-math";
 import { short, useTx, useV1 } from "@/lib/v1d/use-v1d";
@@ -63,15 +64,14 @@ export function CounterCashOut() {
       pc!.readContract({ address: a.iouToken, abi: iouAbi, functionName: "balanceOf", args: [address!, trancheIdOf(address!)] }),
   });
 
+  const session = useRampSession();
   const incoming = useQuery({
     queryKey: ["v1g2-incoming", address],
     enabled: !!address,
     refetchInterval: 10_000,
     retry: 0,
     queryFn: async () => {
-      const r = await fetch(`${INDEXER_URL}/member/${address}`);
-      if (!r.ok) throw new Error(String(r.status));
-      const j = (await r.json()) as { history: HistoryRow[] };
+      const j = await session.wrap(() => privateGet<{ history: HistoryRow[] }>(`/member/${address}`));
       return j.history.filter((h) => h.direction === "in").reverse().slice(0, 5);
     },
   });
