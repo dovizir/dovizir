@@ -91,8 +91,10 @@ contract DeployV1 is Script {
             maxPreVerificationGas = 120_000;
             maxVerificationGasLimit = 900_000;
             maxCallGasLimit = 400_000;
-            // Launch quota: worst case ~1.47M gas/op at the caps → 300 ops is
-            // ~88 CELO/day per malicious sarraf at 200 gwei (2,000 CELO deposit).
+            // Launch quota: a wash op at the caps charges <= ~1.5M gas, a veto
+            // ~1.25M; 300 ops + 60 vetoes is ~105 CELO/day per malicious sarraf
+            // at 200 gwei (~26 at 50 gwei) against a 2,000 CELO deposit, vs
+            // ~920/day with the old caps and 1,500 ops.
             sarrafOpsPerDay = 300;
         }
     }
