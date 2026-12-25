@@ -57,3 +57,18 @@ for (const script of ["dress-rehearsal.sh", "rehearse-fork.sh"]) {
     assert.ok(statSync(receipts).isFile(), "the receipts must survive");
   });
 }
+
+test("stack.sh keeps the paid RPC key out of bundler.log (Alto logs viem errors with the full URL)", () => {
+  const sh = readFileSync(join(HERE, "stack.sh"), "utf8");
+  const fn = sh.split("\n").find((l) => l.startsWith("redact_urls()"));
+  assert.match(sh, /redact_urls >>"\$PROD_LOGS\/bundler\.log"/);
+  const log = [
+    '        "URL: https://celo.example-rpc.com/v2/SECRETKEY123",',
+    'URL: https://user:SECRETKEY123@rpc.example.com',
+    'wss://rpc.example.com?apikey=SECRETKEY123 failed',
+    '{"message":"HTTP request failed.\\nURL: http://127.0.0.1:26100/SECRETKEY123\\nRequest body: {}"}',
+  ].join("\n");
+  const out = execFileSync("bash", ["-c", `${fn}\nredact_urls`], { input: log, encoding: "utf8" });
+  assert.ok(!out.includes("SECRETKEY123"), out);
+  assert.ok(out.includes("https://celo.example-rpc.com/…") && out.includes("Request body"), out);
+});

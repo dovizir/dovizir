@@ -39,6 +39,10 @@ rotate_logs() {
   done
 }
 
+# Alto logs viem errors whole, "URL: <RPC_URL>" included: cut every URL to
+# scheme://host before it reaches bundler.log.
+redact_urls() { sed -u -E 's#://[^/" @]*@#://#g; s#((https?|wss?)://[^/?" \\]+)[/?][^" \\]*#\1/…#g'; }
+
 start_one() {
   local c="$1"
   if running "$c"; then echo "  $c already running (pid $(cat "$(pidfile "$c")"))"; return; fi
@@ -68,7 +72,7 @@ start_one() {
         --entrypoints "$ENTRYPOINT_V06" --port "$BUNDLER_ALTO_PORT" \
         --safe-mode "$ALTO_SAFE_MODE" --min-entity-stake 0 --min-entity-unstake-delay 0 \
         --block-time 1000 --log-level warn \
-        >>"$PROD_LOGS/bundler.log" 2>&1 < /dev/null &
+        > >(trap '' INT HUP; redact_urls >>"$PROD_LOGS/bundler.log" 2>/dev/null) 2>&1 < /dev/null &
       unset ek uk
       ;;
     guard)
