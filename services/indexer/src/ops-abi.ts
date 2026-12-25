@@ -1,0 +1,52 @@
+/**
+ * Event + view ABIs for the v1 operations sources (GET /admin/ops). The SDK
+ * ships only the M1 ABIs; these are transcribed from packages/contracts/src.
+ */
+import { parseAbi } from "viem";
+
+export const recoveryModuleEvents = parseAbi([
+  "event RecovererSet(address indexed account, address indexed sarraf)",
+  "event RecoveryInitiated(address indexed account, address indexed sarraf, bytes32 x, bytes32 y, uint64 readyAt)",
+  "event RecoveryCancelled(address indexed account)",
+  "event RecoveryProgress(address indexed account, uint256 cursor, uint256 nextOwnerIndex)",
+  "event RecoveryExecuted(address indexed account, bytes32 x, bytes32 y)",
+]);
+
+export const feeTreasuryEvents = parseAbi([
+  "event PayoutProposed(uint256 indexed id, address indexed to, uint256 amount, uint64 readyAt, string reason)",
+  "event PayoutCancelled(uint256 indexed id)",
+  "event PayoutExecuted(uint256 indexed id, address indexed to, uint256 amount)",
+]);
+
+export const protocolGuardEvents = parseAbi([
+  "event DefaultWalletCapSet(uint256 cap)",
+  "event DefaultSarrafCapSet(uint256 cap)",
+  "event WalletCapSet(address indexed account, uint256 cap)",
+  "event SarrafCapSet(address indexed sarraf, uint256 cap)",
+  "event Paused(uint64 until)",
+  "event Unpaused()",
+]);
+
+export const handleRegistryEvents = parseAbi([
+  "event HandleClaimed(address indexed account, string handle)",
+  "event HandleReleased(address indexed account, string handle, address indexed by)",
+]);
+
+export const paymasterEvents = parseAbi([
+  "event Sponsored(address indexed sender, address indexed sarraf, uint256 actualGasCost)",
+]);
+
+/** EntryPoint v0.6. Synced with a topic filter: paymaster = ours. */
+export const userOperationEvent = parseAbi([
+  "event UserOperationEvent(bytes32 indexed userOpHash, address indexed sender, address indexed paymaster, uint256 nonce, bool success, uint256 actualGasCost, uint256 actualGasUsed)",
+])[0];
+
+export const entryPointViews = parseAbi([
+  "function getDepositInfo(address account) view returns ((uint112 deposit, bool staked, uint112 stake, uint32 unstakeDelaySec, uint48 withdrawTime) info)",
+]);
+
+export const insuranceFundViews = parseAbi([
+  "function totalReserves() view returns (uint256)",
+  "function overseeingShare() view returns (uint256)",
+  "function maintenanceShare() view returns (uint256)",
+]);

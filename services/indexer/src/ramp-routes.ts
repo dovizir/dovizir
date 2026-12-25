@@ -228,7 +228,7 @@ export function registerRampRoutes(
     /** Test seam: map capacity for sessions / receipt links. */
     mapCap?: number;
   },
-): void {
+): { reader: (req: { headers: Record<string, unknown> }) => string | null } {
   // `chain` (a viem PublicClient) verifies smart-account sarraf signatures
   // (ERC-1271/6492) as well as plain ECDSA; without it, ECDSA only.
   const { db, chainId, chain } = deps;
@@ -793,4 +793,5 @@ export function registerRampRoutes(
       .header("referrer-policy", "no-referrer")
       .send(blob.blob);
   });
+  return { reader };
 }
