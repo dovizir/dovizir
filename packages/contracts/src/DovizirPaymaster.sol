@@ -62,8 +62,13 @@ interface IRecoveryRequests {
 /// Exception — the recovery veto: an account with a pending recovery is
 /// sponsored to cancel it whether or not it is still a member and whatever
 /// its op quota, so a sarraf cannot block the veto by removing the member.
-/// The veto has its own small per-account budget (CANCELS_PER_DAY, reserved
-/// in validation like the quotas — review F1) and a tight call-gas cap.
+/// The veto has its own small budget PER REQUEST (CANCELS_PER_REQUEST,
+/// reserved in validation like the quotas — review F1) and a tight call-gas
+/// cap. Per request, not per day (audit 2026-12 A1): a cancel starved of call
+/// gas reverts and leaves the request pending, so a per-day budget let a
+/// sarraf park requests on accounts it controls and draw sponsored ops from
+/// each one every day, forever, outside every quota. A new request (a
+/// re-initiation) is a new budget; RecoveryModule rate-limits initiations.
 ///
 /// Quotas are RESERVED in validation (v0.6 validates a whole bundle before
 /// any postOp, so counting in postOp alone is bypassable) and the day rolls
@@ -83,7 +88,7 @@ contract DovizirPaymaster {
     bytes4 internal constant REMOVE_OWNER_AT_INDEX = 0x89625b57;
     bytes4 internal constant REMOVE_LAST_OWNER = 0xb8197367;
     bytes4 internal constant RECOVERY_CANCEL = 0x4c33fe94; // cancel(address)
-    uint256 public constant CANCELS_PER_DAY = 3;
+    uint256 public constant CANCELS_PER_REQUEST = 3;
     uint256 public constant CANCEL_CALL_GAS = 100_000;
 
     struct Config {
@@ -131,7 +136,12 @@ contract DovizirPaymaster {
     }
     mapping(address => Usage) public usageOf; // per sender
     mapping(address => Usage) public sarrafUsageOf; // per sarraf
-    mapping(address => Usage) public cancelUsageOf; // per account, the veto
+    /// Veto ops sponsored for the account's request with this readyAt.
+    struct Veto {
+        uint64 readyAt;
+        uint64 count;
+    }
+    mapping(address => Veto) public vetoUsageOf;
 
     event Sponsored(address indexed sender, address indexed sarraf, uint256 actualGasCost);
 
@@ -186,11 +196,14 @@ contract DovizirPaymaster {
         }
 
         // The recovery veto is always sponsored (no membership, no quota).
-        if (_isRecoveryCancel(op.sender, op.callData)) {
+        uint64 readyAt = _pendingRecoveryCancel(op.sender, op.callData);
+        if (readyAt != 0) {
             require(op.callGasLimit <= CANCEL_CALL_GAS, "Paymaster: gas over cap");
-            (bool deferC, uint64 dayC) = _reserve(cancelUsageOf[op.sender], CANCELS_PER_DAY);
-            if (deferC) validationData = ((uint256(dayC) + 1) * 1 days) << 208;
-            return (abi.encode(op.sender, address(0)), validationData);
+            Veto storage v = vetoUsageOf[op.sender];
+            if (v.readyAt != readyAt) (v.readyAt, v.count) = (readyAt, 0);
+            require(v.count < CANCELS_PER_REQUEST, "Paymaster: veto budget");
+            v.count += 1;
+            return (abi.encode(op.sender, address(0)), 0);
         }
 
         bool certified = sarrafs.isCertified(op.sender);
@@ -217,9 +230,7 @@ contract DovizirPaymaster {
         require(msg.sender == address(entryPoint), "Paymaster: not entrypoint");
         (address sender, address sarraf) = abi.decode(context, (address, address));
         uint64 today = uint64(block.timestamp / 1 days);
-        if (sarraf == address(0)) {
-            _roll(cancelUsageOf[sender], today); // the veto path
-        } else {
+        if (sarraf != address(0)) { // address(0): the veto path, budgeted per request
             if (sender != sarraf) _roll(usageOf[sender], today);
             _roll(sarrafUsageOf[sarraf], today);
         }
@@ -262,13 +273,14 @@ contract DovizirPaymaster {
         bytes data;
     }
 
-    function _isRecoveryCancel(address sender, bytes calldata callData) internal view returns (bool) {
-        if (callData.length < 4 || bytes4(callData[0:4]) != EXECUTE) return false;
+    /// The readyAt of the request this op vetoes, or 0 if it is not a veto.
+    function _pendingRecoveryCancel(address sender, bytes calldata callData) internal view returns (uint64) {
+        if (callData.length < 4 || bytes4(callData[0:4]) != EXECUTE) return 0;
         (address target, uint256 value, bytes memory data) = abi.decode(callData[4:], (address, uint256, bytes));
-        if (target != address(recovery) || value != 0) return false;
-        if (keccak256(data) != keccak256(abi.encodeWithSelector(RECOVERY_CANCEL, sender))) return false;
+        if (target != address(recovery) || value != 0) return 0;
+        if (keccak256(data) != keccak256(abi.encodeWithSelector(RECOVERY_CANCEL, sender))) return 0;
         IRecoveryRequests.Request memory r = recovery.requestOf(sender);
-        return r.readyAt != 0 && !r.started;
+        return r.started ? 0 : r.readyAt;
     }
 
     function _checkCalls(address sender, bytes calldata callData, bool certified) internal view {
