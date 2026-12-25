@@ -1035,7 +1035,7 @@
     "executor": "Executor",
     "utility": "Utility",
     "notConfigured": "Not configured",
-    "lowAt": "Alert below {v} {coin}",
+    "lowAt": "Alert below {amount}",
     "payTitle": "Pending FeeTreasury payouts",
     "payHint": "A payout waits 7 days before anyone can execute it. Cancel any payout you did not schedule.",
     "payEmpty": "No pending payouts.",

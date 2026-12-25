@@ -32,6 +32,10 @@ import {
 
 const COIN = getChain().nativeCurrency.symbol;
 const ZERO = "0x0000000000000000000000000000000000000000";
+/** Bidi isolates for values interpolated into translated sentences: LTR for
+ *  amount + unit (so RTL never reorders "20 CELO"), first-strong for dates. */
+const ltrIso = (s: string) => `\u2066${s}\u2069`;
+const autoIso = (s: string) => `\u2068${s}\u2069`;
 
 const TONE: Record<Level, { dot: string; chip: string; border: string }> = {
   ok: { dot: "bg-success", chip: "bg-success/10 text-success", border: "border-s-success" },
@@ -238,7 +242,7 @@ function Wallets({ d }: { d: OpsPayload }) {
             {configured ? (
               <p className="flex flex-wrap justify-between gap-x-md text-xs text-muted">
                 {f.addr(w.address)}
-                <span>{t("lowAt", { v: lim.critical, coin: COIN })}</span>
+                <span>{t("lowAt", { amount: ltrIso(`${lim.critical} ${COIN}`) })}</span>
               </p>
             ) : null}
           </div>
@@ -294,7 +298,7 @@ function Protocol({ d }: { d: OpsPayload }) {
   return (
     <OpsCard testId="ops-protocol" title={t("protoTitle")} level={protocolLevel(p)}>
       <Line label={t("pauseState")} level={p.pause.paused ? "critical" : "ok"}>
-        {p.pause.paused ? t("pausedUntil", { time: f.when(p.pause.pausedUntil) }) : t("running")}
+        {p.pause.paused ? t("pausedUntil", { time: autoIso(f.when(p.pause.pausedUntil)) }) : t("running")}
       </Line>
       {!p.pause.paused ? (
         <Line label={t("pauseNext")}>{p.pause.canPause ? t("canPause") : f.when(p.pause.cooldownEndsAt)}</Line>
@@ -414,7 +418,7 @@ export function OpsDashboard() {
       <div className="flex flex-wrap items-center justify-between gap-sm">
         <p className="text-xs text-muted">{t("hint")}</p>
         <p className="text-xs text-muted">
-          {t("updated", { time: new Date(d.generatedAt * 1000).toLocaleTimeString(locale, { timeStyle: "short", timeZone: "UTC" }) + " UTC" })}
+          {t("updated", { time: autoIso(new Date(d.generatedAt * 1000).toLocaleTimeString(locale, { timeStyle: "short", timeZone: "UTC" }) + " UTC") })}
           {q.isError ? <span className="ms-xs text-danger">· {t("loadError")}</span> : null}
         </p>
       </div>

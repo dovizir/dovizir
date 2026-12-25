@@ -1035,7 +1035,7 @@
     "executor": "Yürütücü",
     "utility": "Yardımcı",
     "notConfigured": "Ayarlanmadı",
-    "lowAt": "{v} {coin} altında uyar",
+    "lowAt": "{amount} altında uyar",
     "payTitle": "Bekleyen FeeTreasury ödemeleri",
     "payHint": "Bir ödeme, herhangi biri yürütebilmeden önce 7 gün bekler. Sizin planlamadığınız her ödemeyi iptal edin.",
     "payEmpty": "Bekleyen ödeme yok.",
