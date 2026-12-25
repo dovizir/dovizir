@@ -71,6 +71,8 @@ start_one() {
         DEPLOYMENTS_DIR="$PROD_DEPLOYMENTS" DB_PATH="$PROD_STATE/indexer-$CHAIN_ID.db" \
         PUSH_SECRETS_FILE="$PROD_SECRETS/indexer-secrets.env" VAPID_SUBJECT="$PROD_ORIGIN" \
         SARRAF_PROFILES_PATH="$PROD_HOME/sarraf-profiles.json" \
+        BUNDLER_EXECUTOR_ADDRESS="$(prod_key_address executor 2>/dev/null)" \
+        BUNDLER_UTILITY_ADDRESS="$(prod_key_address utility 2>/dev/null)" \
           exec setsid node_modules/.bin/tsx src/server.ts >>"$PROD_LOGS/indexer.log" 2>&1 < /dev/null
       ) &
       ;;

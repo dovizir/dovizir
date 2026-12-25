@@ -122,7 +122,7 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
    SHELL=/bin/bash
    R=/home/dovizir/dovizir
    @reboot   $R/ops/prod/stack.sh start >> $HOME/dovizir-prod/logs/cron.log 2>&1
-   */5 * * * * cd $R && . ops/prod/env.sh && APP_URL=$PROD_ORIGIN/ INDEXER_URL=$PROD_ORIGIN/_indexer BUNDLER_URL=$PROD_ORIGIN/_bundler/rpc DEPLOYMENT=$PROD_DEPLOYMENTS/42220.json EXECUTOR=$(prod_key_address executor) node ops/prod/health.mjs >> $PROD_LOGS/health.log 2>&1
+   */5 * * * * cd $R && . ops/prod/env.sh && APP_URL=$PROD_ORIGIN/ INDEXER_URL=$PROD_ORIGIN/_indexer BUNDLER_URL=$PROD_ORIGIN/_bundler/rpc DEPLOYMENT=$PROD_DEPLOYMENTS/42220.json EXECUTOR=$(prod_key_address executor) UTILITY=$(prod_key_address utility) node ops/prod/health.mjs >> $PROD_LOGS/health.log 2>&1
    17 3 * * * $R/ops/prod/backup.sh $HOME/dovizir-prod/state/indexer-42220.db $HOME/dovizir-prod/backups 30 $HOME/dovizir-prod/sarraf-profiles.json $HOME/dovizir-prod/sarraf-logos >> $HOME/dovizir-prod/logs/backup.log 2>&1
    7 * * * * $R/ops/prod/stack.sh rotate >> $HOME/dovizir-prod/logs/cron.log 2>&1
    ```
@@ -134,9 +134,17 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
 - the app is down;
 - the indexer lags by more than 50 blocks;
 - the bundler isn't serving the EntryPoint;
-- the paymaster deposit drops below 200 CELO (about 4k ops of headroom);
-- the executor drops below 20 CELO;
+- the paymaster deposit drops below 200 CELO (about 4k ops of headroom), or below `MIN_PAYMASTER_DAYS` (7) days of
+  burn at the current rate (the faster of the 7-day average and the last 24h);
+- the executor drops below 20 CELO, or the utility wallet below 5 CELO;
+- the indexer lags by more than `MAX_LAG` (50) blocks;
 - the protocol is paused.
+
+It also sends a **one-shot notice** (once each; the alerted keys live in `$PROD_LOGS/health-state.json`, next to
+`health.log`) for: every new pending passkey recovery (`RecoveryInitiated`: the member has 72h to veto, and may not
+notice a malicious sarraf), every FeeTreasury payout proposed (7-day delay), and every pause. The maintainer's
+`/admin` → **Operations** tab shows the same things live (indexer `GET /admin/ops`, maintainer read session).
+`node --test ops/prod/health.test.mjs` covers the notice and burn-rate rules.
 
 ## 4. Backups
 `backup.sh` (cron above) takes a consistent online copy of the indexer DB daily (`indexer-<ts>.db.gz`), plus the

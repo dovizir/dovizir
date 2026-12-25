@@ -20,7 +20,13 @@ export type ContractName =
   | "noteVault"
   | "purchaseInsurance"
   | "escrow"
-  | "recoveryModule";
+  // v1 operations sources (GET /admin/ops). Optional: zero address = not indexed.
+  | "recoveryModule"
+  | "feeTreasury"
+  | "protocolGuard"
+  | "handleRegistry"
+  | "paymaster"
+  | "entryPoint";
 
 /** A backing-change checkpoint used by the TWAB integral. */
 export interface Checkpoint {

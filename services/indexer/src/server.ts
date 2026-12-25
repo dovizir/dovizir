@@ -15,6 +15,7 @@
  *   POST /serials                submit a spend transcript { serial, payload }
  *   GET  /admin/sarrafs          maintainer console: every sarraf + stored profile
  *   POST /admin/sarraf-profile   maintainer-signed name / logo / listed
+ *   GET  /admin/ops              maintainer read session: recoveries, gas, payouts, protocol
  *   POST /members/shop           desk-signed shop mark;  GET /members/:addr/shop
  *   GET  /push/key, POST|DELETE /push/subscribe   web push (push.ts; best effort)
  */
@@ -48,6 +49,8 @@ import { initP2pSchema } from "./p2p-store.js";
 import { registerTradeRoutes } from "./trade-routes.js";
 import { initMembersSchema, registerMembersRoutes } from "./members.js";
 import { registerAdminRoutes } from "./admin-routes.js";
+import { registerOpsRoutes } from "./ops.js";
+import { entryPointViews, insuranceFundViews } from "./ops-abi.js";
 import { parseAbi, parseEventLogs } from "viem";
 import {
   createPushService,
@@ -323,21 +326,60 @@ async function main() {
   // Maintainer console. maintainer() is immutable on ProtocolGuard, so the
   // first successful read is cached; failures are retried on the next call.
   let maintainerCache: string | null = null;
+  const maintainer = async () => {
+    if (maintainerCache) return maintainerCache;
+    if (cfg.protocolGuard === ZERO) return null;
+    const m = await chainClient.readContract({ address: cfg.protocolGuard, abi: guardAbi, functionName: "maintainer" });
+    if (m.toLowerCase() === ZERO) return null;
+    maintainerCache = m;
+    return m;
+  };
   registerAdminRoutes(app, {
     db,
     chainId: cfg.chainId,
     chain: chainClient,
     profilesPath,
     guard: cfg.protocolGuard,
-    maintainer: async () => {
-      if (maintainerCache) return maintainerCache;
-      if (cfg.protocolGuard === ZERO) return null;
-      const m = await chainClient.readContract({ address: cfg.protocolGuard, abi: guardAbi, functionName: "maintainer" });
-      if (m.toLowerCase() === ZERO) return null;
-      maintainerCache = m;
-      return m;
+    maintainer,
+  });
+
+  // Operations dashboard: maintainer read session only (ops.ts).
+  const A = cfg.addresses;
+  registerOpsRoutes(app, {
+    db,
+    chainId: cfg.chainId,
+    startBlock: cfg.startBlock,
+    profilesPath,
+    reader,
+    maintainer,
+    addresses: {
+      paymaster: A.paymaster,
+      entryPoint: A.entryPoint,
+      feeTreasury: A.feeTreasury,
+      insuranceFund: A.insuranceFund,
+      recoveryModule: A.recoveryModule,
+      executor: cfg.bundlerExecutor,
+      utility: cfg.bundlerUtility,
+    },
+    chain: {
+      head: () => chainClient.getBlockNumber(),
+      paymasterInfo: async () => {
+        const i = await chainClient.readContract({ address: A.entryPoint, abi: entryPointViews, functionName: "getDepositInfo", args: [A.paymaster] });
+        return { deposit: i.deposit, staked: i.staked, stake: i.stake, unstakeDelaySec: Number(i.unstakeDelaySec), withdrawTime: Number(i.withdrawTime) };
+      },
+      balance: (a) => chainClient.getBalance({ address: a as `0x${string}` }),
+      fund: async () => {
+        const [total, overseeing, maintenance] = await Promise.all(
+          (["totalReserves", "overseeingShare", "maintenanceShare"] as const).map((fn) =>
+            chainClient.readContract({ address: A.insuranceFund, abi: insuranceFundViews, functionName: fn }),
+          ),
+        );
+        return { total, overseeing, maintenance };
+      },
     },
   });
+
+
 
   app.post("/serials", async (req, reply) => {
     const parsed = serialSubmit.safeParse(req.body);

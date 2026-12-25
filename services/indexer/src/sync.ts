@@ -4,7 +4,7 @@
  * re-scans the last `reorgDepth` blocks (delete-then-reinsert) so a shallow
  * reorg self-heals without a full resync.
  */
-import { parseAbi, type AbiEvent } from "viem";
+import type { AbiEvent } from "viem";
 import {
   iouTokenAbi,
   reservePoolAbi,
@@ -31,19 +31,28 @@ import { statusFromEvent } from "./p2p.js";
 import { patchOrderFromChain, upsertCreatedOrder } from "./p2p-store.js";
 import { CHAIN_PUSH_MAX_AGE_S, type Notifier } from "./push.js";
 import { recordRecoveryEvents } from "./recovery-alerts.js";
+import {
+  feeTreasuryEvents,
+  handleRegistryEvents,
+  paymasterEvents,
+  protocolGuardEvents,
+  recoveryModuleEvents,
+  userOperationEvent,
+} from "./ops-abi.js";
 
-/** RecoveryModule (v1): indexed to warn the account owner (recovery-alerts.ts). */
-const recoveryModuleAbi = parseAbi([
-  "event RecoveryInitiated(address indexed account, address indexed sarraf, bytes32 x, bytes32 y, uint64 readyAt)",
-  "event RecoveryCancelled(address indexed account)",
-  "event RecoveryExecuted(address indexed account, bytes32 x, bytes32 y)",
-]);
-
-interface Source {
+export interface Source {
   name: ContractName;
   address: `0x${string}`;
   events: AbiEvent[];
+  /** Indexed-topic filter (single-event sources only), e.g. the EntryPoint's paymaster. */
+  args?: Record<string, unknown>;
 }
+
+/** The M1 sources a DB synced before per-source tracking holds history for. */
+const CORE_SOURCES: ContractName[] = [
+  "iouToken", "reservePool", "insuranceFund", "sarrafRegistry", "memberRegistry", "noteVault", "escrow",
+];
+const sourceKey = (s: { name: string; address: string }) => `${s.name}:${s.address.toLowerCase()}`;
 
 const eventsOf = (abi: readonly unknown[]): AbiEvent[] =>
   abi.filter((x): x is AbiEvent => (x as { type?: string }).type === "event");
@@ -57,12 +66,26 @@ export function buildSources(cfg: IndexerConfig): Source[] {
     ["memberRegistry", cfg.addresses.memberRegistry, memberRegistryAbi],
     ["noteVault", cfg.addresses.noteVault, noteVaultAbi],
     ["escrow", cfg.addresses.escrow, escrowAbi],
-    ["recoveryModule", cfg.addresses.recoveryModule, recoveryModuleAbi],
   ];
   const ZERO = "0x0000000000000000000000000000000000000000";
-  return specs
-    .filter(([, addr]) => addr !== ZERO)
+  const a = cfg.addresses;
+  const live = (x: string | undefined): x is `0x${string}` => !!x && x !== ZERO;
+  const ops: Array<[ContractName, `0x${string}` | undefined, readonly unknown[]]> = [
+    // Also feeds the recovery-started push schedule (recovery-alerts.ts).
+    ["recoveryModule", a.recoveryModule, recoveryModuleEvents],
+    ["feeTreasury", a.feeTreasury, feeTreasuryEvents],
+    ["protocolGuard", live(a.protocolGuard) ? a.protocolGuard : cfg.protocolGuard, protocolGuardEvents],
+    ["handleRegistry", a.handleRegistry, handleRegistryEvents],
+    ["paymaster", a.paymaster, paymasterEvents],
+  ];
+  const out: Source[] = [...specs, ...ops]
+    .filter((x): x is [ContractName, `0x${string}`, readonly unknown[]] => live(x[1]))
     .map(([name, address, abi]) => ({ name, address, events: eventsOf(abi) }));
+  // Sponsored user operations: the EntryPoint is shared by every paymaster on
+  // the chain, so its log stream is narrowed by the indexed `paymaster` topic.
+  if (live(a.entryPoint) && live(a.paymaster))
+    out.push({ name: "entryPoint", address: a.entryPoint, events: [userOperationEvent as AbiEvent], args: { paymaster: a.paymaster } });
+  return out;
 }
 
 /** Serialize decoded args to JSON scalars (bigint→string, hex lowercased). */
@@ -116,16 +139,44 @@ export async function syncOnce(deps: SyncDeps): Promise<bigint> {
     return t;
   };
 
-  for (let start = from; start <= head; start += cfg.pageSize + 1n) {
-    const end = start + cfg.pageSize > head ? head : start + cfg.pageSize;
+  // A source added after this DB was first synced (the ops sources, or a new
+  // address) has no history below the cursor: backfill it alone from
+  // START_BLOCK (the deploy block) up to where the main scan begins.
+  const synced = syncedSources(db);
+  const fresh = synced ? sources.filter((s) => !synced.has(sourceKey(s)) && !(synced.has("*core*") && CORE_SOURCES.includes(s.name))) : [];
+  if (fresh.length && from > cfg.startBlock) {
+    await scanRange(deps, fresh, cfg.startBlock, from - 1n, resolveTime);
+    deps.log?.(`backfilled ${fresh.map((s) => s.name).join(", ")} from block ${cfg.startBlock}`);
+  }
+
+  await scanRange(deps, sources, from, head, resolveTime);
+
+  setSyncedSources(db, sources);
+  setLastBlock(db, head);
+  try {
+    deps.afterSync?.();
+  } catch {
+    /* best effort */
+  }
+  return head;
+}
+
+/** Scan [from, to] for `sources`, page by page, and persist + apply each batch. */
+async function scanRange(
+  deps: SyncDeps,
+  sources: Source[],
+  from: bigint,
+  to: bigint,
+  resolveTime: (bn: bigint) => Promise<number>,
+): Promise<void> {
+  const { db, cfg, client } = deps;
+  for (let start = from; start <= to; start += cfg.pageSize + 1n) {
+    const end = start + cfg.pageSize > to ? to : start + cfg.pageSize;
     const batch: IndexedEvent[] = [];
     for (const src of sources) {
-      const logs = await client.getLogs({
-        address: src.address,
-        events: src.events,
-        fromBlock: start,
-        toBlock: end,
-      });
+      const logs = src.args
+        ? await client.getLogs({ address: src.address, event: src.events[0], args: src.args as never, fromBlock: start, toBlock: end })
+        : await client.getLogs({ address: src.address, events: src.events, fromBlock: start, toBlock: end });
       for (const l of logs) {
         if (l.blockNumber == null || l.logIndex == null) continue;
         batch.push({
@@ -148,14 +199,24 @@ export async function syncOnce(deps: SyncDeps): Promise<bigint> {
       if (deps.notify) pushChainEvents(batch, deps.notify);
     }
   }
+}
 
-  setLastBlock(db, head);
-  try {
-    deps.afterSync?.();
-  } catch {
-    /* best effort */
-  }
-  return head;
+/**
+ * Which sources (name:address) the DB holds full history for. null = nothing
+ * synced yet (the main scan starts at START_BLOCK anyway). A DB synced before
+ * this record existed holds the M1 core sources only ("*core*").
+ */
+function syncedSources(db: DB): Set<string> | null {
+  const row = db.prepare("SELECT value FROM meta WHERE key = 'sources'").get() as { value: string } | undefined;
+  if (row) return new Set(JSON.parse(row.value) as string[]);
+  if (!db.prepare("SELECT value FROM meta WHERE key = 'lastBlock'").get()) return null;
+  return new Set(["*core*"]);
+}
+
+function setSyncedSources(db: DB, sources: Source[]): void {
+  db.prepare(
+    "INSERT INTO meta (key, value) VALUES ('sources', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+  ).run(JSON.stringify(sources.map(sourceKey)));
 }
 
 /**
