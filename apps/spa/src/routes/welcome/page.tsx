@@ -10,6 +10,7 @@ import { isDevChain } from "@dovizir/sdk";
 import { JoinCapture } from "@/components/join-capture";
 import { indexer } from "@/lib/indexer";
 import { SarrafAvatar } from "@/components/sarraf-avatar";
+import { V1leaveSponsorWarning } from "@/components/v1leave-sponsor-warning";
 // @ts-expect-error — plain-JS module, tested standalone (steps.test.mjs)
 import { deriveOnboardingStep } from "@/lib/onboarding/steps.mjs";
 import { getWelcomed, setWelcomed, hasStoredWallet } from "@/lib/onboarding/state";
@@ -285,6 +286,10 @@ export default function WelcomePage() {
                 </p>
               )}
             </div>
+
+            {/* Another sarraf may have added this address before the invited
+                one did (joining needs no consent on chain): say so here. */}
+            <V1leaveSponsorWarning />
 
             <div className="flex items-center gap-md rounded-lg border border-border bg-surface p-lg shadow-sm">
               <Icon d={GIFT} className="h-6 w-6 shrink-0 text-primary" />

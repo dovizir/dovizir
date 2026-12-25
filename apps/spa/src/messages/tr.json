@@ -1338,5 +1338,31 @@
     "pickSarraf": "Taşınacak sarraf",
     "noneAccepting": "Şu an müşteri kabul eden başka bir sarraf yok. Paranız güvende ve yine de para çekebilirsiniz.",
     "move": "{amount} USDT'yi komisyonsuz taşı"
+  },
+  "v1leave": {
+    "mismatchTitle": "Hesabınızı başka bir sarraf ekledi",
+    "mismatchBody": "{invited} davetini kabul ettiniz, ancak bu hesabı önce {actual} ekledi.",
+    "mismatchRecoveryOff": "Hesap kurtarma {actual} için açılmadı. {actual} sarrafından ayrılıp seçtiğiniz sarrafa katılabilirsiniz.",
+    "mismatchCta": "Güvenlik sayfasında incele",
+    "sectionTitle": "Sarrafınız",
+    "currentSarraf": "Hesabınız {sarraf} ile.",
+    "noSarraf": "Hesabınız şu anda hiçbir sarrafa bağlı değil. Bir sarraftan sizi davetiyle eklemesini isteyin.",
+    "leaveCta": "Bu sarraftan ayrıl",
+    "confirmTitle": "{sarraf} sarrafından ayrılıyor musunuz?",
+    "consequenceBalance": "Havale bakiyeniz cüzdanınızda kalır ve {sarraf} sarrafında yine nakde çevrilebilir.",
+    "consequenceHandle": "Başka bir sarraf sizi ekleyene kadar kullanıcı adınız ödeme almaz.",
+    "consequenceKyc": "Kimlik doğrulamanız artık geçerli sayılmaz. Bir sonraki sarrafınız sizi yeniden doğrular.",
+    "consequenceRecovery": "Hesap kurtarma kapatılır ve devam eden kurtarma iptal edilir.",
+    "consequenceGas": "Başka bir sarraf sizi ekleyene kadar ücretsiz işlemler durur.",
+    "consequenceRejoin": "72 saat boyunca sizi yalnızca aşağıda belirttiğiniz sarraf ekleyebilir.",
+    "nextLabel": "Bir sonraki sarrafınızın adresi (davetinden; isteğe bağlı)",
+    "nextInvalid": "Mevcut sarrafınız olmayan geçerli bir adres girin.",
+    "typeToConfirm": "Onaylamak için {word} yazın.",
+    "confirmWord": "AYRIL",
+    "confirmButton": "{sarraf} sarrafından ayrıl",
+    "keep": "Sarrafımda kal",
+    "leaving": "Ayrılıyor…",
+    "left": "Sarrafınızdan ayrıldınız. Yeni sarrafınızdan sizi eklemesini isteyin.",
+    "failed": "Ayrılamadı. Bu hesabın kurtarması zaten sürüyorsa bitmesini bekleyip yeniden deneyin."
   }
 }

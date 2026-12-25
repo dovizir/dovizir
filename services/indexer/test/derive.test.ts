@@ -140,6 +140,33 @@ describe("members and balances", () => {
     expect(d.membersOf(events, SARRAF)).not.toContain(MEMBER_A);
     expect(d.membersOf(events, SARRAF_2)).toContain(MEMBER_A);
   });
+
+  it("a member that leaves has no sponsor until a sarraf adds it again", () => {
+    const events = demoLoopEvents();
+    events.push({
+      contract: "memberRegistry",
+      event: "MemberLeft",
+      blockNumber: 999,
+      blockTime: 99_999,
+      logIndex: 0,
+      txHash: "0xleave",
+      args: { member: MEMBER_A, sarraf: SARRAF, nextSarraf: SARRAF_2 },
+    });
+    expect(d.sponsorOf(events, MEMBER_A)).toBeUndefined();
+    expect(d.membersOf(events, SARRAF)).not.toContain(MEMBER_A);
+    expect(d.allMembers(events)).not.toContain(MEMBER_A);
+    events.push({
+      contract: "memberRegistry",
+      event: "MemberAdded",
+      blockNumber: 1000,
+      blockTime: 100_000,
+      logIndex: 0,
+      txHash: "0xrejoin",
+      args: { member: MEMBER_A, sarraf: SARRAF_2 },
+    });
+    expect(d.sponsorOf(events, MEMBER_A)).toBe(SARRAF_2);
+    expect(d.membersOf(events, SARRAF_2)).toContain(MEMBER_A);
+  });
 });
 
 describe("certification floor + TWAB hysteresis bands", () => {

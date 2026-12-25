@@ -185,6 +185,7 @@ contract DeployV1 is Script {
         v.iou.init(address(v.pool), DEAD);
         v.sarrafRegistry.init(address(v.pool));
         v.memberRegistry.init(address(v.pool));
+        v.memberRegistry.initRecovery(address(v.recoveryModule));
         v.fund.init(address(v.pool), address(v.treasury));
         v.treasury.setFund(address(v.fund));
         v.iou.initGuard(address(v.guard));
