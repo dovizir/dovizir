@@ -1,54 +1,64 @@
 /**
- * The member's own recovery choice (RecoveryModule.setRecoverer).
+ * The automatic recovery opt-in (RecoveryModule.setRecoverer).
  *
- * The app opts a member in by itself: the first sponsored write after the desk
- * approves them batches setRecoverer(<the sarraf of their invite link>). The
- * member can also turn recovery OFF (setRecoverer(0), which since #79 also
- * cancels a pending request). That choice must stick: without a persisted
- * opt-out, the very next write (after a reload) saw recovererOf == 0, took it
- * for "not opted in yet" and silently re-armed recovery. The flag is per
- * account, on this device; the chain stays the source of truth for the state.
+ * The app opts a NEW member in by itself: the first sponsored write after the
+ * desk approves them batches setRecoverer(<the sarraf of their invite link>).
+ * Once the account has ever set or cleared a recoverer (on any device), the
+ * choice is the member's alone (the /security switch). recovererOf == 0 cannot
+ * tell "never chose" from "turned off", so the chain's events decide: the
+ * indexer answers up to a block, the RPC logs cover the rest. When that cannot
+ * be established, no auto opt-in.
  */
 
-const KEY = (account: string) => `dovizir.recovery.optedOut.${account.toLowerCase()}`;
+/** Widest block range read from the RPC (public RPCs cap eth_getLogs). */
+export const MAX_TAIL_BLOCKS = 2_000n;
 
-function store(): Storage | null {
+export interface RecoveryHistoryDeps {
+  /** RecoveryModule address. */
+  module: string;
+  /** GET /recovery/history/:account */
+  indexed: () => Promise<{ module: string; known: boolean; ever: boolean; completeTo: string }>;
+  head: () => Promise<bigint>;
+  /** Number of RecovererSet logs of the account in [from, to]. */
+  logs: (from: bigint, to: bigint) => Promise<number>;
+}
+
+/** true: has set/cleared before. false: definitely never. null: unknown. */
+export async function everSetRecoverer(d: RecoveryHistoryDeps): Promise<boolean | null> {
   try {
-    return typeof window === "undefined" ? null : window.localStorage;
+    const h = await d.indexed();
+    if (h.module.toLowerCase() !== d.module.toLowerCase()) return null;
+    if (h.ever === true) return true;
+    if (h.known !== true || h.ever !== false) return null;
+    const head = await d.head();
+    const from = BigInt(h.completeTo) + 1n;
+    if (from > head) return false;
+    if (head - from >= MAX_TAIL_BLOCKS) return null; // indexer too far behind
+    return (await d.logs(from, head)) > 0;
   } catch {
     return null;
   }
 }
 
-export function markRecoveryOptedOut(account: string): void {
-  store()?.setItem(KEY(account), "1");
-}
-export function clearRecoveryOptedOut(account: string): void {
-  store()?.removeItem(KEY(account));
-}
-export function isRecoveryOptedOut(account: string): boolean {
-  return store()?.getItem(KEY(account)) === "1";
-}
+const ZERO = "0x0000000000000000000000000000000000000000";
 
 /**
  * Should the next write batch an automatic setRecoverer(chosen)?
- *   chosen   the sarraf of the invite link (null: none — never auto-choose, F4)
+ *   chosen   the sarraf of the invite link (null: none, never auto-choose, F4)
  *   sponsor  MemberRegistry.sarrafOf(account)
  *   current  RecoveryModule.recovererOf(account)
- *   optedOut the member turned recovery off on this device
- * "done": already set (cache it); "set": batch it; "skip": leave it alone.
+ *   history  everSetRecoverer(), read only when everything else says yes
+ * "done": the choice exists (cache it); "set": batch it; "skip": leave it.
  */
-export function autoRecovererDecision(i: {
+export async function autoRecovererDecision(i: {
   chosen: string | null;
   sponsor: string;
   current: string;
-  optedOut: boolean;
-}): "done" | "set" | "skip" {
-  if (!i.chosen) return "skip";
-  const chosen = i.chosen.toLowerCase();
-  if (i.current.toLowerCase() === chosen) return "done";
-  // Turned off by the member: only the member turns it back on.
-  if (i.optedOut) return "skip";
-  if (i.sponsor.toLowerCase() !== chosen) return "skip";
-  return "set";
+  history: () => Promise<boolean | null>;
+}): Promise<"done" | "set" | "skip"> {
+  if (i.current !== ZERO) return "done";
+  if (!i.chosen || i.sponsor.toLowerCase() !== i.chosen.toLowerCase()) return "skip";
+  const ever = await i.history();
+  if (ever === null) return "skip";
+  return ever ? "done" : "set";
 }

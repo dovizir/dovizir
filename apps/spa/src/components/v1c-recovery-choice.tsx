@@ -7,7 +7,6 @@ import { zeroAddress } from "viem";
 import { useAddresses } from "@/lib/hooks/use-addresses";
 import { recoveryModuleAbi } from "@/lib/v1c/abis";
 import { useMySarraf, usePendingRecovery } from "@/lib/v1c/hooks";
-import { clearRecoveryOptedOut, markRecoveryOptedOut } from "@/lib/v1c/recovery-opt";
 
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
@@ -43,15 +42,10 @@ export function V1cRecoveryChoice() {
   async function set(to: `0x${string}`) {
     setBusy(true);
     setFailed(false);
-    // Persist the choice BEFORE the write: the connector must not batch an
-    // automatic opt-in into this (or any later) op while the member is off.
-    if (to === zeroAddress) markRecoveryOptedOut(address!);
     try {
       await writeContractAsync({ address: addresses.recoveryModule, abi: recoveryModuleAbi, functionName: "setRecoverer", args: [to] });
-      if (to !== zeroAddress) clearRecoveryOptedOut(address!);
       await Promise.all([q.refetch(), refetchPending()]);
     } catch {
-      if (to === zeroAddress) clearRecoveryOptedOut(address!); // still on: the chain did not change
       setFailed(true);
     } finally {
       setBusy(false);

@@ -133,6 +133,7 @@ describe("the paid RPC URL never leaves the process", () => {
       DIRECTORY_PEPPER: "p".repeat(32),
       DIRECTORY_ADMIN_TOKEN: "admintoken",
       INDEXER_ENABLE_P2P: "1",
+      INDEXER_ENABLE_NOTES: "1",
       PROTOCOL_GUARD_ADDRESS: GUARD,
       IOU_TOKEN_ADDRESS: A(1),
       RESERVE_POOL_ADDRESS: A(2),
@@ -223,7 +224,7 @@ describe("the paid RPC URL never leaves the process", () => {
       const ts = now();
       for (const p of [
         "/health", "/stats", "/snapshot", `/sarraf/${S}`, `/sarraf/${S}/pnl`, `/sarraf/${S}/insurance`, `/sarraf/${S}/profile`,
-        "/sarrafs/certified", "/directory/resolve?id=%2B989120000000", "/serials/pending", `/serials/${word("1")}`,
+        "/sarrafs/certified", `/recovery/history/${C}`, "/directory/resolve?id=%2B989120000000", "/serials/pending", `/serials/${word("1")}`,
         "/admin/sarrafs", "/sarraf-logos/nope.png", `/members/${C}/shop`, "/push/key", "/rates", `/rates/${S}/IRR`, "/p2p/orders",
         "/p2p/orders/1", "/p2p/receipts/nope?as=" + C,
       ]) await call("GET", p);
