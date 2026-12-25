@@ -130,7 +130,10 @@ contract SarrafRegistry is ISarrafRegistry {
         uint256 floorNow = floor();
 
         if (!_certified[msg.sender]) {
-            if (twab >= floorNow) {
+            // Audit A1: before the first deposit floor() == 0, and `0 >= 0`
+            // certified any caller with no backing at all (sticky, so for
+            // good). Entry needs a non-zero backing average as well.
+            if (twab > 0 && twab >= floorNow) {
                 _certified[msg.sender] = true;
                 lowStreak[msg.sender] = 0;
                 emit Certified(msg.sender);
