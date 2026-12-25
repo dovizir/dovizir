@@ -84,6 +84,14 @@ Desk: `/desk/counter`, issue 5000 USDT to Sara's @handle and 500 to Shop.
 Sara's home shows the whole balance; there is no wallet cap. Sara pays Shop
 20 USDT: note the confirmation screen with the full address and the first-payment warning.
 
+**The issuance fee panel.** The same Counter screen shows the fee card: free
+until the whole network has issued $10M, then 0.1% of each issue, paid from the
+desk's free backing on top of the amount (desks first certified in the first 182
+days that issued over $100k beforehand are exempt for 182 days). To show it
+switching on (anvil only): run `ops/demo/demo.sh near-fee`, then Desk issues 100
+USDT to Sara (free: it is the crossing issue) and 100 again (0.1 USDT comes out
+of the backing). `/desk/ledger` and the maintainer's `/admin` show it too.
+
 ### 4. Shop cash-in
 1. Desk: `/desk/shop-cash-in`, enter Shop's @handle, daily limit 500, commission 0.5, **Switch on**.
 2. Shop: home, **Cash at a shop**, enter 40, scan Sara's receive code (or type her @handle), create the order.

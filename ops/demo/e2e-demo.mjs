@@ -206,6 +206,36 @@ try {
   await shot(desk, "desk-ledger-no-cap", "[data-testid=ledger-history]");
   ok("customer holds 12,000 USDT");
 
+  step("3b. the issuance fee: near $10M, the crossing issue is free, the next one pays 0.1%");
+  const fee = parseAbi(["function feeActivatedAt() view returns (uint64)", "function balanceOf(address) view returns (uint256)"]);
+  const activatedAt = () => pub.readContract({ address: DEP.reservePool, abi: fee, functionName: "feeActivatedAt" });
+  const treasury = () => pub.readContract({ address: DEP.usdt, abi: fee, functionName: "balanceOf", args: [DEP.feeTreasury] });
+  console.log("  " + demo("near-fee"));
+  const typeIssue = async () => {
+    await go(desk, "/desk");
+    await go(desk, "/desk/counter");
+    await desk.getByPlaceholder("@handle / 0x…").fill(custAddr);
+    await desk.getByPlaceholder("0.00").fill("100");
+    await desk.getByTestId("issue-cost").first().waitFor();
+  };
+  const issue100 = async (done) => {
+    await typeIssue();
+    await desk.getByRole("button", { name: "Issue to customer" }).click();
+    await until(done, "fee issue");
+  };
+  await typeIssue();
+  await shot(desk, "desk-fee-before", "[data-testid=issue-cost]");
+  await issue100(async () => (await activatedAt()) !== 0n);
+  if ((await treasury()) !== 0n) throw new Error("the crossing issue was charged");
+  const backing = await read(DEP.reservePool, "backingOf", [deskAddr]);
+  await sleep(16_000); // the fee card refetches
+  await typeIssue();
+  await shot(desk, "desk-fee-active", "[data-testid=issue-cost]");
+  await issue100(async () => (await treasury()) === 100_000n);
+  if (backing - (await read(DEP.reservePool, "backingOf", [deskAddr])) !== 100_000n) throw new Error("the fee did not come out of backing");
+  if ((await balance(custAddr)) !== 12_200) throw new Error("the customer did not get the full amounts");
+  ok("fee active: a sponsored 100 USDT issue paid 0.1 USDT from the desk's backing");
+
   step("4. payment confirmation, then shop cash-in");
   await shotDialog(cust, "confirm-payment", async (m) => {
     await cust.goto(`${BASE}/pay?to=${shopAddr}&amount=2500`);
@@ -241,7 +271,7 @@ try {
   await shop.getByTestId("cashin-send").click();
   await cust.locator(order("COMPLETED")).waitFor();
   await shot(cust, "customer-order-arrived", order("COMPLETED"));
-  await until(async () => (await balance(custAddr)) === 9540, "cash-in hawala");
+  await until(async () => (await balance(custAddr)) === 9740, "cash-in hawala");
   ok("shop cash-in $40 completed");
 
   step("5. courier: both opt in, then pay and receive with no network");
@@ -344,7 +374,7 @@ try {
   await phone2.goto(`${BASE}/security`);
   await phone2.getByPlaceholder("0x…").last().fill(custAddr);
   await phone2.getByRole("button", { name: "Use my account on this phone" }).click();
-  await phone2.getByText(/9,510/).first().waitFor();
+  await phone2.getByText(/9,710/).first().waitFor();
   await shot(phone2, "recovered-home", "[data-testid=home-courier]");
   ok(`recovered on the new phone; balance ${bal} USDT`);
 } catch (e) {

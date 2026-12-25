@@ -7,6 +7,8 @@
 #   demo.sh fund <address> [CELO|ETH] [USDT]     test gas + test USDT (a new desk)
 #   demo.sh warp <72h|…>                         local chain only (breaks pending deadlines)
 #   demo.sh publish | seed                       rebuild the app / re-run the seed
+#   demo.sh near-fee                             local chain only: move the issuance counter
+#                                                to $9,999,950 (the fee switches on above $10M)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
@@ -81,5 +83,20 @@ fund) "$QA/fund.sh" "$@" ;;
 warp) "$QA/warp.sh" "$@" ;;
 publish) "$QA/publish-spa.sh" ;;
 seed) seed ;;
-*) sed -n 2,11p "$0"; exit 2 ;;
+near-fee)
+  # DEMO ONLY, anvil only: a cheat-code write to ReservePool.totalIssued, on the
+  # private anvil port (rpc-guard refuses anvil_* from outside). The activation
+  # latch and the charge themselves stay real.
+  source "$QA/env.sh"
+  [ "$QA_TARGET" = anvil ] && [ "$(cast chain-id --rpc-url "$ANVIL_RPC")" = 31337 ] \
+    || { echo "near-fee works on the local demo chain only"; exit 1; }
+  POOL=$(jq -r .reservePool "$QA_DEPLOYMENTS/$CHAIN_ID.json")
+  view() { cast call "$POOL" "$1" --rpc-url "$ANVIL_RPC" | awk '{print $1}'; }
+  [ "$(view 'feeActivatedAt()(uint64)')" = 0 ] || { echo "the fee is already active (demo.sh up --fresh starts over)"; exit 1; }
+  # Storage slot 4 = totalIssued (checked by reading it back).
+  cast rpc anvil_setStorageAt "$POOL" "$(cast to-uint256 4)" "$(cast to-uint256 9999950000000)" --rpc-url "$ANVIL_RPC" >/dev/null
+  [ "$(view 'totalIssued()(uint256)')" = 9999950000000 ] || { echo "FAIL: totalIssued is not in slot 4 any more"; exit 1; }
+  echo "network issuance set to 9,999,950 USDT: an issue above 50 USDT switches the fee on (and is itself free)"
+  ;;
+*) sed -n 2,13p "$0"; exit 2 ;;
 esac
