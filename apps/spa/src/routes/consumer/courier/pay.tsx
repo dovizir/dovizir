@@ -8,6 +8,8 @@ import { AmountField } from "@/components/amount-field";
 import { V1cScanner } from "@/components/v1c-scanner";
 import { QrCode } from "@/components/notes/qr-code";
 import { OnlineBadge, useFormatDate } from "@/components/v11-courier";
+import { V1hConfirmPayment } from "@/components/v1h-confirm-payment";
+import { rememberPaid } from "@/lib/v1h/recipient";
 import { useResolveTarget } from "@/lib/v1c/hooks";
 import { parsePayInput } from "@/lib/v1c/pay-link";
 import { getEmbeddedAccount } from "@/lib/embedded/account";
@@ -32,6 +34,7 @@ export default function CourierPayPage() {
   const [state, setState] = useState<"idle" | "signing" | "error">("idle");
   const [note, setNote] = useState<CourierNote | null>(null);
   const [copied, setCopied] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const resolved = useResolveTarget(to);
 
   const avail = useMemo(() => availableByTranche(snapshot, outbox), [snapshot, outbox]);
@@ -150,6 +153,24 @@ export default function CourierPayPage() {
 
   return (
     <section className="flex flex-col gap-lg rounded-lg bg-surface p-xl shadow-card">
+      {/* Signing a note gives money away like a payment does: same confirmation
+          (full address, first-time and look-alike warnings). */}
+      {confirming && signer && payee && (
+        <V1hConfirmPayment
+          me={signer.address}
+          address={payee}
+          typedHandle={isHandle ? to.trim().replace(/^@/, "") : ""}
+          amount={amt}
+          memo=""
+          offline={!online}
+          onCancel={() => setConfirming(false)}
+          onConfirm={(paid) => {
+            setConfirming(false);
+            rememberPaid(signer.address, paid);
+            void sign();
+          }}
+        />
+      )}
       <div className="flex items-center justify-between gap-md">
         <h1 className="text-xl font-medium text-foreground">{t("payOffline")}</h1>
         <OnlineBadge online={online} />
@@ -214,7 +235,7 @@ export default function CourierPayPage() {
       <button
         type="button"
         data-testid="courier-sign"
-        onClick={sign}
+        onClick={() => setConfirming(true)}
         disabled={!canSign}
         className="rounded-pill bg-primary py-md text-sm font-bold text-primary-foreground disabled:opacity-50"
       >

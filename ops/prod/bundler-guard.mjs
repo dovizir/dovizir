@@ -272,7 +272,7 @@ async function rpc(url, method, params) {
 }
 
 /** One JSON-RPC call → null (forward it) or a refusal response. */
-export async function guardCall(call, { paymaster, rpcUrl, chainId, read = rpc, book = null, courierRelay = null, courierMarginS, now }) {
+export async function guardCall(call, { paymaster, rpcUrl, chainId, read = rpc, book = null, ip = "", courierRelay = null, courierMarginS, now }) {
   if (!call || typeof call !== "object" || !ALLOWED.has(call.method)) {
     return err(call?.id, `method not available on this bundler: ${call?.method}`);
   }

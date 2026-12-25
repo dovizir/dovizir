@@ -17,12 +17,14 @@ import { checkRecipient, loadPaid, type Paid } from "@/lib/v1h/recipient";
  * QR): handle, FULL address and sarraf, read from the chain, with warnings for
  * a first payment and for look-alikes of people already paid.
  */
-export function V1hConfirmPayment({ me, address, typedHandle, amount, memo, onCancel, onConfirm }: {
+export function V1hConfirmPayment({ me, address, typedHandle, amount, memo, offline, onCancel, onConfirm }: {
   me: string;
   address: `0x${string}`;
   typedHandle: string;
   amount: bigint;
   memo: string;
+  /** Offline note (v1.1 courier): no chain to check against; the full address is all there is. */
+  offline?: boolean;
   onCancel: () => void;
   onConfirm: (to: Paid) => void;
 }) {
@@ -96,12 +98,15 @@ export function V1hConfirmPayment({ me, address, typedHandle, amount, memo, onCa
           </div>
         )}
       </dl>
-      {who.isError && <p className="text-sm text-danger">{t("lookupFailed")}</p>}
+      {offline && !who.data && (
+        <p data-testid="confirm-offline" className="rounded-md bg-warning/10 p-md text-sm text-foreground">{t("payOffline")}</p>
+      )}
+      {!offline && who.isError && <p className="text-sm text-danger">{t("lookupFailed")}</p>}
 
       <div className="mt-auto flex flex-col gap-sm">
         <button
           type="button"
-          disabled={!who.data}
+          disabled={!who.data && !offline}
           onClick={() => onConfirm({ address, handle })}
           className={`rounded-pill py-md text-sm font-bold disabled:opacity-50 ${warn ? "border border-danger text-danger" : "bg-primary text-primary-foreground"}`}
         >

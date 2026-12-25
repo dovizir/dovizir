@@ -1460,7 +1460,8 @@
     "payAnyway": "Yine de bu yeni hesaba öde",
     "lookupFailed": "Alıcı kontrol edilemedi. İptal edip tekrar deneyin.",
     "checkAddress": "Onaylamadan önce bu adresin müşterinin telefonundakiyle aynı olduğunu kontrol edin.",
-    "unverified": "İmza doğrulanamadı: bu isteği bu hesap imzalamamış. Eklemeyin."
+    "unverified": "İmza doğrulanamadı: bu isteği bu hesap imzalamamış. Eklemeyin.",
+    "payOffline": "Çevrimdışısınız; kullanıcı adı ve sarraf kontrol edilemiyor. Tam adresi alıcıyla karşılaştırın."
   },
   "cashin": {
     "title": "Dükkânda nakit",

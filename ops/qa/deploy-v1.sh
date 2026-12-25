@@ -57,7 +57,10 @@ else
   cast send "$USDT" "mint(address,uint256)" "$SARRAF" 50000000000 --private-key "$DEPLOYER_KEY" --rpc-url "$RPC" >/dev/null
   cast send "$USDT" "approve(address,uint256)" "$POOL" 50000000000 --private-key "$SARRAF_KEY" --rpc-url "$RPC" >/dev/null
   cast send "$POOL" "deposit(uint256)" 50000000000 --private-key "$SARRAF_KEY" --rpc-url "$RPC" >/dev/null
-  cast rpc evm_increaseTime 604801 --rpc-url "$RPC" >/dev/null; cast rpc evm_mine --rpc-url "$RPC" >/dev/null
+  # A shortened TWAB_WINDOW (ops/demo) is waited out, keeping chain time = wall clock.
+  if [ -n "${TWAB_WINDOW:-}" ]; then sleep $((TWAB_WINDOW + 5))
+  else cast rpc evm_increaseTime 604801 --rpc-url "$RPC" >/dev/null; fi
+  cast rpc evm_mine --rpc-url "$RPC" >/dev/null
   cast send "$REG" "evaluate()" --private-key "$SARRAF_KEY" --rpc-url "$RPC" >/dev/null
   [ "$(cast call "$REG" "isCertified(address)(bool)" "$SARRAF" --rpc-url "$RPC")" = "true" ] \
     || { echo "FAIL: sarraf not certified"; exit 1; }

@@ -1460,7 +1460,8 @@
     "payAnyway": "Pay this new account anyway",
     "lookupFailed": "Could not check the recipient. Cancel and try again.",
     "checkAddress": "Before you approve, check that this address matches the one on the customer's phone.",
-    "unverified": "Signature check failed: this request was not signed by this account. Do not add it."
+    "unverified": "Signature check failed: this request was not signed by this account. Do not add it.",
+    "payOffline": "You are offline, so the handle and sarraf cannot be checked. Compare the full address with the person."
   },
   "cashin": {
     "title": "Cash at a shop",
