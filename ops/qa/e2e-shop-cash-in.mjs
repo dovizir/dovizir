@@ -137,7 +137,9 @@ try {
   await desk.reload();
   await desk.getByRole("button", { name: "Evaluate" }).click();
   await desk.getByText("Certified", { exact: true }).first().waitFor();
-  // The indexer learns of the certification on its next pass.
+  // The indexer learns of the certification on its next pass, and each pass re-reads the
+  // last REORG_DEPTH (12) blocks: until the event is older than that it can blink out.
+  await new Promise((r) => setTimeout(r, 20_000));
   await until(async () => (await (await fetch(`${BASE}/_indexer/sarraf/${deskAddr}`)).json()).certifiedOnChain === true, "indexed certification");
   await desk.goto(`${BASE}/desk/rates`);
   await desk.getByLabel(/Buy rate/).fill("1000000");
