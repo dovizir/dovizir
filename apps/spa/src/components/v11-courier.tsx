@@ -2,7 +2,8 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { formatIou, type Hex } from "@dovizir/sdk";
-import type { InboxStatus, OutboxStatus } from "@/lib/courier/store";
+import type { InboxItem, InboxStatus, OutboxStatus } from "@/lib/courier/store";
+import type { Allowance, PayeeProfile, Refusal } from "@/lib/courier/limits";
 
 export const short = (a: string) => `${a.slice(0, 8)}…${a.slice(-6)}`;
 
@@ -100,5 +101,138 @@ export function NoteRow({
       </div>
       {action}
     </li>
+  );
+}
+
+// ------------------------------------------------- offline exposure limits
+
+/** An amount for an ICU argument: bidi-isolated so it stays LTR in an RTL sentence. */
+export const usdt = (v: bigint) => `⁦${formatIou(v)} USDT⁩`;
+
+export function useRelativeExpiry() {
+  const locale = useLocale();
+  return (validBefore: number, nowS: number) => {
+    const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+    const d = validBefore - nowS;
+    if (Math.abs(d) >= 86_400) return rtf.format(Math.round(d / 86_400), "day");
+    if (Math.abs(d) >= 3_600) return rtf.format(Math.round(d / 3_600), "hour");
+    return rtf.format(Math.max(1, Math.round(d / 60)), "minute");
+  };
+}
+
+/** The payee's remaining offline allowance (receive screen and hub). */
+export function OfflineAllowanceCard({ allowance, profile }: { allowance: Allowance; profile: PayeeProfile | null }) {
+  const t = useTranslations("v11courier.limits");
+  const { limits, exposure, remaining, nextNoteMax, headroom } = allowance;
+  const usedPct = limits.total > 0n ? Number((exposure.total * 100n) / limits.total) : 100;
+  const full = nextNoteMax === 0n;
+  return (
+    <section data-testid="courier-allowance" className="flex flex-col gap-sm rounded-lg bg-surface p-xl shadow-card">
+      <p className="text-sm font-medium text-muted">{t("allowanceTitle")}</p>
+      <p data-testid="courier-allowance-left" className={`text-lg font-bold ${full ? "text-danger" : "text-foreground"}`}>
+        {full ? t("allowanceFull") : t("allowanceLeft", { amount: usdt(remaining) })}
+      </p>
+      <div
+        className="h-2 w-full overflow-hidden rounded-pill bg-surface-alt"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.min(100, usedPct)}
+      >
+        <div
+          className={`h-full ${full ? "bg-danger" : "bg-primary"}`}
+          style={{ width: `${Math.min(100, Math.max(usedPct, exposure.total > 0n ? 3 : 0))}%` }}
+        />
+      </div>
+      <p className="text-xs text-muted">{t("allowanceUsed", { used: usdt(exposure.total), total: usdt(limits.total) })}</p>
+      <ul className="flex flex-col gap-xs text-sm text-foreground">
+        {!full && <li>{t("allowanceNextNote", { amount: usdt(nextNoteMax) })}</li>}
+        <li>{t("allowancePerPayer", { amount: usdt(limits.perPayer) })}</li>
+        {headroom !== undefined && headroom < limits.total - exposure.total && (
+          <li>{t("allowanceWalletRoom", { amount: usdt(headroom) })}</li>
+        )}
+        <li className="text-xs text-muted">{t("allowanceLevel", { level: t(`level${limits.tier}`) })}</li>
+      </ul>
+      {!profile && <p className="text-xs text-muted">{t("allowanceDefault")}</p>}
+      <p className="text-xs text-muted">{t("allowanceWhy")}</p>
+    </section>
+  );
+}
+
+/** Why a note was refused: it is never saved and never counted. */
+export function RefusalCard({ refusal }: { refusal: Refusal }) {
+  const t = useTranslations("v11courier.limits");
+  const body = (() => {
+    switch (refusal.reason) {
+      case "perNote":
+      case "perNoteUnproven":
+        return t(`refused.${refusal.reason}`, { limit: usdt(refusal.limit) });
+      case "perPayer":
+      case "total":
+      case "walletCap":
+        return t(`refused.${refusal.reason}`, { left: usdt(refusal.left) });
+      case "stale":
+        return t("refused.stale", { hours: Math.round(refusal.maxAgeS / 3600) });
+      case "expiresSoon":
+        return refusal.minRemainingS >= 3600
+          ? t("refused.expiresSoonOffline", { hours: Math.round(refusal.minRemainingS / 3600) })
+          : t("refused.expiresSoonOnline", { minutes: Math.round(refusal.minRemainingS / 60) });
+      default:
+        return t(`refused.${refusal.reason}`);
+    }
+  })();
+  return (
+    <div
+      data-testid="courier-refused"
+      data-reason={refusal.reason}
+      role="alert"
+      className="rounded-md border border-danger bg-danger/10 p-md text-sm text-foreground"
+    >
+      <p className="font-bold text-danger">✗ {t("refusedTitle")}</p>
+      <p className="mt-xs">{body}</p>
+      <p className="mt-xs text-xs text-muted">{t("refusedNotSaved")}</p>
+    </div>
+  );
+}
+
+/** Received notes that have not settled: amount, payer, state and time to expiry. */
+export function UnsettledNotes({ items, nowS }: { items: InboxItem[]; nowS: number }) {
+  const t = useTranslations("v11courier");
+  const rel = useRelativeExpiry();
+  const total = items.reduce((s, i) => s + BigInt(i.amount), 0n);
+  return (
+    <section data-testid="courier-unsettled">
+      <div className="mb-md flex flex-wrap items-baseline justify-between gap-x-md">
+        <h2 className="text-lg font-medium text-foreground">{t("limits.unsettledTitle")}</h2>
+        {items.length > 0 && <span className="text-sm text-muted">{t("limits.unsettledSummary", { amount: usdt(total) })}</span>}
+      </div>
+      {items.length === 0 ? (
+        <p className="rounded-md bg-surface p-lg text-sm text-muted">{t("limits.unsettledEmpty")}</p>
+      ) : (
+        <ul className="divide-y divide-border rounded-md bg-surface shadow-sm">
+          {items.map((i) => (
+            <li key={i.key} data-testid="courier-unsettled-row" data-status={i.status} className="flex flex-col gap-xs p-lg">
+              <div className="flex items-center justify-between gap-md">
+                <span className="text-xs text-muted">
+                  {t("from")} <span dir="ltr">{short(i.from)}</span>
+                </span>
+                <span dir="ltr" className="text-sm font-bold text-foreground">
+                  {formatIou(BigInt(i.amount))}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-sm">
+                <StatusPill status={i.status} />
+                {i.payerProven === false && (
+                  <span className="rounded-pill bg-warning/15 px-md py-xs text-xs font-medium text-foreground">⚠ {t("payerUnverified")}</span>
+                )}
+                <span className={`text-xs ${i.validBefore - nowS < 86_400 ? "font-bold text-danger" : "text-muted"}`}>
+                  {t("limits.expiresIn", { when: rel(i.validBefore, nowS) })}
+                </span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

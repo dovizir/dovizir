@@ -1401,6 +1401,40 @@
       "canceled": "Cancelled",
       "expired": "Expired: not paid"
     },
-    "reservedHint": "{amount} held for offline notes you signed"
+    "reservedHint": "{amount} held for offline notes you signed",
+    "limits": {
+      "allowanceTitle": "Your offline allowance",
+      "allowanceLeft": "You can accept {amount} more",
+      "allowanceUsed": "{used} of {total} is in notes that have not settled",
+      "allowanceNextNote": "Largest note you can accept now: {amount}",
+      "allowancePerPayer": "From one payer: up to {amount} unsettled",
+      "allowanceLevel": "Limits for your level: {level}",
+      "level0": "Basic (phone checked)",
+      "level1": "ID checked",
+      "level2": "Shop",
+      "allowanceWalletRoom": "Your wallet limit leaves room for {amount}",
+      "allowanceDefault": "The lowest limits apply until this phone has been online once with your wallet.",
+      "allowanceFull": "Limit reached. You can accept more once your notes settle online.",
+      "allowanceWhy": "A phone cannot check a note's money offline, so these limits keep what you can lose small.",
+      "refusedTitle": "Do not accept this note",
+      "refusedNotSaved": "It was not saved, and nothing has been paid. Do not hand over goods for it.",
+      "refused": {
+        "perNote": "This note is for more than {limit}, the most you can accept in one offline note. Ask for a smaller note, or wait until you can get online.",
+        "perNoteUnproven": "This phone cannot verify the payer, so it accepts at most {limit} in one note from them.",
+        "perPayer": "You already hold unsettled notes from this payer. You can accept at most {left} more from them until those settle.",
+        "total": "You already hold too much in unsettled notes. You can accept at most {left} more until some of them settle.",
+        "walletCap": "This would take you over your wallet limit, so it could never settle. Room left: {left}.",
+        "payerShort": "An earlier note from this payer came up short. Do not accept more from them until it settles.",
+        "stale": "This note was signed more than {hours} hours ago. The payer may have spent the money since. Ask for a new note.",
+        "notYetValid": "This note only becomes valid later, so it cannot settle now. Ask for a new note.",
+        "expiresSoonOffline": "This note expires in less than {hours} hours, too soon to be sure it settles. Ask for a new note.",
+        "expiresSoonOnline": "This note expires in less than {minutes} minutes, too soon to settle. Ask for a new note."
+      },
+      "unsettledTitle": "Unsettled notes",
+      "unsettledSummary": "Not settled yet: {amount}",
+      "unsettledEmpty": "No unsettled notes.",
+      "expiresIn": "Expires {when}",
+      "historyTitle": "Settled and closed"
+    }
   }
 }

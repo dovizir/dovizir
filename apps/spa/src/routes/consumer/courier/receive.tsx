@@ -1,16 +1,33 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePublicClient } from "wagmi";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { formatIou } from "@dovizir/sdk";
 import { V1cScanner } from "@/components/v1c-scanner";
-import { OnlineBadge, PromiseBanner, StatusPill, useFormatDate } from "@/components/v11-courier";
+import {
+  OfflineAllowanceCard,
+  OnlineBadge,
+  PromiseBanner,
+  RefusalCard,
+  StatusPill,
+  UnsettledNotes,
+  useFormatDate,
+} from "@/components/v11-courier";
 import { noteKey, noteToText, parseNoteInput, type CourierNote } from "@/lib/courier/codec";
 import { confirmPayerKeyOnline, verifyNote, type Verification } from "@/lib/courier/verify";
-import { putInbox, type InboxItem } from "@/lib/courier/store";
-import { useCourierConfig, useCourierSettlement, useCourierStore, useMe, verifyContext } from "@/lib/courier/hooks";
+import { listInbox, putInbox, type InboxItem } from "@/lib/courier/store";
+import {
+  useCourierConfig,
+  useCourierSettlement,
+  useCourierStore,
+  useMe,
+  useNowS,
+  usePayeeProfile,
+  verifyContext,
+} from "@/lib/courier/hooks";
+import { allowanceOf, checkNoteLimits, isUnsettled, loadPayeeProfile, type Refusal } from "@/lib/courier/limits";
 
 /**
  * Payee: scan / open a note, see it verified ON THIS PHONE (no network), keep
@@ -29,11 +46,18 @@ export default function CourierReceivePage() {
   const [note, setNote] = useState<CourierNote | null>(null);
   const [check, setCheck] = useState<Verification | null>(null);
   const [bad, setBad] = useState(false);
+  const [refusal, setRefusal] = useState<Refusal | null>(null);
+  const profile = usePayeeProfile(me);
+  const nowS = useNowS();
+  // Accepting is check-then-save: serialize it, so two notes opened at once
+  // cannot both fit under a limit only one of them fits under.
+  const accepting = useRef<Promise<unknown>>(Promise.resolve());
 
   const open = useCallback(
     async (text: string) => {
       setScanning(false);
       setBad(false);
+      setRefusal(null);
       try {
         const n = parseNoteInput(text);
         let v = await verifyNote(n, verifyContext(cfg));
@@ -49,7 +73,26 @@ export default function CourierReceivePage() {
         // Keep only verified notes that pay THIS phone's account: those are
         // the ones it can (and will) settle with sponsored gas.
         if (v.ok && me && n.auth.to.toLowerCase() === me.toLowerCase()) {
-          const item: InboxItem = {
+          const key = noteKey(n);
+          const accept = accepting.current.then(async () => {
+            // Offline exposure limits (limits.ts), against the inbox as it is
+            // NOW. A note already kept was accepted earlier: never re-judged.
+            const held = await listInbox();
+            if (held.some((i) => i.key === key)) return true;
+            const c = checkNoteLimits({
+              note: { key, ...n.auth },
+              payerProven: v.payer === "proven",
+              profile: loadPayeeProfile(me),
+              inbox: held,
+              account: me,
+              online,
+              nowS: Date.now() / 1000,
+            });
+            if (!c.ok) {
+              setRefusal(c.refusal);
+              return false;
+            }
+            const item: InboxItem = {
             key: noteKey(n),
             note: noteToText(n),
             from: n.auth.from,
@@ -57,16 +100,20 @@ export default function CourierReceivePage() {
             amount: n.auth.amount.toString(),
             validBefore: Number(n.auth.validBefore),
             status: "pending",
-            payerProven: v.payer === "proven",
-            receivedAt: Date.now(),
-            updatedAt: Date.now(),
-          };
-          await putInbox(item);
-          settleNow();
+              payerProven: v.payer === "proven",
+              receivedAt: Date.now(),
+              updatedAt: Date.now(),
+            };
+            await putInbox(item);
+            return true;
+          });
+          accepting.current = accept.catch(() => {});
+          if (await accept) settleNow();
         }
       } catch {
         setNote(null);
         setCheck(null);
+        setRefusal(null);
         setBad(true);
       }
     },
@@ -88,6 +135,11 @@ export default function CourierReceivePage() {
 
   const stored = note ? inbox.find((i) => i.key === noteKey(note)) : undefined;
   const forMe = !!note && !!me && note.auth.to.toLowerCase() === me.toLowerCase();
+  const allowance = useMemo(() => allowanceOf({ profile, inbox, account: me, nowS }), [profile, inbox, me, nowS]);
+  const unsettled = useMemo(
+    () => inbox.filter((i) => !!me && i.to.toLowerCase() === me.toLowerCase() && isUnsettled(i, nowS)),
+    [inbox, me, nowS],
+  );
 
   return (
     <div className="flex flex-col gap-xl">
@@ -98,8 +150,17 @@ export default function CourierReceivePage() {
       <PromiseBanner />
 
       {note && check ? (
-        <NoteCard note={note} check={check} forMe={forMe} stored={stored} online={online} onSettle={() => settleNow(stored?.key)} />
+        <NoteCard
+          note={note}
+          check={check}
+          forMe={forMe}
+          stored={stored}
+          refusal={stored ? null : refusal}
+          online={online}
+          onSettle={() => settleNow(stored?.key)}
+        />
       ) : null}
+      {me && <OfflineAllowanceCard allowance={allowance} profile={profile} />}
       {bad && <p className="rounded-md bg-danger/10 p-lg text-sm text-danger">{t("badNote")}</p>}
 
       <section className="flex flex-col gap-md rounded-lg bg-surface p-xl shadow-card">
@@ -137,6 +198,7 @@ export default function CourierReceivePage() {
           </button>
         </div>
       </section>
+      {me && <UnsettledNotes items={unsettled} nowS={nowS} />}
       <Link href="/courier" className="text-center text-sm text-primary">
         {t("inboxTitle")}
       </Link>
@@ -158,6 +220,7 @@ function NoteCard({
   check,
   forMe,
   stored,
+  refusal,
   online,
   onSettle,
 }: {
@@ -165,6 +228,7 @@ function NoteCard({
   check: Verification;
   forMe: boolean;
   stored?: InboxItem;
+  refusal: Refusal | null;
   online: boolean;
   onSettle: () => void;
 }) {
@@ -184,6 +248,7 @@ function NoteCard({
           <p className="mt-xs">{t(check.binding === "notOwner" ? "payerNotOwnerHint" : "payerUnverifiedHint")}</p>
         </div>
       )}
+      {refusal && <RefusalCard refusal={refusal} />}
       <dl className="divide-y divide-border">
         <Row label={t("from")}>
           <span dir="ltr">{note.auth.from.slice(0, 10)}…{note.auth.from.slice(-6)}</span>
@@ -223,9 +288,11 @@ function NoteCard({
             {check.time === "expired" ? t("expired") : fmt(Number(note.auth.validBefore))}
           </span>
         </Row>
-        <Row label={t("statusLabel")} testId="courier-check-status">
-          <StatusPill status={stored?.status ?? (check.ok ? "pending" : check.time === "expired" ? "expired" : "invalid")} />
-        </Row>
+        {!refusal && (
+          <Row label={t("statusLabel")} testId="courier-check-status">
+            <StatusPill status={stored?.status ?? (check.ok ? "pending" : check.time === "expired" ? "expired" : "invalid")} />
+          </Row>
+        )}
       </dl>
       {!forMe && <p className="rounded-md bg-danger/10 p-md text-sm text-danger">{t("notForYou")}</p>}
       {stored && <p className="text-xs text-muted">{t("saved")}</p>}
