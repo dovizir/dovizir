@@ -193,6 +193,7 @@ contract DeployV1 is Script {
         v.treasury.setFund(address(v.fund));
         v.iou.initGuard(address(v.guard));
         v.pool.initGuard(address(v.guard));
+        v.pool.initFeeTreasury(address(v.treasury));
     }
 
     /// The paymaster policy for a deployed stack, sponsoring `courier` (0 = no

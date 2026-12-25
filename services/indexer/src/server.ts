@@ -51,7 +51,7 @@ import { initMembersSchema, registerMembersRoutes } from "./members.js";
 import { registerAdminRoutes } from "./admin-routes.js";
 import { registerOpsRoutes } from "./ops.js";
 import { redactErrorReplies, redactProcessOutput } from "./redact.js";
-import { entryPointViews, insuranceFundViews } from "./ops-abi.js";
+import { entryPointViews, insuranceFundViews, issuanceViews, usdtBalanceView } from "./ops-abi.js";
 import { parseAbi, parseEventLogs } from "viem";
 import {
   createPushService,
@@ -379,6 +379,34 @@ async function main() {
     chain: {
       head: () => chainClient.getBlockNumber(),
       headTime: async () => Number((await chainClient.getBlock({ blockTag: "latest" })).timestamp),
+      issuance: async (sarrafs) => {
+        const at = { address: A.reservePool, abi: issuanceViews } as const;
+        const [deployedAt, totalIssued, activatedAt, rateBps, treasuryBalance] = await Promise.all([
+          chainClient.readContract({ ...at, functionName: "deployedAt" }),
+          chainClient.readContract({ ...at, functionName: "totalIssued" }),
+          chainClient.readContract({ ...at, functionName: "feeActivatedAt" }),
+          chainClient.readContract({ address: cfg.protocolGuard, abi: issuanceViews, functionName: "issuanceFeeBps" }),
+          chainClient.readContract({ address: A.usdt, abi: usdtBalanceView, functionName: "balanceOf", args: [A.feeTreasury] }),
+        ]);
+        return {
+          deployedAt: Number(deployedAt),
+          totalIssued,
+          activatedAt: Number(activatedAt),
+          rateBps: Number(rateBps),
+          treasuryBalance,
+          sarrafs: await Promise.all(
+            sarrafs.map(async (sarraf) => {
+              const args = [sarraf as `0x${string}`] as const;
+              const [issuedBeforeFee, earlyAdopter, exempt] = await Promise.all([
+                chainClient.readContract({ ...at, functionName: "issuedBeforeFee", args }),
+                chainClient.readContract({ ...at, functionName: "isEarlyAdopter", args }),
+                chainClient.readContract({ ...at, functionName: "isFeeExempt", args }),
+              ]);
+              return { sarraf, issuedBeforeFee, earlyAdopter, exempt };
+            }),
+          ),
+        };
+      },
       paymasterInfo: async () => {
         const i = await chainClient.readContract({ address: A.entryPoint, abi: entryPointViews, functionName: "getDepositInfo", args: [A.paymaster] });
         return { deposit: i.deposit, staked: i.staked, stake: i.stake, unstakeDelaySec: Number(i.unstakeDelaySec), withdrawTime: Number(i.withdrawTime) };

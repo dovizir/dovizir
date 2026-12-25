@@ -60,6 +60,19 @@ export interface OpsPayload {
     fund: { total: string; overseeing: string; maintenance: string } | null;
     fundError: string | null;
   };
+  /** Absent on an indexer older than the issuance fee. */
+  issuance?: {
+    collected: string;
+    state: {
+      totalIssued: string;
+      activatedAt: number;
+      deployedAt: number;
+      rateBps: number;
+      treasuryBalance: string;
+      sarrafs: { sarraf: string; name: string | null; issuedBeforeFee: string; earlyAdopter: boolean; exempt: boolean }[];
+    } | null;
+    error: string | null;
+  };
   protocol: {
     tvl: string;
     outstanding: string;

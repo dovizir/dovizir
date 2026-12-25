@@ -10,6 +10,7 @@ import {
   redeemQuote,
   selfPayMinimum,
   withdrawExcessQuote,
+  groupUsdt,
 } from "./desk-math";
 
 const A = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
@@ -147,5 +148,14 @@ describe("hasCap", () => {
     expect(hasCap(2n ** 256n - 1n)).toBe(false);
     expect(hasCap(100_000_000_000n)).toBe(true);
     expect(hasCap(0n)).toBe(true);
+  });
+});
+
+describe("groupUsdt", () => {
+  it("adds thousands separators without losing digits", () => {
+    expect(groupUsdt(10_000_000_000_000n)).toBe("10,000,000");
+    expect(groupUsdt(1_234_000_001n)).toBe("1,234.000001");
+    expect(groupUsdt(999_000_000n)).toBe("999");
+    expect(groupUsdt(1n)).toBe("0.000001");
   });
 });

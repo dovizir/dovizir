@@ -23,7 +23,8 @@ export interface ActivityRow {
   /** Member issued to, holder who redeemed, or the migrating holder. */
   counterparty?: string;
   amount: string;
-  /** Redeem / withdraw-excess: the 90 bps sent to the InsuranceFund. */
+  /** Redeem / withdraw-excess: the 90 bps sent to the InsuranceFund.
+   *  Issue: the issuance fee sent to the FeeTreasury (absent when free). */
   fee?: string;
 }
 
@@ -42,6 +43,8 @@ export interface SarrafActivity {
     issued: string;
     redeemed: string;
     fees: string;
+    /** Issuance fees this sarraf paid (not part of `fees` or its split). */
+    issuanceFees?: string;
     feeSplit: { maintenance: string; overseeing: string };
     redemptionCount: number;
   };
@@ -55,13 +58,21 @@ export function sarrafActivity(events: IndexedEvent[], sarraf: string, limit = 2
   const tranche = d.trancheIdOf(s);
   const history: ActivityRow[] = [];
   const bal = new Map<string, bigint>();
+  // IssuanceFeeCharged precedes its Issued in the same transaction.
+  let pending: { txHash: string; fee: string } | null = null;
+  let issuanceFees = 0n;
 
   for (const e of events) {
     if (e.contract === "reservePool") {
       const base = { txHash: e.txHash, blockNumber: e.blockNumber, blockTime: e.blockTime, amount: e.args.amount };
       if (e.event === "Deposited" && lc(e.args.sarraf) === s) history.push({ kind: "deposit", ...base });
-      else if (e.event === "Issued" && lc(e.args.sarraf) === s)
-        history.push({ kind: "issue", ...base, counterparty: lc(e.args.to) });
+      else if (e.event === "IssuanceFeeCharged" && lc(e.args.sarraf) === s) {
+        pending = { txHash: e.txHash, fee: e.args.fee };
+        issuanceFees += BigInt(e.args.fee);
+      } else if (e.event === "Issued" && lc(e.args.sarraf) === s) {
+        history.push({ kind: "issue", ...base, counterparty: lc(e.args.to), ...(pending?.txHash === e.txHash ? { fee: pending.fee } : {}) });
+        pending = null;
+      }
       else if (e.event === "Redeemed" && lc(e.args.sarraf) === s)
         history.push({ kind: "redeem", ...base, counterparty: lc(e.args.holder), fee: e.args.fee });
       else if (e.event === "ExcessWithdrawn" && lc(e.args.sarraf) === s)
@@ -95,6 +106,7 @@ export function sarrafActivity(events: IndexedEvent[], sarraf: string, limit = 2
       issued: pnl.issuedVolume,
       redeemed: pnl.redemptionVolume,
       fees: pnl.feesGenerated,
+      ...(issuanceFees > 0n ? { issuanceFees: issuanceFees.toString() } : {}),
       feeSplit: pnl.feeSplit,
       redemptionCount: pnl.redemptionCount,
     },

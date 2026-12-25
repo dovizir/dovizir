@@ -1287,8 +1287,8 @@
       },
       "fees": {
         "title": "Komisyon: 0.9% ve nereye gittiği",
-        "summary": "Tek komisyon, USDT'ye çevirirken alınır ve sigorta fonuna gider.",
-        "body": "Dovizir tek bir komisyon alır: dijital dolar her yeniden USDT'ye çevrildiğinde **0.9%**. Hesaplar arasında para göndermek ve ödemek ücretsizdir.\n\n- Komisyon masanıza değil, Celo ağındaki bir sözleşme olan **sigorta fonuna** gider.\n- Bir masa fazla teminatı çektiğinde de aynı 0.9% (yukarı yuvarlanarak) alınır.\n- Fon iki eşit yarıya bölünür: biri sistemin **denetimi**, diğeri **bakımı** için.\n- Müşterilerin gişede size ödediği parayı USDT'ye çevirdiğinizde 0.9%'u siz ödersiniz. Bunu nakit çekme fiyatınıza katabilirsiniz.\n- Uzaktan para çekmede önerilen teklif, komisyonu müşterinin tutarından zaten düşer.\n\nKazancınız, bugün olduğu gibi alış ve satış kurlarınız arasındaki farktan gelir. Masanız onaylı olduğu sürece masanızın ve üyelerinizin ağ ücretlerini Dovizir öder, ancak masa hesabında bir miktar CELO bulundurun, çünkü onayını kaybeden bir masa ücretlerini yine kendisi öder."
+        "summary": "Geri çevirmede bir komisyon; ağ büyüyünce ihraçta da küçük bir ücret.",
+        "body": "Müşteriler tek bir komisyonla karşılaşır: dijital dolar her yeniden USDT'ye çevrildiğinde **0.9%**. Hesaplar arasında para göndermek ve ödemek ücretsizdir.\n\n- Komisyon masanıza değil, Celo ağındaki bir sözleşme olan **sigorta fonuna** gider.\n- Bir masa fazla teminatı çektiğinde de aynı 0.9% (yukarı yuvarlanarak) alınır.\n- Fon iki eşit yarıya bölünür: biri sistemin **denetimi**, diğeri **bakımı** için.\n- Müşterilerin gişede size ödediği parayı USDT'ye çevirdiğinizde 0.9%'u siz ödersiniz. Bunu nakit çekme fiyatınıza katabilirsiniz.\n- Uzaktan para çekmede önerilen teklif, komisyonu müşterinin tutarından zaten düşer.\n\nKazancınız, bugün olduğu gibi alış ve satış kurlarınız arasındaki farktan gelir. Masanız onaylı olduğu sürece masanızın ve üyelerinizin ağ ücretlerini Dovizir öder, ancak masa hesabında bir miktar CELO bulundurun, çünkü onayını kaybeden bir masa ücretlerini yine kendisi öder.\n\n**İhraç ücreti (yalnızca masalar).** Tüm ağın bugüne kadarki toplam ihracı 10,000,000 USDT'yi aşana kadar ihraç ücretsizdir. Sonrasında her ihracın en fazla **0.1%** kadarı, tutara ek olarak serbest teminatınızdan alınır; müşteriniz tutarın tamamını alır. Eşiği aşan ihraç yine ücretsizdir. İlk 182 günde onaylanmış ve eşikten önce kendisi 100,000 USDT'den fazla ihraç yapmış bir masa, sonraki 182 gün ücret ödemez. Müşterilerin başka masadan taşınması ihraç sayılmaz. Gişe sayfası ilerlemeyi, oranı ve durumunuzu gösterir."
       },
       "security": {
         "title": "Masanızı güvende tutmak",
@@ -1726,5 +1726,44 @@
       "expiresIn": "Süre sonu: {when}",
       "historyTitle": "Tahsil edilen ve kapananlar"
     }
+  },
+  "fee": {
+    "title": "İhraç ücreti",
+    "hint": "Tüm Dovizir ağının toplam ihracı {volume} tutarını aşana kadar ihraç ücretsizdir. Sonrasında her ihracın en fazla {ceiling} kadarı teminatınızdan alınır. Müşteriniz tutarın tamamını alır.",
+    "notActive": "Şu an ücret yok. Ağ bu eşiği aşınca {rate} olacak.",
+    "active": "Her ihraçtan alınan ücret {rate}.",
+    "activeExempt": "Ağ ücreti {rate}. Siz şu an ödemiyorsunuz.",
+    "progress": "Tüm ağın ihracı",
+    "exExempt": "Erken katılımcı: {date} tarihine kadar ücret ödemezsiniz.",
+    "exQualified": "Erken katılımcı: koşulları sağlıyorsunuz. Ücret başladıktan sonra 182 gün ödemezsiniz.",
+    "exEnded": "Erken katılımcı döneminiz {date} tarihinde bitti.",
+    "exNone": "Bu gişenin erken katılımcı muafiyeti yok.",
+    "exEarning": "Erken katılımcı muafiyeti: ücret başlamadan önce kendiniz {volume} üzerinde ihraç yapın. Şu ana kadar: {issued}.",
+    "exEarningUncertified": "Erken katılımcı muafiyeti: {date} tarihine kadar onaylanın ve ücret başlamadan önce {volume} üzerinde ihraç yapın. Şu ana kadar: {issued}.",
+    "costAmount": "Müşterinin aldığı",
+    "costFee": "Ücret ({rate})",
+    "costNeeded": "Serbest teminatınızdan düşen",
+    "costFree": "Şu anki serbest teminat",
+    "costShort": "İhraçtan önce {amount} daha yatırın.",
+    "costCrossing": "Bu ihraç ağı eşiğin üzerine çıkarıyor. Kendisi hâlâ ücretsiz.",
+    "loading": "Ücret okunuyor…",
+    "unreadable": "Ücret okunamadı.",
+    "ledgerPaid": "Ödediğiniz ihraç ücretleri",
+    "adminHint": "Ağ ihracı 10 milyon doları geçince ücret kendiliğinden başlar. Yalnızca düşürebilirsiniz, artıramazsınız.",
+    "adminRate": "Ücret oranı",
+    "adminInactive": "Henüz etkin değil.",
+    "adminActiveSince": "{date} tarihinden beri etkin.",
+    "adminNewRate": "Yeni düşük oran (bps)",
+    "adminLower": "Düşür",
+    "adminLowerWarn": "Düşürme kalıcıdır. Oran bir daha artırılamaz.",
+    "opsTitle": "İhraç ücreti",
+    "opsCollected": "Toplanan ücretler",
+    "opsTreasury": "Hazinede bekleyen",
+    "opsExempt": "Muaf",
+    "opsQualified": "Koşulları sağlıyor",
+    "opsEnded": "Muafiyet bitti",
+    "opsNotYet": "Henüz sağlamıyor",
+    "opsPays": "Ödüyor",
+    "opsPayoutHint": "Ücretleri çekmek için {fn} ile ödeme önerin. 7 gün bekler."
   }
 }

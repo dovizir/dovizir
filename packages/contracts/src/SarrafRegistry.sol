@@ -73,6 +73,8 @@ contract SarrafRegistry is ISarrafRegistry {
     mapping(address => bool) internal _certified;
     mapping(address => bool) internal _accepting;
     mapping(address => uint64) public lastEvaluatedAt;
+    /// When the sarraf was FIRST certified (0 = never); survives decertification.
+    mapping(address => uint64) public firstCertifiedAt;
     mapping(address => uint8) public lowStreak;
 
     /// @param twabWindow_ TWAB averaging window in seconds; pass 0 for the
@@ -193,6 +195,7 @@ contract SarrafRegistry is ISarrafRegistry {
             // average, so a tiny floor cannot be met with dust either.
             if (twab >= MIN_ENTRY_TWAB && twab >= floor()) {
                 _certified[sarraf] = true;
+                if (firstCertifiedAt[sarraf] == 0) firstCertifiedAt[sarraf] = uint64(block.timestamp);
                 lowStreak[sarraf] = 0;
                 emit Certified(sarraf);
             }

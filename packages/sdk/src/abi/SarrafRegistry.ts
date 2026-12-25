@@ -156,6 +156,25 @@ export const sarrafRegistryAbi = [
   },
   {
     "type": "function",
+    "name": "firstCertifiedAt",
+    "inputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "floor",
     "inputs": [],
     "outputs": [
