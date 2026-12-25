@@ -74,7 +74,9 @@ eq(
 eq(initialsOf("Sarrafi Golestan"), "SG", "two words: first letters, uppercased");
 eq(initialsOf("golestan"), "G", "single word: one initial");
 eq(initialsOf("  Sarrafi   Golestan  Ltd "), "SG", "extra whitespace ignored, max two initials");
-eq(initialsOf("صرافی گلستان"), "صگ", "Arabic-script names keep their letters (no case)");
+eq(initialsOf("صرافی گلستان"), "گ", "Arabic script: one letter, skipping the generic word");
+eq(initialsOf("صرافی"), "ص", "only the generic word: its letter");
+eq(initialsOf("علی رضایی"), "ع", "Arabic script never joins two letters");
 eq(initialsOf(""), "?", "empty name never renders an empty avatar");
 eq(initialsOf("   "), "?", "whitespace-only name never renders an empty avatar");
 

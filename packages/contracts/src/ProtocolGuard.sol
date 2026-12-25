@@ -4,22 +4,31 @@ pragma solidity ^0.8.24;
 import {SarrafRegistry} from "./SarrafRegistry.sol";
 
 /// @title ProtocolGuard — v1 mainnet guard rails (caps + bounded pause)
-/// @notice Real USDT on unaudited contracts: exposure is bounded by caps, and
-/// an emergency pause buys reaction time. Consulted by IouToken (every balance
+/// @notice Real USDT on unaudited contracts: the maintainer can bound exposure
+/// with caps, and an emergency pause buys reaction time. Consulted by IouToken (every balance
 /// increase) and ReservePool (issue / redeem) when wired; an unwired system
 /// behaves exactly as before.
 ///
 /// Design rules:
+///  - a cap of type(uint256).max means no limit; DeployV1 deploys with both
+///    default caps unlimited;
 ///  - caps limit INFLOW only. Sending out, and redeeming, are never blocked by
 ///    a cap — lowering a cap can never trap anyone's money;
 ///  - the pause is BOUNDED: at most PAUSE_MAX per pause, and a new pause only
 ///    after COOLDOWN from the end of the last one. The maintainer can slow the
 ///    system to react to a bug; it can never freeze holders indefinitely;
 ///  - certified sarrafs are exempt from the wallet cap (they hold float);
-///    their issuance is bounded by the sarraf cap instead.
+///    their issuance is bounded by the sarraf cap instead, if one is set.
+///
+/// Issuance fee RATE (maintainer revenue). WHETHER it is charged is decided by
+/// the ReservePool from network volume alone (see {ReservePool.issue}); the
+/// rate here starts at its ceiling, 10 bps, and the maintainer can only lower
+/// it (to 0 if they wish). No key can ever raise it, not even back.
 contract ProtocolGuard {
     uint256 public constant PAUSE_MAX = 72 hours;
     uint256 public constant COOLDOWN = 7 days;
+    /// The issuance fee's ceiling and initial rate: 0.1%.
+    uint256 public constant MAX_ISSUANCE_FEE_BPS = 10;
 
     address public immutable maintainer;
     SarrafRegistry public immutable sarrafRegistry;
@@ -33,6 +42,10 @@ contract ProtocolGuard {
     /// Timestamp the current/last pause ends (0 = never paused).
     uint64 public pausedUntil;
 
+    /// The rate the ReservePool applies once the fee is active.
+    uint256 public issuanceFeeBps = MAX_ISSUANCE_FEE_BPS;
+
+    event IssuanceFeeLowered(uint256 bps);
     event DefaultWalletCapSet(uint256 cap);
     event DefaultSarrafCapSet(uint256 cap);
     event WalletCapSet(address indexed account, uint256 cap);
@@ -119,6 +132,13 @@ contract ProtocolGuard {
     function setSarrafCap(address sarraf, uint256 cap) external onlyMaintainer {
         _sarrafCap[sarraf] = cap;
         emit SarrafCapSet(sarraf, cap);
+    }
+
+    /// Lower the issuance fee, at once and for good.
+    function lowerIssuanceFee(uint256 bps) external onlyMaintainer {
+        require(bps < issuanceFeeBps, "Guard: not a decrease");
+        issuanceFeeBps = bps;
+        emit IssuanceFeeLowered(bps);
     }
 
     function pause() external onlyMaintainer {

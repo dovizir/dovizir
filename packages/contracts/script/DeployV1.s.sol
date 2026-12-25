@@ -52,8 +52,10 @@ contract DeployV1 is Script {
     uint256 public twabWindow = 0; // 0 => production 7-day window
     address public entryPoint = ENTRYPOINT_DEFAULT;
     address public cbFactory = CB_FACTORY_DEFAULT;
-    uint256 public walletCap = 2_000e6;
-    uint256 public sarrafCap = 100_000e6;
+    // No per-wallet and no per-sarraf limit at launch (maintainer decision). The
+    // mechanism stays: the maintainer can set default or per-account caps later.
+    uint256 public walletCap = type(uint256).max;
+    uint256 public sarrafCap = type(uint256).max;
     // Paymaster policy (review P1: gas caps bound what one op can extract;
     // quotas bound how many). These defaults fit a low-fee L2 (qa anvil, Base);
     // Celo (production) gets its own caps in the constructor below.
@@ -209,6 +211,7 @@ contract DeployV1 is Script {
         v.treasury.setFund(address(v.fund));
         v.iou.initGuard(address(v.guard));
         v.pool.initGuard(address(v.guard));
+        v.pool.initFeeTreasury(address(v.treasury));
     }
 
     // --------------------------------------------------------------------- run

@@ -10,25 +10,35 @@ import { guardAbi, paymasterAbi, poolAbi, registryAbi } from "@/lib/v1d/abi";
 import { fmt6, short, useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { indexer, indexerAdmin, logoUrl, saveSarrafProfile } from "@/lib/indexer";
 import { fileToBase64 } from "@/lib/ramp";
+import { hasCap } from "@/lib/v1d/desk-math";
 import { sha256Base64 } from "@/lib/ramp-auth";
 import { buildSarrafProfileUpdateTypedData, getChain, getChainId } from "@dovizir/sdk";
 import { useSearchParams } from "react-router-dom";
 import { OpsDashboard } from "./ops";
+import { useFeeDate } from "@/components/desk/issuance-fee";
+import { FEE_ACTIVATION_VOLUME, bpsPercent } from "@/lib/v1d/issuance-fee";
 
 /** The chain's gas coin (CELO in production). */
 const COIN = getChain().nativeCurrency.symbol;
+
+/** A cap of type(uint256).max means "no limit": say so, never print the number. */
+function useCapText() {
+  const t = useTranslations("v1d");
+  return (cap: bigint) => (hasCap(cap) ? `${fmt6(cap)} USDT` : t("noLimit"));
+}
 
 function CapSetter({ label, fn, current }: { label: string; fn: "setDefaultWalletCap" | "setDefaultSarrafCap"; current?: bigint }) {
   const t = useTranslations("v1d");
   const a = useV1();
   const qc = useQueryClient();
   const tx = useTx();
+  const capText = useCapText();
   const [v, setV] = useState("");
   let cap: bigint | null = null;
   try { cap = v ? parseUnits(v, 6) : null; } catch { /* invalid */ }
   return (
     <div className="py-sm">
-      <Row label={label} value={current === undefined ? "…" : `${fmt6(current)} USDT`} />
+      <Row label={label} value={current === undefined ? "…" : capText(current)} />
       <div className="mt-xs flex gap-sm">
         <input dir="ltr" inputMode="decimal" className={inputCls} placeholder={t("newCap")} value={v} onChange={(e) => setV(e.target.value)} />
         <button className={btnCls} disabled={cap === null || tx.state.status === "pending"}
@@ -41,11 +51,54 @@ function CapSetter({ label, fn, current }: { label: string; fn: "setDefaultWalle
   );
 }
 
+/** The issuance fee: network progress to $10M, the rate, and lowering it. */
+function IssuanceFeeAdmin() {
+  const t = useTranslations("fee");
+  const a = useV1();
+  const pc = usePublicClient();
+  const tx = useTx();
+  const date = useFeeDate();
+  const [v, setV] = useState("");
+  const q = useQuery({
+    queryKey: ["v1d-admin", "fee", tx.state.status],
+    enabled: !!pc,
+    refetchInterval: 15_000,
+    queryFn: async () => {
+      const [rate, total, at] = await Promise.all([
+        pc!.readContract({ address: a.protocolGuard, abi: guardAbi, functionName: "issuanceFeeBps" }),
+        pc!.readContract({ address: a.reservePool, abi: poolAbi, functionName: "totalIssued" }),
+        pc!.readContract({ address: a.reservePool, abi: poolAbi, functionName: "feeActivatedAt" }),
+      ]);
+      return { rate, total, at: Number(at) };
+    },
+  });
+  if (!q.data) return <p className="text-sm text-muted">{q.isError ? t("unreadable") : t("loading")}</p>;
+  const { rate, total, at } = q.data;
+  const next = /^\d{1,2}$/.test(v) ? BigInt(v) : null;
+  return (
+    <div data-testid="admin-issuance-fee">
+      <Row label={t("adminRate")} value={`${bpsPercent(rate)}% (${rate} bps)`} />
+      <Row label={t("progress")} value={`${fmt6(total)} / ${fmt6(FEE_ACTIVATION_VOLUME)} USDT`} />
+      <p className="py-xs text-xs text-muted">{at === 0 ? t("adminInactive") : t("adminActiveSince", { date: date(at) })}</p>
+      <div className="mt-xs flex gap-sm">
+        <input dir="ltr" inputMode="numeric" className={inputCls} placeholder={t("adminNewRate")} aria-label={t("adminNewRate")} value={v} onChange={(e) => setV(e.target.value)} />
+        <button className={btnCls} disabled={next === null || next >= rate || tx.state.status === "pending"}
+          onClick={() => tx.send({ address: a.protocolGuard, abi: guardAbi, functionName: "lowerIssuanceFee", args: [next!] })}>
+          {t("adminLower")}
+        </button>
+      </div>
+      <p className="mt-xs text-xs text-muted">{t("adminLowerWarn")}</p>
+      <TxStatus state={tx.state} />
+    </div>
+  );
+}
+
 function Override() {
   const t = useTranslations("v1d");
   const a = useV1();
   const pc = usePublicClient();
   const tx = useTx();
+  const capText = useCapText();
   const [kind, setKind] = useState<"wallet" | "sarraf">("wallet");
   const [who, setWho] = useState("");
   const [v, setV] = useState("");
@@ -66,7 +119,7 @@ function Override() {
         </select>
         <input dir="ltr" className={inputCls} placeholder="0x…" value={who} onChange={(e) => setWho(e.target.value)} />
       </div>
-      {ok && cur.data !== undefined ? <p className="mt-xs text-xs text-muted">{t("currentCap")}: <span dir="ltr">{fmt6(cur.data)} USDT</span></p> : null}
+      {ok && cur.data !== undefined ? <p className="mt-xs text-xs text-muted">{t("currentCap")}: <bdi>{capText(cur.data)}</bdi></p> : null}
       <div className="mt-xs flex gap-sm">
         <input dir="ltr" inputMode="decimal" className={inputCls} placeholder={t("overrideCap")} value={v} onChange={(e) => setV(e.target.value)} />
         <button className={btnCls} disabled={!ok || cap === null || tx.state.status === "pending"}
@@ -122,6 +175,7 @@ type Editing = { sarraf: string; name: string; logo?: string; listed: boolean };
 /** Every sarraf the indexer knows, with live on-chain figures per row. */
 function AllSarrafs({ onEdit }: { onEdit: (e: Editing) => void }) {
   const t = useTranslations("v1g3");
+  const td = useTranslations("v1d");
   const a = useV1();
   const pc = usePublicClient();
   const q = useQuery({
@@ -176,7 +230,7 @@ function AllSarrafs({ onEdit }: { onEdit: (e: Editing) => void }) {
               <td className="px-xs py-xs">{r.cert ? t("yes") : t("no")}</td>
               <td className="px-xs py-xs">{usdt(r.backing)}</td>
               <td className="px-xs py-xs">{usdt(r.out)}</td>
-              <td className="px-xs py-xs">{usdt(r.cap)}</td>
+              <td className="px-xs py-xs">{hasCap(r.cap) ? usdt(r.cap) : td("noLimit")}</td>
               <td className="px-xs py-xs">{usdt(r.headroom)}</td>
               <td className="px-xs py-xs">{usdt(r.fees)}</td>
               <td className="px-xs py-xs">{r.profile ? (r.profile.listed ? t("yes") : t("no")) : "—"}</td>
@@ -299,6 +353,7 @@ export default function AdminPage() {
   const qc = useQueryClient();
   const pauseTx = useTx();
   const tg = useTranslations("v1g3");
+  const tf = useTranslations("fee");
   const to = useTranslations("v1ops");
   const [editing, setEditing] = useState<Editing | null>(null);
   const [params, setParams] = useSearchParams();
@@ -381,6 +436,10 @@ export default function AdminPage() {
         <CapSetter label={t("defaultSarrafCap")} fn="setDefaultSarrafCap" current={d.ds} />
         <h3 className="mt-md text-sm font-medium text-foreground">{t("overrides")}</h3>
         <Override />
+      </Card>
+
+      <Card title={tf("title")} hint={tf("adminHint")}>
+        <IssuanceFeeAdmin />
       </Card>
 
       <Card title={t("pauseTitle")} hint={t("pauseRules")}>

@@ -51,6 +51,13 @@ export function formatUsdt(v: bigint): string {
   return `${neg ? "-" : ""}${whole.toString()}${frac ? "." + frac : ""}`;
 }
 
+/** 10_000_000_500_000n -> "10,000,000.5" (formatUsdt with thousands separators). */
+export function groupUsdt(v: bigint): string {
+  const [whole, frac] = formatUsdt(v).split(".");
+  const grouped = whole.replace(/\B(?=(\d{3})+$)/g, ",");
+  return frac ? `${grouped}.${frac}` : grouped;
+}
+
 export type AccountInput =
   | { kind: "empty" }
   | { kind: "address"; address: `0x${string}` }
@@ -95,6 +102,10 @@ export function parseAccountInput(raw: string): AccountInput {
   if (m) return { kind: "address", address: m[0] as `0x${string}` };
   return { kind: "invalid" };
 }
+
+/** A ProtocolGuard cap of type(uint256).max means "no limit": the UI then shows
+ *  no cap or headroom, and never prints the number. */
+export const hasCap = (cap: bigint): boolean => cap !== 2n ** 256n - 1n;
 
 /** Cap headroom after a redeem of `amount` (outstanding falls by the full amount). */
 export function headroomAfterRedeem(cap: bigint, outstanding: bigint, amount: bigint): bigint {

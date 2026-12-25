@@ -4,6 +4,7 @@ import ConsumerLayout from "./routes/consumer/layout";
 import DeskLayout from "./routes/desk/layout";
 import AdminLayout from "./routes/admin/layout";
 import { RouteError } from "./components/route-error";
+import { SHOP_CASH_IN } from "./lib/cashin/flag";
 
 // Lazy route element with a null fallback (pages render their own skeletons).
 function L(loader: () => Promise<{ default: ComponentType<any> }>) {
@@ -52,6 +53,13 @@ export const router = createBrowserRouter([
       { path: "rates", element: L(() => import("./routes/consumer/rates/page")) },
       { path: "cash-in", element: L(() => import("./routes/consumer/cash-in/page")) },
       { path: "cash-out", element: L(() => import("./routes/consumer/cash-out/page")) },
+      // v1.1 shop cash-in: no route unless the flag is on.
+      ...(SHOP_CASH_IN
+        ? [
+            { path: "shop-cash-in", element: L(() => import("./routes/consumer/shop-cash-in/page")) },
+            { path: "shop-cash-in/:id", element: L(() => import("./routes/consumer/shop-cash-in/order")) },
+          ]
+        : []),
       { path: "orders", element: L(() => import("./routes/consumer/orders/page")) },
       { path: "orders/rfq/:id", element: L(() => import("./routes/consumer/orders/detail").then((m) => ({ default: m.RfqDetailPage }))) },
       { path: "orders/:id", element: L(() => import("./routes/consumer/orders/detail")) },
@@ -71,6 +79,7 @@ export const router = createBrowserRouter([
       { path: "desk/members", element: L(() => import("./routes/desk/desk/members/page")) },
       { path: "desk/recovery", element: L(() => import("./routes/desk/desk/recovery/page")) },
       { path: "desk/ledger", element: L(() => import("./routes/desk/desk/ledger/page")) },
+      ...(SHOP_CASH_IN ? [{ path: "desk/shop-cash-in", element: L(() => import("./routes/desk/desk/shop-cash-in/page")) }] : []),
       { path: "desk/help", element: L(() => import("./routes/help/page")) },
       { path: "desk/help/:id", element: L(() => import("./routes/help/page")) },
     ],

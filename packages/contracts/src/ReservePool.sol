@@ -17,13 +17,23 @@ interface IUsdt {
 ///    requires a 7-day deposit TWAB, so gating deposit would deadlock
 ///    bootstrap); every backing change checkpoints the SarrafRegistry TWAB;
 ///  - {issue} is certification-gated, only to the caller's OWN member, and
-///    NEVER exceeds backing (M1 has no unfunded headroom — invariant (b));
+///    NEVER exceeds backing (M1 has no unfunded headroom — invariant (b)).
+///    Issuance fee: 0 until CUMULATIVE network issuance exceeds $10M, then the
+///    guard's rate (<= 10 bps), for good. The issue that crosses the threshold
+///    is itself free. Sarrafs first certified within 182 days of deployment
+///    that issued more than $100k before activation pay nothing for 182 days
+///    after it. The fee (rounded UP) is taken from the caller's FREE backing
+///    (backing above outstanding) and sent to the FeeTreasury: the recipient
+///    gets the full amount, and the fee stops being backing;
 ///  - {redeem} is open to any holder: burns tranche IOU, charges the 90 bps
 ///    fee (rounds down) to the InsuranceFund, releases the full amount of
 ///    backing (net to the holder, fee to the fund);
 ///  - {migrate} moves a holder from a DE-certified sarraf's tranche to a
 ///    consenting certified one 1:1 (burn old, move backing attribution, mint
 ///    new) and rehomes the holder's membership when sponsored by `fromSarraf`.
+///    No issuance fee and no issuance volume: no IOU is created (supply is
+///    unchanged), and charging the accepting sarraf would let any holder spend
+///    its free backing;
 ///  - {withdrawExcess} (v1 addition, audit D-A) returns backing ABOVE
 ///    outstanding to the depositor at the same 90 bps fee (rounded UP), so it
 ///    is never a cheaper exit than self-issue-and-redeem. See its natspec.
@@ -31,6 +41,7 @@ interface IUsdt {
 interface IPoolGuardHook {
     function checkIssue(address sarraf, uint256 newOutstanding) external view;
     function checkRedeem() external view;
+    function issuanceFeeBps() external view returns (uint256);
 }
 
 contract ReservePool is IReservePool {
@@ -57,7 +68,28 @@ contract ReservePool is IReservePool {
     uint256 public constant WITHDRAW_LOCK = 24 hours;
     mapping(address => uint64) public lastDepositAt;
 
-    /// Not part of the frozen IReservePool (an additive v1 event).
+    /// The fee switches on once {totalIssued} EXCEEDS this.
+    uint256 public constant FEE_ACTIVATION_VOLUME = 10_000_000e6;
+    /// Early adopter: first certified within EARLY_WINDOW of deployment AND
+    /// own issuance before activation EXCEEDS EARLY_VOLUME; exempt for
+    /// EXEMPTION_PERIOD from activation.
+    uint256 public constant EARLY_WINDOW = 182 days;
+    uint256 public constant EARLY_VOLUME = 100_000e6;
+    uint256 public constant EXEMPTION_PERIOD = 182 days;
+
+    uint256 public immutable deployedAt;
+    /// All-time IOUs created by {issue} (never by {migrate}); never decreases.
+    uint256 public totalIssued;
+    /// Each sarraf's issuance before the fee activated (frozen from then on).
+    mapping(address => uint256) public issuedBeforeFee;
+    /// 0 = not yet. Set once by the issue that crosses the threshold.
+    uint64 public feeActivatedAt;
+    /// Receives the issuance fee; pays it out only after its public delay.
+    address public feeTreasury;
+
+    /// Not part of the frozen IReservePool (additive v1 events).
+    event IssuanceFeeActivated(uint256 totalIssued);
+    event IssuanceFeeCharged(address indexed sarraf, address indexed to, uint256 amount, uint256 fee);
     event ExcessWithdrawn(address indexed sarraf, uint256 amount, uint256 fee);
 
     /// v1: optional guard rails (caps + bounded pause). Zero = unguarded.
@@ -83,6 +115,7 @@ contract ReservePool is IReservePool {
         sarrafRegistry = sarrafRegistry_;
         insuranceFund = insuranceFund_;
         deployer = msg.sender;
+        deployedAt = block.timestamp;
     }
 
     /// @notice v1: one-time wiring of the optional ProtocolGuard.
@@ -93,7 +126,36 @@ contract ReservePool is IReservePool {
         guard = IPoolGuardHook(guard_);
     }
 
+    /// @notice v1: one-time wiring of the issuance fee's recipient. Unset, a
+    /// non-zero fee makes {issue} revert rather than leave the fee anywhere.
+    function initFeeTreasury(address treasury_) external {
+        require(msg.sender == deployer, "ReservePool: only deployer");
+        require(feeTreasury == address(0), "ReservePool: treasury already set");
+        require(treasury_ != address(0), "ReservePool: zero address");
+        feeTreasury = treasury_;
+    }
+
     // ------------------------------------------------------------------ views
+
+    /// @notice Whether `sarraf` is inside its early-adopter exemption now.
+    function isFeeExempt(address sarraf) public view returns (bool) {
+        uint256 activated = feeActivatedAt;
+        return activated != 0 && block.timestamp < activated + EXEMPTION_PERIOD && isEarlyAdopter(sarraf);
+    }
+
+    /// @notice Whether `sarraf` meets both early-adopter conditions. Before
+    /// activation this can still become true; afterwards it is final.
+    function isEarlyAdopter(address sarraf) public view returns (bool) {
+        uint256 first = sarrafRegistry.firstCertifiedAt(sarraf);
+        return first != 0 && first <= deployedAt + EARLY_WINDOW && issuedBeforeFee[sarraf] > EARLY_VOLUME;
+    }
+
+    /// @notice Fee {issue} would charge `sarraf` on `amount` now, rounded UP
+    /// (so splitting an issue never pays less).
+    function issuanceFee(address sarraf, uint256 amount) public view returns (uint256) {
+        if (feeActivatedAt == 0 || address(guard) == address(0) || isFeeExempt(sarraf)) return 0;
+        return (amount * guard.issuanceFeeBps() + BPS_DENOMINATOR - 1) / BPS_DENOMINATOR;
+    }
 
     /// @inheritdoc IReservePool
     function backingOf(address sarraf) external view returns (uint256) {
@@ -129,11 +191,44 @@ contract ReservePool is IReservePool {
         require(memberRegistry.sarrafOf(to) == msg.sender, "ReservePool: not your member");
         require(amount > 0, "ReservePool: zero amount");
         uint256 newOutstanding = _outstanding[msg.sender] + amount;
-        require(newOutstanding <= _backing[msg.sender], "ReservePool: unfunded issuance");
+        uint256 b = _backing[msg.sender];
+        require(newOutstanding <= b, "ReservePool: unfunded issuance");
         if (address(guard) != address(0)) guard.checkIssue(msg.sender, newOutstanding);
+        // Priced on the state BEFORE this issue: the crossing one is free.
+        uint256 fee = issuanceFee(msg.sender, amount);
         _outstanding[msg.sender] = newOutstanding;
+        _countIssuance(amount);
+        if (fee > 0) _chargeIssuanceFee(to, amount, fee, b - newOutstanding);
         iou.mint(to, trancheId(msg.sender), amount);
         emit Issued(msg.sender, to, amount);
+    }
+
+    /// @dev Genuine new issuance only ({issue}); one-way activation latch.
+    function _countIssuance(uint256 amount) internal {
+        uint256 total = totalIssued + amount;
+        totalIssued = total;
+        if (feeActivatedAt != 0) return;
+        issuedBeforeFee[msg.sender] += amount;
+        if (total > FEE_ACTIVATION_VOLUME) {
+            feeActivatedAt = uint64(block.timestamp);
+            emit IssuanceFeeActivated(total);
+        }
+    }
+
+    /// @dev The fee leaves the caller's backing (so TWAB and floor see it) and
+    /// the pool. `free` is what the caller has above outstanding AFTER the
+    /// issue, so backing >= outstanding still holds. No certification-floor
+    /// check: like a redemption, it is judged by the next TWAB evaluation.
+    function _chargeIssuanceFee(address to, uint256 amount, uint256 fee, uint256 free) internal {
+        require(fee <= free, "ReservePool: free backing below fee");
+        address treasury = feeTreasury;
+        require(treasury != address(0), "ReservePool: no fee treasury");
+        uint256 newBacking = _backing[msg.sender] - fee;
+        _backing[msg.sender] = newBacking;
+        totalDeposits -= fee;
+        sarrafRegistry.checkpoint(msg.sender, newBacking);
+        require(usdt.transfer(treasury, fee), "ReservePool: fee transfer failed");
+        emit IssuanceFeeCharged(msg.sender, to, amount, fee);
     }
 
     /// @inheritdoc IReservePool

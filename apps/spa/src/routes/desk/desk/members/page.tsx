@@ -15,12 +15,15 @@ import { useAccountInput } from "@/lib/v1d/use-account-input";
 import { MemberKycPanel } from "@/components/desk/member-kyc";
 import { InviteCard } from "@/components/desk/invite-card";
 import { HelpLink } from "@/components/help/help-link";
+import { getChainId, getProtocolGuard } from "@dovizir/sdk";
+import { verifyJoinRequest, type JoinRow } from "@/lib/v1h/verify-join";
 
-type Req = { account: Hex; name: string; createdAt: number };
+type Req = JoinRow & { account: Hex; createdAt: number; verified: boolean };
 
 function RequestRow({ r, onDone, dismiss }: { r: Req; onDone: () => void; dismiss: (a: string) => Promise<unknown> }) {
   const t = useTranslations("v1d");
   const locale = useLocale();
+  const th = useTranslations("v1h");
   const a = useV1();
   const tx = useTx();
   const markShop = useShopMark();
@@ -28,6 +31,7 @@ function RequestRow({ r, onDone, dismiss }: { r: Req; onDone: () => void; dismis
   const [shop, setShop] = useState(() => localStorage.getItem(`v1d-shop-${r.account}`) === "1");
 
   async function approve() {
+    if (!r.verified) return;
     const h = await tx.send({ address: a.memberRegistry, abi: memberAbi, functionName: "addMember", args: [r.account] });
     if (!h) return;
     if (shop) localStorage.setItem(`v1d-shop-${r.account}`, "1");
@@ -43,7 +47,7 @@ function RequestRow({ r, onDone, dismiss }: { r: Req; onDone: () => void; dismis
         <div>
           <p className="text-sm font-medium text-foreground" dir="auto">{r.name}</p>
           <p className="text-xs text-muted">
-            <span dir="ltr" className="font-mono">{short(r.account)}</span> · {new Date(r.createdAt * (r.createdAt < 1e12 ? 1000 : 1)).toLocaleString(locale)}
+            <span dir="ltr" className="break-all font-mono">{r.account}</span> · {new Date(r.createdAt * (r.createdAt < 1e12 ? 1000 : 1)).toLocaleString(locale)}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-md text-xs text-foreground">
@@ -53,10 +57,15 @@ function RequestRow({ r, onDone, dismiss }: { r: Req; onDone: () => void; dismis
           <label className="flex items-center gap-xs">
             <input type="checkbox" checked={shop} onChange={(e) => setShop(e.target.checked)} /> {t("shopTag")}
           </label>
-          <button className={btnCls} disabled={tx.state.status === "pending"} onClick={approve}>{t("approve")}</button>
+          <button className={btnCls} disabled={!r.verified || tx.state.status === "pending"} onClick={approve}>{t("approve")}</button>
           <button className={btn2Cls} disabled={tx.state.status === "pending"} onClick={() => dismiss(r.account).then(onDone)}>{t("dismiss")}</button>
         </div>
       </div>
+      {r.verified ? (
+        <p className="mt-xs text-xs text-muted">{th("checkAddress")}</p>
+      ) : (
+        <p role="alert" data-testid="join-unverified" className="mt-xs rounded-md bg-danger/10 p-md text-xs font-semibold text-danger">{th("unverified")}</p>
+      )}
       <TxStatus state={tx.state} />
     </li>
   );
@@ -86,7 +95,14 @@ export default function MembersPage() {
       const flags = await Promise.all(
         reqs.map((r) => pc!.readContract({ address: a.memberRegistry, abi: memberAbi, functionName: "isMember", args: [r.account] })),
       );
-      return reqs.filter((_, i) => !flags[i]);
+      return Promise.all(
+        reqs
+          .filter((_, i) => !flags[i])
+          .map(async (r) => ({
+            ...r,
+            verified: await verifyJoinRequest(r, address!, getChainId(), getProtocolGuard(), (x) => pc!.verifyTypedData(x)),
+          })),
+      );
     },
   });
   const refresh = () => qc.invalidateQueries({ queryKey: ["v1d-queue"] });

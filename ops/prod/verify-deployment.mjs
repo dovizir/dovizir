@@ -17,7 +17,9 @@ const rpc = rpcArg ?? process.env.RPC_URL ?? "http://127.0.0.1:8645";
 process.on("uncaughtException", (e) => { console.error(redact(e?.stack ?? String(e), [rpc])); process.exit(1); });
 const pub = createPublicClient({ transport: http(rpc) });
 const DEAD = "0x000000000000000000000000000000000000dEaD";
-const CAPS = { wallet: BigInt(process.env.EXPECT_WALLET_CAP ?? 2_000e6), sarraf: BigInt(process.env.EXPECT_SARRAF_CAP ?? 100_000e6) };
+const UNLIMITED = 2n ** 256n - 1n; // DeployV1's caps: no limit
+const CAPS = { wallet: BigInt(process.env.EXPECT_WALLET_CAP ?? UNLIMITED), sarraf: BigInt(process.env.EXPECT_SARRAF_CAP ?? UNLIMITED) };
+const capLine = (name, cap) => (cap === UNLIMITED ? `no ${name} cap (unlimited)` : `${name} cap = ${cap / 1_000_000n} USDT`);
 
 // Production backing token per chain (Tether's own USDT; Celo = production).
 const TETHER = { 42220: "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e", 8453: "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2" };
@@ -61,8 +63,8 @@ if (d.feeTreasury) {
 
 console.log("guard rails");
 ok(eq(await r(d.protocolGuard, "maintainer() view returns (address)"), d.maintainer), "ProtocolGuard.maintainer");
-ok((await r(d.protocolGuard, "defaultWalletCap() view returns (uint256)")) === CAPS.wallet, `wallet cap = ${CAPS.wallet / 1_000_000n} USDT`);
-ok((await r(d.protocolGuard, "defaultSarrafCap() view returns (uint256)")) === CAPS.sarraf, `sarraf cap = ${CAPS.sarraf / 1_000_000n} USDT`);
+ok((await r(d.protocolGuard, "defaultWalletCap() view returns (uint256)")) === CAPS.wallet, capLine("wallet", CAPS.wallet));
+ok((await r(d.protocolGuard, "defaultSarrafCap() view returns (uint256)")) === CAPS.sarraf, capLine("sarraf", CAPS.sarraf));
 ok((await r(d.protocolGuard, "paused() view returns (bool)")) === false, "not paused");
 // The backing-average window is immutable (audit A2). A mainnet deploy must use
 // the 7-day production window (a leaked TWAB_WINDOW=900 from a testnet shell
@@ -78,6 +80,21 @@ const refusal = (account) => pub.simulateContract({ account, address: d.sarrafRe
   .then(() => "no revert", (e) => e.shortMessage ?? String(e));
 ok((await refusal(DEAD)).includes("SarrafRegistry: not maintainer"), "evaluateFor refuses a third party");
 ok((await refusal(d.maintainer)).includes("SarrafRegistry: not certified"), "evaluateFor is the maintainer's");
+
+console.log("issuance fee");
+// A fresh deployment: rate at its 0.1% ceiling, nothing issued, not active. Later
+// runs only require the invariants (the maintainer may have lowered the rate).
+const pool = (sig, args) => r(d.reservePool, sig, args);
+if (d.feeTreasury) ok(eq(await pool("feeTreasury() view returns (address)"), d.feeTreasury), "ReservePool.feeTreasury = FeeTreasury");
+const rate = await r(d.protocolGuard, "issuanceFeeBps() view returns (uint256)");
+ok((await r(d.protocolGuard, "MAX_ISSUANCE_FEE_BPS() view returns (uint256)")) === 10n && rate <= 10n, `issuance fee rate ${rate} bps (ceiling 10)`);
+ok((await pool("FEE_ACTIVATION_VOLUME() view returns (uint256)")) === 10_000_000_000_000n, "fee activates above $10M cumulative issuance");
+ok((await pool("EARLY_VOLUME() view returns (uint256)")) === 100_000_000_000n, "early adopter: more than $100k issued");
+for (const k of ["EARLY_WINDOW", "EXEMPTION_PERIOD"])
+  ok((await pool(`${k}() view returns (uint256)`)) === 182n * 86_400n, `${k} = 182 days`);
+const issued = await pool("totalIssued() view returns (uint256)");
+const active = await pool("feeActivatedAt() view returns (uint64)");
+ok((active !== 0n) === (issued > 10_000_000_000_000n), `fee ${active ? "active" : "not active"} at ${issued / 1_000_000n} USDT issued`);
 
 console.log("accounts");
 ok(eq(await r(d.handleRegistry, "memberRegistry() view returns (address)"), d.memberRegistry), "HandleRegistry.memberRegistry");

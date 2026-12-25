@@ -31,7 +31,7 @@ OVERRIDES=(TWAB_WINDOW ENTRYPOINT CB_FACTORY WALLET_CAP SARRAF_CAP OPS_PER_DAY M
 CHAIN=$(cast chain-id --rpc-url "$RPC_URL")
 case "$CHAIN" in
   42220)    NAME="Celo MAINNET"; SYM=CELO; MAINNET=1; USDT="${USDT:-0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e}"
-            MIN_BAL=5000000000000000000; STAKE=100; DEPOSIT=2000;;   # ~11M gas at 200 gwei ≈ 2.2 CELO
+            MIN_BAL=5000000000000000000; STAKE=100; DEPOSIT=2000;;   # ~14M gas at 200 gwei ≈ 2.8 CELO; hold ~10
   11142220) NAME="Celo Sepolia"; SYM=CELO; MAINNET=0; MIN_BAL=5000000000000000000; STAKE=10; DEPOSIT=100;;
   8453)     NAME="Base MAINNET"; SYM=ETH; MAINNET=1; USDT="${USDT:-0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2}"
             MIN_BAL=3000000000000000; STAKE=0.05; DEPOSIT=0.2;;
@@ -60,7 +60,7 @@ BAL=$(cast balance "$DEPLOYER_ADDR" --rpc-url "$RPC_URL")
 echo "  ✓ deployer $DEPLOYER_ADDR balance $(cast from-wei "$BAL") $SYM; maintainer $MAINTAINER"
 # Wei amounts overflow bash integers above ~9.2 CELO: compare them as decimal strings.
 gt() { [ ${#1} -gt ${#2} ] || { [ ${#1} -eq ${#2} ] && [[ "$1" > "$2" ]]; }; }
-gt "$BAL" "$MIN_BAL" || fail "deployer needs ≥ $(cast from-wei $MIN_BAL) $SYM (≈11M gas)"
+gt "$BAL" "$MIN_BAL" || fail "deployer needs ≥ $(cast from-wei $MIN_BAL) $SYM (≈14M gas)"
 
 echo "== simulation against live $NAME state (nothing is sent)"
 (cd "$C" && MAINTAINER="$MAINTAINER" USDT="$USDT" forge script script/DeployV1.s.sol:DeployV1 \

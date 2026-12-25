@@ -14,7 +14,7 @@ export type SarrafActivity = {
   sarraf: string;
   history: { kind: Kind; txHash: string; blockNumber: number; blockTime: number; counterparty?: string; amount: string; fee?: string }[];
   circulation: { holder: string; balance: string; member: boolean }[];
-  totals: { issued: string; redeemed: string; fees: string; feeSplit: { maintenance: string; overseeing: string }; redemptionCount: number };
+  totals: { issued: string; redeemed: string; fees: string; issuanceFees?: string; feeSplit: { maintenance: string; overseeing: string }; redemptionCount: number };
 };
 
 const KIND_KEY: Record<Exclude<Kind, "withdraw-excess">, string> = {
@@ -46,6 +46,7 @@ export function LedgerActivity() {
   const t = useTranslations("v1g2");
   const locale = useLocale();
   const tx = useTranslations("v1wx");
+  const tf = useTranslations("fee");
   const { address } = useAccount();
   const q = useSarrafActivity();
   if (!address) return null;
@@ -62,6 +63,7 @@ export function LedgerActivity() {
           <Row label={t("overseeing")} value={u(d.totals.feeSplit.overseeing)} />
           <Row label={t("maintenance")} value={u(d.totals.feeSplit.maintenance)} />
           <Row label={t("issuedTotal")} value={u(d.totals.issued)} />
+          {d.totals.issuanceFees && d.totals.issuanceFees !== "0" ? <Row label={tf("ledgerPaid")} value={u(d.totals.issuanceFees)} /> : null}
           <Row label={t("redeemedTotal")} value={`${u(d.totals.redeemed)} · ${d.totals.redemptionCount}×`} />
         </div>
       </Card>

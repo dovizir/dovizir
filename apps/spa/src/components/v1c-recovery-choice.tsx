@@ -7,6 +7,8 @@ import { zeroAddress } from "viem";
 import { useAddresses } from "@/lib/hooks/use-addresses";
 import { recoveryModuleAbi } from "@/lib/v1c/abis";
 import { useMySarraf, usePendingRecovery } from "@/lib/v1c/hooks";
+import { V1hRecoveryConsent } from "@/components/v1h-recovery-consent";
+import { saveChoice } from "@/lib/v1h/recovery-choice";
 
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
@@ -15,7 +17,7 @@ const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
  * sarraf can move the account to a new phone (after 72 h, cancellable). OFF:
  * nobody can, and turning it off also cancels a pending request (#79).
  * OFF means a lost phone is lost money, so it asks first (Cancel is the
- * default and Escape cancels); ON needs no confirmation.
+ * default and Escape cancels); ON goes through the consent screen.
  */
 export function V1cRecoveryChoice() {
   const t = useTranslations("v1c");
@@ -28,6 +30,7 @@ export function V1cRecoveryChoice() {
   const { writeContractAsync } = useWriteContract();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [consent, setConsent] = useState(false);
   const q = useReadContract({
     address: addresses.recoveryModule,
     abi: recoveryModuleAbi,
@@ -49,6 +52,7 @@ export function V1cRecoveryChoice() {
     setFailed(false);
     try {
       await writeContractAsync({ address: addresses.recoveryModule, abi: recoveryModuleAbi, functionName: "setRecoverer", args: [to] });
+      saveChoice(address!, sarraf!, to === zeroAddress ? "off" : "on");
       await Promise.all([q.refetch(), refetchPending()]);
     } catch {
       setFailed(true);
@@ -67,7 +71,7 @@ export function V1cRecoveryChoice() {
       <button
         type="button"
         disabled={busy}
-        onClick={() => (on ? confirmRef.current?.showModal() : set(sarraf))}
+        onClick={() => (on ? confirmRef.current?.showModal() : setConsent(true))}
         className={
           on
             ? "rounded-pill border border-danger py-sm text-sm font-medium text-danger disabled:opacity-50"
@@ -76,6 +80,16 @@ export function V1cRecoveryChoice() {
       >
         {busy ? "…" : on ? t("recoveryTurnOff") : t("recoveryTurnOn")}
       </button>
+
+      {consent && (
+        <V1hRecoveryConsent
+          sarraf={sarraf}
+          onDone={() => {
+            setConsent(false);
+            void Promise.all([q.refetch(), refetchPending()]);
+          }}
+        />
+      )}
 
       <dialog
         ref={confirmRef}

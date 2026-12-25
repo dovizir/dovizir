@@ -31,7 +31,7 @@ function usePushStrings(): PushStrings {
  * for permission only on the click. Unsupported, denied, unreachable: a
  * quiet line of text, and the app works exactly the same.
  */
-export function PushToggle({ variant = "customer" }: { variant?: "customer" | "desk" }) {
+export function PushToggle({ variant = "customer", onState }: { variant?: "customer" | "desk"; onState?: (s: PushState) => void }) {
   const t = useTranslations("v1push");
   const { address } = useAccount();
   const session = useRampSession();
@@ -47,6 +47,11 @@ export function PushToggle({ variant = "customer" }: { variant?: "customer" | "d
       live = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (state !== "loading") onState?.(state);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state]);
 
   // Keep the service worker's strings in the current locale.
   useEffect(() => {

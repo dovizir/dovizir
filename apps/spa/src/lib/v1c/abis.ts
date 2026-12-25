@@ -32,7 +32,10 @@ export const recoveryModuleAbi = [
   { type: "function", name: "setRecoverer", stateMutability: "nonpayable", inputs: [{ name: "sarraf", type: "address" }], outputs: [] },
 ] as const;
 
-export const smartWalletOwnerAbi = parseAbi(["function addOwnerPublicKey(bytes32 x, bytes32 y)"]);
+export const smartWalletOwnerAbi = parseAbi([
+  "function addOwnerPublicKey(bytes32 x, bytes32 y)",
+  "function removeOwnerAtIndex(uint256 index, bytes owner)",
+]);
 
 export const memberReadAbi = parseAbi([
   "function isMember(address) view returns (bool)",

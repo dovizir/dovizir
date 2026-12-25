@@ -7,9 +7,11 @@ import { useAccount } from "wagmi";
 import { getChain, getChainId } from "@dovizir/sdk";
 import { Msg, btnCls } from "@/components/v1d-ui";
 import { fmt6, short } from "@/lib/v1d/use-v1d";
+import { hasCap } from "@/lib/v1d/desk-math";
 import { useRampSession } from "@/lib/ramp-auth";
 import { rampSessionFor } from "@/lib/ramp-session";
 import { OPS_THRESHOLDS } from "@/lib/ops/thresholds";
+import { FEE_ACTIVATION_VOLUME } from "@/lib/v1d/issuance-fee";
 import {
   coin,
   explorerBase,
@@ -292,6 +294,7 @@ function Treasury({ d }: { d: OpsPayload }) {
 
 function Protocol({ d }: { d: OpsPayload }) {
   const t = useTranslations("v1ops");
+  const td = useTranslations("v1d");
   const f = useFmt();
   const p = d.protocol;
   const near = new Set(p.nearFloor);
@@ -335,16 +338,22 @@ function Protocol({ d }: { d: OpsPayload }) {
                     </td>
                     <td className="px-xs py-xs text-end">
                       <Ltr>{fmt6(BigInt(s.outstanding))}</Ltr>
-                      <div className="text-muted"><Ltr>/ {fmt6(BigInt(s.cap))}</Ltr></div>
+                      {hasCap(BigInt(s.cap)) ? <div className="text-muted"><Ltr>/ {fmt6(BigInt(s.cap))}</Ltr></div> : null}
                     </td>
                     <td className="py-xs text-end">
-                      <span className="inline-flex items-center gap-xs">
-                        <span className={`h-2 w-2 rounded-full ${TONE[lv].dot}`} aria-hidden />
-                        <Ltr>{(s.utilisationBps / 100).toFixed(1)}%</Ltr>
-                      </span>
-                      <div className="ms-auto mt-[2px] h-1 w-16 overflow-hidden rounded-pill bg-surface-alt">
-                        <div className={`h-full ${TONE[lv].dot}`} style={{ width: `${Math.min(100, s.utilisationBps / 100)}%` }} />
-                      </div>
+                      {hasCap(BigInt(s.cap)) ? (
+                        <>
+                          <span className="inline-flex items-center gap-xs">
+                            <span className={`h-2 w-2 rounded-full ${TONE[lv].dot}`} aria-hidden />
+                            <Ltr>{(s.utilisationBps / 100).toFixed(1)}%</Ltr>
+                          </span>
+                          <div className="ms-auto mt-[2px] h-1 w-16 overflow-hidden rounded-pill bg-surface-alt">
+                            <div className={`h-full ${TONE[lv].dot}`} style={{ width: `${Math.min(100, s.utilisationBps / 100)}%` }} />
+                          </div>
+                        </>
+                      ) : (
+                        <span className="text-muted">{td("noLimit")}</span>
+                      )}
                     </td>
                   </tr>
                 );
@@ -354,6 +363,44 @@ function Protocol({ d }: { d: OpsPayload }) {
           <p className="mt-xs text-xs text-muted">{t("unitNote")}</p>
         </div>
       ) : null}
+    </OpsCard>
+  );
+}
+
+function IssuanceFees({ d }: { d: OpsPayload }) {
+  const t = useTranslations("fee");
+  const f = useFmt();
+  const i = d.issuance;
+  if (!i) return null;
+  const s = i.state;
+  return (
+    <OpsCard testId="ops-issuance" title={t("opsTitle")} level={s ? "ok" : "unknown"}>
+      <Line label={t("opsCollected")}>{f.usdt(i.collected)}</Line>
+      {s ? (
+        <>
+          <Line label={t("opsTreasury")}>{f.usdt(s.treasuryBalance)}</Line>
+          <Line label={t("adminRate")}><Ltr>{s.rateBps / 100}%</Ltr></Line>
+          <Line label={t("progress")}><Ltr>{fmt6(BigInt(s.totalIssued))} / {fmt6(FEE_ACTIVATION_VOLUME)} USDT</Ltr></Line>
+          <p className="py-xs text-xs text-muted">{s.activatedAt === 0 ? t("adminInactive") : t("adminActiveSince", { date: autoIso(f.when(s.activatedAt)) })}</p>
+          {s.sarrafs.length ? (
+            <ul className="mt-sm divide-y divide-border text-xs" data-testid="ops-issuance-sarrafs">
+              {s.sarrafs.map((r) => (
+                <li key={r.sarraf} className="flex flex-wrap items-center justify-between gap-sm py-xs text-foreground">
+                  <span><bdi>{r.name ?? f.addr(r.sarraf)}</bdi></span>
+                  <span className="text-muted">
+                    {r.exempt ? t("opsExempt") : r.earlyAdopter ? (s.activatedAt === 0 ? t("opsQualified") : t("opsEnded")) : s.activatedAt === 0 ? t("opsNotYet") : t("opsPays")}
+                    {" · "}
+                    <Ltr>{fmt6(BigInt(r.issuedBeforeFee))} USDT</Ltr>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <p className="mt-xs text-xs text-muted">{t("opsPayoutHint", { fn: ltrIso("FeeTreasury.proposeFees") })}</p>
+        </>
+      ) : (
+        <p className="text-xs text-muted">{t("unreadable")}</p>
+      )}
     </OpsCard>
   );
 }
@@ -430,6 +477,7 @@ export function OpsDashboard() {
           <Indexer d={d} />
         </div>
         <Treasury d={d} />
+        <IssuanceFees d={d} />
         <Protocol d={d} />
       </div>
     </div>

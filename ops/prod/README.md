@@ -10,17 +10,19 @@ Staging is the qa stack (`ops/qa/`). The whole go-live below (§1 and §2, in th
 scripts) is rehearsed by **`ops/prod/dress-rehearsal.sh`** on a local anvil fork of Celo mainnet: real Tether
 USDT, Celo's 200 gwei base fee, throwaway prod dirs, private ports, anvil's public dev keys only. It ends with
 the full browser e2e of every user flow and a backup/restore drill, and must print **DRESS REHEARSAL OK**
-(about 15 minutes; `--quick` skips the browser e2e). The real steps need the maintainer: keys, CELO and root
+(about 15 minutes; `--quick` skips the browser e2e).
+It refuses to run while `packages/contracts/deployments/42220.*` or `broadcast/DeployV1.s.sol/42220` exist: after the
+real deploy, rehearse later releases in a separate clone without those files (never delete the originals). The real steps need the maintainer: keys, CELO and root
 access are not available to automation.
 
 ## 0. What you need
 | Item | Notes |
 |---|---|
-| Deployer wallet (Ledger or `cast wallet import deployer`) | > 5 CELO; used once (the deploy is about 11M gas, about 2.2 CELO at 200 gwei) |
+| Deployer wallet (Ledger or `cast wallet import deployer`) | hold about 10 CELO (the script refuses under 5); used once: about 14M gas, about 2.8 CELO at 200 gwei; forge's own estimate, with its gas and fee headroom, is about 7.2 CELO |
 | Maintainer wallet (Ledger / Safe) | owns caps, pause, paymaster funds, treasury payouts; ≠ deployer |
 | Paid Celo RPC | for Alto + the indexer (forno.celo.org works for reads; Alto runs unsafe mode, so `debug_traceCall` is not needed) |
 | Bundler executor key (hot, on the server) | about 50 CELO; refilled when monitoring alerts |
-| CELO for the paymaster | 100 stake + about 2,000 deposit to start. An op costs about 0.05 CELO (0.1 for a first op that creates the account), so this covers about 40k ops, about $90 at CELO $0.045 |
+| CELO for the paymaster | 100 stake + about 2,000 deposit to start. An op costs about 0.05 CELO (0.1 for a first op that creates the account), so this covers about 40k ops, about $107 at CELO $0.051 (2026-12-25) |
 
 ## 1. Deploy contracts
 Check out the release commit and prepare it (also on the server, before section 2):
@@ -99,12 +101,14 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
    RPC_URL=https://<paid celo rpc, with key>     # Alto runs unsafe mode: debug_traceCall not needed
    PROD_ORIGIN=https://app.dovizir.com
    SARRAF_ADDRESSES=                       # comma-separated, may be empty
+   ALERT_WEBHOOK_URL=https://...           # health.mjs POSTs {"text": ...} here (Slack-compatible)
    ENV
    # one line each: "<privkey> <address>" — create with `cast wallet new`, on the box
    $EDITOR ~/.dovizir-prod/executor.key ~/.dovizir-prod/utility.key
    chmod 600 ~/.dovizir-prod/*
    ```
-   Fund the executor (about 50 CELO) and the utility (about 1 CELO, it deploys Alto's simulation contracts once).
+   Fund the executor (about 50 CELO) and the utility (about 6 CELO: it deploys Alto's simulation contracts once, and
+   `health.mjs` alerts when it holds less than 5).
    `stack.sh` refuses key files that are not mode 600/400 and hands the keys and the RPC to Alto via
    `ALTO_*` environment variables, never on the command line (argv is visible to every user through `ps`).
    `env.sh` generates `indexer-secrets.env` (directory pepper + admin token) on first run:
@@ -264,10 +268,28 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
    (`ALERT_WEBHOOK_URL` and `RPC_URL` come from `~/.dovizir-prod/env` via `env.sh`.) `stack.sh` rotates any log over
    `LOG_MAX_MB` (50) by copy-and-truncate and keeps `LOG_KEEP` (5) gzipped generations, at every start and hourly from cron.
 
+### The issuance fee
+
+Nothing to configure at deploy. `ReservePool` charges it by itself once cumulative
+network issuance exceeds 10,000,000 USDT (design: `docs/design/issuance-fee.md`).
+The maintainer can only lower the rate, for good:
+
+```sh
+cast send $PROTOCOL_GUARD "lowerIssuanceFee(uint256)" <bps> --rpc-url $RPC_URL <maintainer signer>
+```
+
+Collected fees sit in the `FeeTreasury` (not in the insurance fund). Paying them out
+takes the usual 7-day public delay; `amount` is in USDT base units (6 decimals):
+
+```sh
+cast send $FEE_TREASURY "proposeFees(address,uint96,string)" <to> <amount> "<reason>" --rpc-url $RPC_URL <maintainer signer>
+cast send $FEE_TREASURY "execute(uint256)" <id> --rpc-url $RPC_URL <any signer>   # after 7 days
+```
+
 ## 3. What monitoring alerts on
 `health.mjs` alerts on any of:
 - the app is down;
-- the indexer lags by more than 50 blocks;
+- the indexer lags by more than `MAX_LAG` (50) blocks;
 - the bundler isn't serving the EntryPoint;
 - the paymaster deposit drops below 200 CELO (about 4k ops of headroom), or below `MIN_PAYMASTER_DAYS` (7) days of
   burn at the current rate (the faster of the 7-day average and the last 24h);
@@ -285,7 +307,6 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
 - **executor fast burn** (rc3): the executor balance dropped by more than `EXECUTOR_FAST_BURN` (2 CELO) within
   `EXECUTOR_FAST_BURN_WINDOW_MIN` (60) minutes (both in `env.sh`). The days-of-burn rule above only fires after about
   25% of the balance is gone in 24h; a reverted bundle costs about 0.056 CELO at 200 gwei, so 2 CELO/h is about 35;
-- the indexer lags by more than `MAX_LAG` (50) blocks;
 - the protocol is paused.
 
 rc3: the reverted-bundle scan no longer reads every bundler's `handleOps` one by one. Only non-empty bundles
@@ -303,9 +324,9 @@ whose backing drops below the exit line (see "Decertifying a drained desk"). The
 ### Decertifying a drained desk (maintainer)
 `SarrafRegistry.evaluateFor(desk)` is **maintainer-only** (the `ProtocolGuard` maintainer). A desk's own
 `evaluate()` is unchanged. Call it when a **certified** desk no longer holds its backing and is not evaluating
-itself: it redeemed or self-issued its backing away (and with it keeps the wallet-cap exemption and paymaster
+itself: it redeemed or self-issued its backing away (and with it keeps the exemption from any wallet cap, and the paymaster
 budget of a certified desk), or it is abandoned. It applies only the on-chain rule (7-day average below
-`exitThreshold()`), so it is not a fraud lever; for that, lower the desk's cap or pause. Check first: if the floor
+`exitThreshold()`), so it is not a fraud lever; for that, set a cap on the desk or pause. Check first: if the floor
 is high only because of one new large deposit, wait. Three low evaluations, at least 24h apart, decertify:
 
 ```bash
@@ -352,7 +373,7 @@ ops/prod/stack.sh start indexer        # needs the SAME indexer-secrets.env (the
 - [ ] Recovery is rehearsed on a throwaway account: initiate → 72 h → execute.
 - [ ] The responsible-disclosure policy is live (`SECURITY.md`, `/.well-known/security.txt`) and `security@dovizir.com` actually reaches a human. Set it up with Cloudflare Email Routing; test it with a real email. **No paid bounty:** Dovizir has no capital to commit.
 - [ ] Free static analysis is clean or triaged: Slither and Aderyn on `packages/contracts/src`.
-- [ ] Guarded launch: consider starting below the v1 caps (for example a $200 wallet and a $10k sarraf cap, set through `/admin`) and raising them once the system has run cleanly.
+- [ ] Launch exposure: there is **no per-wallet and no per-sarraf limit** at deployment (a sarraf can issue as much as it backs), and outflow limits, a new-recipient delay and stronger recovery are not built yet. There is no total limit either (`deposit()` is never capped), the contracts are unaudited and immutable (the 72 h pause cannot fix them), and Tether can freeze the reserve. Consider whether to launch with caps (for example a $10k sarraf cap, set in `/admin`; it can be set or changed at any time). To remove a default cap again, send `setDefaultWalletCap` / `setDefaultSarrafCap` with `$(cast max-uint)` from the maintainer wallet.
 - [ ] Health alerts reach a human.
 - [ ] Backups are copied off the box.
 - [ ] The real sarraf is onboarded **through the app**, not a script.
