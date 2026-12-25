@@ -30,7 +30,10 @@
       "body": "ناڅاپي تېروتنه وشوه. بیا بارول یې معمولاً حل کوي.",
       "updatedTitle": "اپلیکیشن تازه شو",
       "updatedBody": "نوې نسخه شتون لري. د دوام لپاره یې بیا بار کړئ.",
-      "reload": "بیا بارول"
+      "reload": "بیا بارول",
+      "notFoundTitle": "پاڼه ونه موندل شوه",
+      "notFoundBody": "کېدای شي لینک زوړ وي یا په غلطه لیکل شوی وي.",
+      "goHome": "کور ته لاړ شئ"
     }
   },
   "locale": {
@@ -57,7 +60,9 @@
     "quickDeposit": "جمع کول",
     "quickSend": "لېږل",
     "quickRedeem": "ایستل",
-    "balanceHintNamed": "له {name} سره ساتل شوي USDT یې یو په یو تضمین کوي"
+    "balanceHintNamed": "له {name} سره ساتل شوي USDT یې یو په یو تضمین کوي",
+    "activityIssued": "ستاسو صراف ته نغدې پیسې ورکړل شوې",
+    "activityRedeemed": "ستاسو صراف ته بېرته ورکړل شول"
   },
   "deposit": {
     "title": "جمع کول",

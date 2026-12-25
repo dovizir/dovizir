@@ -37,7 +37,7 @@ export default function RatesPage() {
       </header>
 
       {/* indicative disclaimer — this is guidance, not an executable price */}
-      <div className="rounded-md bg-warning/10 p-md text-xs text-warning">
+      <div className="rounded-md bg-warning/10 p-md text-xs text-warning-ink">
         <span className="font-semibold">{t("indicative")}</span> · {t("indicativeNote")}
       </div>
 
@@ -68,7 +68,7 @@ export default function RatesPage() {
                   {shortAddr(r.sarraf)}
                 </span>
                 <span className="text-[10px] text-muted">
-                  {t("updated")} {new Date(r.updatedAt * 1000).toLocaleDateString()}
+                  {t("updated")} {new Date(r.updatedAt * 1000).toLocaleDateString(locale)}
                 </span>
               </div>
 
@@ -96,13 +96,13 @@ export default function RatesPage() {
               <div className="mt-md flex gap-sm">
                 <Link
                   href={`/cash-in?sarraf=${r.sarraf}&fiat=${r.fiat}`}
-                  className="flex-1 rounded-pill bg-primary py-sm text-center text-sm font-bold text-primary-foreground"
+                  className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-pill bg-primary text-sm font-bold text-primary-foreground"
                 >
                   {t("cashIn")}
                 </Link>
                 <Link
                   href={`/cash-out?sarraf=${r.sarraf}&fiat=${r.fiat}`}
-                  className="flex-1 rounded-pill border border-primary py-sm text-center text-sm font-bold text-primary"
+                  className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-pill border border-primary text-sm font-bold text-primary"
                 >
                   {t("cashOut")}
                 </Link>

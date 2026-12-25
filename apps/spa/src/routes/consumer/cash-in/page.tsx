@@ -144,7 +144,7 @@ function CashInInner() {
           <HelpLink audience="customer" article="cash" />
         </div>
         <p className="mt-xs text-sm text-muted">{t("subtitle", { unit })}</p>
-        <Link href="/orders" data-testid="my-orders-link" className="mt-xs inline-block text-sm text-primary underline">
+        <Link href="/orders" data-testid="my-orders-link" className="tap-link text-sm text-primary underline">
           {tO("myOrders")}
         </Link>
       </header>
@@ -166,7 +166,7 @@ function CashInInner() {
               {t("indicativeQuote", { fiat: formatFiat(suggested), fiatCode: fiat })}
             </p>
           ) : (
-            !my.rateLoading && (
+            !my.rateLoading && !my.rate && (
               <p className="mt-sm text-xs text-muted">{tc("noSarrafRate")}</p>
             )
           )}

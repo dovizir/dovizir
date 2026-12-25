@@ -30,7 +30,10 @@
       "body": "Beklenmeyen bir hata oluştu. Yeniden yüklemek genellikle sorunu çözer.",
       "updatedTitle": "Uygulama güncellendi",
       "updatedBody": "Yeni bir sürüm hazır. Devam etmek için yeniden yükleyin.",
-      "reload": "Yeniden yükle"
+      "reload": "Yeniden yükle",
+      "notFoundTitle": "Sayfa bulunamadı",
+      "notFoundBody": "Bağlantı eski ya da hatalı yazılmış olabilir.",
+      "goHome": "Ana sayfaya git"
     }
   },
   "locale": {
@@ -57,7 +60,9 @@
     "quickDeposit": "Yatır",
     "quickSend": "Gönder",
     "quickRedeem": "Bozdur",
-    "balanceHintNamed": "{name} nezdinde tutulan USDT ile 1:1 teminatlı"
+    "balanceHintNamed": "{name} nezdinde tutulan USDT ile 1:1 teminatlı",
+    "activityIssued": "Sarrafınızda nakit yatırma",
+    "activityRedeemed": "Sarrafınızda bozduruldu"
   },
   "deposit": {
     "title": "Yatır",

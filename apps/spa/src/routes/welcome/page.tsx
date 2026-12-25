@@ -191,7 +191,7 @@ export default function WelcomePage() {
             <div className="flex flex-col gap-sm">
               <h1 className="font-heading text-2xl font-extrabold text-primary">{t("join.title")}</h1>
               <p className="text-sm text-muted">{t("join.subtitle")}</p>
-              <a href="/security" className="text-sm font-medium text-primary underline">{tV1("haveAccount")}</a>
+              <a href="/security" className="tap-link text-sm font-medium text-primary underline">{tV1("haveAccount")}</a>
             </div>
 
             {joinedSarraf ? (

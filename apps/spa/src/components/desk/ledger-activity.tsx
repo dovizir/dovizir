@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
 import { Card, Row } from "@/components/v1d-ui";
 import { privateGet } from "@/lib/indexer";
@@ -44,6 +44,7 @@ export function useSarrafActivity() {
 /** Ledger additions: fees, per-holder circulation, and the issue/redeem history. */
 export function LedgerActivity() {
   const t = useTranslations("v1g2");
+  const locale = useLocale();
   const tx = useTranslations("v1wx");
   const { address } = useAccount();
   const q = useSarrafActivity();
@@ -97,7 +98,7 @@ export function LedgerActivity() {
                 <span className="flex flex-col">
                   <span className="font-medium text-foreground">{h.kind === "withdraw-excess" ? tx("kindWithdraw") : t(KIND_KEY[h.kind])}</span>
                   <span className="text-[11px] text-muted">
-                    {h.blockTime ? new Date(h.blockTime * 1000).toLocaleString() : `#${h.blockNumber}`}
+                    {h.blockTime ? new Date(h.blockTime * 1000).toLocaleString(locale) : `#${h.blockNumber}`}
                     {h.counterparty ? (
                       <>
                         {" · "}

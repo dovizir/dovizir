@@ -35,7 +35,7 @@ function Shell({ children, title }: { children: ReactNode; title: string }) {
     <div className="flex flex-col gap-xl">
       <header className="flex items-center justify-between gap-sm">
         <h1 className="text-xl font-medium text-foreground">{title}</h1>
-        <Link href="/orders" className="text-sm text-primary underline">
+        <Link href="/orders" className="tap-link text-sm text-primary underline">
           {t("allOrders")}
         </Link>
       </header>

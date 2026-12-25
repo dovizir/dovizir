@@ -21,6 +21,16 @@ export function Card({ title, children, hint, help }: { title?: string; hint?: s
   );
 }
 
+/** A visible label above a control (a placeholder alone vanishes once typed). */
+export function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="flex flex-col gap-xs">
+      <span className="text-xs font-medium text-muted">{label}</span>
+      {children}
+    </label>
+  );
+}
+
 export const inputCls =
   "w-full rounded-md border border-border bg-surface-alt px-md py-sm text-sm text-foreground";
 export const btnCls =

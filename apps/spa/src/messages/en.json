@@ -30,7 +30,10 @@
       "body": "An unexpected error occurred. Reloading usually fixes it.",
       "updatedTitle": "The app was updated",
       "updatedBody": "A new version is available. Reload to continue.",
-      "reload": "Reload"
+      "reload": "Reload",
+      "notFoundTitle": "Page not found",
+      "notFoundBody": "The link may be old or mistyped.",
+      "goHome": "Go to home"
     }
   },
   "locale": {
@@ -57,7 +60,9 @@
     "quickDeposit": "Deposit",
     "quickSend": "Send",
     "quickRedeem": "Redeem",
-    "balanceHintNamed": "Backed 1:1 by USDT held at {name}"
+    "balanceHintNamed": "Backed 1:1 by USDT held at {name}",
+    "activityIssued": "Cash in at your sarraf",
+    "activityRedeemed": "Redeemed at your sarraf"
   },
   "deposit": {
     "title": "Deposit",
@@ -291,7 +296,7 @@
       "sign": "Sign & publish",
       "publishing": "Publishing…",
       "published": "Published — this is the new guidance for {fiat}.",
-      "signHint": "Signs an IndicativeRate with your desk wallet, then posts it to the indexer."
+      "signHint": "Your rates are signed with your desk wallet and published, so customers see them."
     },
     "rfq": {
       "title": "RFQ inbox",
@@ -732,7 +737,7 @@
     "membersHint": "People who asked to join your desk. Approving adds them on-chain.",
     "membersTitle": "Join requests",
     "newCap": "New cap (USDT)",
-    "newKeyJson": "New device key (paste the JSON, or scan its QR)",
+    "newKeyJson": "New phone's key (paste the dvzkey:… text, or scan its QR)",
     "noRequests": "No pending requests.",
     "notAuthorised": "Not authorised",
     "notChosen": "This account did not choose you as its recoverer, so you cannot recover it.",

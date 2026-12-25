@@ -30,7 +30,10 @@
       "body": "غیر متوقع خرابی پیش آئی۔ دوبارہ لوڈ کرنے سے عموماً مسئلہ حل ہو جاتا ہے۔",
       "updatedTitle": "ایپ اپ ڈیٹ ہو گئی",
       "updatedBody": "نیا ورژن دستیاب ہے۔ جاری رکھنے کے لیے دوبارہ لوڈ کریں۔",
-      "reload": "دوبارہ لوڈ کریں"
+      "reload": "دوبارہ لوڈ کریں",
+      "notFoundTitle": "صفحہ نہیں ملا",
+      "notFoundBody": "ہو سکتا ہے لنک پرانا ہو یا غلط لکھا گیا ہو۔",
+      "goHome": "ہوم پر جائیں"
     }
   },
   "locale": {
@@ -57,7 +60,9 @@
     "quickDeposit": "جمع کروائیں",
     "quickSend": "بھیجیں",
     "quickRedeem": "نقد کرائیں",
-    "balanceHintNamed": "{name} کے پاس رکھے USDT کی 1:1 ضمانت"
+    "balanceHintNamed": "{name} کے پاس رکھے USDT کی 1:1 ضمانت",
+    "activityIssued": "آپ کے صرّاف کے پاس نقد جمع",
+    "activityRedeemed": "آپ کے صرّاف کے پاس واپسی"
   },
   "deposit": {
     "title": "رقم جمع کروائیں",

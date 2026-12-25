@@ -12,7 +12,7 @@ export function HelpLink({ audience, article, className = "" }: { audience: Help
       aria-label={t("center.openArticle", { title })}
       title={title}
       data-testid={`help-link-${article}`}
-      className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-border bg-surface text-sm font-semibold text-primary hover:border-primary ${className}`}
+      className={`relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-border bg-surface text-sm font-semibold text-primary after:absolute after:-inset-2 after:content-[""] hover:border-primary ${className}`}
     >
       ?
     </Link>
@@ -28,7 +28,7 @@ export function HelpIndexLink() {
       aria-label={t("title")}
       title={t("title")}
       data-testid="help-index-link"
-      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border bg-surface text-sm font-semibold text-primary hover:border-primary"
+      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-border bg-surface text-sm font-semibold text-primary hover:border-primary"
     >
       ?
     </Link>

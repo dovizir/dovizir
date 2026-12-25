@@ -133,7 +133,7 @@ export function DeskBook() {
                 bandTone === "success"
                   ? "bg-success/10 text-success"
                   : bandTone === "warning"
-                    ? "bg-warning/10 text-warning"
+                    ? "bg-warning/10 text-warning-ink"
                     : "bg-danger/10 text-danger"
               }`}
             >

@@ -43,6 +43,45 @@
   --flex-basis-2xl: 42rem;
 }
 
+/* Contrast (WCAG AA, 4.5:1 for body text). tokens.css is generated from the
+ * design system, whose role colours were picked as fills: white text on
+ * #2196F3 is 3.1:1, #4CAF50 text on white 2.8:1, #E53935 4.2:1, and the muted
+ * grey #757575 on the #F5F5F5 card surface 4.2:1. The UI pass measured these
+ * on every screen (buttons, "done"/error lines, card hints), so the roles are
+ * re-pointed here to the same hues one step darker in light mode (white on
+ * primary 4.6:1, success 5.1:1, danger 5.6:1, muted on a card 4.9:1); dark
+ * mode keeps the lighter originals, which already pass on its dark surfaces. */
+:root {
+  --role-primary: #1976d2;
+  --role-success: #2e7d32;
+  --role-danger: #c62828;
+  --muted: #6b6b6b;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --role-primary: #2196f3;
+    --role-success: #66bb6a;
+    --role-danger: #ef5350;
+    --muted: #bdbdbd;
+  }
+}
+@theme inline {
+  --color-primary: var(--role-primary);
+  --color-focus: var(--role-primary);
+  --color-success: var(--role-success);
+  --color-danger: var(--role-danger);
+  /* #FFB400 is a fill, never a text colour (1.8:1 on white): text-warning-ink. */
+  --color-warning-ink: var(--role-warning-ink);
+}
+:root {
+  --role-warning-ink: #8a5a00;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --role-warning-ink: #ffb400;
+  }
+}
+
 /* next/font provided these CSS vars in the Next build; in Vite the faces come
  * from @fontsource (imported in main.tsx) and we bind the vars to the family
  * names here so tokens.css (--font-body/--font-heading) resolves unchanged. */
@@ -73,4 +112,45 @@ h3 {
 :root[dir="rtl"] h2,
 :root[dir="rtl"] h3 {
   font-family: var(--font-vazirmatn), var(--font-heading);
+}
+
+/* A standalone text link (not one inside running text): 44px tall hit area. */
+@utility tap-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+/* Tap targets: every control is at least 44px tall (WCAG 2.5.8, Apple HIG),
+ * set once here instead of per screen (the 360px UI pass measured most
+ * buttons, selects and inputs at 32-38px). A base-layer rule, so a component
+ * utility (min-h-*, h-*) still wins where a control is deliberately sized.
+ * A checkbox/radio gets its 44px through its label. */
+@layer base {
+  button,
+  select,
+  textarea,
+  summary,
+  [role="button"],
+  [role="tab"],
+  input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="range"]) {
+    min-height: 44px;
+  }
+  label:has(> input[type="checkbox"]),
+  label:has(> input[type="radio"]) {
+    min-height: 44px;
+  }
+  /* An address/amount input is dir="ltr", but while empty it shows a
+   * translated placeholder ("@شناسه / 0x…"): lay that out right-to-left in an
+   * RTL locale, and switch to LTR as soon as there is a value. */
+  :root[dir="rtl"] input[dir="ltr"]:not([inputmode]):placeholder-shown,
+  :root[dir="rtl"] textarea[dir="ltr"]:placeholder-shown {
+    direction: rtl;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    width: 1.25rem;
+    height: 1.25rem;
+    flex-shrink: 0;
+  }
 }

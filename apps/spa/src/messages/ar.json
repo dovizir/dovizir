@@ -30,7 +30,10 @@
       "body": "حدث خطأ غير متوقع. عادةً ما تحل إعادة التحميل المشكلة.",
       "updatedTitle": "تم تحديث التطبيق",
       "updatedBody": "يتوفر إصدار جديد. أعد التحميل للمتابعة.",
-      "reload": "إعادة التحميل"
+      "reload": "إعادة التحميل",
+      "notFoundTitle": "الصفحة غير موجودة",
+      "notFoundBody": "قد يكون الرابط قديمًا أو مكتوبًا بشكل خاطئ.",
+      "goHome": "الذهاب إلى الرئيسية"
     }
   },
   "locale": {
@@ -57,7 +60,9 @@
     "quickDeposit": "إيداع",
     "quickSend": "إرسال",
     "quickRedeem": "استرداد",
-    "balanceHintNamed": "مغطى بنسبة ١:١ بـ USDT محفوظ لدى {name}"
+    "balanceHintNamed": "مغطى بنسبة ١:١ بـ USDT محفوظ لدى {name}",
+    "activityIssued": "إيداع نقدي لدى صرّافك",
+    "activityRedeemed": "استرداد لدى صرّافك"
   },
   "deposit": {
     "title": "إيداع",

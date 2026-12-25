@@ -30,7 +30,10 @@
       "body": "یک خطای غیرمنتظره رخ داد. معمولاً با بارگیری دوباره درست می‌شود.",
       "updatedTitle": "برنامه به‌روز شد",
       "updatedBody": "نسخهٔ جدید آمده است. برای ادامه، دوباره بارگیری کنید.",
-      "reload": "بارگیری دوباره"
+      "reload": "بارگیری دوباره",
+      "notFoundTitle": "این صفحه پیدا نشد",
+      "notFoundBody": "شاید لینک کهنه است یا اشتباه نوشته شده.",
+      "goHome": "رفتن به صفحهٔ اصلی"
     }
   },
   "locale": {
@@ -57,7 +60,9 @@
     "quickDeposit": "واریز",
     "quickSend": "ارسال",
     "quickRedeem": "بازخرید",
-    "balanceHintNamed": "با پشتوانهٔ یک‌به‌یک USDT نزد {name}"
+    "balanceHintNamed": "با پشتوانهٔ یک‌به‌یک USDT نزد {name}",
+    "activityIssued": "واریز پول نقد نزد صراف شما",
+    "activityRedeemed": "بازخرید نزد صراف شما"
   },
   "deposit": {
     "title": "واریز",

@@ -75,8 +75,8 @@ export function PushToggle({ variant = "customer" }: { variant?: "customer" | "d
   const shown = state === "on" || state === "off";
 
   return (
-    <section className="flex flex-col gap-md rounded-lg bg-surface p-xl shadow-card" data-testid="push-toggle">
-      <h2 className="text-base font-medium text-foreground">{t("title")}</h2>
+    <section className={`flex flex-col gap-md rounded-lg bg-surface shadow-card ${variant === "desk" ? "p-lg" : "p-xl"}`} data-testid="push-toggle">
+      <h2 className="text-base font-semibold text-foreground">{t("title")}</h2>
       <p className="text-sm text-muted">{variant === "desk" ? t("deskBody") : t("body")}</p>
 
       {shown && (
@@ -88,7 +88,7 @@ export function PushToggle({ variant = "customer" }: { variant?: "customer" | "d
             aria-checked={on}
             disabled={busy || !address}
             onClick={toggle}
-            className={`relative h-7 w-12 shrink-0 rounded-pill transition-colors disabled:opacity-60 ${on ? "bg-primary" : "bg-muted/60"}`}
+            className={`relative h-7 min-h-0 w-12 shrink-0 rounded-pill transition-colors disabled:opacity-60 ${on ? "bg-primary" : "bg-muted/60"}`}
           >
             <span className={`absolute top-1 h-5 w-5 rounded-pill bg-white shadow-card transition-all ${on ? "end-1" : "start-1"}`} />
           </button>

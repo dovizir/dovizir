@@ -199,9 +199,17 @@ export default function HomePage() {
                       ? t("activityReceived")
                       : t("activitySent")}
                   </p>
-                  <p className="text-xs text-muted" dir="ltr">
-                    {item.counterparty.slice(0, 10)}…
-                  </p>
+                  {/* Issue (cash-in) and redeem move value from/to the zero
+                      address: name them instead of printing 0x0000…. */}
+                  {/^0x0{40}$/i.test(item.counterparty) ? (
+                    <p className="text-xs text-muted">
+                      {item.direction === "in" ? t("activityIssued") : t("activityRedeemed")}
+                    </p>
+                  ) : (
+                    <p className="text-xs text-muted" dir="ltr">
+                      {item.counterparty.slice(0, 6)}…{item.counterparty.slice(-4)}
+                    </p>
+                  )}
                 </div>
                 <span
                   dir="ltr"

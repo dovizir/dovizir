@@ -41,11 +41,11 @@ export function SarrafLine({
       <span dir="ltr" className="rounded-pill bg-surface-alt px-sm">{fiat}</span>
       <span className="ms-auto flex gap-sm">
         {source === "override" && resetHref && (
-          <Link href={resetHref} className="text-primary underline">
+          <Link href={resetHref} className="tap-link -my-[14px] text-primary underline">
             {t("useMySarraf")}
           </Link>
         )}
-        <Link href="/rates" className="text-primary underline">
+        <Link href="/rates" className="tap-link -my-[14px] text-primary underline">
           {t("compareRates")}
         </Link>
       </span>
