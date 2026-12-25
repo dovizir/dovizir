@@ -975,5 +975,73 @@
     "actAccept": "Accept quote",
     "requestAgain": "Request a new quote",
     "overrideRejected": "This link points to a sarraf that isn't certified; we're using your own sarraf instead."
+  },
+  "v1push": {
+    "title": "Notifications",
+    "body": "Get a notification on this device when something needs you: a new quote, a payment step, a security alert.",
+    "deskBody": "Get a notification on this device for new quote requests, accepted quotes, receipts and join requests.",
+    "privacy": "Notifications never contain amounts, names or bank details. Tap one to see the details in the app.",
+    "toggle": "Notify me",
+    "on": "Notifications are on for this device.",
+    "busy": "Turning on…",
+    "unsupported": "This browser can't show notifications. On iPhone, add Dovizir to the home screen first.",
+    "denied": "Notifications are blocked for Dovizir. Allow them in the browser's site settings, then try again.",
+    "unavailable": "Notifications are not available right now. Everything still works: open the app to check your orders.",
+    "failed": "Couldn't turn notifications on. Everything still works without them.",
+    "bestEffort": "Notifications may be late or not arrive on some networks. The app always shows the latest when you open it.",
+    "n": {
+      "deskRfq": {
+        "title": "New quote request",
+        "body": "A customer is waiting for your quote."
+      },
+      "deskAccepted": {
+        "title": "Quote accepted",
+        "body": "A customer accepted your quote. Open the order."
+      },
+      "deskReceipt": {
+        "title": "Receipt uploaded",
+        "body": "A customer uploaded a bank receipt. Check it and confirm."
+      },
+      "deskSent": {
+        "title": "Hawala sent",
+        "body": "A customer sent the hawala. Pay out and upload the receipt."
+      },
+      "deskJoin": {
+        "title": "New join request",
+        "body": "Someone asked to join your desk."
+      },
+      "deskRejected": {
+        "title": "Order cancelled",
+        "body": "A customer cancelled an order."
+      },
+      "quote": {
+        "title": "Your quote is ready",
+        "body": "Your sarraf answered. Open to see the price."
+      },
+      "bank": {
+        "title": "Payment details shared",
+        "body": "Your sarraf shared where to pay."
+      },
+      "settled": {
+        "title": "Order complete",
+        "body": "Your order is settled."
+      },
+      "rejected": {
+        "title": "Order rejected",
+        "body": "Your sarraf rejected an order."
+      },
+      "joined": {
+        "title": "You're approved",
+        "body": "Your sarraf approved your account."
+      },
+      "recovery": {
+        "title": "Account recovery started",
+        "body": "Someone started recovering your account. If this wasn't you, cancel now."
+      },
+      "generic": {
+        "title": "Dovizir",
+        "body": "Something changed. Open the app to see it."
+      }
+    }
   }
 }
