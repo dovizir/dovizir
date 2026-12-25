@@ -44,9 +44,17 @@ export RPC_MAX_BATCH="${RPC_MAX_BATCH:-100}"
 export RPC_PROXY_PORT="${RPC_PROXY_PORT:-8555}"        # public via root Caddy /_rpc
 export INDEXER_PORT="${INDEXER_PORT:-4100}"            # public via root Caddy /_indexer/*
 export WEB_PORT="${WEB_PORT:-3100}"                    # root Caddy → here for everything else
-export BUNDLER_PORT="${BUNDLER_PORT:-4437}"            # public via the SPA caddy /_bundler
-export ALTO_HOME="${ALTO_HOME:-$PROD_HOME/alto}"       # npm i @pimlico/alto there (same version as qa)
-export ALTO_SAFE_MODE="${ALTO_SAFE_MODE:-true}"        # needs debug_traceCall on the paid RPC
+export BUNDLER_PORT="${BUNDLER_PORT:-4437}"            # public via the SPA caddy /_bundler (bundler-guard.mjs)
+export BUNDLER_ALTO_PORT="${BUNDLER_ALTO_PORT:-4438}"  # Alto itself; private, only the guard calls it
+export ALTO_HOME="${ALTO_HOME:-$PROD_HOME/alto}"       # npm i @pimlico/alto@0.0.21 there; stack.sh patches it (alto-patch.mjs)
+# Safe mode OFF (2026-12-25, branch fix/v1-paymaster-reputation):
+#  - Alto 0.0.21's safe mode rejects EVERY EntryPoint v0.6 op (SafeValidator.js
+#    runs the v0.7 tracer on v0.6 simulateValidation): a launch-day outage;
+#  - unsafe mode has no reputation manager (cli/setupServer.js: NullReputationManager),
+#    so no flipped validation can get DovizirPaymaster throttled or banned;
+#  - what safe mode did for strangers' entities, bundler-guard.mjs does instead.
+# Do not turn it on without re-running ops/prod/reputation-repro.sh.
+export ALTO_SAFE_MODE="${ALTO_SAFE_MODE:-false}"
 export ENTRYPOINT_V06=0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789
 export SARRAF_ADDRESSES="${SARRAF_ADDRESSES:-}"        # baked into the SPA; may be empty
 export LOG_MAX_MB="${LOG_MAX_MB:-50}" LOG_KEEP="${LOG_KEEP:-5}"
