@@ -1057,6 +1057,14 @@
       "generic": {
         "title": "Dovizir",
         "body": "Bir şey değişti. Görmek için uygulamayı açın."
+      },
+      "cashin": {
+        "title": "Dükkânda nakit",
+        "body": "Bir talep değişti. Görmek için açın."
+      },
+      "deskCashin": {
+        "title": "Dükkân yatırması sizi bekliyor",
+        "body": "Bir nakit yatırma kontrolünüzü bekliyor."
       }
     }
   },
@@ -1282,6 +1290,11 @@
         "title": "Dovizir ortadan kaybolursa ne olur?",
         "summary": "Teminatınız bizde değil, sözleşmede durur.",
         "body": "Teminatınızı Dovizir tutmaz. Herkese açık Celo ağındaki bir sözleşmede durur ve Dovizir'den hiç kimse onu hareket ettiremez.\n\n- Her dijital dolar, teminatınız üzerinde bir alacaktır. Elinde dijital dolar olan herkes, bu uygulama ve sunucularımız olmadan, aynı 0.9% komisyonla doğrudan sözleşmeden USDT'ye çevirebilir.\n- Dovizir acil bir durumda sistemi duraklatabilir, ama her seferinde en fazla 72 saat; sonra yeniden duraklatabilmek için 7 gün beklemek zorundadır. Parayı daha uzun süre donduramaz.\n- Limitler yalnızca içeri giren parayı sınırlar. Kimsenin para göndermesini veya USDT'ye çevirmesini asla engellemez.\n- Sözleşme kodu yayımlandıktan sonra değiştirilemez.\n- Uygulama ve sunucusu yalnızca işleri kolaylaştırır: defterinizi gösterir, teklifleri ve dekontları taşır, kurları listeler. Ortadan kalksalar bile para ve kurallar blokzincirde kalır.\n\nBir masa onayını kaybederse üyeleri bakiyelerini birebir, kendilerini kabul eden başka bir onaylı masaya taşıyabilir."
+      },
+      "shopCashIn": {
+        "title": "Dükkânlarınızda nakit yatırma",
+        "summary": "Üye bir dükkânın nakit karşılığı küçük tutarlarda havale satmasına izin verin; sorumluluk sizde.",
+        "body": "Üye bir dükkân nakit riyal alıp müşteriye havale gönderebilir. Hangi dükkânların bunu yapacağına siz karar verirsiniz.\n\n1. Dükkân **üyeniz** olmalı, **2. seviye (dükkân)** doğrulaması bulunmalı ve sarraf masanız onaylı olmalı.\n2. Riyal kurlarınızı yayımlayın. Dükkân **satış kurunuz** artı kendi komisyonuyla satar.\n3. Dükkânın @takma adını girin, günlük sınırını ve komisyonunu (en çok %1) belirleyip açın.\n4. Yatırmaları izleyin. **Sarrafta inceleniyor** durumundaki talepler sizi bekler.\n\n- Dükkânlarınızdan siz sorumlusunuz: kim olduklarını doğrulayın, yalnızca nakdi aldıktan sonra göndermeyi öğretin ve şikâyetleri çözün.\n- Bir şey yanlış görünüyorsa dükkânı hemen **askıya alın**.\n- Bir talebi ancak iki tarafla konuştuktan sonra kapatın. Kapatmak sınırları serbest bırakır.\n- Sınırlar yalnızca bu özellik için geçerlidir. Dükkân, uygulama dışında aldığı nakit için yine normal transfer gönderebilir."
       }
     },
     "customer": {
@@ -1319,6 +1332,11 @@
         "title": "Güvenlik ve dolandırıcılık",
         "summary": "Sahte masaları ve sahte istekleri nasıl fark edersiniz.",
         "body": "- **Yalnızca sarrafınızdan yüz yüze aldığınız bir bağlantı veya QR koduyla katılın**, ya da güvendiğiniz birinden aldığınız. Sahte masa bağlantıları vardır.\n- **Onaylı ibaresine bakın.** Bir daveti açtığınızda uygulama masanın onaylı olup olmadığını gösterir, değilse sizi uyarır. Bu uyarıyı görürseniz katılmayın ve para göndermeyin. Onaysız bir masaya giden para yatırma veya çekme bağlantısı yok sayılır ve uygulama onun yerine kendi sarrafınızı kullanır.\n- **Dovizir'den hiç kimse sizden asla** PIN'inizi, parmak izinizi veya telefonunuza gelen bir kodu istemez; cüzdanınızı “kilidini açmak”, “doğrulamak” veya “yükseltmek” için para göndermenizi de istemez.\n- **Çalınacak gizli kelime listesi yoktur.** Anahtarınız telefonunuzun güvenli çipinde kalır. Biri sizden bir kelime listesi yazmanızı isterse bu bir dolandırıcılıktır.\n- **Telefonunuzu kilitli tutun** ve başkalarının onu kilidi açıkken kullanmasına izin vermeyin.\n- **Beklemediğiniz bir kurtarma uyarısı mı?** İptal'e dokunun ve sarrafınızı arayın.\n- **Uygulama sizi başka bir sarrafın eklediğini mi söylüyor?** Onun için kurtarma açılmadı. **Güvenlik**'ten o sarraftan ayrılın ve seçtiğiniz sarrafa katılın.\n- **Ödemeler geri alınamaz.** Ödemeden önce @kullanıcı adını kontrol edin."
+      },
+      "shopCashIn": {
+        "title": "Dükkânda nakitle havale almak",
+        "summary": "Küçük tutarlar; sarrafın açtığı bir dükkâna nakit riyal ödersiniz.",
+        "body": "Bazı dükkânlar nakit riyal karşılığında size havale verebilir. Tutarlar küçüktür.\n\n1. Dükkân tutarı girer. Dükkâna alma kodunuzu gösterin ya da dükkânın gösterdiği kodu okutun.\n2. İki sayıyı okuyun: ödeyeceğiniz **nakit** ve alacağınız **havale**. Yalnızca doğruysa onaylayın.\n3. Telefonunuzdaki **eşleşme kodunun** dükkânınkiyle aynı olduğunu kontrol edin, sonra nakdi verin.\n4. Dükkân havaleyi gönderir. **Ancak ekranınız ulaştığını söylediğinde ulaşmıştır.**\n\n- Nakdi **dükkâna** ödersiniz. Transfer görünene kadar hiçbir şey almamışsınızdır.\n- Sınırlar: tüm dükkânlar toplamında günde **100 USDT**, 30 günde **300 USDT**. Daha düşük olabilir.\n- Ödediyseniz ve havale gelmiyorsa, sarraftan kontrol isteyen düğmeye basın ve sarrafınıza haber verin."
       }
     }
   },
@@ -1378,5 +1396,137 @@
     "leaving": "Ayrılıyor…",
     "left": "Sarrafınızdan ayrıldınız. Yeni sarrafınızdan sizi eklemesini isteyin.",
     "failed": "Ayrılamadı. Bu hesabın kurtarması zaten sürüyorsa bitmesini bekleyip yeniden deneyin."
+  },
+  "cashin": {
+    "title": "Dükkânda nakit",
+    "connectFirst": "Önce cüzdanınızı oluşturun.",
+    "loading": "Yükleniyor…",
+    "retry": "Tekrar dene",
+    "working": "İşleniyor…",
+    "none": "Henüz bir şey yok.",
+    "cancel": "İptal et",
+    "askSarraf": "Sarraftan kontrol etmesini iste",
+    "code": "Eşleşme kodu",
+    "shopLabel": "Dükkân",
+    "customerLabel": "Müşteri",
+    "rial": "{amount} riyal",
+    "percent": "%{value}",
+    "cashToPay": "Dükkâna ödenecek nakit (riyal)",
+    "hawalaAmount": "Alınacak havale",
+    "sellRate": "Sarrafın 1 USDT kuru",
+    "commission": "Dükkân komisyonu",
+    "honest": "Nakdi dükkâna ödersiniz. Havaleniz ancak transfer burada görününce ulaşmış olur.",
+    "status": {
+      "PENDING": "Bekliyor",
+      "CONFIRMED": "Tutarlar onaylandı",
+      "CASH_RECEIVED": "Nakit alındı, havale henüz gelmedi",
+      "COMPLETED": "Havale ulaştı",
+      "CANCELLED": "İptal edildi",
+      "EXPIRED": "Süresi doldu",
+      "DISPUTED": "Sarrafta inceleniyor"
+    },
+    "customer": {
+      "title": "Nakitle havale al",
+      "orderTitle": "Nakit yatırmanız",
+      "perSale": "Alışveriş başına en çok",
+      "leftDay": "Bugün kalan hakkınız",
+      "leftMonth": "30 günde kalan hakkınız",
+      "scanShop": "Dükkânın kodunu okut",
+      "orShow": "Ya da dükkân okutsun:",
+      "myCode": "alma kodunuz",
+      "mine": "Nakit yatırmalarınız",
+      "confirm": "Bu tutarları onaylıyorum",
+      "payShop": "Şimdi dükkâna tam olarak şunu verin:",
+      "paidNotRecorded": "Ödedim ama dükkân kaydetmedi",
+      "notArrived": "Dükkân nakdinizi aldığını söylüyor. Havaleniz HENÜZ ulaşmadı. Bu ekran ulaştığını gösterene kadar bekleyin.",
+      "arrived": "Havale ulaştı:",
+      "disputed": "Sarrafınız inceliyor. Havale ulaşmadı.",
+      "closed": "Bu talep kapandı. Bunun için havale ulaşmadı.",
+      "paidAnyway": "Nakdi zaten ödemiştim"
+    },
+    "shop": {
+      "title": "Müşteriden nakit al",
+      "sales": "Nakit satışlarınız",
+      "orderTitle": "Nakit satış",
+      "leftToday": "Dükkânınızın bugün kalan sınırı:",
+      "youTake": "Alınacak nakit",
+      "scanCustomer": "Müşterinin alma kodunu okutun",
+      "scan": "Okut",
+      "handle": "@takma ad veya adres",
+      "badCustomer": "Bununla bir hesap bulunamadı.",
+      "create": "Talebi oluştur",
+      "showCode": "Ya da müşteriye kod gösterin",
+      "askScan": "Müşteriden bunu okutup onaylamasını isteyin.",
+      "waitConfirm": "Müşterinin kendi telefonunda onaylaması bekleniyor.",
+      "takeCash": "Müşterinin telefonunda aynı kodun olduğunu kontrol edin. Sonra tam olarak şunu alın:",
+      "gotCash": "Nakdi aldım",
+      "nowSend": "Şimdi havaleyi gönderin. Müşteri ancak transferden sonra ulaştığını görür.",
+      "send": "Havaleyi gönder",
+      "sentWaiting": "Gönderildi. Transferin görünmesi bekleniyor.",
+      "sendAgain": "Ulaşmadı: yeniden gönder",
+      "sendAgainWarn": "Yeniden göndermek müşteriye iki kez ödeyebilir. Önce hareketlerinizi kontrol edin. Yeniden gönderilsin mi?",
+      "noBalance": "Bunu göndermek için yeterli havaleniz yok.",
+      "sendFailed": "Gönderilmedi. Tekrar deneyin.",
+      "disputed": "Sarraf bu talebi inceliyor.",
+      "done": "Havale müşteriye ulaştı."
+    },
+    "desk": {
+      "nav": "Dükkândan yatırma",
+      "title": "Dükkânda nakit yatırma",
+      "hint": "Hangi dükkânlarınızın havale karşılığı nakit (riyal) alabileceğini seçin. Yalnızca 2. seviyedeki (dükkân) kendi üyeleriniz.",
+      "shopHandle": "Dükkânın @takma adı veya adresi",
+      "badShop": "Bununla bir hesap bulunamadı.",
+      "dailyLimit": "Günlük sınır (USDT, en çok 500)",
+      "commission": "Dükkân komisyonu (%)",
+      "commissionMax": "En çok %1.",
+      "enable": "Bu dükkân için aç",
+      "saved": "Kaydedildi.",
+      "show": "Dükkânları ve yatırmaları göster",
+      "shops": "Dükkânlar",
+      "noShops": "Henüz dükkân ayarlanmadı.",
+      "on": "Açık",
+      "off": "Kapalı",
+      "suspended": "Askıda",
+      "suspend": "Askıya al",
+      "resume": "Sürdür",
+      "turnOff": "Kapat",
+      "turnOn": "Aç",
+      "usedToday": "Bugün kullanılan:",
+      "orders": "Nakit yatırmalar",
+      "release": "Kapat ve sınırları serbest bırak",
+      "releaseWarn": "Bu talep kapatılsın mı? Yalnızca iki tarafla da görüştükten sonra yapın. Artık hiçbir transferle eşleştirilmeyecek.",
+      "shopSaidCash": "Dükkân nakdi aldığını kaydetti.",
+      "cashNotRecorded": "Dükkân nakit aldığını kaydetmedi.",
+      "reason": {
+        "not-sent": "Bildirim: havale ulaşmadı.",
+        "no-cash": "Bildirim: nakit ödenmedi.",
+        "wrong-amount": "Bildirim: tutar yanlış.",
+        "other": "İnceleme istendi.",
+        "overdue": "Zamanında transfer görünmedi."
+      }
+    },
+    "error": {
+      "generic": "Olmadı. Tekrar deneyin.",
+      "session": "Yeniden giriş yapıp tekrar deneyin.",
+      "per-sale": "Tek alışveriş sınırının üzerinde.",
+      "too-small": "En küçük alışveriş 1 USDT'dir.",
+      "shop-day": "Dükkânın bugünkü sınırının üzerinde.",
+      "customer-day": "Müşterinin bugünkü sınırının üzerinde.",
+      "customer-month": "Müşterinin 30 günlük sınırının üzerinde.",
+      "customer-busy": "Bu müşterinin tamamlanmamış bir yatırması var.",
+      "not-enabled": "Bu dükkân için nakit yatırma açık değil.",
+      "suspended": "Sarraf bu dükkânın nakit yatırmasını askıya aldı.",
+      "not-your-member": "Bu dükkân üyeniz değil.",
+      "not-shop-tier": "Dükkânın 2. seviye (dükkân) doğrulaması gerekir.",
+      "not-certified": "Sarraf onaylı değil.",
+      "customer-not-member": "Müşterinin önce bir sarraf tarafından onaylanması gerekir.",
+      "self": "Dükkân veya sarraf müşteri olamaz.",
+      "no-rate": "Sarraf riyal kuru yayımlamadı.",
+      "state": "Bu talep değişti. Tekrar bakın.",
+      "not-found": "Talep bulunamadı.",
+      "chain-unavailable": "Şu anda kontrol edilemedi. Tekrar deneyin.",
+      "over-max": "Azami sınırın üzerinde.",
+      "slow-down": "Çok fazla istek. Bir dakika bekleyin."
+    }
   }
 }

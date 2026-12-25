@@ -47,6 +47,7 @@ import { sarrafView, snapshot } from "./store.js";
 import { networkStats, sarrafPnl } from "./derive.js";
 import { initRampSchema } from "./ramp-store.js";
 import { initP2pSchema } from "./p2p-store.js";
+import { mountCashIn } from "./cashin-mount.js";
 import { registerTradeRoutes } from "./trade-routes.js";
 import { initMembersSchema, registerMembersRoutes } from "./members.js";
 import { registerAdminRoutes } from "./admin-routes.js";
@@ -68,6 +69,7 @@ import { createRecoveryAlerter, initRecoveryAlertSchema } from "./recovery-alert
 const guardAbi = parseAbi(["function maintainer() view returns (address)"]);
 const memberRegistryAbi = parseAbi(["function sarrafOf(address member) view returns (address)"]);
 const ZERO = "0x0000000000000000000000000000000000000000";
+const kycTierAbi = parseAbi(["function tierOf(address member) view returns (uint8)"]);
 const iouTransferAbi = parseAbi([
   "event TransferSingle(address indexed operator, address indexed from, address indexed to, uint256 id, uint256 value)",
   "event TransferBatch(address indexed operator, address indexed from, address indexed to, uint256[] ids, uint256[] values)",
@@ -128,10 +130,15 @@ async function main() {
 
   const configured = addressesConfigured(cfg);
   const stop = { stopped: false };
+  // Shop cash-in (v1.1): settles from the indexed transfers after each pass.
+  let cashInReconcile: (() => void) | undefined;
   if (configured) {
     const client = makeClient(cfg.rpcUrl);
     const sources = buildSources(cfg);
-    void runSyncLoop({ db, cfg, client, sources, notify, afterSync: recoveryTick, log: (m) => console.log(`[sync] ${m}`) }, stop);
+    void runSyncLoop({ db, cfg, client, sources, notify, afterSync: () => {
+      cashInReconcile?.();
+      recoveryTick?.();
+    }, log: (m) => console.log(`[sync] ${m}`) }, stop);
   } else {
     console.warn(
       "[indexer] contract addresses unset — API serving empty state. " +
@@ -295,6 +302,33 @@ async function main() {
     p2p: process.env.INDEXER_ENABLE_P2P === "1",
     notify,
   });
+  // Off unless FEATURE_SHOP_CASH_IN=1: its routes do not exist (404).
+  cashInReconcile = mountCashIn(app, process.env, {
+    db,
+    chainId: cfg.chainId,
+    guard: cfg.protocolGuard,
+    chain: chainClient,
+    reader,
+    isCertified,
+    notify,
+    sarrafOf: async (account) =>
+      chainClient.readContract({
+        address: cfg.addresses.memberRegistry,
+        abi: memberRegistryAbi,
+        functionName: "sarrafOf",
+        args: [account as `0x${string}`],
+      }),
+    tierOf: async (account) =>
+      Number(
+        await chainClient.readContract({
+          address: cfg.kycRegistry!,
+          abi: kycTierAbi,
+          functionName: "tierOf",
+          args: [account as `0x${string}`],
+        }),
+      ),
+    head: async () => Number(await chainClient.getBlockNumber({ cacheTime: 0 })),
+  })?.reconcile;
   registerPushRoutes(app, {
     db,
     reader,

@@ -21,6 +21,7 @@ import { V1cHandleCard } from "@/components/v1c-handle-form";
 import { V1cRecoveryBanner } from "@/components/v1c-recovery-banner";
 import { MigrateBanner } from "@/components/v1ef-migrate";
 import { useIsMember, useSponsorCheck } from "@/lib/v1c/hooks";
+import { SHOP_CASH_IN } from "@/lib/cashin/flag";
 import { V1leaveSponsorWarning } from "@/components/v1leave-sponsor-warning";
 
 /** Home: ONE aggregated IOU number (tranches hidden) + recent activity. */
@@ -34,6 +35,7 @@ export default function HomePage() {
   const tG = useTranslations("v1g1");
   const locale = useLocale();
   const tO = useTranslations("v1orders");
+  const tCashIn = useTranslations("cashin");
   // Rial equivalent at the own sarraf's posted buy rate (what they pay per
   // unit). No posted rate, or nothing held → no figure at all, never a 0.
   const myRate = useMyRate(defaultFiat(locale));
@@ -171,6 +173,16 @@ export default function HomePage() {
       >
         {tO("myOrders")}
       </Link>
+
+      {SHOP_CASH_IN ? (
+        <Link
+          href="/shop-cash-in"
+          data-testid="home-shop-cash-in"
+          className="rounded-md bg-surface p-lg text-center text-sm font-medium text-foreground shadow-sm"
+        >
+          {tCashIn("title")}
+        </Link>
+      ) : null}
 
       {/* v1: every transfer is sponsored — no daily "friendly transfer" quota card. */}
 

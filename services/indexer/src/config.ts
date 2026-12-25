@@ -24,6 +24,8 @@ export interface IndexerConfig {
   addresses: Record<ContractName | "usdt", `0x${string}`>;
   /** v1 ProtocolGuard (its maintainer() authorises the admin console); zero if unset. */
   protocolGuard: `0x${string}`;
+  /** KycRegistry (tierOf only; no events indexed). Used by shop cash-in; zero if unset. */
+  kycRegistry?: `0x${string}`;
   /** Block to start indexing from (env START_BLOCK, default 0). */
   startBlock: bigint;
   /** getLogs page size. */
@@ -118,6 +120,7 @@ export async function loadConfig(): Promise<IndexerConfig> {
     chainId,
     addresses,
     protocolGuard: pickAddress("PROTOCOL_GUARD_ADDRESS", fileEnv),
+    kycRegistry: pickAddress("KYC_REGISTRY_ADDRESS", fileEnv),
     startBlock: BigInt(process.env.START_BLOCK ?? "0"),
     pageSize: BigInt(process.env.PAGE_SIZE ?? "5000"),
     reorgDepth: BigInt(process.env.REORG_DEPTH ?? "12"),

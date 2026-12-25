@@ -48,6 +48,8 @@ export const PUSH_TYPES = [
   "rejected", // order rejected by the desk (order id)
   "joined", // the desk approved the membership (on-chain MemberAdded)
   "recovery", // recovery STARTED on the account (on-chain RecoveryInitiated)
+  "cashin", // shop cash-in: something changed on an order (shop or customer; order id)
+  "desk-cashin", // shop cash-in: an order needs the sarraf (order id)
 ] as const;
 export type PushType = (typeof PUSH_TYPES)[number];
 
