@@ -193,7 +193,7 @@ echo "   ✓ no inline script in the shell"
 
 echo "== 7. health.mjs"
 HEALTH=(env APP_URL="$ROOT/" INDEXER_URL="$ROOT/_indexer" BUNDLER_URL="$ROOT/_bundler/rpc" RPC_URL="$RPC"
-  DEPLOYMENT="$DEP" EXECUTOR="$(cast wallet address "$EXECUTOR_KEY")" node "$REPO/ops/prod/health.mjs")
+  DEPLOYMENT="$DEP" HEALTH_STATE="$T/health-state.json" EXECUTOR="$(cast wallet address "$EXECUTOR_KEY")" node "$REPO/ops/prod/health.mjs")
 "${HEALTH[@]}" | sed 's/^/   /'
 
 if [ "$QUICK" = 0 ]; then
