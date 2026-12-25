@@ -225,7 +225,7 @@ contract DovizirPaymaster {
         require(maxCost <= maxCostPerOp, "Paymaster: too expensive");
         require(
             op.preVerificationGas <= maxPreVerificationGas && op.verificationGasLimit <= maxVerificationGasLimit
-                && op.callGasLimit <= (_isCourierRelay(op.callData) ? COURIER_CALL_GAS : maxCallGasLimit)
+                && op.callGasLimit <= _callGasCap(op.callData)
                 && op.maxFeePerGas <= maxFeePerGas && op.maxPriorityFeePerGas <= maxPriorityFeePerGas,
             "Paymaster: gas over cap"
         );
@@ -319,12 +319,32 @@ contract DovizirPaymaster {
         bytes data;
     }
 
-    /// True iff the op is exactly one call, execute(courier, 0, relay(...)): the
-    /// only shape that gets COURIER_CALL_GAS instead of maxCallGasLimit. A
-    /// batch that contains a relay keeps the general cap. Calldata only.
-    function _isCourierRelay(bytes calldata callData) internal view returns (bool) {
-        if (address(courier) == address(0) || callData.length < 4 || bytes4(callData[0:4]) != EXECUTE) return false;
-        (address target, uint256 value, bytes memory data) = abi.decode(callData[4:], (address, uint256, bytes));
+    /// The op's callGasLimit cap. Exactly one call, execute(courier, 0,
+    /// relay(...)), gets COURIER_CALL_GAS in place of maxCallGasLimit. A batch
+    /// that contains a relay gets the LOWER of the two (verify #93: with the
+    /// general cap above COURIER_CALL_GAS, as RC1's 1M is, wrapping one relay
+    /// in executeBatch otherwise lifted it to the general cap, so a payer
+    /// contract burning gas in isValidSignature cost more than the courier
+    /// cap promises). Calldata only.
+    function _callGasCap(bytes calldata callData) internal view returns (uint256) {
+        if (address(courier) == address(0) || callData.length < 4) return maxCallGasLimit;
+        bytes4 sel = bytes4(callData[0:4]);
+        if (sel == EXECUTE) {
+            (address target, uint256 value, bytes memory data) = abi.decode(callData[4:], (address, uint256, bytes));
+            return _isRelayCall(target, value, data) ? COURIER_CALL_GAS : maxCallGasLimit;
+        }
+        if (sel == EXECUTE_BATCH) {
+            Call[] memory calls = abi.decode(callData[4:], (Call[]));
+            for (uint256 i; i < calls.length; ++i) {
+                if (_isRelayCall(calls[i].target, calls[i].value, calls[i].data)) {
+                    return COURIER_CALL_GAS < maxCallGasLimit ? COURIER_CALL_GAS : maxCallGasLimit;
+                }
+            }
+        }
+        return maxCallGasLimit;
+    }
+
+    function _isRelayCall(address target, uint256 value, bytes memory data) internal view returns (bool) {
         return target == address(courier) && value == 0 && data.length >= 4 && bytes4(data) == COURIER_RELAY;
     }
 

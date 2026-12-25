@@ -201,8 +201,9 @@ sponsored only if **all** of these hold:
    scoped to `msg.sender` by the relay; whether it is still unused is decided in execution
    (calldata-only validation).
 7. **Its own call-gas cap.** An op that is exactly one `execute(relay, 0, relay(...))` is capped
-   at `COURIER_CALL_GAS = 600_000` **instead of** `maxCallGasLimit`. Every other op, including
-   a batch that contains a relay, keeps the general cap. Measured on a Celo mainnet fork at the
+   at `COURIER_CALL_GAS = 600_000` **instead of** `maxCallGasLimit`. A batch that contains a
+   relay gets the **lower** of the two (verify #93: under RC1's 1M general cap, a one-element
+   `executeBatch` otherwise lifted a relay to 1M). Every other op keeps the general cap. Measured on a Celo mainnet fork at the
    real 200 gwei base fee (`test_fork_measure_relayCallGas`, binary search for the smallest CGL
    that settles, worst of six notes because P-256 cost varies by signature):
 
@@ -227,7 +228,11 @@ Residual cost, by design:
 - **Any relay that cannot settle**: a replay, the double-spend loser, a payee at its cap, a
   payer that has not opted in, a pause, or a cancel of a used nonce.
 
-Each burns at most one op of the **sender's own** quota and its sarraf's. That is the same bound
+Each burns at most one op of the **sender's own** quota and its sarraf's. A payer "account" can
+be any contract, so a doomed relay can burn the whole call-gas cap in its ERC-1271 check
+(`VerifyCourierRc1Test.test_verify93_gasBurningPayer_burnsTheCallGas`). The app never sends
+one it can foresee: right before the sponsored op it dry-runs `relay()` with `eth_call`
+(`simulateRelay`), which catches a bad signature and a pause that `preflight` cannot see. That is the same bound
 as any other reverting member call; `test_fork_tamperedAmount_neverMovesFunds` and
 `test_fork_doubleSpend_loserRevertsInExecution_bounded` show it. Validation makes no storage
 reads for courier calls and does not use TIMESTAMP.

@@ -259,7 +259,7 @@ describe("unsettled notes are reserved from the balance", () => {
         item({ id: "9", amount: "5" }),
         item({ status: "settled", amount: "1000" }), // already left the chain balance
         item({ status: "canceled", amount: "1000" }),
-        item({ validBefore: NOW, amount: "1000" }), // expired: can never settle
+        item({ validBefore: NOW - 600, amount: "1000" }), // expired (past the clock-skew grace): can never settle
         item({ from: "0x00000000000000000000000000000000000000b2", amount: "1000" }), // another account
         item({ from: undefined, amount: "1" }), // pre-rc1 entry: this device's account
       ],

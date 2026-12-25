@@ -9,6 +9,7 @@ import { parseAbi, type Hex, type PublicClient } from "viem";
 import { COURIER_PREFLIGHT, COURIER_STATE, type CourierPreflight, type CourierState } from "@dovizir/sdk";
 import type { CourierNote } from "./codec";
 import type { InboxStatus, OutboxStatus } from "./store";
+import { RESERVE_GRACE_S } from "./reserve";
 
 /** The relay surface the app calls (human-readable: viem infers the struct). */
 export const relayAbi = parseAbi([
@@ -52,7 +53,9 @@ export function classifyInbox(p: {
 export function classifyOutbox(p: { state: CourierState; now: number; validBefore: bigint }): OutboxStatus {
   if (p.state === "relayed") return "settled";
   if (p.state === "canceled") return "canceled";
-  if (BigInt(p.now) >= p.validBefore) return "expired";
+  // The payer's clock may run ahead of the chain's: the note stays reserved a
+  // little past its expiry (reserve.ts RESERVE_GRACE_S).
+  if (BigInt(p.now) >= p.validBefore + BigInt(RESERVE_GRACE_S)) return "expired";
   return "pending";
 }
 
@@ -65,6 +68,38 @@ export async function readNoteOnchain(client: PublicClient, note: CourierNote) {
     state: CourierState;
     preflight: CourierPreflight;
   };
+}
+
+/**
+ * Free dry run of relay() (eth_call) right before the sponsored op. preflight
+ * cannot see everything that makes a relay revert: the signature (a keyOnly
+ * note signed by a stranger's passkey, a key the payer has since removed), a
+ * protocol pause, a payer contract that refuses. Each of those, once sent, is
+ * an INCLUDED op that reverts at the paymaster's cost and uses one of the
+ * payee's daily ops, and the 20 s loop retried "error" notes, so a pause
+ * burned every waiting payee's quota (verify #93, A1).
+ * Returns null when relay() would succeed now, else the status to show.
+ */
+export async function simulateRelay(
+  // A viem PublicClient (structural, so tests can pass a stub).
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  client: { simulateContract: (args: any) => Promise<unknown> },
+  note: CourierNote,
+  signature: Hex,
+  payee: Hex,
+): Promise<InboxStatus | null> {
+  try {
+    await client.simulateContract({
+      address: note.relay,
+      abi: relayAbi,
+      functionName: "relay",
+      args: [note.auth as never, signature],
+      account: payee,
+    });
+    return null;
+  } catch (e) {
+    return statusFromError(e);
+  }
 }
 
 /** Map a relay / paymaster revert to the status the payee should see. */

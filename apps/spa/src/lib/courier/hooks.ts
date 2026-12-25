@@ -14,7 +14,7 @@ import {
 import { useAddresses } from "@/lib/hooks/use-addresses";
 import { useIouBalance } from "@/lib/hooks/use-iou-balance";
 import { onchainSignature, parseNoteInput, type CourierNote } from "./codec";
-import { classifyInbox, classifyOutbox, readNoteOnchain, relayAbi, statusFromError } from "./relay";
+import { classifyInbox, classifyOutbox, readNoteOnchain, relayAbi, simulateRelay, statusFromError } from "./relay";
 import {
   listInbox,
   listOutbox,
@@ -139,6 +139,20 @@ export function useOfflineSync() {
 const settlementLock = { current: false };
 
 /**
+ * The module lock covers one tab; two tabs (or an installed PWA next to a
+ * browser tab) share IndexedDB and would both relay one note, the loser
+ * reverting at our cost. Web Locks spans them: a round that finds the lock
+ * held is skipped (the other tab is settling). verify #93, A4.
+ */
+async function acrossTabs(fn: () => Promise<void>) {
+  const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+  if (!locks?.request) return fn();
+  await locks.request("dovizir-courier-settlement", { ifAvailable: true }, async (lock) => {
+    if (lock) await fn();
+  });
+}
+
+/**
  * The settlement loop. Whenever online: re-check every unsettled note this
  * phone holds (received or signed) and relay the received ones that are
  * ready. Runs on mount, on reconnect, and every 20 s.
@@ -159,70 +173,79 @@ export function useCourierSettlement() {
       if (busy.current || !online || !client || !cfg.deployed) return;
       busy.current = true;
       try {
-        const now = Math.floor(Date.now() / 1000);
-        for (const item of await listInbox()) {
-          // "relaying" is re-read too: the loop lock below is module-wide, so a
-          // "relaying" note seen here is one whose tab died mid-relay.
-          if (TERMINAL_INBOX.includes(item.status)) continue;
-          let note: CourierNote;
-          try {
-            note = parseNoteInput(item.note);
-          } catch {
-            await updateInbox(item.key, { status: "invalid" });
-            continue;
+        await acrossTabs(async () => {
+          const now = Math.floor(Date.now() / 1000);
+          for (const item of await listInbox()) {
+            // "relaying" is re-read too: the loop lock below is module-wide, so a
+            // "relaying" note seen here is one whose tab died mid-relay.
+            if (TERMINAL_INBOX.includes(item.status)) continue;
+            let note: CourierNote;
+            try {
+              note = parseNoteInput(item.note);
+            } catch {
+              await updateInbox(item.key, { status: "invalid" });
+              continue;
+            }
+            const chain = await readNoteOnchain(client, note).catch(() => null);
+            if (!chain) continue;
+            const c = classifyInbox({ ...chain, now, validAfter: note.auth.validAfter, validBefore: note.auth.validBefore });
+            const mine = !!address && note.auth.to.toLowerCase() === address.toLowerCase();
+            if (c !== "ready") {
+              if (c !== item.status) await updateInbox(item.key, { status: c });
+              continue;
+            }
+            // Only the payee relays through OUR sponsorship (the paymaster
+            // requires sender == payee); a note for someone else waits for them.
+            if (!mine || !isConnected) {
+              if (item.status !== "pending") await updateInbox(item.key, { status: "pending" });
+              continue;
+            }
+            if (force && force !== item.key && item.status === "error") continue;
+            // Dry-run first (free): never send a sponsored op that is bound to
+            // revert (bad signature, pause), verify #93 A1.
+            const doomed = await simulateRelay(client, note, onchainSignature(note, cfg.factory), note.auth.to);
+            if (doomed) {
+              if (doomed !== item.status) await updateInbox(item.key, { status: doomed });
+              continue;
+            }
+            await updateInbox(item.key, { status: "relaying" });
+            try {
+              const tx = await writeContractAsync({
+                address: note.relay,
+                abi: relayAbi,
+                functionName: "relay",
+                // abitype resolves this struct to `never` under the repo's TS setup; the
+                // shape is pinned by relayAbi + the fork fixture test.
+                args: [note.auth as never, onchainSignature(note, cfg.factory)],
+              });
+              // A returned hash is NOT settlement: the userop is included even
+              // when relay() reverts inside it (the double-spend loser, a cap, a
+              // forged signature), and the EOA path returns before mining. Only
+              // the chain's stateOf == relayed means the payee was paid.
+              await client.waitForTransactionReceipt({ hash: tx });
+              const after = await readNoteOnchain(client, note).catch(() => null);
+              await updateInbox(
+                item.key,
+                after?.state === "relayed" ? { status: "settled", txHash: tx } : { status: "error" },
+              );
+            } catch (e) {
+              await updateInbox(item.key, { status: statusFromError(e) });
+            }
           }
-          const chain = await readNoteOnchain(client, note).catch(() => null);
-          if (!chain) continue;
-          const c = classifyInbox({ ...chain, now, validAfter: note.auth.validAfter, validBefore: note.auth.validBefore });
-          const mine = !!address && note.auth.to.toLowerCase() === address.toLowerCase();
-          if (c !== "ready") {
-            if (c !== item.status) await updateInbox(item.key, { status: c });
-            continue;
+          for (const o of await listOutbox()) {
+            if (o.status !== "pending") continue;
+            let note: CourierNote;
+            try {
+              note = parseNoteInput(o.note);
+            } catch {
+              continue;
+            }
+            const chain = await readNoteOnchain(client, note).catch(() => null);
+            if (!chain) continue;
+            const s = classifyOutbox({ state: chain.state, now, validBefore: note.auth.validBefore });
+            if (s !== o.status) await updateOutbox(o.key, { status: s });
           }
-          // Only the payee relays through OUR sponsorship (the paymaster
-          // requires sender == payee); a note for someone else waits for them.
-          if (!mine || !isConnected) {
-            if (item.status !== "pending") await updateInbox(item.key, { status: "pending" });
-            continue;
-          }
-          if (force && force !== item.key && item.status === "error") continue;
-          await updateInbox(item.key, { status: "relaying" });
-          try {
-            const tx = await writeContractAsync({
-              address: note.relay,
-              abi: relayAbi,
-              functionName: "relay",
-              // abitype resolves this struct to `never` under the repo's TS setup; the
-              // shape is pinned by relayAbi + the fork fixture test.
-              args: [note.auth as never, onchainSignature(note, cfg.factory)],
-            });
-            // A returned hash is NOT settlement: the userop is included even
-            // when relay() reverts inside it (the double-spend loser, a cap, a
-            // forged signature), and the EOA path returns before mining. Only
-            // the chain's stateOf == relayed means the payee was paid.
-            await client.waitForTransactionReceipt({ hash: tx });
-            const after = await readNoteOnchain(client, note).catch(() => null);
-            await updateInbox(
-              item.key,
-              after?.state === "relayed" ? { status: "settled", txHash: tx } : { status: "error" },
-            );
-          } catch (e) {
-            await updateInbox(item.key, { status: statusFromError(e) });
-          }
-        }
-        for (const o of await listOutbox()) {
-          if (o.status !== "pending") continue;
-          let note: CourierNote;
-          try {
-            note = parseNoteInput(o.note);
-          } catch {
-            continue;
-          }
-          const chain = await readNoteOnchain(client, note).catch(() => null);
-          if (!chain) continue;
-          const s = classifyOutbox({ state: chain.state, now, validBefore: note.auth.validBefore });
-          if (s !== o.status) await updateOutbox(o.key, { status: s });
-        }
+        });
       } finally {
         busy.current = false;
       }
