@@ -64,6 +64,8 @@ export function useIouBalance() {
     /** Per-tranche detail (largest first) for spend routing. */
     byTranche,
     isLoading: query.isLoading,
+    /** A fresh chain read (not an error / offline fallback). */
+    isSuccess: query.isSuccess,
     refetch: query.refetch,
   };
 }

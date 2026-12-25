@@ -1,0 +1,224 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useAccount, usePublicClient, useReadContract, useWriteContract } from "wagmi";
+import type { Hex, PublicClient } from "viem";
+import {
+  CB_FACTORY_V11_INIT_CODE_HASH,
+  getCbFactoryAddress,
+  getChainId,
+  getCourierRelayAddress,
+  iouTokenAbi,
+  ZERO_ADDRESS,
+} from "@dovizir/sdk";
+import { useAddresses } from "@/lib/hooks/use-addresses";
+import { useIouBalance } from "@/lib/hooks/use-iou-balance";
+import { onchainSignature, parseNoteInput, type CourierNote } from "./codec";
+import { classifyInbox, classifyOutbox, readNoteOnchain, relayAbi, statusFromError } from "./relay";
+import {
+  listInbox,
+  listOutbox,
+  onCourierStoreChange,
+  TERMINAL_INBOX,
+  updateInbox,
+  updateOutbox,
+  type InboxItem,
+  type OutboxItem,
+} from "./store";
+import { loadSnapshot, offlineSigner, saveSnapshot, setOptedIn, isOptedInCached } from "./offline";
+import type { VerifyContext } from "./verify";
+
+function useIouBalanceFresh() {
+  const b = useIouBalance();
+  return { byTranche: b.byTranche, isSuccess: b.isSuccess, isFetching: b.isLoading };
+}
+
+export function useCourierConfig() {
+  return useMemo(() => {
+    const relay = getCourierRelayAddress();
+    return {
+      relay,
+      chainId: getChainId(),
+      factory: getCbFactoryAddress(),
+      deployed: relay !== ZERO_ADDRESS,
+    };
+  }, []);
+}
+
+export function verifyContext(cfg: ReturnType<typeof useCourierConfig>): VerifyContext {
+  return {
+    chainId: cfg.chainId,
+    relay: cfg.relay,
+    factory: cfg.factory,
+    factoryInitCodeHash: CB_FACTORY_V11_INIT_CODE_HASH,
+    now: Date.now() / 1000,
+  };
+}
+
+export function useOnline() {
+  const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
+  useEffect(() => {
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", off);
+    return () => {
+      window.removeEventListener("online", on);
+      window.removeEventListener("offline", off);
+    };
+  }, []);
+  return online;
+}
+
+/** The account this phone pays/receives as — known offline (no RPC). */
+export function useMe(): Hex | undefined {
+  const { address } = useAccount();
+  return useMemo(() => address ?? offlineSigner()?.address, [address]);
+}
+
+export function useCourierStore() {
+  const [inbox, setInbox] = useState<InboxItem[]>([]);
+  const [outbox, setOutbox] = useState<OutboxItem[]>([]);
+  useEffect(() => {
+    let live = true;
+    const load = () =>
+      Promise.all([listInbox(), listOutbox()])
+        .then(([i, o]) => {
+          if (live) {
+            setInbox(i);
+            setOutbox(o);
+          }
+        })
+        .catch(() => {});
+    load();
+    const off = onCourierStoreChange(load);
+    return () => {
+      live = false;
+      off();
+    };
+  }, []);
+  return { inbox, outbox };
+}
+
+/** While online: keep the offline balance snapshot and the opt-in flag fresh. */
+export function useOfflineSync() {
+  const { address } = useAccount();
+  const cfg = useCourierConfig();
+  const { addresses } = useAddresses();
+  const { byTranche, isSuccess, isFetching } = useIouBalanceFresh();
+  const optIn = useReadContract({
+    address: addresses.iouToken,
+    abi: iouTokenAbi,
+    functionName: "isApprovedForAll",
+    args: address ? [address, cfg.relay] : undefined,
+    query: { enabled: !!address && cfg.deployed, refetchInterval: 15_000 },
+  });
+  useEffect(() => {
+    // Only a successful read may replace the snapshot: offline, the query
+    // errors with an empty list, which must never wipe the last known balance.
+    if (!address || !isSuccess || isFetching) return;
+    saveSnapshot({
+      account: address,
+      at: Date.now(),
+      tranches: byTranche.map((t) => ({ id: t.id.toString(), balance: t.balance.toString() })),
+    });
+  }, [address, byTranche, isSuccess, isFetching]);
+  useEffect(() => {
+    if (address && typeof optIn.data === "boolean") setOptedIn(address, optIn.data);
+  }, [address, optIn.data]);
+  const me = useMe();
+  return {
+    optedIn: typeof optIn.data === "boolean" ? optIn.data : isOptedInCached(me),
+    refetchOptIn: optIn.refetch,
+    snapshot: loadSnapshot(me),
+  };
+}
+
+/**
+ * The settlement loop. Whenever online: re-check every unsettled note this
+ * phone holds (received or signed) and relay the received ones that are
+ * ready. Runs on mount, on reconnect, and every 20 s.
+ */
+export function useCourierSettlement() {
+  const online = useOnline();
+  const { address, isConnected } = useAccount();
+  const client = usePublicClient() as PublicClient | undefined;
+  const cfg = useCourierConfig();
+  const { writeContractAsync } = useWriteContract();
+  const busy = useRef(false);
+  const [tick, setTick] = useState(0);
+
+  const run = useCallback(
+    async (force?: string) => {
+      if (busy.current || !online || !client || !cfg.deployed) return;
+      busy.current = true;
+      try {
+        const now = Math.floor(Date.now() / 1000);
+        for (const item of await listInbox()) {
+          if (TERMINAL_INBOX.includes(item.status) || item.status === "relaying") continue;
+          let note: CourierNote;
+          try {
+            note = parseNoteInput(item.note);
+          } catch {
+            await updateInbox(item.key, { status: "invalid" });
+            continue;
+          }
+          const chain = await readNoteOnchain(client, note).catch(() => null);
+          if (!chain) continue;
+          const c = classifyInbox({ ...chain, now, validAfter: note.auth.validAfter, validBefore: note.auth.validBefore });
+          const mine = !!address && note.auth.to.toLowerCase() === address.toLowerCase();
+          if (c !== "ready") {
+            if (c !== item.status) await updateInbox(item.key, { status: c });
+            continue;
+          }
+          // Only the payee relays through OUR sponsorship (the paymaster
+          // requires sender == payee); a note for someone else waits for them.
+          if (!mine || !isConnected) {
+            if (item.status !== "pending") await updateInbox(item.key, { status: "pending" });
+            continue;
+          }
+          if (force && force !== item.key && item.status === "error") continue;
+          await updateInbox(item.key, { status: "relaying" });
+          try {
+            const tx = await writeContractAsync({
+              address: note.relay,
+              abi: relayAbi,
+              functionName: "relay",
+              // abitype resolves this struct to `never` under the repo's TS setup; the
+              // shape is pinned by relayAbi + the fork fixture test.
+              args: [note.auth as never, onchainSignature(note, cfg.factory)],
+            });
+            await updateInbox(item.key, { status: "settled", txHash: tx });
+          } catch (e) {
+            await updateInbox(item.key, { status: statusFromError(e) });
+          }
+        }
+        for (const o of await listOutbox()) {
+          if (o.status !== "pending") continue;
+          let note: CourierNote;
+          try {
+            note = parseNoteInput(o.note);
+          } catch {
+            continue;
+          }
+          const chain = await readNoteOnchain(client, note).catch(() => null);
+          if (!chain) continue;
+          const s = classifyOutbox({ state: chain.state, now, validBefore: note.auth.validBefore });
+          if (s !== o.status) await updateOutbox(o.key, { status: s });
+        }
+      } finally {
+        busy.current = false;
+      }
+    },
+    [online, client, cfg.deployed, cfg.factory, address, isConnected, writeContractAsync],
+  );
+
+  useEffect(() => {
+    run();
+  }, [run, tick]);
+  useEffect(() => {
+    const t = setInterval(() => setTick((x) => x + 1), 20_000);
+    return () => clearInterval(t);
+  }, []);
+  return { online, settleNow: run };
+}
