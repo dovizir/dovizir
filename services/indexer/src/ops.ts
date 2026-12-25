@@ -40,8 +40,9 @@ const ZERO = "0x0000000000000000000000000000000000000000";
 const DAY = 86_400;
 /** ProtocolGuard.COOLDOWN: a new pause is refused for 7 days after the last one ends. */
 export const PAUSE_COOLDOWN_SECONDS = 7 * DAY;
-/** The v1 default per-sarraf issuance cap ($100k, 6 decimals) before any DefaultSarrafCapSet. */
-export const DEFAULT_SARRAF_CAP = 100_000_000_000n;
+/** The v1 default per-sarraf issuance cap before any DefaultSarrafCapSet:
+ *  type(uint256).max, i.e. no limit. */
+export const DEFAULT_SARRAF_CAP = 2n ** 256n - 1n;
 
 // ------------------------------------------------------------------ types
 

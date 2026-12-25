@@ -3,6 +3,7 @@ import {
   formatNative,
   formatUsdt,
   gasShortfall,
+  hasCap,
   headroomAfterRedeem,
   parseAccountInput,
   parseUsdt,
@@ -138,5 +139,13 @@ describe("entryThreshold (audit A1, #78)", () => {
     expect(entryThreshold(4n, 1_000_000_000n)).toBe(1_000_000_000n);
     expect(entryThreshold(5_000_000_000n, 1_000_000_000n)).toBe(5_000_000_000n);
     expect(entryThreshold(7n, 0n)).toBe(7n); // a registry without the constant
+  });
+});
+
+describe("hasCap", () => {
+  it("treats type(uint256).max as no limit, anything else as a cap", () => {
+    expect(hasCap(2n ** 256n - 1n)).toBe(false);
+    expect(hasCap(100_000_000_000n)).toBe(true);
+    expect(hasCap(0n)).toBe(true);
   });
 });

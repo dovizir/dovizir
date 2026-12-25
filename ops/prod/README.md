@@ -303,9 +303,9 @@ whose backing drops below the exit line (see "Decertifying a drained desk"). The
 ### Decertifying a drained desk (maintainer)
 `SarrafRegistry.evaluateFor(desk)` is **maintainer-only** (the `ProtocolGuard` maintainer). A desk's own
 `evaluate()` is unchanged. Call it when a **certified** desk no longer holds its backing and is not evaluating
-itself: it redeemed or self-issued its backing away (and with it keeps the wallet-cap exemption and paymaster
+itself: it redeemed or self-issued its backing away (and with it keeps the exemption from any wallet cap, and the paymaster
 budget of a certified desk), or it is abandoned. It applies only the on-chain rule (7-day average below
-`exitThreshold()`), so it is not a fraud lever; for that, lower the desk's cap or pause. Check first: if the floor
+`exitThreshold()`), so it is not a fraud lever; for that, set a cap on the desk or pause. Check first: if the floor
 is high only because of one new large deposit, wait. Three low evaluations, at least 24h apart, decertify:
 
 ```bash
@@ -352,7 +352,7 @@ ops/prod/stack.sh start indexer        # needs the SAME indexer-secrets.env (the
 - [ ] Recovery is rehearsed on a throwaway account: initiate → 72 h → execute.
 - [ ] The responsible-disclosure policy is live (`SECURITY.md`, `/.well-known/security.txt`) and `security@dovizir.com` actually reaches a human. Set it up with Cloudflare Email Routing; test it with a real email. **No paid bounty:** Dovizir has no capital to commit.
 - [ ] Free static analysis is clean or triaged: Slither and Aderyn on `packages/contracts/src`.
-- [ ] Guarded launch: consider starting below the v1 caps (for example a $200 wallet and a $10k sarraf cap, set through `/admin`) and raising them once the system has run cleanly.
+- [ ] Launch exposure: there is **no per-wallet and no per-sarraf limit** at deployment (a sarraf can issue as much as it backs), and outflow limits, a new-recipient delay and stronger recovery are not built yet. There is no total limit either (`deposit()` is never capped), the contracts are unaudited and immutable (the 72 h pause cannot fix them), and Tether can freeze the reserve. Consider whether to launch with caps (for example a $10k sarraf cap, set in `/admin`; it can be set or changed at any time). To remove a default cap again, send `setDefaultWalletCap` / `setDefaultSarrafCap` with `$(cast max-uint)` from the maintainer wallet.
 - [ ] Health alerts reach a human.
 - [ ] Backups are copied off the box.
 - [ ] The real sarraf is onboarded **through the app**, not a script.

@@ -16,7 +16,8 @@ const issueAbi = parseAbi(["function issue(address member, uint256 amount)"]);
 /**
  * Counter cash-in: the customer hands over cash, the desk issues the same
  * amount of its Dovizir-marked USDT to them (ReservePool.issue — needs a
- * member, the desk's free backing and the per-wallet cap). Cash-out is the
+ * member, the desk's free backing and its sarraf cap; a wallet cap only if
+ * the maintainer has set one). Cash-out is the
  * mirror: the customer pays the desk (its QR / @handle), takes cash, and the
  * desk redeems what came back so its outstanding and cap headroom recover.
  */

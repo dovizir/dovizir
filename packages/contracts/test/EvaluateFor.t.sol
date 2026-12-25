@@ -44,18 +44,14 @@ contract EvaluateForTest is Test {
         v.sarrafRegistry.evaluateFor(target);
     }
 
-    /// Issue-to-self + redeem cycles: the $100k cap bounds outstanding, not
-    /// throughput, so a certified sarraf recovers ANY excess at 0.9% (#78).
+    /// Issue-to-self + redeem: a certified sarraf recovers ANY excess at 0.9%
+    /// (#78).
     function _drain(address s, uint256 keep) internal {
         vm.startPrank(s);
         if (!v.memberRegistry.isMember(s)) v.memberRegistry.addMember(s);
-        while (v.pool.backingOf(s) - v.pool.outstandingOf(s) > keep) {
-            uint256 room = v.pool.backingOf(s) - v.pool.outstandingOf(s) - keep;
-            uint256 capRoom = 100_000e6 - v.pool.outstandingOf(s); // default sarraf cap
-            uint256 chunk = room > capRoom ? capRoom : room;
-            v.pool.issue(s, chunk);
-            v.pool.redeem(s, chunk);
-        }
+        uint256 room = v.pool.backingOf(s) - v.pool.outstandingOf(s) - keep;
+        v.pool.issue(s, room);
+        v.pool.redeem(s, room);
         vm.stopPrank();
     }
 

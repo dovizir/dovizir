@@ -734,12 +734,13 @@
     "evalCooldown": "You evaluated within the last 24 hours. Try again later.",
     "evaluate": "Evaluate",
     "idChecked": "ID checked",
-    "ledgerHint": "Your backing, what you have issued, and how much room is left under your cap.",
+    "ledgerHint": "Your backing and what you have issued.",
     "ledgerTitle": "Circulation and ledger",
     "loading": "Loading…",
     "memberCount": "Members",
     "membersHint": "People who asked to join your desk. Approving adds them on-chain.",
     "membersTitle": "Join requests",
+    "noLimit": "No limit",
     "newCap": "New cap (USDT)",
     "newKeyJson": "New phone's key (paste the dvzkey:… text, or scan its QR)",
     "noRequests": "No pending requests.",
@@ -825,7 +826,7 @@
     "payDeskHint": "Show this code. The customer scans it, or types your @handle, and pays from their phone.",
     "noHandle": "This desk has no @handle yet. Customers can scan the code or use the address.",
     "redeemTitle": "Redeem to USDT",
-    "redeemHint": "Hawala customers paid back to you is redeemed from your own tranche. Your outstanding goes down and your cap headroom comes back.",
+    "redeemHint": "Hawala customers paid back to you is redeemed from your own tranche. Your outstanding goes down.",
     "onHand": "Your hawala on hand",
     "outstandingNow": "Outstanding now",
     "recentIn": "Recent payments to the desk",
@@ -895,7 +896,7 @@
     "yes": "Yes",
     "no": "No",
     "edit": "Edit",
-    "unitNote": "Amounts in USDT. Headroom = the lower of backing and cap, minus outstanding.",
+    "unitNote": "Amounts in USDT. Headroom = backing minus outstanding, or less where a cap is set.",
     "profileTitle": "Sarraf profile",
     "profileHint": "Display name, logo and listing. You sign every change with the maintainer wallet; branding shows only while the sarraf is certified and listed.",
     "address": "Sarraf address",
@@ -1150,7 +1151,7 @@
     "nearFloorNone": "None",
     "colUse": "Use",
     "uncertified": "not certified",
-    "unitNote": "Amounts in USDT. Use = outstanding ÷ cap.",
+    "unitNote": "Amounts in USDT. Use = outstanding ÷ cap, shown where a cap is set.",
     "band": {
       "certified": "Above the floor",
       "at-risk": "In the hysteresis band",
@@ -1240,7 +1241,7 @@
       "backing": {
         "title": "Backing and the 7-day wait",
         "summary": "Why you deposit USDT, and why certification takes a week.",
-        "body": "**Backing** is USDT that you deposit into the Dovizir contract on the Celo network. USDT is a widely used digital currency that follows the US dollar. Every digital dollar you issue to a customer must be covered by your backing, one for one. You can never issue more than your backing.\n\n**Why 7 days?** Certification looks at your average backing over the last 7 days, not at one moment. This stops someone from borrowing money for a few minutes just to look big. Keep your backing in place and the average climbs day by day.\n\n**The floor.** To be certified, your 7-day average must reach the floor. The floor is one fifth of all backing held by all desks together, and never more than 1,000,000 USDT. Your own deposit counts in that total, so the floor rises a little when you deposit. It is also never less than 1,000 USDT: while total backing is still small, you need a 7-day average of at least 1,000 USDT.\n\n**Evaluate.** When the bar on your dashboard reaches the floor, tap Evaluate. You can evaluate once every 24 hours.\n\n**Staying certified.** If your average later falls below 90% of the floor (or below 900 USDT, if that is higher) on three evaluations in a row, your desk loses certification. Then you cannot issue new digital dollars or approve new members until you are certified again. Dovizir can also run this evaluation for your desk; nobody else can. It uses up your same 24-hour wait, so it cannot make the drop happen faster.\n\n**Taking backing out.** Backing above what your issued digital dollars need (your excess) can come back to your account: tap **Withdraw excess backing** on your dashboard. It costs the same 0.9% fee as a redemption, rounded up, and the fee goes to the insurance fund. You can withdraw 24 hours after your last deposit, but not while the system is paused. While you are certified, your backing must stay at or above the floor (and at least 1,000 USDT), so only the part above it can come out.\n\n**Your cap.** How much you can issue is also limited by your sarraf cap. Headroom on your dashboard shows how much room is left under your cap."
+        "body": "**Backing** is USDT that you deposit into the Dovizir contract on the Celo network. USDT is a widely used digital currency that follows the US dollar. Every digital dollar you issue to a customer must be covered by your backing, one for one. You can never issue more than your backing.\n\n**Why 7 days?** Certification looks at your average backing over the last 7 days, not at one moment. This stops someone from borrowing money for a few minutes just to look big. Keep your backing in place and the average climbs day by day.\n\n**The floor.** To be certified, your 7-day average must reach the floor. The floor is one fifth of all backing held by all desks together, and never more than 1,000,000 USDT. Your own deposit counts in that total, so the floor rises a little when you deposit. It is also never less than 1,000 USDT: while total backing is still small, you need a 7-day average of at least 1,000 USDT.\n\n**Evaluate.** When the bar on your dashboard reaches the floor, tap Evaluate. You can evaluate once every 24 hours.\n\n**Staying certified.** If your average later falls below 90% of the floor (or below 900 USDT, if that is higher) on three evaluations in a row, your desk loses certification. Then you cannot issue new digital dollars or approve new members until you are certified again. Dovizir can also run this evaluation for your desk; nobody else can. It uses up your same 24-hour wait, so it cannot make the drop happen faster.\n\n**Taking backing out.** Backing above what your issued digital dollars need (your excess) can come back to your account: tap **Withdraw excess backing** on your dashboard. It costs the same 0.9% fee as a redemption, rounded up, and the fee goes to the insurance fund. You can withdraw 24 hours after your last deposit, but not while the system is paused. While you are certified, your backing must stay at or above the floor (and at least 1,000 USDT), so only the part above it can come out.\n\n**Cap.** By default there is no sarraf cap. Dovizir can set one, and it then also limits how much you can issue. Your dashboard then shows the cap and the headroom left under it."
       },
       "invite": {
         "title": "Inviting your first customers",
@@ -1250,7 +1251,7 @@
       "counter": {
         "title": "Cash in and cash out at the counter",
         "summary": "Customer gives cash, you issue; customer pays you, you give cash.",
-        "body": "**Cash in: the customer gives you cash.**\n\n1. Take the cash.\n2. Open **Counter**. Enter the customer's @handle or address and the amount in USDT.\n3. Tap **Issue to customer**. The digital dollars arrive in their wallet.\n\nYou can issue only to your own members, and never more than your backing and cap allow.\n\n**Cash out: the customer wants cash.**\n\n1. Show your pay code on the Counter page. The customer scans it, or types your @handle, and pays you from their phone.\n2. Wait until the payment shows under Recent payments to the desk. Then hand over the cash.\n\n**Turning digital dollars back into USDT.** What customers pay you stays in your desk account. Under **Redeem to USDT** you can turn it back into USDT: 0.9% goes to the insurance fund and you receive the rest. Your outstanding and your backing both fall by the amount, and your headroom comes back. Deposit USDT again to issue more."
+        "body": "**Cash in: the customer gives you cash.**\n\n1. Take the cash.\n2. Open **Counter**. Enter the customer's @handle or address and the amount in USDT.\n3. Tap **Issue to customer**. The digital dollars arrive in their wallet.\n\nYou can issue only to your own members, and never more than your backing allows (or your cap, if one is set).\n\n**Cash out: the customer wants cash.**\n\n1. Show your pay code on the Counter page. The customer scans it, or types your @handle, and pays you from their phone.\n2. Wait until the payment shows under Recent payments to the desk. Then hand over the cash.\n\n**Turning digital dollars back into USDT.** What customers pay you stays in your desk account. Under **Redeem to USDT** you can turn it back into USDT: 0.9% goes to the insurance fund and you receive the rest. Your outstanding and your backing both fall by the amount. Deposit USDT again to issue more."
       },
       "remote": {
         "title": "Remote orders by bank transfer",

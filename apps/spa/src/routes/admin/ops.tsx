@@ -7,6 +7,7 @@ import { useAccount } from "wagmi";
 import { getChain, getChainId } from "@dovizir/sdk";
 import { Msg, btnCls } from "@/components/v1d-ui";
 import { fmt6, short } from "@/lib/v1d/use-v1d";
+import { hasCap } from "@/lib/v1d/desk-math";
 import { useRampSession } from "@/lib/ramp-auth";
 import { rampSessionFor } from "@/lib/ramp-session";
 import { OPS_THRESHOLDS } from "@/lib/ops/thresholds";
@@ -292,6 +293,7 @@ function Treasury({ d }: { d: OpsPayload }) {
 
 function Protocol({ d }: { d: OpsPayload }) {
   const t = useTranslations("v1ops");
+  const td = useTranslations("v1d");
   const f = useFmt();
   const p = d.protocol;
   const near = new Set(p.nearFloor);
@@ -335,16 +337,22 @@ function Protocol({ d }: { d: OpsPayload }) {
                     </td>
                     <td className="px-xs py-xs text-end">
                       <Ltr>{fmt6(BigInt(s.outstanding))}</Ltr>
-                      <div className="text-muted"><Ltr>/ {fmt6(BigInt(s.cap))}</Ltr></div>
+                      {hasCap(BigInt(s.cap)) ? <div className="text-muted"><Ltr>/ {fmt6(BigInt(s.cap))}</Ltr></div> : null}
                     </td>
                     <td className="py-xs text-end">
-                      <span className="inline-flex items-center gap-xs">
-                        <span className={`h-2 w-2 rounded-full ${TONE[lv].dot}`} aria-hidden />
-                        <Ltr>{(s.utilisationBps / 100).toFixed(1)}%</Ltr>
-                      </span>
-                      <div className="ms-auto mt-[2px] h-1 w-16 overflow-hidden rounded-pill bg-surface-alt">
-                        <div className={`h-full ${TONE[lv].dot}`} style={{ width: `${Math.min(100, s.utilisationBps / 100)}%` }} />
-                      </div>
+                      {hasCap(BigInt(s.cap)) ? (
+                        <>
+                          <span className="inline-flex items-center gap-xs">
+                            <span className={`h-2 w-2 rounded-full ${TONE[lv].dot}`} aria-hidden />
+                            <Ltr>{(s.utilisationBps / 100).toFixed(1)}%</Ltr>
+                          </span>
+                          <div className="ms-auto mt-[2px] h-1 w-16 overflow-hidden rounded-pill bg-surface-alt">
+                            <div className={`h-full ${TONE[lv].dot}`} style={{ width: `${Math.min(100, s.utilisationBps / 100)}%` }} />
+                          </div>
+                        </>
+                      ) : (
+                        <span className="text-muted">{td("noLimit")}</span>
+                      )}
                     </td>
                   </tr>
                 );
