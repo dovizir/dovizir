@@ -12,8 +12,9 @@ import { registerP2pRoutes } from "./p2p-routes.js";
 export function registerTradeRoutes(
   app: FastifyInstance,
   deps: Parameters<typeof registerRampRoutes>[1] & { p2p?: boolean },
-): void {
+): ReturnType<typeof registerRampRoutes> {
   const { p2p, ...ramp } = deps;
-  registerRampRoutes(app, ramp);
+  const out = registerRampRoutes(app, ramp);
   if (p2p === true) registerP2pRoutes(app, { db: deps.db });
+  return out;
 }

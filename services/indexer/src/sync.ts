@@ -4,7 +4,7 @@
  * re-scans the last `reorgDepth` blocks (delete-then-reinsert) so a shallow
  * reorg self-heals without a full resync.
  */
-import type { AbiEvent } from "viem";
+import { parseAbi, type AbiEvent } from "viem";
 import {
   iouTokenAbi,
   reservePoolAbi,
@@ -29,6 +29,14 @@ import { applyOrderEvent } from "./ramp.js";
 import { findClaimedOnRampOrder, updateOrder } from "./ramp-store.js";
 import { statusFromEvent } from "./p2p.js";
 import { patchOrderFromChain, upsertCreatedOrder } from "./p2p-store.js";
+import { CHAIN_PUSH_MAX_AGE_S, type Notifier } from "./push.js";
+
+/** RecoveryModule (v1): indexed only to warn the account owner (push). */
+const recoveryModuleAbi = parseAbi([
+  "event RecoveryInitiated(address indexed account, address indexed sarraf, bytes32 x, bytes32 y, uint64 readyAt)",
+  "event RecoveryCancelled(address indexed account)",
+  "event RecoveryExecuted(address indexed account, bytes32 x, bytes32 y)",
+]);
 
 interface Source {
   name: ContractName;
@@ -48,6 +56,7 @@ export function buildSources(cfg: IndexerConfig): Source[] {
     ["memberRegistry", cfg.addresses.memberRegistry, memberRegistryAbi],
     ["noteVault", cfg.addresses.noteVault, noteVaultAbi],
     ["escrow", cfg.addresses.escrow, escrowAbi],
+    ["recoveryModule", cfg.addresses.recoveryModule, recoveryModuleAbi],
   ];
   const ZERO = "0x0000000000000000000000000000000000000000";
   return specs
@@ -75,6 +84,8 @@ export interface SyncDeps {
   client: ReturnType<typeof makeClient>;
   sources: Source[];
   log?: (msg: string) => void;
+  /** Web push for chain-driven events (join approved, recovery started, on-ramp settled). */
+  notify?: Notifier;
 }
 
 /** One sync pass from `fromBlock` to the chain head. Returns the new cursor. */
@@ -128,8 +139,9 @@ export async function syncOnce(deps: SyncDeps): Promise<bigint> {
     if (batch.length) {
       upsertEvents(db, batch);
       reconcileSerials(db, batch);
-      settleOnRampOrders(db, batch);
+      settleOnRampOrders(db, batch, deps.notify);
       applyEscrowEvents(db, batch);
+      if (deps.notify) pushChainEvents(batch, deps.notify);
     }
   }
 
@@ -159,7 +171,7 @@ function reconcileSerials(db: DB, batch: IndexedEvent[]): void {
  * Sarraf's desk "confirm" also settles it; whichever lands first wins and the
  * other is a no-op (guarded on the FIAT_CLAIMED status inside the finder).
  */
-function settleOnRampOrders(db: DB, batch: IndexedEvent[]): void {
+function settleOnRampOrders(db: DB, batch: IndexedEvent[], notify?: Notifier): void {
   const now = Math.floor(Date.now() / 1000);
   for (const e of batch) {
     if (e.contract !== "reservePool" || e.event !== "Issued") continue;
@@ -167,6 +179,33 @@ function settleOnRampOrders(db: DB, batch: IndexedEvent[]): void {
     if (!order) continue;
     const next = applyOrderEvent(order.direction, order.status, "ISSUE_CONFIRMED");
     updateOrder(db, order.id, { status: next, issueTx: e.txHash }, now);
+    try {
+      notify?.(order.customer, "settled", order.id);
+    } catch {
+      /* best effort */
+    }
+  }
+}
+
+/**
+ * Chain events that concern a person: the desk approved a join (MemberAdded)
+ * and, security-critical, someone STARTED a recovery of the account
+ * (RecoveryInitiated: "if this wasn't you, cancel now"). The reorg window is
+ * re-scanned every poll, so each log pushes once (keyed by tx + log index),
+ * and only while fresh: a resync from genesis does not replay history.
+ */
+export function pushChainEvents(batch: IndexedEvent[], notify: Notifier, nowS = Math.floor(Date.now() / 1000)): void {
+  for (const e of batch) {
+    if (e.blockTime && e.blockTime < nowS - CHAIN_PUSH_MAX_AGE_S) continue;
+    const once = `chain:${e.txHash}:${e.logIndex}`;
+    try {
+      if (e.contract === "memberRegistry" && e.event === "MemberAdded" && e.args.member)
+        notify(e.args.member, "joined", undefined, { once });
+      else if (e.contract === "recoveryModule" && e.event === "RecoveryInitiated" && e.args.account)
+        notify(e.args.account, "recovery", undefined, { once });
+    } catch {
+      /* best effort */
+    }
   }
 }
 

@@ -19,7 +19,8 @@ export type ContractName =
   | "memberRegistry"
   | "noteVault"
   | "purchaseInsurance"
-  | "escrow";
+  | "escrow"
+  | "recoveryModule";
 
 /** A backing-change checkpoint used by the TWAB integral. */
 export interface Checkpoint {

@@ -7,6 +7,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { DB } from "./db.js";
+import type { Notifier } from "./push.js";
 import { consumeOnce, initAuthSchema } from "./auth.js";
 import {
   buildShopMarkTypedData,
@@ -76,6 +77,8 @@ export interface MembersDeps {
   now?: () => number; // seconds
   /** MemberRegistry.sarrafOf(member) on-chain; null/throw = unknown (fails closed). */
   sarrafOf?: (member: string) => Promise<string | null>;
+  /** Web push (push.ts), fire-and-forget. */
+  notify?: Notifier;
 }
 
 export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): void {
@@ -109,6 +112,11 @@ export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): 
        VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(account, sarraf) DO UPDATE SET name=excluded.name, issued_at=excluded.issued_at`,
     ).run(r.account.toLowerCase(), r.sarraf.toLowerCase(), r.name, Number(r.issuedAt), now());
+    try {
+      deps.notify?.(r.sarraf, "desk-join");
+    } catch {
+      /* best effort */
+    }
     return reply.code(201).send({ ok: true });
   });
 
