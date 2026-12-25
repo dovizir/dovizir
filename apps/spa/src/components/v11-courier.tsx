@@ -65,6 +65,7 @@ export function NoteRow({
   status,
   outgoing,
   action,
+  unverifiedPayer,
 }: {
   amount: string;
   counterparty: Hex;
@@ -72,6 +73,8 @@ export function NoteRow({
   status: InboxStatus | OutboxStatus;
   outgoing?: boolean;
   action?: React.ReactNode;
+  /** Incoming note whose signer could not be tied to the payer. */
+  unverifiedPayer?: boolean;
 }) {
   const t = useTranslations("v11courier");
   const fmt = useFormatDate();
@@ -88,6 +91,9 @@ export function NoteRow({
       </div>
       <div className="flex flex-wrap items-center justify-between gap-sm">
         <StatusPill status={status} outgoing={outgoing} />
+        {unverifiedPayer && status !== "settled" && (
+          <span className="rounded-pill bg-warning/15 px-md py-xs text-xs font-medium text-foreground">⚠ {t("payerUnverified")}</span>
+        )}
         <span className="text-xs text-muted">
           {t("checkExpiry")} {fmt(validBefore)}
         </span>

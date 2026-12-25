@@ -26,7 +26,7 @@ export default function HomePage() {
   const tCommon = useTranslations("common");
   const tRamp = useTranslations("ramp.nav");
   const { isConnected } = useAccount();
-  const { total, isLoading } = useIouBalance();
+  const { total, isLoading, reservedTotal } = useIouBalance();
   const tG = useTranslations("v1g1");
   const locale = useLocale();
   const tO = useTranslations("v1orders");
@@ -75,6 +75,11 @@ export default function HomePage() {
               <UnitMark onBrand />
             </span>
           </p>
+          {reservedTotal > 0n && (
+            <p data-testid="balance-reserved" className="mt-xs text-xs font-medium opacity-90">
+              {tC("reservedHint", { amount: formatIou(reservedTotal) })}
+            </p>
+          )}
           {irr !== null && (
             <p
               data-testid="balance-irr"

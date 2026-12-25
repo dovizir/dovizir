@@ -76,6 +76,7 @@ export default function CourierPayPage() {
       await putOutbox({
         key: noteKey(n),
         note: link.slice(link.indexOf("#") + 1),
+        from: auth.from,
         to: payee,
         id: tranche.toString(),
         amount: amt.toString(),

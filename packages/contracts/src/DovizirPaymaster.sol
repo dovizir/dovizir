@@ -111,6 +111,20 @@ contract DovizirPaymaster {
     bytes4 internal constant COURIER_CANCEL = CourierRelay.cancelAuthorization.selector;
     /// == CourierRelay.MAX_VALIDITY (pinned by test/VerifyCourier.t.sol).
     uint256 public constant COURIER_MAX_VALIDITY = 30 days;
+    /// The callGasLimit cap for an op that relays ONE courier note, in place
+    /// of maxCallGasLimit (which may be lower or higher). Measured on a Celo
+    /// mainnet fork (test_fork_measure_relayCallGas, 2026-12-25, 200 gwei base
+    /// fee): the smallest CGL with which a payee's relay of a deployed passkey
+    /// payer's note settles is 414k-460k (P-256 cost varies per signature),
+    /// ~530k with the app's 15% pad; the whole op uses ~0.65M gas, ~0.13 CELO.
+    /// 600k leaves ~13% over the worst padded sample. The cap is deliberately
+    /// TIGHT: a courier relay is the one sponsored call whose failure
+    /// validation cannot rule out (signature, balance and nonce are checked in
+    /// execution, verify #87 V1), so this cap times the quota is the
+    /// residual cost. A counterfactual (ERC-6492) payer does not fit and is
+    /// not sponsored (~0.69M, ~0.79M padded): in production the payer's
+    /// opt-in op already deployed it.
+    uint256 public constant COURIER_CALL_GAS = 600_000;
 
     struct Config {
         IEntryPointV06 entryPoint;
@@ -211,8 +225,8 @@ contract DovizirPaymaster {
         require(maxCost <= maxCostPerOp, "Paymaster: too expensive");
         require(
             op.preVerificationGas <= maxPreVerificationGas && op.verificationGasLimit <= maxVerificationGasLimit
-                && op.callGasLimit <= maxCallGasLimit && op.maxFeePerGas <= maxFeePerGas
-                && op.maxPriorityFeePerGas <= maxPriorityFeePerGas,
+                && op.callGasLimit <= (_isCourierRelay(op.callData) ? COURIER_CALL_GAS : maxCallGasLimit)
+                && op.maxFeePerGas <= maxFeePerGas && op.maxPriorityFeePerGas <= maxPriorityFeePerGas,
             "Paymaster: gas over cap"
         );
         if (op.initCode.length != 0) {
@@ -303,6 +317,15 @@ contract DovizirPaymaster {
         address target;
         uint256 value;
         bytes data;
+    }
+
+    /// True iff the op is exactly one call, execute(courier, 0, relay(...)): the
+    /// only shape that gets COURIER_CALL_GAS instead of maxCallGasLimit. A
+    /// batch that contains a relay keeps the general cap. Calldata only.
+    function _isCourierRelay(bytes calldata callData) internal view returns (bool) {
+        if (address(courier) == address(0) || callData.length < 4 || bytes4(callData[0:4]) != EXECUTE) return false;
+        (address target, uint256 value, bytes memory data) = abi.decode(callData[4:], (address, uint256, bytes));
+        return target == address(courier) && value == 0 && data.length >= 4 && bytes4(data) == COURIER_RELAY;
     }
 
     /// The readyAt of the request this op vetoes, or 0 if it is not a veto.

@@ -19,7 +19,7 @@ import { predictCbAccount, verifyNote } from "./verify";
 import { buildAuthorization, signPasskeyNote } from "./sign";
 
 const FIXTURE = resolve(__dirname, "../../../../../packages/contracts/test/fixtures/courier-note.json");
-const RELAY = "0xe3dF8557aC2f30E333450E45C0A00D04284b12E9" as Hex;
+const RELAY = "0xB45b3c335785D1613D9587fA23eD1e1Ea44b101e" as Hex;
 const PAYEE = "0xB0cf8e97E620A707c4F6F45570eC18310864FdbD" as Hex;
 const MODULE = "0x6985c91901d47804564bb155267991bf3fd9f476" as Hex;
 const SARRAF = "0x7D36118708ff99624DbB1260397caDbc185Fc225" as Hex;

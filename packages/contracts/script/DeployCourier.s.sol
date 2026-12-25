@@ -14,24 +14,25 @@ import {KycRegistry} from "../src/KycRegistry.sol";
 import {HandleRegistry} from "../src/HandleRegistry.sol";
 import {RecoveryModule} from "../src/RecoveryModule.sol";
 
-/// @title DeployCourier — v1.1 courier mode on top of a LIVE v1 stack
-/// @notice v1 is immutable and already holds balances, so courier mode adds
-/// contracts instead of changing any:
-///   1. a CourierRelay bound to the v1 IouToken and the Coinbase factory;
-///   2. a NEW DovizirPaymaster with the exact v1 policy (same script
-///      parameters) plus the courier path. The v1 paymaster's caps are
-///      immutable, so sponsorship moves to the new one: the maintainer
-///      withdraws the old deposit, funds + stakes the new paymaster, and the
-///      app's NEXT_PUBLIC_PAYMASTER_ADDRESS is switched (ops step, see
-///      docs/design/courier-mode.md "Rollout").
-/// Payers opt in per account with IouToken.setApprovalForAll(relay, true)
-/// (sponsored: IouToken is a v1 target), done by the app when the user turns
-/// on offline payments.
+/// @title DeployCourier — add courier mode to a stack deployed BEFORE it
+/// @notice Fresh deploys get the CourierRelay from DeployV1 itself, wired into
+/// the one v1 paymaster. This script is only for a stack whose paymaster
+/// predates the relay (qa, any pre-RC1 deploy). Paymaster caps and targets are
+/// immutable, so it deploys:
+///   1. a CourierRelay bound to that stack's IouToken and Coinbase factory;
+///   2. a REPLACEMENT DovizirPaymaster: the exact same contract and policy
+///      (DeployV1.paymasterFor, same script parameters) plus the courier path.
+/// It REPLACES the old paymaster, it does not sit next to it: the maintainer
+/// withdraws the old deposit in full (two live paymasters = two quota sets per
+/// member), funds + stakes the new one, then switches the app and indexer's
+/// PAYMASTER address. docs/design/courier-mode.md "Rollout".
+///
+/// Writes deployments/<chainid>.courier.env with the two ADDRESSES only. It
+/// never writes NEXT_PUBLIC_FEATURE_COURIER: turning the feature on is a
+/// separate, deliberate app-env change once the new paymaster is funded.
 ///
 ///   FOUNDRY_PROFILE=default PRIVATE_KEY=… \
 ///     forge script script/DeployCourier.s.sol:DeployCourier --sig 'runCourier()' --rpc-url $RPC --broadcast
-/// Reads deployments/<chainid>.json (written by DeployV1) and appends the
-/// courier + new paymaster to deployments/<chainid>.courier.env.
 contract DeployCourier is DeployV1 {
     struct Courier {
         CourierRelay relay;
@@ -41,6 +42,7 @@ contract DeployCourier is DeployV1 {
     /// No broadcast; callable from a test with a V1 from {deploy}.
     function deployCourier(V1 memory v) public returns (Courier memory c) {
         c.relay = new CourierRelay(ICourierIou(address(v.iou)), v.cbFactory);
+        v.courier = c.relay;
         c.paymaster = paymasterFor(v, address(c.relay));
     }
 
@@ -54,6 +56,10 @@ contract DeployCourier is DeployV1 {
 
         string memory chainId = vm.toString(block.chainid);
         string memory json = vm.readFile(string.concat("deployments/", chainId, ".json"));
+        require(
+            !vm.keyExistsJson(json, ".courierRelay") || vm.parseJsonAddress(json, ".courierRelay") == address(0),
+            "DeployCourier: this stack already has a courier relay (DeployV1 wired it)"
+        );
         V1 memory v;
         v.usdt = vm.parseJsonAddress(json, ".usdt");
         v.iou = IouToken(vm.parseJsonAddress(json, ".iouToken"));
@@ -80,8 +86,7 @@ contract DeployCourier is DeployV1 {
                 chainId,
                 "\n",
                 _line("COURIER_RELAY", address(c.relay)),
-                _line("PAYMASTER", address(c.paymaster)),
-                "NEXT_PUBLIC_FEATURE_COURIER=1\n"
+                _line("PAYMASTER", address(c.paymaster))
             );
             vm.writeFile(string.concat("deployments/", chainId, ".courier.env"), env);
         }

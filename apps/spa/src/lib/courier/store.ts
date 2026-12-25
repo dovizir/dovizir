@@ -32,6 +32,8 @@ export interface InboxItem {
   amount: string; // bigint as string (6 dp)
   validBefore: number;
   status: InboxStatus;
+  /** false = the signer could not be tied to the payer when received (keyOnly). */
+  payerProven?: boolean;
   receivedAt: number;
   updatedAt: number;
   txHash?: Hex;
@@ -40,6 +42,8 @@ export interface InboxItem {
 export interface OutboxItem {
   key: string;
   note: string;
+  /** The signing account (absent on notes written before v1.1-rc1). */
+  from?: Hex;
   to: Hex;
   id: string;
   amount: string;

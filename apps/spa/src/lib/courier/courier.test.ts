@@ -11,11 +11,14 @@ import {
   parseNoteInput,
   type CourierNote,
 } from "./codec";
-import { predictCbAccount, verifyNote, type VerifyContext } from "./verify";
+import { confirmPayerKeyOnline, predictCbAccount, verifyNote, type VerifyContext } from "./verify";
+import { reservedByTranche } from "./reserve";
+import { availableByTranche } from "./offline";
+import type { OutboxItem } from "./store";
 import { buildAuthorization, signEoaNote, signPasskeyNote } from "./sign";
 import { softPasskey } from "./test-passkey";
 
-const RELAY = "0xe3dF8557aC2f30E333450E45C0A00D04284b12E9" as Hex;
+const RELAY = "0xB45b3c335785D1613D9587fA23eD1e1Ea44b101e" as Hex;
 const MODULE = "0x6985c91901d47804564bb155267991bf3fd9f476" as Hex;
 const PAYEE = "0xB0cf8e97E620A707c4F6F45570eC18310864FdbD" as Hex;
 const TRANCHE = BigInt("0x7d36d1b9b5e3bc2f6b7a7c4bd0c2f2e1d3a4b5c6");
@@ -130,12 +133,53 @@ describe("offline verification", () => {
   it("verifies a passkey note and binds the key to the payer account", async () => {
     const { note } = await passkeyNote();
     const v = await verifyNote(decodeNote(encodeNote(note)), ctx);
-    expect(v).toMatchObject({ signature: "valid", binding: "account", domain: "ok", time: "ok", ok: true });
+    expect(v).toMatchObject({ signature: "valid", binding: "account", domain: "ok", time: "ok", ok: true, payer: "proven" });
   });
 
-  it("a linked-device key verifies, but only as keyOnly", async () => {
+  it("a linked-device key verifies, but only as keyOnly: an UNVERIFIED payer", async () => {
     const { note } = await passkeyNote({ withInit: false });
-    expect(await verifyNote(note, ctx)).toMatchObject({ signature: "valid", binding: "keyOnly", ok: true });
+    expect(await verifyNote(note, ctx)).toMatchObject({ signature: "valid", binding: "keyOnly", ok: true, payer: "unproven" });
+  });
+
+  it("any passkey can sign a 'valid' note naming someone else's account: unproven, never trusted", async () => {
+    // The forger's own key, a victim's address, no creation data.
+    const { note: victimNote } = await passkeyNote();
+    const forger = await softPasskey();
+    const forged = await signPasskeyNote({
+      chainId: 42220,
+      relay: RELAY,
+      auth: { ...victimNote.auth, nonce: `0x${"42".repeat(32)}` as Hex },
+      signer: forger,
+      publicKey: forger.publicKey,
+      ownerIndex: 0,
+    });
+    const v = await verifyNote(forged, ctx);
+    expect(v.signature).toBe("valid"); // cryptographically, for SOME key...
+    expect(v.payer).toBe("unproven"); // ...which proves nothing about the payer
+    // and claiming the victim's creation owners does not help: the key is not among them.
+    const sig = forged.sig as Extract<CourierNote["sig"], { kind: "passkey" }>;
+    const vsig = victimNote.sig as Extract<CourierNote["sig"], { kind: "passkey" }>;
+    const withVictimInit = { ...forged, sig: { ...sig, init: vsig.init } };
+    expect((await verifyNote(withVictimInit, ctx)).payer).toBe("unproven");
+  });
+
+  it("online owner check: reads isOwnerPublicKey(x, y) on the payer account", async () => {
+    const { note, pk } = await passkeyNote({ withInit: false });
+    const calls: unknown[] = [];
+    const client = (answer: boolean | Error) => ({
+      readContract: async (args: unknown) => {
+        calls.push(args);
+        if (answer instanceof Error) throw answer;
+        return answer;
+      },
+    });
+    expect(await confirmPayerKeyOnline(client(true), note)).toBe(true);
+    expect(await confirmPayerKeyOnline(client(false), note)).toBe(false);
+    expect(await confirmPayerKeyOnline(client(new Error("offline")), note)).toBeUndefined();
+    const a = calls[0] as { address: Hex; functionName: string; args: Hex[] };
+    expect(a.address).toBe(note.auth.from);
+    expect(a.functionName).toBe("isOwnerPublicKey");
+    expect((a.args[0] + a.args[1].slice(2)).toLowerCase()).toBe(pk.publicKey.toLowerCase());
   });
 
   it("creation owners that do not derive the payer address are not a binding", async () => {
@@ -187,5 +231,48 @@ describe("offline verification", () => {
     expect(await verifyNote(note, ctx)).toMatchObject({ signature: "valid", binding: "eoa", ok: true });
     const stolen = { ...note, auth: { ...note.auth, to: acct.address } };
     expect((await verifyNote(stolen, ctx)).ok).toBe(false);
+  });
+});
+
+describe("unsettled notes are reserved from the balance", () => {
+  const ME = "0x00000000000000000000000000000000000000a1" as Hex;
+  const item = (o: Partial<OutboxItem>): OutboxItem => ({
+    key: Math.random().toString(),
+    note: "",
+    from: ME,
+    to: PAYEE,
+    id: "7",
+    amount: "100",
+    validBefore: NOW + 3600,
+    status: "pending",
+    createdAt: 0,
+    updatedAt: 0,
+    ...o,
+  });
+  const at = (NOW + 60) * 1000;
+
+  it("sums pending, unexpired notes of this account per tranche", () => {
+    const r = reservedByTranche(
+      [
+        item({ amount: "100" }),
+        item({ amount: "50" }),
+        item({ id: "9", amount: "5" }),
+        item({ status: "settled", amount: "1000" }), // already left the chain balance
+        item({ status: "canceled", amount: "1000" }),
+        item({ validBefore: NOW, amount: "1000" }), // expired: can never settle
+        item({ from: "0x00000000000000000000000000000000000000b2", amount: "1000" }), // another account
+        item({ from: undefined, amount: "1" }), // pre-rc1 entry: this device's account
+      ],
+      ME,
+      at,
+    );
+    expect(Object.fromEntries(r)).toEqual({ "7": 151n, "9": 5n });
+    expect(reservedByTranche([item({})], undefined, at).size).toBe(0);
+  });
+
+  it("the offline pay screen uses the same reservation", () => {
+    const snap = { account: ME, at: 0, tranches: [{ id: "7", balance: "500" }] };
+    const avail = availableByTranche(snap, [item({ amount: "120" }), item({ from: "0x00000000000000000000000000000000000000b2" })], at);
+    expect(avail.get("7")).toBe(380n);
   });
 });

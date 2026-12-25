@@ -15,7 +15,7 @@ function cfg(): IndexerConfig {
     addresses: {
       iouToken: a(1), reservePool: a(2), insuranceFund: a(3), sarrafRegistry: a(4), memberRegistry: a(5),
       noteVault: Z, purchaseInsurance: Z, escrow: Z, usdt: a(6),
-      recoveryModule: a(7), feeTreasury: a(8), protocolGuard: Z, handleRegistry: a(9), paymaster: a(10), entryPoint: a(11),
+      recoveryModule: a(7), feeTreasury: a(8), protocolGuard: Z, handleRegistry: a(9), paymaster: a(10), entryPoint: a(11), courierRelay: Z,
     },
     protocolGuard: a(12),
     startBlock: 100n,

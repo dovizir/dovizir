@@ -63,7 +63,7 @@ export default function CourierHubPage() {
         ) : (
           <ul className="divide-y divide-border rounded-md bg-surface shadow-sm">
             {inbox.map((i) => (
-              <NoteRow key={i.key} amount={i.amount} counterparty={i.from} validBefore={i.validBefore} status={i.status} />
+              <NoteRow key={i.key} amount={i.amount} counterparty={i.from} validBefore={i.validBefore} status={i.status} unverifiedPayer={i.payerProven === false} />
             ))}
           </ul>
         )}

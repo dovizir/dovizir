@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { usePublicClient } from "wagmi";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { formatIou } from "@dovizir/sdk";
 import { V1cScanner } from "@/components/v1c-scanner";
 import { OnlineBadge, PromiseBanner, StatusPill, useFormatDate } from "@/components/v11-courier";
 import { noteKey, noteToText, parseNoteInput, type CourierNote } from "@/lib/courier/codec";
-import { verifyNote, type Verification } from "@/lib/courier/verify";
+import { confirmPayerKeyOnline, verifyNote, type Verification } from "@/lib/courier/verify";
 import { putInbox, type InboxItem } from "@/lib/courier/store";
 import { useCourierConfig, useCourierSettlement, useCourierStore, useMe, verifyContext } from "@/lib/courier/hooks";
 
@@ -22,6 +23,7 @@ export default function CourierReceivePage() {
   const me = useMe();
   const { online, settleNow } = useCourierSettlement();
   const { inbox } = useCourierStore();
+  const client = usePublicClient();
   const [scanning, setScanning] = useState(false);
   const [paste, setPaste] = useState("");
   const [note, setNote] = useState<CourierNote | null>(null);
@@ -34,7 +36,14 @@ export default function CourierReceivePage() {
       setBad(false);
       try {
         const n = parseNoteInput(text);
-        const v = await verifyNote(n, verifyContext(cfg));
+        let v = await verifyNote(n, verifyContext(cfg));
+        // Online: ask the payer's account whether the key is a CURRENT owner.
+        // Upgrades keyOnly, and catches a creation key the payer has removed.
+        if (v.signature === "valid" && n.sig.kind === "passkey" && online && client) {
+          const owner = await confirmPayerKeyOnline(client, n);
+          if (owner === true && v.binding === "keyOnly") v = { ...v, binding: "online", payer: "proven" };
+          if (owner === false) v = { ...v, binding: "notOwner", payer: "unproven", ok: false };
+        }
         setNote(n);
         setCheck(v);
         // Keep only verified notes that pay THIS phone's account: those are
@@ -48,6 +57,7 @@ export default function CourierReceivePage() {
             amount: n.auth.amount.toString(),
             validBefore: Number(n.auth.validBefore),
             status: "pending",
+            payerProven: v.payer === "proven",
             receivedAt: Date.now(),
             updatedAt: Date.now(),
           };
@@ -60,7 +70,7 @@ export default function CourierReceivePage() {
         setBad(true);
       }
     },
-    [cfg, me, settleNow],
+    [cfg, me, settleNow, online, client],
   );
 
   // Shared link landing: the note rides in the fragment (never sent to a server).
@@ -161,12 +171,19 @@ function NoteCard({
   const t = useTranslations("v11courier");
   const fmt = useFormatDate();
   const sigOk = check.signature === "valid";
+  const unproven = sigOk && check.payer === "unproven" && stored?.status !== "settled";
   return (
     <section data-testid="courier-note" className="flex flex-col gap-md rounded-lg bg-surface p-xl shadow-card">
       <p className="text-center text-3xl font-extrabold text-foreground" dir="ltr">
         {formatIou(note.auth.amount)}
       </p>
       <p className="text-center text-xs font-medium text-muted">{t("checksTitle")}</p>
+      {unproven && (
+        <div data-testid="courier-unverified-payer" className="rounded-md border border-warning bg-warning/10 p-md text-sm text-foreground">
+          <p className="font-bold">⚠ {t(check.binding === "notOwner" ? "payerNotOwner" : "payerUnverified")}</p>
+          <p className="mt-xs">{t(check.binding === "notOwner" ? "payerNotOwnerHint" : "payerUnverifiedHint")}</p>
+        </div>
+      )}
       <dl className="divide-y divide-border">
         <Row label={t("from")}>
           <span dir="ltr">{note.auth.from.slice(0, 10)}…{note.auth.from.slice(-6)}</span>
@@ -175,12 +192,24 @@ function NoteCard({
           <span dir="ltr">{note.auth.to.slice(0, 10)}…{note.auth.to.slice(-6)}</span>
         </Row>
         <Row label={t("checkSignature")} testId="courier-check-sig">
-          <span className={sigOk ? "text-success" : "text-danger"}>{sigOk ? `✓ ${t("sigValid")}` : `✗ ${t("sigInvalid")}`}</span>
+          {/* A keyOnly signature is valid for SOME key, which proves nothing
+              about the payer: never a green tick. */}
+          <span className={!sigOk ? "text-danger" : check.payer === "proven" ? "text-success" : "text-foreground"}>
+            {!sigOk ? `✗ ${t("sigInvalid")}` : check.payer === "proven" ? `✓ ${t("sigValid")}` : `⚠ ${t("payerUnverified")}`}
+          </span>
         </Row>
         {sigOk && (
           <Row label={t("checkSigner")}>
-            <span className={check.binding === "keyOnly" ? "text-foreground" : "text-success"}>
-              {check.binding === "account" ? t("bindingAccount") : check.binding === "eoa" ? t("bindingEoa") : t("bindingKeyOnly")}
+            <span className={check.payer === "proven" ? "text-success" : check.binding === "notOwner" ? "text-danger" : "text-foreground"}>
+              {check.binding === "account"
+                ? t("bindingAccount")
+                : check.binding === "online"
+                  ? t("bindingOnline")
+                  : check.binding === "eoa"
+                    ? t("bindingEoa")
+                    : check.binding === "notOwner"
+                      ? t("payerNotOwner")
+                      : t("bindingKeyOnly")}
             </span>
           </Row>
         )}

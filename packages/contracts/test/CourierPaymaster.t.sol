@@ -4,6 +4,14 @@ pragma solidity ^0.8.24;
 import {CourierBase} from "./CourierBase.sol";
 import {CourierRelay} from "../src/CourierRelay.sol";
 import {DovizirPaymaster, UserOperation} from "../src/DovizirPaymaster.sol";
+import {DeployCourier} from "../script/DeployCourier.s.sol";
+
+/// DeployV1's policy with #84's proposed 400k general call-gas cap.
+contract LowCallGasDeploy is DeployCourier {
+    constructor() {
+        maxCallGasLimit = 400_000;
+    }
+}
 
 /// Courier sponsorship policy (the EntryPoint is impersonated; the fork test
 /// runs the real EntryPoint + Coinbase passkey account end to end).
@@ -166,8 +174,86 @@ contract CourierPaymasterTest is CourierBase {
         _expectRefusal(_op(payee, cd), "Paymaster: value transfer");
     }
 
-    function test_v1Paymaster_courierOff_relayIsNotATarget() public {
-        // The v1 paymaster (courier = 0) refuses relay calls outright.
+    function test_v1Paymaster_isWiredToItsOwnRelay() public view {
+        // One paymaster: DeployV1 deploys the relay and wires it in.
+        assertEq(address(v.paymaster.courier()), address(v.courier));
+        assertFalse(v.paymaster.isTarget(address(v.courier)), "never a plain target");
+        assertEq(address(v.courier.iou()), address(v.iou));
+        assertEq(v.courier.accountFactory(), v.cbFactory);
+    }
+
+    function test_legacyStack_replacementPaymaster_samePolicy() public {
+        // DeployCourier (stacks deployed before the relay): same contract and
+        // parameters as the v1 paymaster, plus the new relay.
+        DeployCourier.Courier memory c = dep.deployCourier(v);
+        assertEq(address(c.paymaster.courier()), address(c.relay));
+        assertEq(c.paymaster.opsPerDay(), v.paymaster.opsPerDay());
+        assertEq(c.paymaster.sarrafOpsPerDay(), v.paymaster.sarrafOpsPerDay());
+        assertEq(c.paymaster.maxCostPerOp(), v.paymaster.maxCostPerOp());
+        assertEq(c.paymaster.maxCallGasLimit(), v.paymaster.maxCallGasLimit());
+        assertEq(c.paymaster.maxFeePerGas(), v.paymaster.maxFeePerGas());
+        assertTrue(c.paymaster.isTarget(address(v.iou)));
+    }
+
+    // ------------------------------------------------------ courier call gas
+
+    function test_courierRelay_ownCallGasCap() public {
+        CourierRelay.Authorization memory a = _auth(payer, payee, 10e6, keccak256("cgl"));
+        UserOperation memory op = _op(payee, _relayCall(a, _sign(payerPk, a)));
+        op.callGasLimit = pm.COURIER_CALL_GAS();
+        _validate(op);
+        op.callGasLimit += 1;
+        // Tighter than maxCallGasLimit (1M here): a relay's failure cannot be
+        // ruled out in validation, so its cap bounds the residual cost.
+        assertGt(pm.maxCallGasLimit(), op.callGasLimit);
+        _expectRefusal(op, "Paymaster: gas over cap");
+    }
+
+    function test_courierCap_replacesALowerGeneralCap() public {
+        // A paymaster with #84's tighter 400k general cap still sponsors a
+        // measured relay (~0.53M padded), and only a single relay call.
+        LowCallGasDeploy low = new LowCallGasDeploy();
+        DovizirPaymaster p2 = low.paymasterFor(v, address(relay));
+        assertEq(p2.maxCallGasLimit(), 400_000);
+        uint256 maxCost = p2.maxCostPerOp();
+        CourierRelay.Authorization memory a = _auth(payer, payee, 10e6, keccak256("low"));
+        bytes memory inner = abi.encodeCall(CourierRelay.relay, (a, _sign(payerPk, a)));
+
+        UserOperation memory op = _op(payee, abi.encodeWithSelector(EXECUTE, address(relay), 0, inner));
+        op.callGasLimit = 600_000;
+        vm.prank(v.entryPoint);
+        p2.validatePaymasterUserOp(op, bytes32(0), maxCost);
+
+        // Not a relay: the general cap.
+        UserOperation memory other = _op(
+            payee, abi.encodeWithSelector(EXECUTE, address(v.iou), 0, abi.encodeWithSignature("setApprovalForAll(address,bool)", address(1), true))
+        );
+        other.callGasLimit = 600_000;
+        vm.prank(v.entryPoint);
+        vm.expectRevert(bytes("Paymaster: gas over cap"));
+        p2.validatePaymasterUserOp(other, bytes32(0), maxCost);
+
+        // A batch holding a relay: the general cap too.
+        DovizirPaymaster.Call[] memory calls = new DovizirPaymaster.Call[](1);
+        calls[0] = DovizirPaymaster.Call(address(relay), 0, inner);
+        UserOperation memory batch = _op(payee, abi.encodeWithSelector(EXECUTE_BATCH, calls));
+        batch.callGasLimit = 600_000;
+        vm.prank(v.entryPoint);
+        vm.expectRevert(bytes("Paymaster: gas over cap"));
+        p2.validatePaymasterUserOp(batch, bytes32(0), maxCost);
+
+        // A cancel is not a relay either.
+        UserOperation memory cancel = _op(
+            payer, abi.encodeWithSelector(EXECUTE, address(relay), 0, abi.encodeCall(CourierRelay.cancelAuthorization, (bytes32("n"))))
+        );
+        cancel.callGasLimit = 600_000;
+        vm.prank(v.entryPoint);
+        vm.expectRevert(bytes("Paymaster: gas over cap"));
+        p2.validatePaymasterUserOp(cancel, bytes32(0), maxCost);
+    }
+
+    function test_paymaster_otherRelay_isNotATarget() public {
+        // A relay the paymaster was not built for is refused outright.
         CourierRelay.Authorization memory a = _auth(payer, payee, 10e6, keccak256("v1"));
         bytes memory cd = _relayCall(a, _sign(payerPk, a));
         uint256 maxCost = v.paymaster.maxCostPerOp();

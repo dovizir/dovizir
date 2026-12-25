@@ -12,6 +12,7 @@ import { peekCredential, peekLinkedAccount, type StoredCredential } from "@/lib/
 import { peekEmbeddedAddress } from "@/lib/embedded/account";
 import { predictCbAccount } from "./verify";
 import type { OutboxItem } from "./store";
+import { reservedByTranche } from "./reserve";
 
 export type OfflineSigner =
   | {
@@ -95,10 +96,7 @@ export function availableByTranche(snap: BalanceSnapshot | null, outbox: OutboxI
   const out = new Map<string, bigint>();
   if (!snap) return out;
   for (const t of snap.tranches) out.set(t.id, BigInt(t.balance));
-  for (const o of outbox) {
-    if (o.status !== "pending" || o.validBefore * 1000 <= now) continue;
-    out.set(o.id, (out.get(o.id) ?? 0n) - BigInt(o.amount));
-  }
+  for (const [id, r] of reservedByTranche(outbox, snap.account, now)) out.set(id, (out.get(id) ?? 0n) - r);
   return out;
 }
 

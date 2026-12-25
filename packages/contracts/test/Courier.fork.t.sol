@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Test} from "forge-std/Test.sol";
+import {Test, Vm} from "forge-std/Test.sol";
 import {DeployCourier} from "../script/DeployCourier.s.sol";
 import {DeployV1} from "../script/DeployV1.s.sol";
 import {MockUsdt} from "../src/MockUsdt.sol";
@@ -13,6 +13,7 @@ interface IEP6 {
     function handleOps(UserOperation[] calldata ops, address payable beneficiary) external;
     function getUserOpHash(UserOperation calldata op) external view returns (bytes32);
     function balanceOf(address) external view returns (uint256);
+    function getNonce(address sender, uint192 key) external view returns (uint256);
 }
 
 interface ICbFactory {
@@ -78,7 +79,9 @@ contract CourierForkTest is Test {
         usdt = new MockUsdt();
         dep = new DeployCourier();
         v = dep.deploy(address(dep), maintainer, address(usdt));
-        c = dep.deployCourier(v);
+        // One paymaster: DeployV1 wires its own relay into the v1 paymaster.
+        (c.relay, c.paymaster) = (v.courier, v.paymaster);
+        assertEq(address(c.paymaster.courier()), address(c.relay));
         assertEq(c.relay.accountFactory(), address(FACTORY));
         vm.deal(maintainer, 20 ether);
         vm.startPrank(maintainer);
@@ -197,6 +200,9 @@ contract CourierForkTest is Test {
         op.maxPriorityFeePerGas = 1 gwei < dep.maxPriorityFeePerGas() ? 1 gwei : dep.maxPriorityFeePerGas();
     }
 
+    /// The relay op's callGasLimit; 0 = the paymaster's COURIER_CALL_GAS (tests override it to measure).
+    uint256 cgl;
+
     function _payeeRelayOp(CourierRelay.Authorization memory a, bytes memory sig, uint256 nonce)
         internal
         view
@@ -205,7 +211,7 @@ contract CourierForkTest is Test {
         op.sender = payee;
         op.nonce = nonce;
         op.callData = abi.encodeWithSelector(EXECUTE, address(c.relay), 0, abi.encodeCall(CourierRelay.relay, (a, sig)));
-        op.callGasLimit = 950_000; // 6492 deploy (~260k) + FCL P-256 verify (~320k) + transfer
+        op.callGasLimit = cgl == 0 ? c.paymaster.COURIER_CALL_GAS() : cgl;
         op.verificationGasLimit = 300_000;
         op.preVerificationGas = 100_000;
         _fees(op);
@@ -264,7 +270,7 @@ contract CourierForkTest is Test {
         assertLt(EP.balanceOf(address(c.paymaster)), depositBefore, "the maintainer paid the gas");
     }
 
-    function test_fork_counterfactualPayer_6492_deployedByRelay() public {
+    function test_fork_counterfactualPayer_6492_unsponsoredButValid() public {
         if (!forked) {
             vm.skip(true);
             return;
@@ -281,7 +287,20 @@ contract CourierForkTest is Test {
         assertEq(cf.code.length, 0);
 
         CourierRelay.Authorization memory a = _note(cf, 20e6, keccak256("cf"));
-        _handle(_payeeRelayOp(a, _signNote(PASSKEY + 1, owners, a), 0));
+        bytes memory sig = _signNote(PASSKEY + 1, owners, a);
+        // Needs ~0.69M call gas: over COURIER_CALL_GAS, so the paymaster
+        // refuses it in validation (never a sponsored revert)...
+        cgl = 800_000;
+        UserOperation memory op = _payeeRelayOp(a, sig, 0);
+        cgl = 0;
+        UserOperation[] memory ops = new UserOperation[](1);
+        ops[0] = op;
+        vm.prank(payeeEoa, payeeEoa);
+        vm.expectRevert();
+        EP.handleOps(ops, payable(makeAddr("bundler")));
+        // ...but the note itself is still good: anyone may relay it, paying gas.
+        vm.prank(makeAddr("stranger"), makeAddr("stranger"));
+        c.relay.relay(a, sig);
         assertGt(cf.code.length, 0, "relay deployed the payer through the real factory");
         assertEq(v.iou.balanceOf(payee, tranche), 20e6);
     }
@@ -384,7 +403,7 @@ contract CourierForkTest is Test {
             validBefore: vm.parseJsonUint(f, ".validBefore"),
             nonce: vm.parseJsonBytes32(f, ".nonce")
         });
-        assertEq(address(c.relay), 0xe3dF8557aC2f30E333450E45C0A00D04284b12E9, "fixture relay address drifted");
+        assertEq(address(c.relay), 0xB45b3c335785D1613D9587fA23eD1e1Ea44b101e, "fixture relay address drifted");
         assertEq(a.to, payee, "fixture payee drifted");
         assertEq(a.id, tranche, "fixture tranche drifted");
         bytes[] memory owners = new bytes[](2);
@@ -432,5 +451,104 @@ contract CourierForkTest is Test {
         _handle(_payeeRelayOp(a, sig, 0));
         assertEq(v.iou.balanceOf(payee, tranche), 0, "nothing moved");
         assertEq(v.iou.balanceOf(payer, tranche), 500e6);
+    }
+
+    // ------------------------------------------------------------ measurement
+
+    /// Smallest callGasLimit with which the relay op still pays the payee: what
+    /// a bundler's estimate converges to (Alto binary-searches the same way).
+    function _minCgl(CourierRelay.Authorization memory a, bytes memory sig) internal returns (uint256 lo, uint256 used) {
+        uint256 hi = 1_000_000;
+        lo = 50_000;
+        while (hi - lo > 1_000) {
+            uint256 mid = (lo + hi) / 2;
+            uint256 snap = vm.snapshotState();
+            cgl = mid;
+            UserOperation memory op = _payeeRelayOp(a, sig, EP.getNonce(payee, 0));
+            uint256 before = v.iou.balanceOf(payee, tranche);
+            try this.handleExternal(op) {} catch {}
+            bool ok = v.iou.balanceOf(payee, tranche) > before;
+            vm.revertToState(snap);
+            if (ok) hi = mid;
+            else lo = mid;
+        }
+        lo = hi;
+        cgl = lo;
+        vm.recordLogs();
+        _handle(_payeeRelayOp(a, sig, EP.getNonce(payee, 0)));
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        bytes32 t0 = keccak256("UserOperationEvent(bytes32,address,address,uint256,bool,uint256,uint256)");
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] != t0) continue;
+            (,,, used) = abi.decode(logs[i].data, (uint256, bool, uint256, uint256)); // actualGasUsed
+        }
+        cgl = 0;
+    }
+
+    /// Same search, but calling the payee account directly as the EntryPoint
+    /// does with callGasLimit (no paymaster): for paths over the courier cap.
+    function _minCallGas(CourierRelay.Authorization memory a, bytes memory sig) internal returns (uint256 lo) {
+        bytes memory call = abi.encodeWithSelector(EXECUTE, address(c.relay), 0, abi.encodeCall(CourierRelay.relay, (a, sig)));
+        uint256 hi = 1_500_000;
+        lo = 50_000;
+        while (hi - lo > 1_000) {
+            uint256 mid = (lo + hi) / 2;
+            uint256 snap = vm.snapshotState();
+            vm.prank(address(EP));
+            (bool ok,) = payee.call{gas: mid}(call);
+            vm.revertToState(snap);
+            if (ok) hi = mid;
+            else lo = mid;
+        }
+        lo = hi;
+    }
+
+    function handleExternal(UserOperation memory op) external {
+        _handle(op);
+    }
+
+    /// The numbers behind DovizirPaymaster.COURIER_CALL_GAS, on the real Celo
+    /// EntryPoint, Coinbase factory and P-256 verifier at the forked block's
+    /// real base fee. Run with -vv to see them.
+    function test_fork_measure_relayCallGas() public {
+        if (!forked) {
+            vm.skip(true);
+            return;
+        }
+        _optInWithPasskey();
+        // P-256 verification cost varies with the signature's scalars: take the
+        // worst of several notes.
+        (uint256 deployed, uint256 cost1) = (0, 0);
+        for (uint256 i; i < 6; ++i) {
+            CourierRelay.Authorization memory a = _note(payer, 10e6 + i, keccak256(abi.encode("measure", i)));
+            (uint256 g, uint256 u) = _minCgl(a, _signNote(PASSKEY, payerOwners, a));
+            emit log_named_uint("  sample min CGL", g);
+            if (g > deployed) (deployed, cost1) = (g, u);
+        }
+
+        (address cf, bytes[] memory owners) = _passkeyAccount(PASSKEY + 7);
+        _member(cf);
+        vm.prank(sarraf);
+        v.pool.issue(cf, 50e6);
+        vm.prank(cf);
+        v.iou.setApprovalForAll(address(c.relay), true);
+        vm.setNonceUnsafe(cf, 0);
+        CourierRelay.Authorization memory b = _note(cf, 10e6, keccak256("measure-6492"));
+        uint256 cf6492 = _minCallGas(b, _signNote(PASSKEY + 7, owners, b));
+
+        // The test EVM charges ops at ~1 gwei; price the measured gas at the
+        // forked block's REAL base fee (+1 gwei priority) instead.
+        uint256 price = block.basefee + 1 gwei;
+        emit log_named_uint("base fee (gwei)", block.basefee / 1 gwei);
+        emit log_named_uint("min CGL, deployed passkey payer", deployed);
+        emit log_named_uint("  app sends (+15%)", deployed * 115 / 100);
+        emit log_named_uint("  actualGasUsed (whole op)", cost1);
+        emit log_named_uint("  cost at base fee (milli-CELO)", cost1 * price / 1e15);
+        emit log_named_uint("min CGL, counterfactual payer (6492 deploy)", cf6492);
+        emit log_named_uint("  app sends (+15%)", cf6492 * 115 / 100);
+        assertGt(cf6492, c.paymaster.COURIER_CALL_GAS(), "6492 path does not fit (not sponsored)");
+        // The production path (opt-in deploys the payer first) must fit the cap
+        // with the app's 15% pad.
+        assertLe(deployed * 115 / 100, c.paymaster.COURIER_CALL_GAS(), "padded relay fits COURIER_CALL_GAS");
     }
 }

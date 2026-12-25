@@ -8,8 +8,12 @@
  *      passkey: a valid WebAuthn P-256 assertion over the payer account's
  *      replay-safe hash of this exact note, by a key that — via the ERC-6492
  *      creation owners — derives the payer's account address (CREATE2). A
- *      key added later (second phone, recovery) cannot be tied to the account
- *      offline: "keyOnly", confirmed only at relay;
+ *      key added later (second phone, recovery), or a note with no creation
+ *      data, cannot be tied to the account offline: "keyOnly". ANY P-256 key
+ *      can sign a "valid" note naming ANY payer, so keyOnly is NOT a verified
+ *      note: `payer` is "unproven" and the app shows it as an unverified payer
+ *      until it settles, or until an online owner check (confirmPayerKeyOnline)
+ *      proves the key is one of the payer account's owners (verify #87, 3);
  *  - the validity window.
  *
  * What it can NEVER prove: that the money is there. The payer may have spent
@@ -40,15 +44,61 @@ export type VerifyContext = {
 export type Verification = {
   /** Signature cryptographically valid for some key of the payer. */
   signature: "valid" | "invalid";
-  /** account = key proven to belong to `from`; keyOnly = valid key, link unproven offline. */
-  binding: "account" | "keyOnly" | "eoa" | "none";
+  /** account = key proven offline to belong to `from` (CREATE2); online = an
+   *  owner of `from` per the chain; keyOnly = valid key, link unproven;
+   *  notOwner = the chain says this key is NOT an owner of `from`. */
+  binding: "account" | "online" | "keyOnly" | "eoa" | "notOwner" | "none";
   domain: "ok" | "wrongChain" | "wrongRelay";
   time: "ok" | "notYetValid" | "expired" | "badWindow";
   /** Seconds until expiry (negative once expired). */
   expiresIn: number;
-  /** Everything checkable offline checks out (it is still only a promise). */
+  /** proven = the signer IS the payer (eoa, account, or confirmed online). */
+  payer: "proven" | "unproven";
+  /** Settleable as far as this phone can tell: signature, network, window,
+   *  parties. Says nothing about WHO signed: see `payer`. Still a promise. */
   ok: boolean;
 };
+
+/** CoinbaseSmartWallet (MultiOwnable) isOwnerPublicKey(bytes32 x, bytes32 y). */
+const IS_OWNER_PUBLIC_KEY = [
+  {
+    type: "function",
+    name: "isOwnerPublicKey",
+    stateMutability: "view",
+    inputs: [
+      { name: "x", type: "bytes32" },
+      { name: "y", type: "bytes32" },
+    ],
+    outputs: [{ type: "bool" }],
+  },
+] as const;
+
+/**
+ * Online upgrade for a keyOnly note: is the signing key one of the payer
+ * account's CURRENT owners? true / false, or undefined when it cannot be told
+ * (offline, RPC error, account not deployed). `client` is a viem PublicClient.
+ * Also catches the converse case offline cannot: a creation owner the payer
+ * has since REMOVED (a lost phone) still derives the address offline.
+ */
+export async function confirmPayerKeyOnline(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  client: any,
+  note: CourierNote,
+): Promise<boolean | undefined> {
+  if (note.sig.kind !== "passkey") return undefined;
+  const pk = note.sig.publicKey;
+  if (pk.length !== 130) return undefined;
+  try {
+    return (await client.readContract({
+      address: note.auth.from,
+      abi: IS_OWNER_PUBLIC_KEY,
+      functionName: "isOwnerPublicKey",
+      args: [`0x${pk.slice(2, 66)}` as Hex, `0x${pk.slice(66)}` as Hex],
+    })) as boolean;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Coinbase Smart Wallet factory getAddress(owners, nonce), offline. */
 export function predictCbAccount(factory: Hex, initCodeHash: Hex, owners: Hex[], nonce: bigint): Hex {
@@ -146,6 +196,7 @@ export async function verifyNote(note: CourierNote, ctx: VerifyContext): Promise
     domain,
     time,
     expiresIn: Number(validBefore - now),
+    payer: binding === "account" || binding === "eoa" ? "proven" : "unproven",
     ok: sane && signature === "valid" && domain === "ok" && (time === "ok" || time === "notYetValid"),
   };
 }

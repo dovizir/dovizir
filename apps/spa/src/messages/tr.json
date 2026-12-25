@@ -1362,8 +1362,13 @@
     "sigInvalid": "Geçersiz — kabul etmeyin",
     "checkSigner": "İmzalayan",
     "bindingAccount": "Ödeyenin kendi anahtarı",
-    "bindingKeyOnly": "Geçerli bir anahtar; ödeyene ait olduğu tahsilat sırasında doğrulanır",
+    "bindingKeyOnly": "Bu telefonun ödeyene bağlayamadığı bir anahtar",
     "bindingEoa": "Ödeyenin anahtarı",
+    "bindingOnline": "Ödeyenin kendi anahtarı (çevrimiçi doğrulandı)",
+    "payerUnverified": "Ödeyen doğrulanmadı",
+    "payerUnverifiedHint": "Herkes bu ödeyenin adına bir senet hazırlayabilir. Bu senedin anahtarı bu telefonda ödeyene bağlanamıyor. «Tahsil edildi» görünene kadar bilinmeyen kabul edin.",
+    "payerNotOwner": "Ödeyenin anahtarı değil",
+    "payerNotOwnerHint": "Ödeyenin hesabında bu anahtar yok. Bu senet tahsil edilmeyecek. Kabul etmeyin.",
     "checkNetwork": "Ağ",
     "networkOk": "Bu ağ",
     "networkWrong": "Başka bir ağ: bu senet burada asla tahsil edilemez",
@@ -1395,6 +1400,7 @@
       "settled": "Tahsil edildi: ödendi",
       "canceled": "İptal edildi",
       "expired": "Süresi doldu: ödenmedi"
-    }
+    },
+    "reservedHint": "İmzaladığınız çevrimdışı senetler için {amount} ayrıldı"
   }
 }

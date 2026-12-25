@@ -30,7 +30,8 @@ import type { VerifyContext } from "./verify";
 
 function useIouBalanceFresh() {
   const b = useIouBalance();
-  return { byTranche: b.byTranche, isSuccess: b.isSuccess, isFetching: b.isLoading };
+  // RAW chain balances: the offline snapshot subtracts pending notes itself.
+  return { byTranche: b.onchain, isSuccess: b.isSuccess, isFetching: b.isLoading };
 }
 
 export function useCourierConfig() {

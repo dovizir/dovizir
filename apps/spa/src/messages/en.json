@@ -1362,8 +1362,13 @@
     "sigInvalid": "Invalid — do not accept",
     "checkSigner": "Signer",
     "bindingAccount": "The payer's own key",
-    "bindingKeyOnly": "A valid key; its link to the payer is confirmed when it settles",
+    "bindingKeyOnly": "A key this phone cannot link to the payer",
     "bindingEoa": "The payer's key",
+    "bindingOnline": "The payer's key (checked online)",
+    "payerUnverified": "Payer not verified",
+    "payerUnverifiedHint": "Anyone can make a note that names this payer. This one's key cannot be linked to the payer on this phone. Treat it as unknown until it shows Settled.",
+    "payerNotOwner": "Not the payer's key",
+    "payerNotOwnerHint": "The payer's account does not hold this key. This note will not settle. Do not accept it.",
     "checkNetwork": "Network",
     "networkOk": "This network",
     "networkWrong": "Another network: this note can never settle here",
@@ -1395,6 +1400,7 @@
       "settled": "Settled: paid",
       "canceled": "Cancelled",
       "expired": "Expired: not paid"
-    }
+    },
+    "reservedHint": "{amount} held for offline notes you signed"
   }
 }
