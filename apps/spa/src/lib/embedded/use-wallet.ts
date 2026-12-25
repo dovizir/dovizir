@@ -6,7 +6,7 @@ import type { Hex } from "viem";
 import {
   clearEmbeddedWallet,
   getJoinedSarraf,
-  setJoinedSarraf,
+  captureJoinSarraf,
 } from "./account";
 
 /**
@@ -52,9 +52,6 @@ export function useDovizirWallet() {
 export function useCaptureJoinSarraf() {
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const param = new URLSearchParams(window.location.search).get("sarraf");
-    if (param && /^0x[0-9a-fA-F]{40}$/.test(param)) {
-      setJoinedSarraf(param as Hex);
-    }
+    captureJoinSarraf(window.location.search);
   }, []);
 }

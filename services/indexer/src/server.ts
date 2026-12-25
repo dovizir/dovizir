@@ -76,7 +76,8 @@ const iouTransferAbi = parseAbi([
 const addr = z.string().regex(/^0x[0-9a-fA-F]{40}$/, "expected a 20-byte hex address");
 const serialSubmit = z.object({
   serial: z.string().regex(/^0x[0-9a-fA-F]{64}$/, "serial must be bytes32 hex"),
-  payload: z.string().min(1),
+  // A spend transcript is a few KB. Unauthenticated and stored: keep it small.
+  payload: z.string().min(1).max(32_768),
 });
 
 async function main() {

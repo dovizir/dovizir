@@ -2,6 +2,8 @@
 
 import { useAccount, useReadContract } from "wagmi";
 import { zeroAddress } from "viem";
+import { useEffect } from "react";
+import { setSponsoredPin } from "@/lib/embedded/account";
 import { useAddresses } from "@/lib/hooks/use-addresses";
 import { handleRegistryAbi, memberReadAbi, recoveryModuleAbi } from "./abis";
 import { isAddr } from "./pay-link";
@@ -47,6 +49,10 @@ export function useMySarraf() {
     args: address ? [address] : undefined,
     query: { enabled: !!address && addresses.memberRegistry !== zeroAddress },
   });
+  // Pin/unpin the device's invite (captureJoinSarraf) on a real chain answer only.
+  useEffect(() => {
+    if (q.data) setSponsoredPin(q.data !== zeroAddress);
+  }, [q.data]);
   return q.data && q.data !== zeroAddress ? q.data : undefined;
 }
 
