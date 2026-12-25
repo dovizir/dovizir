@@ -246,10 +246,20 @@ fi
 # JSON is compared canonically (sync cursors dropped); anything else (a logo) by hash.
 view() { local f; f=$(mktemp); curl -sf "http://127.0.0.1:$1$2" -o "$f" || { rm -f "$f"; return 0; }
   jq -S 'del(.. | .lastSyncedBlock?, .head?, .headBlock?, .updatedAt?)' "$f" 2>/dev/null || sha256sum < "$f"; rm -f "$f"; }
+# The chain keeps moving (a late tx of the e2e can land after the backup), so a
+# view is compared only while BOTH indexers report the same synced block, before
+# and after the reads; a real restore defect differs on every attempt.
+same_head() { local x y; for _ in $(seq 30); do x=$(synced "$INDEXER_PORT"); y=$(synced "$RESTORE_PORT"); [ "$x" = "$y" ] && { echo "$x"; return; }; sleep 1; done; echo none; }
 same=0
 for p in "${paths[@]}"; do
-  a=$(view "$INDEXER_PORT" "$p"); b=$(view "$RESTORE_PORT" "$p")
-  if [ -n "$a" ] && [ "$a" = "$b" ]; then echo "   ✓ $p identical on the restored indexer ($(printf %s "$a" | wc -c) bytes)"; same=$((same+1))
-  else echo "   ✗ $p differs"; diff <(echo "$a") <(echo "$b") | head -10; fail "restore drill: $p"; fi
+  ok=0
+  for attempt in 1 2 3 4 5; do
+    h0=$(same_head); a=$(view "$INDEXER_PORT" "$p"); b=$(view "$RESTORE_PORT" "$p"); h1=$(same_head)
+    if [ -n "$a" ] && [ "$a" = "$b" ]; then ok=1; break; fi
+    [ "$h0" != none ] && [ "$h0" = "$h1" ] && break   # same head, different state: a real difference
+    sleep 2
+  done
+  if [ "$ok" = 1 ]; then echo "   ✓ $p identical on the restored indexer ($(printf %s "$a" | wc -c) bytes; attempt $attempt)"; same=$((same+1))
+  else echo "   ✗ $p differs at block $h1"; diff <(echo "$a") <(echo "$b") | head -10; fail "restore drill: $p"; fi
 done
 echo "== DRESS REHEARSAL OK ($same indexer views restored identically; logs in $T)"
