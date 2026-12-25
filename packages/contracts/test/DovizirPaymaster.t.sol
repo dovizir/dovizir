@@ -42,7 +42,8 @@ contract DovizirPaymasterTest is ArmBase {
                 maxVerificationGasLimit: 1_500_000,
                 maxCallGasLimit: 1_000_000,
                 maxFeePerGas: 0.5 gwei,
-                maxPriorityFeePerGas: 0.01 gwei
+                maxPriorityFeePerGas: 0.01 gwei,
+                courier: address(0)
             }),
             targets
         );

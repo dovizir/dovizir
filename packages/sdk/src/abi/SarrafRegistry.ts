@@ -66,6 +66,19 @@ export const sarrafRegistryAbi = [
   },
   {
     "type": "function",
+    "name": "MIN_ENTRY_TWAB",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "TWAB_WINDOW",
     "inputs": [],
     "outputs": [

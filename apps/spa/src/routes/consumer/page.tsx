@@ -6,7 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useMyRate } from "@/lib/hooks/use-my-rate";
 import { fiatEquivalent, formatLocaleNumber } from "@/lib/ramp";
 import { useAccount } from "wagmi";
-import { formatIou } from "@dovizir/sdk";
+import { formatIou, isCourierEnabled } from "@dovizir/sdk";
 import { UnitMark } from "@/components/unit-mark";
 import { NotDeployedBanner } from "@/components/not-deployed-banner";
 import { useActivity, useIouBalance } from "@/lib/hooks";
@@ -26,10 +26,11 @@ export default function HomePage() {
   const tCommon = useTranslations("common");
   const tRamp = useTranslations("ramp.nav");
   const { isConnected } = useAccount();
-  const { total, isLoading } = useIouBalance();
+  const { total, isLoading, reservedTotal } = useIouBalance();
   const tG = useTranslations("v1g1");
   const locale = useLocale();
   const tO = useTranslations("v1orders");
+  const tC = useTranslations("v11courier");
   // Rial equivalent at the own sarraf's posted buy rate (what they pay per
   // unit). No posted rate, or nothing held → no figure at all, never a 0.
   const myRate = useMyRate(defaultFiat(locale));
@@ -74,6 +75,11 @@ export default function HomePage() {
               <UnitMark onBrand />
             </span>
           </p>
+          {reservedTotal > 0n && (
+            <p data-testid="balance-reserved" className="mt-xs text-xs font-medium opacity-90">
+              {tC("reservedHint", { amount: formatIou(reservedTotal) })}
+            </p>
+          )}
           {irr !== null && (
             <p
               data-testid="balance-irr"
@@ -145,6 +151,16 @@ export default function HomePage() {
       >
         {tO("myOrders")}
       </Link>
+
+      {isCourierEnabled() && (
+        <Link
+          href="/courier"
+          data-testid="home-courier"
+          className="rounded-md border border-primary bg-surface p-lg text-center text-sm font-medium text-primary shadow-sm"
+        >
+          {tC("navCourier")}
+        </Link>
+      )}
 
       {/* v1: every transfer is sponsored — no daily "friendly transfer" quota card. */}
 

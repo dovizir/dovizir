@@ -14,6 +14,7 @@ import {
 import { getChain, getRpcUrl, readPaymasterCaps, sendSponsoredUserOperation, SponsorshipError, type PaymasterCaps } from "@dovizir/sdk";
 import { parseAbi, encodeFunctionData } from "viem";
 import { createBundlerClient } from "viem/account-abstraction";
+import { toFunctionSelector } from "viem";
 import {
   getEmbeddedAccount,
   getJoinedSarraf,
@@ -92,11 +93,19 @@ function buildProvider(): EIP1193Provider {
   const paymaster = (process.env.NEXT_PUBLIC_PAYMASTER_ADDRESS || undefined) as Address | undefined;
   const recovery = (process.env.NEXT_PUBLIC_RECOVERY_MODULE_ADDRESS || undefined) as Address | undefined;
   const members = (process.env.NEXT_PUBLIC_MEMBER_REGISTRY_ADDRESS || undefined) as Address | undefined;
+  const courier = (process.env.NEXT_PUBLIC_COURIER_RELAY_ADDRESS || undefined) as Address | undefined;
   const plainBundler = (account: NonNullable<typeof aaAccount>) =>
     createBundlerClient({ account, client: pub, transport: http(aa.bundlerUrls[0]) });
   /** The deployed paymaster's caps (immutables; chain-specific), read once. */
   let capsP: Promise<PaymasterCaps> | undefined;
   const caps = () => (capsP ??= readPaymasterCaps(pub, paymaster!).catch((e) => { capsP = undefined; throw e; }));
+  /** A single courier relay gets the paymaster's COURIER_CALL_GAS in place of
+   *  maxCallGasLimit (a P-256-verified note needs ~0.45M; see DovizirPaymaster). */
+  let courierGasP: Promise<bigint | undefined> | undefined;
+  const courierCallGas = () =>
+    (courierGasP ??= pub
+      .readContract({ address: paymaster!, abi: parseAbi(["function COURIER_CALL_GAS() view returns (uint256)"]), functionName: "COURIER_CALL_GAS" })
+      .catch(() => undefined) as Promise<bigint | undefined>);
   /** The chain's fees (2x base + a small tip); sponsor.ts clamps them to the caps. */
   const fees = async () => {
     const block = await pub.getBlock();
@@ -196,11 +205,20 @@ function buildProvider(): EIP1193Provider {
               // sarraf already cancels the request, so cancel() would revert.
               const isVeto =
                 !!recovery && call.to.toLowerCase() === recovery.toLowerCase() && call.data.slice(0, 10).toLowerCase() === "0x4c33fe94";
-              const opt = isVeto ? null : await recovererCall(acct.address);
+              // A courier relay also goes out alone: only a single
+              // execute(relay, 0, relay(...)) gets the courier call-gas cap.
+              const isRelay =
+                !!courier && call.to.toLowerCase() === courier.toLowerCase() && call.data.slice(0, 10).toLowerCase() === RELAY_SELECTOR;
+              const opt = isVeto || isRelay ? null : await recovererCall(acct.address);
               const calls = opt ? [opt, call] : [call];
+              let opCaps = await caps();
+              if (isRelay) {
+                const g = await courierCallGas();
+                if (g) opCaps = { ...opCaps, maxCallGasLimit: g };
+              }
               let hash: Hex;
               try {
-                hash = await sendSponsoredUserOperation({ bundler: b, account: acct, calls, paymaster, fees, caps: await caps() });
+                hash = await sendSponsoredUserOperation({ bundler: b, account: acct, calls, paymaster, fees, caps: opCaps });
               } catch (e) {
                 // Not sponsorable (e.g. a sarraf topping up backing before it
                 // is certified): self-pay ONLY if the account holds ETH;
@@ -237,6 +255,11 @@ function buildProvider(): EIP1193Provider {
   };
   return provider as unknown as EIP1193Provider;
 }
+
+/** CourierRelay.relay((address,address,uint256,uint256,uint256,uint256,bytes32),bytes). */
+const RELAY_SELECTOR = toFunctionSelector(
+  "relay((address,address,uint256,uint256,uint256,uint256,bytes32),bytes)",
+).toLowerCase();
 
 export function embeddedWallet() {
   let provider: EIP1193Provider | undefined;
