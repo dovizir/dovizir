@@ -32,7 +32,7 @@ import {
 import { allEvents } from "./db.js";
 import { insuranceView } from "./insurance.js";
 import { sarrafActivity } from "./activity.js";
-import { certStatus } from "./derive.js";
+import { certStatus, certifiedSarrafs } from "./derive.js";
 import { loadProfiles, profileFor } from "./profiles.js";
 import {
   initDirectorySchema,
@@ -140,6 +140,18 @@ async function main() {
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
     const profiles = loadProfiles(profilesPath);
     return { profile: profileFor(profiles, parsed.data, certStatus(allEvents(db), parsed.data)) };
+  });
+
+  // Audit D-B: certified desks (public chain data + listed name), for the
+  // member migrate picker when the member's own sarraf is decertified.
+  app.get("/sarrafs/certified", async () => {
+    const profiles = loadProfiles(profilesPath);
+    return {
+      sarrafs: certifiedSarrafs(allEvents(db)).map((address) => ({
+        address,
+        name: profiles[address]?.name ?? null,
+      })),
+    };
   });
 
   app.get("/member/:addr", async (req, reply) => {

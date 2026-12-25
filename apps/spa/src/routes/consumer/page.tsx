@@ -17,6 +17,7 @@ import { SarrafAvatar } from "@/components/sarraf-avatar";
 import { V1cAwaitingApproval } from "@/components/v1c-awaiting-approval";
 import { V1cHandleCard } from "@/components/v1c-handle-form";
 import { V1cRecoveryBanner } from "@/components/v1c-recovery-banner";
+import { MigrateBanner } from "@/components/v1ef-migrate";
 import { useIsMember } from "@/lib/v1c/hooks";
 
 /** Home: ONE aggregated IOU number (tranches hidden) + recent activity. */
@@ -59,6 +60,7 @@ export default function HomePage() {
   return (
     <div className="flex flex-col gap-xl">
       <V1cRecoveryBanner />
+      <MigrateBanner />
       <NotDeployedBanner />
       <V1cHandleCard />
 

@@ -16,6 +16,9 @@ export const BPS_DENOMINATOR = 10_000n;
 export const FLOOR_CAP = 1_000_000_000_000n; // 1_000_000e6 (SarrafRegistry.FLOOR_CAP)
 export const EXIT_BPS = 9_000n; // 90% of floor — decertification band (hysteresis)
 export const TWAB_WINDOW = 7 * 24 * 3600; // 7 days, seconds
+/** SarrafRegistry.MIN_ENTRY_TWAB ($1k): the entry minimum, and (audit D-B) the
+ *  base of the exit band too: exit = 90% of max(floor, MIN_ENTRY_TWAB). */
+export const MIN_ENTRY_TWAB = 1_000_000_000n;
 
 function lc(a: string | undefined): string {
   return (a ?? "").toLowerCase();
@@ -330,6 +333,12 @@ export function certificationFloor(events: IndexedEvent[]): bigint {
   return fifth < FLOOR_CAP ? fifth : FLOOR_CAP;
 }
 
+/** The entry threshold the chain applies: max(floor, MIN_ENTRY_TWAB). Feed
+ *  this (not the raw floor) to exitFloor/certBand to mirror SarrafRegistry. */
+export function effectiveFloor(floor: bigint): bigint {
+  return floor > MIN_ENTRY_TWAB ? floor : MIN_ENTRY_TWAB;
+}
+
 /** 90%-of-floor decertification band (hysteresis lower edge). */
 export function exitFloor(floor: bigint): bigint {
   return (floor * EXIT_BPS) / BPS_DENOMINATOR;
@@ -347,6 +356,22 @@ export function certBand(twabValue: bigint, floor: bigint): CertBand {
   if (twabValue >= floor) return "certified";
   if (twabValue >= exitFloor(floor)) return "at-risk";
   return "below-floor";
+}
+
+/**
+ * Every sarraf currently certified per Certified/Decertified events (whoever
+ * triggered them: evaluate() or, since audit D-B, anyone's evaluateFor()).
+ * The migrate picker reads isAccepting live on top of this list; the
+ * accepting flag emits no event.
+ */
+export function certifiedSarrafs(events: IndexedEvent[]): string[] {
+  const state = new Map<string, boolean>();
+  for (const e of events) {
+    if (e.contract !== "sarrafRegistry") continue;
+    if (e.event === "Certified") state.set(lc(e.args.sarraf), true);
+    else if (e.event === "Decertified") state.set(lc(e.args.sarraf), false);
+  }
+  return [...state.entries()].filter(([, c]) => c).map(([s]) => s);
 }
 
 /** Latest on-chain cert status from Certified/Decertified events. */

@@ -143,11 +143,11 @@ contract AuditMoney2026Test is Test {
         v.pool.issue(sarraf, 1);
     }
 
-    /// DECISION D-B (sticky certification): only the sarraf's own evaluate()
-    /// can drop it. A sarraf whose backing is fully redeemed stays certified
-    /// (paymaster budget, wallet-cap exemption, desk listing) and its members
-    /// can never use the fee-free migrate (it needs fromSarraf decertified).
-    function test_DECISION_certification_isSticky_withZeroBacking() public {
+    /// D-B (decided: option 1, evaluateFor). Formerly
+    /// test_DECISION_certification_isSticky_withZeroBacking: a sarraf whose
+    /// backing is fully redeemed no longer stays certified just by never
+    /// evaluating itself — anyone can run the (decertify-only) evaluation.
+    function test_DB_zeroBackingSarraf_isDecertifiedByAnyone() public {
         _certify(sarraf, 10_000e6);
         vm.prank(sarraf);
         v.memberRegistry.addMember(member);
@@ -158,7 +158,13 @@ contract AuditMoney2026Test is Test {
         _deposit(makeAddr("other"), 1_000_000e6); // floor now $202k
         vm.warp(block.timestamp + 30 days);
         assertLt(v.sarrafRegistry.twabOf(sarraf), v.sarrafRegistry.floor());
-        assertTrue(v.sarrafRegistry.isCertified(sarraf), "still certified: nobody else can evaluate it");
+        assertTrue(v.sarrafRegistry.isCertified(sarraf), "still certified until evaluated");
+        for (uint256 i; i < 3; ++i) {
+            vm.prank(attacker); // any address
+            v.sarrafRegistry.evaluateFor(sarraf);
+            vm.warp(block.timestamp + 1 days);
+        }
+        assertFalse(v.sarrafRegistry.isCertified(sarraf), "decertified by a third party");
     }
 
     /// DECISION D-C (fee custody): the maintainer alone can pay out 100% of
