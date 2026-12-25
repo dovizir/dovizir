@@ -171,18 +171,21 @@ async function freshSybils(k, tag) {
     const owner = privateKeyToAccount(keccak256(toHex(`repro-${tag}-${seq++}`)));
     const account = await toCoinbaseSmartAccount({ client: pub, owners: [owner], version: "1.1" });
     const ownersBytes = [encodeAbiParameters([{ type: "address" }], [owner.address])];
-    hs.push(await dw.writeContract({ address: CB_FACTORY, abi: FACTORY, functionName: "createAccount", args: [ownersBytes, 0n], nonce: dn++, gas: 400_000n }));
+    hs.push(await dw.writeContract({ address: CB_FACTORY, abi: FACTORY, functionName: "createAccount", args: [ownersBytes, 0n], nonce: dn++, gas: 400_000n, ...HARNESS_FEES }));
     out.push({ account, owner });
   }
   for (const h of hs) await pub.waitForTransactionReceipt({ hash: h });
   await sarrafTxs(out.map((m) => ({ address: dep.memberRegistry, abi: REG, functionName: "addMember", args: [m.account.address] })));
   return out;
 }
+// The harness's own txs pay a fixed 1000 gwei cap: viem's estimate can land under the
+// pinned 200 gwei base fee right after a burst ("fee cap lower than the block base fee").
+const HARNESS_FEES = { maxFeePerGas: 1_000n * 10n ** 9n, maxPriorityFeePerGas: 10n ** 9n };
 // Many sarraf txs at once (explicit nonces), then wait for all.
 async function sarrafTxs(calls) {
   let n = await pub.getTransactionCount({ address: sarraf.address, blockTag: "pending" });
   const hs = [];
-  for (const c of calls) hs.push(await sw.writeContract({ ...c, nonce: n++, gas: 150_000n }));
+  for (const c of calls) hs.push(await sw.writeContract({ ...c, nonce: n++, gas: 150_000n, ...HARNESS_FEES }));
   for (const h of hs) await pub.waitForTransactionReceipt({ hash: h });
 }
 
@@ -458,19 +461,21 @@ async function scenarioPenaltyBreaker(rounds, bystander) {
   check(await waitFor(async () => !!(v2.hash && (await receipt(v2.hash)))), "victim's retry included (the victim is now a known sender)");
 
   // (b) the sender flips ITS OWN validation in the bundle's block (owner bumps the
-  //     EntryPoint nonce directly): AA25, attributable. A sponsored bystander rides along.
+  //     EntryPoint nonce directly, for the op's own 2D nonce key: viem's CSW picks a
+//     time-based key): AA25, attributable. A sponsored bystander rides along.
   let reverted = st === "reverted" ? 1 : 0;
   const culprits = [];
   for (let r = 0; r < rounds; r++) {
     const s = await newAccount(`culprit${r}`);
     await anvil("anvil_setBalance", [s.account.address, "0x1BC16D674EC80000"]);
     await anvil("anvil_setBalance", [s.owner.address, "0x8AC7230489E80000"]);
-    const sent = await trySend(await selfPaidOp(s));
+    const cop = await selfPaidOp(s);
+    const sent = await trySend(cop);
     const bh = await send(await signedOp(bystander, harmlessCall()));
     if (!sent.hash) { check(false, `round ${r + 1}: culprit op refused before the flip: ${sent.refused.slice(0, 100)}`); continue; }
     const ow = createWalletClient({ account: s.owner, chain, transport: http(RPC) });
     const res = await sameBlock((f) => ow.writeContract({ address: s.account.address, abi: EXEC, functionName: "execute",
-      args: [EP, 0n, encodeFunctionData({ abi: EP_NONCE, functionName: "incrementNonce", args: [0n] })], gas: 200_000n, ...f }));
+      args: [EP, 0n, encodeFunctionData({ abi: EP_NONCE, functionName: "incrementNonce", args: [BigInt(cop.nonce) >> 64n] })], gas: 200_000n, ...f }));
     if (res === "reverted") reverted++;
     culprits.push(s);
     const hit = await waitFor(async () => penalised(s.account.address));
