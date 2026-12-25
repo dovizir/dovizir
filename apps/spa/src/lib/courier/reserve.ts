@@ -19,12 +19,21 @@ export type Reserved = Map<string, bigint>; // tranche id (decimal) → amount
 
 const EMPTY: Reserved = new Map();
 
+/**
+ * How long past its validBefore a note stays reserved. validBefore comes from
+ * the payer's clock, but relay() checks the CHAIN's: a phone clock running
+ * ahead of the chain freed the money while the note was still relayable, and
+ * the payer double-spent by accident (verify #93, A3). Twice the 5 min
+ * validAfter backdate in sign.ts.
+ */
+export const RESERVE_GRACE_S = 600;
+
 /** Pure: unsettled, unexpired outbox notes of `account`, summed per tranche. */
 export function reservedByTranche(outbox: OutboxItem[], account: Hex | undefined, now = Date.now()): Reserved {
   const out: Reserved = new Map();
   if (!account) return out;
   for (const o of outbox) {
-    if (o.status !== "pending" || o.validBefore * 1000 <= now) continue;
+    if (o.status !== "pending" || (o.validBefore + RESERVE_GRACE_S) * 1000 <= now) continue;
     // Notes written before `from` was recorded belong to this device's account.
     if (o.from && o.from.toLowerCase() !== account.toLowerCase()) continue;
     out.set(o.id, (out.get(o.id) ?? 0n) + BigInt(o.amount));
