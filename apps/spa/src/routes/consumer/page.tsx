@@ -1,6 +1,7 @@
 import { defaultFiat } from "@/lib/fiat";
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { useMyRate } from "@/lib/hooks/use-my-rate";
@@ -14,6 +15,7 @@ import { useQuery } from "@tanstack/react-query";
 import { indexer } from "@/lib/indexer";
 import { useDovizirWallet } from "@/lib/embedded/use-wallet";
 import { SarrafAvatar } from "@/components/sarraf-avatar";
+import { useRampSession } from "@/lib/ramp-auth";
 import { V1cAwaitingApproval } from "@/components/v1c-awaiting-approval";
 import { V1cHandleCard } from "@/components/v1c-handle-form";
 import { V1cRecoveryBanner } from "@/components/v1c-recovery-banner";
@@ -37,6 +39,22 @@ export default function HomePage() {
   const myRate = useMyRate(defaultFiat(locale));
   const irr = !isLoading && total > 0n ? fiatEquivalent(total, myRate.rate?.buyRate) : null;
   const activity = useActivity();
+  const items = activity.data?.items;
+  // Full history needs a read session; the home never starts one by itself,
+  // only this explicit tap does (one passkey prompt, then 30 minutes).
+  const session = useRampSession();
+  const [unlocking, setUnlocking] = useState(false);
+  async function showFull() {
+    setUnlocking(true);
+    try {
+      await session.ensure();
+      await activity.refetch();
+    } catch {
+      /* declined: keep the glance */
+    } finally {
+      setUnlocking(false);
+    }
+  }
   const { joinedSarraf } = useDovizirWallet();
   const member = useIsMember();
   // Name the sarraf that ACTUALLY sponsors this account, not merely the one
@@ -164,13 +182,13 @@ export default function HomePage() {
           <p className="rounded-md bg-surface p-lg text-sm text-muted">
             {tCommon("notConnected")}
           </p>
-        ) : !activity.data || activity.data.length === 0 ? (
+        ) : !items || items.length === 0 ? (
           <p className="rounded-md bg-surface p-lg text-sm text-muted">
             {t("activityEmpty")}
           </p>
         ) : (
           <ul className="divide-y divide-border rounded-md bg-surface shadow-sm">
-            {activity.data.map((item) => (
+            {items.map((item) => (
               <li
                 key={`${item.txHash}-${item.direction}`}
                 className="flex items-center justify-between gap-md p-lg"
@@ -198,6 +216,17 @@ export default function HomePage() {
             ))}
           </ul>
         )}
+        {isConnected && activity.data && !activity.data.full ? (
+          <button
+            type="button"
+            onClick={showFull}
+            disabled={unlocking}
+            data-testid="activity-show-full"
+            className="mt-sm w-full rounded-md bg-surface p-md text-sm font-medium text-primary shadow-sm disabled:opacity-60"
+          >
+            {t("activityShowFull")}
+          </button>
+        ) : null}
       </section>
     </div>
   );

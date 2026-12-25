@@ -51,6 +51,7 @@
     "balanceHint": "Sarrafınızda tutulan USDT ile 1:1 teminatlı",
     "activityTitle": "Son işlemler",
     "activityEmpty": "Henüz işlem yok",
+    "activityShowFull": "Son işlemleri göster",
     "activityReceived": "Alınan",
     "activitySent": "Gönderilen",
     "quickDeposit": "Yatır",

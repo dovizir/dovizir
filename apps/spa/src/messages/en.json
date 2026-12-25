@@ -51,6 +51,7 @@
     "balanceHint": "Backed 1:1 by USDT held at your sarraf",
     "activityTitle": "Recent activity",
     "activityEmpty": "No activity yet",
+    "activityShowFull": "Show recent activity",
     "activityReceived": "Received",
     "activitySent": "Sent",
     "quickDeposit": "Deposit",
