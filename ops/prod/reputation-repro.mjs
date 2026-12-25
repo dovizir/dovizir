@@ -560,8 +560,8 @@ async function scenarioPenaltyBreaker(rounds, bystander) {
 }
 let penaltyOk = null;
 
-// rc4 flood: attacker client IPs flood ALL THREE lanes of the guard (read: receipt and
-// byHash polls for random hashes; known: junk-signature sponsored ops NAMING the honest
+// rc4 flood: attacker client IPs flood ALL THREE lanes of the guard (read: status polls of
+// random hashes and entry points; known: junk-signature sponsored ops NAMING the honest
 // member; send: strangers' first ops; the guard refuses both junk sends itself after its
 // chain reads: a passkey junk signature would reach Alto's simulation instead, which on
 // this fork's single anvil, not on a paid RPC, is the bottleneck: that is lane SIZING)
@@ -626,8 +626,11 @@ async function scenarioFlood() {
     initCode: sInit, signature: encodeAbiParameters([{ type: "tuple", components: [{ name: "ownerIndex", type: "uint256" }, { name: "signatureData", type: "bytes" }] }],
       [{ ownerIndex: 0n, signatureData: `0x${"11".repeat(64)}1b` }]) };
   const bodies = [
-    () => ({ method: "eth_getUserOperationReceipt", params: [keccak256(toHex(String(Math.random())))] }),
-    () => ({ method: "eth_getUserOperationByHash", params: [keccak256(toHex(String(Math.random())))] }),
+    // Read-lane calls Alto answers from memory: receipt / byHash polls of random hashes spend the
+    // lane the same way, but each costs an eth_getLogs that this fork's anvil passes on to forno,
+    // whose own rate limit (429) then stalls the whole fork. Their cost in production is SIZING.
+    () => ({ method: "pimlico_getUserOperationStatus", params: [keccak256(toHex(String(Math.random())))] }),
+    () => ({ method: "eth_supportedEntryPoints", params: [] }),
     () => ({ method: "eth_sendUserOperation", params: [knownOp, EP] }),
     () => ({ method: "eth_sendUserOperation", params: [strangerOp, EP] }),
   ];
