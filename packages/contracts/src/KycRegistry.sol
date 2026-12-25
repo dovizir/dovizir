@@ -59,8 +59,13 @@ contract KycRegistry {
 
     /// @notice A member's current tier. Unattested == 0: registration-only,
     /// which is exactly what OTP-verified onboarding grants.
+    /// Only the CURRENT sponsor's vouch counts (audit 2026-12 A3): after a
+    /// removal or a migration the old voucher's word lapses, and a sarraf that
+    /// picks the member up starts from 0 until it attests itself.
+    /// attestationOf still returns the last record, whoever made it.
     function tierOf(address member) external view returns (uint8) {
-        return _attestations[member].tier;
+        Attestation storage a = _attestations[member];
+        return a.by != address(0) && a.by == memberRegistry.sarrafOf(member) ? a.tier : 0;
     }
 
     function attestationOf(address member)

@@ -37,6 +37,11 @@ contract RecoveryModule {
     uint256 public constant DELAY = 72 hours;
     /// Owner slots examined per {execute} call; bounds gas per call.
     uint256 public constant CHUNK = 256;
+    /// Initiations per sarraf per UTC day (audit 2026-12 A1): every pending
+    /// request carries a sponsored veto budget, so requests must not be
+    /// mintable without bound. A desk re-keying more phones than this in a
+    /// day waits until tomorrow.
+    uint256 public constant MAX_INITIATIONS_PER_DAY = 20;
 
     struct Request {
         bytes32 x;
@@ -51,6 +56,13 @@ contract RecoveryModule {
     mapping(address => Request) internal _requests;
     /// The sarraf the account itself chose as its recoverer.
     mapping(address => address) public recovererOf;
+
+    struct DailyCount {
+        uint64 day;
+        uint64 count;
+    }
+    /// Initiations by each sarraf on its current day.
+    mapping(address => DailyCount) public initiationsOf;
 
     event RecovererSet(address indexed account, address indexed sarraf);
     event RecoveryInitiated(address indexed account, address indexed sarraf, bytes32 x, bytes32 y, uint64 readyAt);
@@ -68,8 +80,17 @@ contract RecoveryModule {
     }
 
     /// The account (msg.sender) names the sarraf allowed to recover it;
-    /// address(0) opts out. Rehoming to another sarraf requires a new opt-in.
+    /// address(0) opts out — which also disarms a pending request by any other
+    /// sarraf (execute re-checks). Rehoming to another sarraf requires a new opt-in.
+    /// Any CHANGE of recoverer also cancels a pending (not yet executing)
+    /// request: re-opting in later must not re-arm a stale request that is
+    /// already past its delay (no fresh 72h, no fresh RecoveryInitiated).
     function setRecoverer(address sarraf) external {
+        Request storage r = _requests[msg.sender];
+        if (recovererOf[msg.sender] != sarraf && r.readyAt != 0 && !r.started) {
+            delete _requests[msg.sender];
+            emit RecoveryCancelled(msg.sender);
+        }
         recovererOf[msg.sender] = sarraf;
         emit RecovererSet(msg.sender, sarraf);
     }
@@ -82,6 +103,11 @@ contract RecoveryModule {
         require(recovererOf[account] == msg.sender, "Recovery: not chosen by the account");
         require(!_requests[account].started, "Recovery: executing");
         require(x != bytes32(0) || y != bytes32(0), "Recovery: empty key");
+        DailyCount storage q = initiationsOf[msg.sender];
+        uint64 today = uint64(block.timestamp / 1 days);
+        if (q.day != today) (q.day, q.count) = (today, 0);
+        require(q.count < MAX_INITIATIONS_PER_DAY, "Recovery: daily initiation limit");
+        q.count += 1;
         uint64 readyAt = uint64(block.timestamp + DELAY);
         _requests[account] = Request(x, y, readyAt, msg.sender, 0, false);
         emit RecoveryInitiated(account, msg.sender, x, y, readyAt);
@@ -111,6 +137,9 @@ contract RecoveryModule {
         if (!r.started) {
             // The initiating sarraf must still be the account's sarraf.
             require(memberRegistry.sarrafOf(account) == r.initiatedBy, "Recovery: sarraf changed");
+            // ...and still the one the account chose (audit 2026-12 A2: an
+            // opt-out during the delay must stop the pending request too).
+            require(recovererOf[account] == r.initiatedBy, "Recovery: opt-in withdrawn");
             r.started = true;
             if (!acct.isOwnerPublicKey(x, y)) acct.addOwnerPublicKey(x, y);
         }
