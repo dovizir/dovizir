@@ -181,7 +181,7 @@ function AllSarrafs({ onEdit }: { onEdit: (e: Editing) => void }) {
               <td className="px-xs py-xs">{usdt(r.fees)}</td>
               <td className="px-xs py-xs">{r.profile ? (r.profile.listed ? t("yes") : t("no")) : "—"}</td>
               <td className="px-xs py-xs">
-                <button type="button" className="text-primary underline"
+                <button type="button" className="min-w-[44px] text-primary underline"
                   onClick={() => onEdit({ sarraf: r.sarraf, name: r.profile?.name ?? "", logo: r.profile?.logo, listed: r.profile?.listed ?? true })}>
                   {t("edit")}
                 </button>

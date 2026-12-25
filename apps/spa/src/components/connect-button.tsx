@@ -17,7 +17,7 @@ function shortAddress(address: string) {
  * AA-SEAM: when the passkey smart-account connector lands this becomes
  * "Sign in" (WebAuthn get) with the same surface.
  */
-export function ConnectButton() {
+export function ConnectButton({ onboarding = true }: { onboarding?: boolean }) {
   const t = useTranslations("wallet");
   const { address, isReady, isPending, reset } = useDovizirWallet();
   const [open, setOpen] = useState(false);
@@ -60,6 +60,9 @@ export function ConnectButton() {
       </div>
     );
   }
+
+  // The maintainer console signs with a browser wallet: no passkey CTA there.
+  if (!onboarding) return null;
 
   // First-time users are routed through onboarding (join sarraf -> passkey
   // ceremony -> ready) instead of a bare inline create.

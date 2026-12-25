@@ -16,7 +16,7 @@ export default function AdminLayout() {
           </h1>
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-sm">
             <LocaleSwitcher />
-            <ConnectButton />
+            <ConnectButton onboarding={false} />
           </div>
         </div>
       </header>
