@@ -142,19 +142,25 @@ export default function MembersPage() {
       </Card>
 
       <Card title={t("scanTitle")} hint={t("scanHint")}>
-        <div className="flex flex-wrap items-start gap-sm">
-          <input dir="ltr" className={`${inputCls} flex-1`} placeholder={tu("handleOrAddress")} value={paste} onChange={(e) => setPaste(e.target.value)} />
-          <ScanButton onText={setPaste} />
-          <label className="flex items-center gap-xs self-center text-xs text-foreground">
-            <input type="checkbox" checked={manualIdChecked} onChange={(e) => setManualIdChecked(e.target.checked)} data-testid="manual-id-checked" /> {tg("manualKyc")}
-          </label>
-          <button
-            className={btnCls}
-            disabled={!account || manual.state.status === "pending"}
-            onClick={approveManual}
-          >
-            {t("approve")}
-          </button>
+        {/* The input gets its own row (with Scan): sharing a flex-wrap row with
+            the checkbox and Approve, flex-1's 0 basis let them crush it to ~30px. */}
+        <div className="flex flex-col gap-sm">
+          <div className="flex flex-wrap gap-sm">
+            <input dir="ltr" className={`${inputCls} min-w-0 flex-1`} placeholder={tu("handleOrAddress")} value={paste} onChange={(e) => setPaste(e.target.value)} />
+            <ScanButton onText={setPaste} />
+          </div>
+          <div className="flex flex-wrap items-center gap-md">
+            <label className="flex items-center gap-xs text-xs text-foreground">
+              <input type="checkbox" checked={manualIdChecked} onChange={(e) => setManualIdChecked(e.target.checked)} data-testid="manual-id-checked" /> {tg("manualKyc")}
+            </label>
+            <button
+              className={btnCls}
+              disabled={!account || manual.state.status === "pending"}
+              onClick={approveManual}
+            >
+              {t("approve")}
+            </button>
+          </div>
         </div>
         {target.state === "invalid" ? <p className="mt-sm text-xs text-danger">{t("badAddress")}</p> : null}
         {target.state === "notFound" ? <p className="mt-sm text-xs text-danger">{tg("handleNotFound")}</p> : null}
