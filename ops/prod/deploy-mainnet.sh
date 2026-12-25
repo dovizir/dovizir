@@ -10,6 +10,10 @@
 # Optional: USDT (default: Tether's USDT on Celo / Base; REQUIRED on testnets — a 6-dp
 #           test token), ETHERSCAN_API_KEY (Celoscan/Basescan; verifies sources).
 #
+# Run as is, it is interactive (typed confirmation on stdin). The only test use is
+# ops/prod/dress-rehearsal.sh, which drives THIS script against an anvil fork with
+# a throwaway keystore and pipes the confirmation in.
+#
 # Flow: preflight checks → simulation against live state → typed confirmation
 # → broadcast → verify-deployment.mjs (ALLOW_UNFUNDED=1) → prints the
 # maintainer's stake/deposit commands (signed by the maintainer, not here).
@@ -18,6 +22,11 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 C="$REPO/packages/contracts"
 : "${RPC_URL:?set RPC_URL}" "${MAINTAINER:?set MAINTAINER}" "${DEPLOYER:?set DEPLOYER (e.g. --ledger or --account <name>)}"
 case "$DEPLOYER" in *--private-key*|0x*) echo "refusing a raw private key for a public chain; use --ledger or a keystore (--account)"; exit 1;; esac
+# DeployV1 reads these from the environment and would silently deploy with them
+# (a shell that once sourced ops/qa/env.sh for Celo Sepolia exports TWAB_WINDOW=900,
+# which would make the 7-day backing average 15 minutes on mainnet, IMMUTABLY).
+[ -z "${PRIVATE_KEY:-}" ] || { echo "refusing: PRIVATE_KEY is set in the environment (DeployV1 would sign with it); unset it"; exit 1; }
+OVERRIDES=(TWAB_WINDOW ENTRYPOINT CB_FACTORY WALLET_CAP SARRAF_CAP OPS_PER_DAY MAX_COST_PER_OP SARRAF_OPS_PER_DAY MAX_FEE_PER_GAS MAX_PRIORITY_FEE_PER_GAS)
 
 CHAIN=$(cast chain-id --rpc-url "$RPC_URL")
 case "$CHAIN" in
@@ -29,6 +38,11 @@ case "$CHAIN" in
   84532)    NAME="Base Sepolia"; SYM=ETH; MAINNET=0; MIN_BAL=3000000000000000; STAKE=0.01; DEPOSIT=0.05;;
   *) echo "chain $CHAIN is not Celo / Celo Sepolia / Base / Base Sepolia"; exit 1;;
 esac
+if [ "$MAINNET" = 1 ]; then
+  for v in "${OVERRIDES[@]}"; do
+    [ -z "${!v:-}" ] || { echo "refusing: $v is set in the environment; a mainnet deploy uses DeployV1's production parameters only (unset it)"; exit 1; }
+  done
+fi
 : "${USDT:?set USDT to a 6-decimal test token on $NAME}"
 EP=0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789
 FACTORY=0xBA5ED110eFDBa3D005bfC882d75358ACBbB85842
@@ -44,7 +58,9 @@ DEPLOYER_ADDR=$(cd "$C" && cast wallet address $DEPLOYER)
 [ "${DEPLOYER_ADDR,,}" != "${MAINTAINER,,}" ] || fail "MAINTAINER must differ from the deployer"
 BAL=$(cast balance "$DEPLOYER_ADDR" --rpc-url "$RPC_URL")
 echo "  ✓ deployer $DEPLOYER_ADDR balance $(cast from-wei "$BAL") $SYM; maintainer $MAINTAINER"
-[ "$BAL" -gt "$MIN_BAL" ] || fail "deployer needs ≥ $(cast from-wei $MIN_BAL) $SYM (≈11M gas)"
+# Wei amounts overflow bash integers above ~9.2 CELO: compare them as decimal strings.
+gt() { [ ${#1} -gt ${#2} ] || { [ ${#1} -eq ${#2} ] && [[ "$1" > "$2" ]]; }; }
+gt "$BAL" "$MIN_BAL" || fail "deployer needs ≥ $(cast from-wei $MIN_BAL) $SYM (≈11M gas)"
 
 echo "== simulation against live $NAME state (nothing is sent)"
 (cd "$C" && MAINTAINER="$MAINTAINER" USDT="$USDT" forge script script/DeployV1.s.sol:DeployV1 \
@@ -57,6 +73,11 @@ VERIFY=(); [ -n "${ETHERSCAN_API_KEY:-}" ] && VERIFY=(--verify --etherscan-api-k
 (cd "$C" && MAINTAINER="$MAINTAINER" USDT="$USDT" forge script script/DeployV1.s.sol:DeployV1 \
    --rpc-url "$RPC_URL" $DEPLOYER --sender "$DEPLOYER_ADDR" --broadcast --slow "${VERIFY[@]}")
 
+# The indexer starts from the deploy block, not genesis (stack.sh reads <chain>.startblock).
+B=$(jq -r '.receipts[0].blockNumber' "$C/broadcast/DeployV1.s.sol/$CHAIN/run-latest.json")
+printf '%d\n' "$B" > "$C/deployments/$CHAIN.startblock"
+echo "  deploy block $(cat "$C/deployments/$CHAIN.startblock") → deployments/$CHAIN.startblock"
+
 echo "== verifying wiring"
 ALLOW_UNFUNDED=1 RPC_URL="$RPC_URL" node "$REPO/ops/prod/verify-deployment.mjs" "$C/deployments/$CHAIN.json"
 
@@ -68,5 +89,5 @@ cat <<NEXT
   cast send $PM "deposit()" --value ${DEPOSIT}ether --rpc-url \$RPC_URL <maintainer signer>
   (amounts in $SYM; on Celo a sponsored op costs ~0.05 CELO, so $DEPOSIT CELO ≈ $((${DEPOSIT%.*} * 20)) ops)
 then re-run:  RPC_URL=\$RPC_URL node ops/prod/verify-deployment.mjs packages/contracts/deployments/$CHAIN.json
-and commit packages/contracts/deployments/$CHAIN.{json,env} (public addresses).
+and commit packages/contracts/deployments/$CHAIN.{json,env,startblock} (public addresses).
 NEXT

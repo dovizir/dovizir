@@ -32,7 +32,7 @@ import {
 } from "./db.js";
 import { allEvents } from "./db.js";
 import { insuranceView } from "./insurance.js";
-import { sarrafActivity } from "./activity.js";
+import { holderActivity, sarrafActivity } from "./activity.js";
 import { certStatus } from "./derive.js";
 import { loadProfiles, profileFor } from "./profiles.js";
 import {
@@ -188,6 +188,13 @@ async function main() {
     const parsed = addr.safeParse((req.params as { addr: string }).addr);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
     return memberView(allEvents(db), parsed.data);
+  });
+
+  app.get("/member/:addr/activity", async (req, reply) => {
+    const parsed = addr.safeParse((req.params as { addr: string }).addr);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
+    const limit = Number((req.query as { limit?: string }).limit ?? 20) || 20;
+    return { holder: parsed.data, transfers: holderActivity(allEvents(db), parsed.data, limit) };
   });
 
   // ---- contact directory (Phase 3 / G6) --------------------------------

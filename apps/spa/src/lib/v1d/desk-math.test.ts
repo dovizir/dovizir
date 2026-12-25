@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { formatUsdt, headroomAfterRedeem, parseAccountInput, parseUsdt, redeemQuote } from "./desk-math";
+import {
+  formatNative,
+  formatUsdt,
+  gasShortfall,
+  headroomAfterRedeem,
+  parseAccountInput,
+  parseUsdt,
+  redeemQuote,
+  selfPayMinimum,
+} from "./desk-math";
 
 const A = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 
@@ -73,5 +82,30 @@ describe("headroomAfterRedeem", () => {
   it("clamps at zero both ways", () => {
     expect(headroomAfterRedeem(1_000n, 1_500n, 100n)).toBe(0n);
     expect(headroomAfterRedeem(1_000n, 50n, 100n)).toBe(1_000n);
+  });
+});
+
+describe("desk gas minimum before certification (unsponsored deposit)", () => {
+  const CELO = 10n ** 18n;
+  it("Celo mainnet needs 1.5 CELO, Celo Sepolia less, unknown chains no figure", () => {
+    expect(selfPayMinimum(42220)).toBe((15n * CELO) / 10n);
+    expect(selfPayMinimum(11142220)! < selfPayMinimum(42220)!).toBe(true);
+    expect(selfPayMinimum(8453)).toBeUndefined();
+  });
+  it("flags a balance below the minimum, not one at or above it", () => {
+    expect(gasShortfall(CELO / 2n, 42220)).toEqual({ short: true, min: (15n * CELO) / 10n });
+    expect(gasShortfall((15n * CELO) / 10n, 42220).short).toBe(false);
+    expect(gasShortfall(2n * CELO, 42220).short).toBe(false);
+    expect(gasShortfall(CELO / 2n, 11142220).short).toBe(false); // enough on Sepolia
+  });
+  it("never warns without a balance or a known chain", () => {
+    expect(gasShortfall(undefined, 42220).short).toBe(false);
+    expect(gasShortfall(0n, 8453)).toEqual({ short: false, min: undefined });
+  });
+  it("formats wei for the message", () => {
+    expect(formatNative((15n * CELO) / 10n)).toBe("1.5");
+    expect(formatNative(0n)).toBe("0");
+    expect(formatNative(123_456_789_000_000_000n)).toBe("0.1234");
+    expect(formatNative(2n * CELO)).toBe("2");
   });
 });

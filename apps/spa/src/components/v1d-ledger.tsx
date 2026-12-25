@@ -9,6 +9,7 @@ import { Card, Row, TxStatus, Msg, inputCls, btnCls } from "./v1d-ui";
 import { erc20Abi, guardAbi, poolAbi, registryAbi } from "@/lib/v1d/abi";
 import { fmt6, useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { getChain } from "@dovizir/sdk";
+import { formatNative, gasShortfall } from "@/lib/v1d/desk-math";
 
 export function useSarrafState() {
   const { address } = useAccount();
@@ -20,7 +21,7 @@ export function useSarrafState() {
     refetchInterval: 15_000,
     queryFn: async () => {
       const me = address!;
-      const [certified, backing, outstanding, cap, twab, floor, last, usdt] = await Promise.all([
+      const [certified, backing, outstanding, cap, twab, floor, last, usdt, native] = await Promise.all([
         pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "isCertified", args: [me] }),
         pc!.readContract({ address: a.reservePool, abi: poolAbi, functionName: "backingOf", args: [me] }),
         pc!.readContract({ address: a.reservePool, abi: poolAbi, functionName: "outstandingOf", args: [me] }),
@@ -29,8 +30,9 @@ export function useSarrafState() {
         pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "floor" }),
         pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "lastEvaluatedAt", args: [me] }),
         pc!.readContract({ address: a.usdt, abi: erc20Abi, functionName: "balanceOf", args: [me] }),
+        pc!.getBalance({ address: me }), // gas for the unsponsored pre-certification deposit
       ]);
-      return { certified, backing, outstanding, cap, twab, floor, last: Number(last), usdt };
+      return { certified, backing, outstanding, cap, twab, floor, last: Number(last), usdt, native };
     },
   });
 }
@@ -71,16 +73,28 @@ export function SignupPanel() {
   const pct = s.floor > 0n ? Math.min(100, Number((s.twab * 10000n) / s.floor) / 100) : 0;
   const cooldownLeft = s.last ? s.last + 86400 - Math.floor(Date.now() / 1000) : 0;
   const done = () => qc.invalidateQueries({ queryKey: ["v1d-sarraf"] });
+  const chain = getChain();
+  const coin = chain.nativeCurrency.symbol;
+  // Before certification the deposit is NOT sponsored: warn (and hold the
+  // button) while the account cannot cover the bundler's gas prefund.
+  const gas = gasShortfall(s.native, chain.id);
+  // "1.5 CELO" as one left-to-right isolate, so RTL text keeps the number before its unit.
+  const native = (wei: bigint) => `\u2066${formatNative(wei)} ${coin}\u2069`;
 
   return (
     <Card title={t("becomeTitle")} hint={t("becomeHint")}>
-      <Msg>{t("noGasNote", { coin: getChain().nativeCurrency.symbol })}</Msg>
+      <Msg>{gas.min !== undefined ? t("noGasNoteMin", { min: native(gas.min) }) : t("noGasNote", { coin })}</Msg>
+      {gas.short && gas.min !== undefined ? (
+        <div className="mt-sm" data-testid="desk-low-gas">
+          <Msg tone="danger">{t("lowGasWarning", { min: native(gas.min), balance: native(s.native) })}</Msg>
+        </div>
+      ) : null}
       <div className="mt-md flex flex-wrap items-center gap-sm">
         <input dir="ltr" inputMode="decimal" className={`${inputCls} max-w-[12rem]`} placeholder="0.00" value={amt} onChange={(e) => setAmt(e.target.value)} />
         <span className="text-xs text-muted">{t("usdtBalance")}: <span dir="ltr">{fmt6(s.usdt)}</span></span>
         <button
           className={btnCls}
-          disabled={amount === 0n || amount > s.usdt || dep.state.status === "pending"}
+          disabled={amount === 0n || amount > s.usdt || gas.short || dep.state.status === "pending"}
           onClick={async () => {
             const h = await dep.send({ address: a.usdt, abi: erc20Abi, functionName: "approve", args: [a.reservePool, amount] });
             if (!h) return;

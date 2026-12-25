@@ -17,15 +17,30 @@ const { defineChain } = vreq("viem");
 const BASE = process.argv[2] ?? "https://qa.dovizir.com";
 const OUT = process.env.OUT ?? "/tmp/claude-1002/-home-dovizir-dovizir/bd4a486f-5bf2-4215-af1d-1b96f330b640/scratchpad/e2e";
 const QA = new URL(".", import.meta.url).pathname;
-// The qa target (local anvil or Celo Sepolia) comes from env.sh, like every qa script.
-const [QA_TARGET, CHAIN_ID, RPC, DEPLOYMENTS] = execFileSync("bash", ["-c", `source ${QA}env.sh >/dev/null && echo "$QA_TARGET $CHAIN_ID $ANVIL_RPC $QA_DEPLOYMENTS"`], { encoding: "utf8" }).trim().split(" ");
-const PUBLIC_CHAIN = QA_TARGET !== "anvil";
-const chain = defineChain({ id: Number(CHAIN_ID), name: QA_TARGET, nativeCurrency: { name: "native", symbol: PUBLIC_CHAIN ? "CELO" : "ETH", decimals: 18 }, rpcUrls: { default: { http: [RPC] } } });
-const DEP_FILE = `${DEPLOYMENTS}/${CHAIN_ID}.json`;
+// Target. Default: the qa target (local anvil or Celo Sepolia) from env.sh, like
+// every qa script. E2E_TARGET=celo-fork: an anvil FORK of Celo mainnet (chain
+// 42220, real Tether), driven by ops/prod/dress-rehearsal.sh, which sets
+//   E2E_RPC (the fork, operator side), E2E_DEPLOYMENT (deployments/42220.json),
+//   E2E_MAINTAINER_KEYS (a file with MAINTAINER_KEY=<anvil dev key>);
+// funding and time travel then go through the fork-only ops/qa/fork/*.sh.
+const FORK = process.env.E2E_TARGET === "celo-fork";
+const [QA_TARGET, CHAIN_ID, RPC, DEPLOYMENTS] = FORK
+  ? ["celo-fork", "42220", process.env.E2E_RPC, null]
+  : execFileSync("bash", ["-c", `source ${QA}env.sh >/dev/null && echo "$QA_TARGET $CHAIN_ID $ANVIL_RPC $QA_DEPLOYMENTS"`], { encoding: "utf8" }).trim().split(" ");
+if (FORK && (!RPC || !process.env.E2E_DEPLOYMENT)) throw new Error("E2E_TARGET=celo-fork needs E2E_RPC and E2E_DEPLOYMENT");
+const PUBLIC_CHAIN = !FORK && QA_TARGET !== "anvil"; // real time: no warp, real gas from a faucet
+const CELO = FORK || PUBLIC_CHAIN;
+const chain = defineChain({ id: Number(CHAIN_ID), name: QA_TARGET, nativeCurrency: { name: "native", symbol: CELO ? "CELO" : "ETH", decimals: 18 }, rpcUrls: { default: { http: [RPC] } } });
+const DEP_FILE = FORK ? process.env.E2E_DEPLOYMENT : `${DEPLOYMENTS}/${CHAIN_ID}.json`;
+if (FORK) process.env.FORK_RPC ??= RPC; // for ops/qa/fork/*.sh
+const TOOLS = FORK ? `${QA}fork/` : QA; // fund.sh / warp.sh
+const MAINTAINER_KEYS = process.env.E2E_MAINTAINER_KEYS ?? `${process.env.HOME}/dovizir-qa/${QA_TARGET}/keys.env`;
+// Extra chromium flags, e.g. --ignore-certificate-errors-spki-list for a local `tls internal` site.
+const CHROMIUM_ARGS = (process.env.E2E_CHROMIUM_ARGS ?? "").split(" ").filter(Boolean);
 mkdirSync(OUT, { recursive: true });
 const LOCALE = process.env.E2E_LOCALE ?? "en";
 const pub = createPublicClient({ chain, transport: http(RPC) });
-const sh = (script, ...args) => execFileSync(`${QA}${script}`, args, { encoding: "utf8" }).trim();
+const sh = (script, ...args) => execFileSync(`${TOOLS}${script}`, args, { encoding: "utf8" }).trim();
 let n = 0;
 const shot = async (page, name) => { const f = `${OUT}/${String(++n).padStart(2, "0")}-${name}.png`; await page.screenshot({ path: f, fullPage: true }); console.log(`  📸 ${f}`); };
 const step = (s) => console.log(`\n== ${s}`);
@@ -64,8 +79,7 @@ async function createWallet(page, url, joinLabel) {
 // (never printed). Signing happens in Node; reads go straight to the RPC.
 async function maintainerPage(browser) {
   const { privateKeyToAccount } = vreq("viem/accounts");
-  const keysFile = `${process.env.HOME}/dovizir-qa/${QA_TARGET}/keys.env`;
-  const key = execFileSync("bash", ["-c", `source "${keysFile}" && printf %s "$MAINTAINER_KEY"`], { encoding: "utf8" });
+  const key = execFileSync("bash", ["-c", `source "${MAINTAINER_KEYS}" && printf %s "$MAINTAINER_KEY"`], { encoding: "utf8" });
   const acct = privateKeyToAccount(key);
   const context = await browser.newContext({ viewport: { width: 1100, height: 900 }, deviceScaleFactor: 1 });
   await context.addInitScript((loc) => { try { localStorage.setItem("dovizir.locale", loc); } catch {} }, LOCALE);
@@ -96,8 +110,11 @@ async function maintainerPage(browser) {
   return page;
 }
 
+// Gas for the desk's pre-certification (unsponsored) deposit. Mainnet Celo's
+// 200 gwei base fee needs far more than Celo Sepolia; see E2E_DESK_NATIVE.
+const NATIVE_FOR_DESK = process.env.E2E_DESK_NATIVE ?? (FORK ? "1.5" : PUBLIC_CHAIN ? "0.5" : "0.01");
 const DONE = Symbol("done"); // a public chain ends the run early, successfully
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: CHROMIUM_ARGS });
 try {
   step("1. a new sarraf signs up THROUGH THE DESK (passkey account)");
   const desk = await persona(browser, "desk");
@@ -108,7 +125,8 @@ try {
   const floor0 = await pub.readContract({ address: DEP.sarrafRegistry, abi: [{ type: "function", name: "floor", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] }], functionName: "floor" });
   const depositUsdt = Math.max(50_000, Math.ceil((Number(floor0) / 1e6) * 1.5 / 1000) * 1000 + 1000);
   console.log(`  floor now ${Number(floor0) / 1e6} → depositing ${depositUsdt}`);
-  console.log("  " + sh("fund.sh", deskAddr, PUBLIC_CHAIN ? "0.5" : "0.01", String(depositUsdt + 10_000)));
+  console.log("  " + sh("fund.sh", deskAddr, NATIVE_FOR_DESK, String(depositUsdt + 10_000)));
+  const native0 = await pub.getBalance({ address: deskAddr });
   await desk.goto(`${BASE}/desk`);
   await desk.getByText("Become a sarraf").waitFor();
   await desk.getByPlaceholder("0.00").first().fill(String(depositUsdt));
@@ -118,11 +136,15 @@ try {
   for (let i = 0; i < 60; i++) {
     const backing = await pub.readContract({ address: JSON.parse(execFileSync("cat", [DEP_FILE], { encoding: "utf8" })).reservePool,
       abi: [{ type: "function", name: "backingOf", stateMutability: "view", inputs: [{ type: "address" }], outputs: [{ type: "uint256" }] }], functionName: "backingOf", args: [deskAddr] });
-    if (backing >= BigInt(depositUsdt) * 1_000_000n) { console.log(`  ✓ backing on-chain: ${backing / 1_000_000n} USDT`); break; }
+    if (backing >= BigInt(depositUsdt) * 1_000_000n) {
+      const spent = native0 - (await pub.getBalance({ address: deskAddr }));
+      console.log(`  ✓ backing on-chain: ${backing / 1_000_000n} USDT (the desk paid ${Number(spent) / 1e18} ${chain.nativeCurrency.symbol} gas, unsponsored)`);
+      break;
+    }
     if (i === 59) throw new Error("deposit never landed");
     await desk.waitForTimeout(2000);
   }
-  console.log("  " + sh("warp.sh", "twab")); // 7 days warped on anvil; Celo Sepolia's 15-min window is waited out
+  console.log("  " + sh("warp.sh", "twab")); // 7 days warped on anvil and the Celo fork; Celo Sepolia's 15-min window is waited out
   await desk.reload();
   await desk.getByRole("button", { name: "Evaluate" }).click();
   await desk.getByText("Certified", { exact: true }).first().waitFor({ timeout: 120_000 });
@@ -202,6 +224,10 @@ try {
   await cust.goto(`${BASE}/`);
   await cust.getByTestId("balance-irr").waitFor({ timeout: 60_000 });
   console.log(`  ✓ rial balance: ${(await cust.getByTestId("balance-irr").textContent()).trim()}`);
+  // Recent activity lists the cash-in and the payment (served by the indexer).
+  await cust.getByText("Received", { exact: true }).first().waitFor({ timeout: 60_000 });
+  await cust.getByText("Sent", { exact: true }).first().waitFor({ timeout: 60_000 });
+  console.log("  ✓ recent activity lists the cash-in (Received) and the payment (Sent)");
   await shot(cust, "customer-balance-irr");
   await cust.goto(`${BASE}/cash-in`);
   await cust.locator("[data-testid=ramp-sarraf][data-source=own]").waitFor();
