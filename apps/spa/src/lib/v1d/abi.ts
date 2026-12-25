@@ -37,6 +37,7 @@ export const poolAbi = parseAbi([
   "function deposit(uint256 usdtAmount)",
   "function redeem(address sarraf, uint256 amount)",
   "function issue(address to, uint256 amount)",
+  "function migrate(address fromSarraf, address toSarraf, uint256 amount)",
   "function FEE_BPS() view returns (uint256)",
   // Audit D-A: excess backing (above outstanding) back to the depositor, 0.9% fee rounded up.
   "function withdrawExcess(uint256 amount)",
@@ -59,6 +60,12 @@ export const registryAbi = parseAbi([
   "function TWAB_WINDOW() view returns (uint256)",
   "function MIN_ENTRY_TWAB() view returns (uint256)",
   "function evaluate()",
+  // Audit D-B
+  "function evaluateFor(address sarraf)",
+  "function lowStreak(address sarraf) view returns (uint8)",
+  "function exitThreshold() view returns (uint256)",
+  "function isAccepting(address sarraf) view returns (bool)",
+  "function setAccepting(bool accepting)",
 ]);
 export const erc20Abi = parseAbi([
   "function approve(address spender, uint256 amount) returns (bool)",

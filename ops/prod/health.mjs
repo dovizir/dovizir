@@ -10,6 +10,8 @@
 //   UTILITY       bundler utility address  (alert below MIN_UTILITY, native coin)
 //   MIN_PAYMASTER alert threshold for the paymaster deposit, native coin
 //   MIN_PAYMASTER_DAYS  alert when the deposit covers fewer days of burn (default 7)
+//   ACK_PAYOUTS   comma-separated FeeTreasury payout ids you proposed and have
+//                 checked (silences them; any OTHER pending payout still alerts)
 //   HEALTH_STATE  JSON state file (default: health-state.json in $PROD_LOGS, next to health.log)
 //   Defaults: Celo (42220/11142220) 200 / 20 / 5 CELO (~4k sponsored ops of headroom);
 //   ETH chains 0.05 / 0.02 / 0.01 ETH. (MIN_*_ETH are still read as aliases.)
@@ -141,6 +143,41 @@ for (const [name, addr, min] of [["bundler executor", env.EXECUTOR, MIN_EX], ["b
 await check("protocol", async () => {
   const p = await pub.readContract({ address: dep.protocolGuard, abi: parseAbi(["function paused() view returns (bool)"]), functionName: "paused" });
   if (p) throw new Error("PAUSED"); return "running";
+});
+
+// Audit D-C (level check; the "events" check above also sends a one-shot
+// notice when a payout is proposed): the maintainer key alone can pay out the WHOLE InsuranceFund
+// (both halves) through FeeTreasury after a 7-day public delay, and only the
+// maintainer can cancel. Accepted for launch; this check is the monitoring
+// that makes the delay worth something: every pending payout FAILS health
+// (so it alerts every run, all week) until it is executed, cancelled, or
+// explicitly acknowledged with ACK_PAYOUTS=<id>,<id>. A payout above the
+// maintenance half (i.e. one that dips into the overseeing half) is flagged.
+if (dep.feeTreasury) await check("treasury payouts", async () => {
+  const tAbi = parseAbi([
+    "function payoutCount() view returns (uint256)",
+    "function payoutOf(uint256 id) view returns ((address to, uint96 amount, uint64 readyAt))",
+  ]);
+  const fAbi = parseAbi(["function maintenanceShare() view returns (uint256)", "function totalReserves() view returns (uint256)"]);
+  const acked = new Set((env.ACK_PAYOUTS ?? "").split(",").map((s) => s.trim()).filter(Boolean));
+  const n = await pub.readContract({ address: dep.feeTreasury, abi: tAbi, functionName: "payoutCount" });
+  const maint = await pub.readContract({ address: dep.insuranceFund, abi: fAbi, functionName: "maintenanceShare" });
+  const total = await pub.readContract({ address: dep.insuranceFund, abi: fAbi, functionName: "totalReserves" });
+  const usd = (v) => (Number(v) / 1e6).toFixed(2);
+  const pending = [];
+  // Ids are never reused; a done/cancelled payout reads readyAt = 0. The list
+  // is short (one entry per maintainer proposal), so a full scan is fine.
+  for (let id = 0n; id < n; id++) {
+    const p = await pub.readContract({ address: dep.feeTreasury, abi: tAbi, functionName: "payoutOf", args: [id] });
+    if (BigInt(p.readyAt) === 0n) continue; // executed or cancelled
+    const when = new Date(Number(p.readyAt) * 1000).toISOString();
+    const over = BigInt(p.amount) > maint ? " ABOVE MAINTENANCE HALF" : "";
+    const all = BigInt(p.amount) >= total && total > 0n ? " = WHOLE FUND" : "";
+    pending.push({ id: id.toString(), msg: `#${id} ${usd(p.amount)} USDT -> ${p.to} executable ${when}${over}${all}` });
+  }
+  const loud = pending.filter((p) => !acked.has(p.id));
+  if (loud.length) throw new Error(`PENDING PAYOUT ${loud.map((p) => p.msg).join("; ")} — cancel with FeeTreasury.cancel(id) if not yours`);
+  return pending.length ? `${pending.length} pending, all acknowledged` : `none pending (fund ${usd(total)} USDT)`;
 });
 
 for (const n of notices) console.log(`NOTE ${n}`);

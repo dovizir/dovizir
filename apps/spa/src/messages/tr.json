@@ -1323,5 +1323,20 @@
     "paused": "Çekimler şu an durduruldu. Daha sonra tekrar deneyin.",
     "tooMuch": "Bu, şu an çekebileceğinizden fazla.",
     "kindWithdraw": "Fazla teminat çekildi"
+  },
+  "v1ef": {
+    "lowStreak": "Art arda düşük değerlendirme",
+    "lowStreakHint": "Onaylı bir sarraf masasını herkes günde bir kez değerlendirebilir. Art arda üç düşük değerlendirme (7 günlük ortalama teminat tabanın %90'ının altında) onayı sona erdirir.",
+    "acceptTitle": "Kapanan masaların müşterilerini kabul et",
+    "acceptHint": "Başka bir masa onayını kaybettiğinde, müşterileri havalelerini komisyonsuz olarak size taşıyabilir. Onları kabul etmek için bunu açın.",
+    "accepting": "Kabul ediyor",
+    "notAccepting": "Kabul etmiyor",
+    "acceptOn": "Kabul etmeye başla",
+    "acceptOff": "Kabul etmeyi durdur",
+    "movedTitle": "Sarrafınız artık onaylı değil",
+    "movedHint": "Havaleniz hâlâ tamamen teminatlı. Onu komisyonsuz olarak başka bir onaylı sarrafa taşıyabilir ya da her zamanki gibi para çekebilirsiniz.",
+    "pickSarraf": "Taşınacak sarraf",
+    "noneAccepting": "Şu an müşteri kabul eden başka bir sarraf yok. Paranız güvende ve yine de para çekebilirsiniz.",
+    "move": "{amount} USDT'yi komisyonsuz taşı"
   }
 }
