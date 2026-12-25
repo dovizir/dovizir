@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useAccount, usePublicClient, useWriteContract } from "wagmi";
@@ -8,11 +8,20 @@ import type { PublicClient } from "viem";
 import { iouTokenAbi } from "@dovizir/sdk";
 import { readNoteOnchain, relayAbi } from "@/lib/courier/relay";
 import { useAddresses } from "@/lib/hooks/use-addresses";
-import { useCourierConfig, useCourierSettlement, useCourierStore, useOfflineSync } from "@/lib/courier/hooks";
+import {
+  useCourierConfig,
+  useCourierSettlement,
+  useCourierStore,
+  useMe,
+  useNowS,
+  useOfflineSync,
+  usePayeeProfile,
+} from "@/lib/courier/hooks";
+import { allowanceOf, isUnsettled } from "@/lib/courier/limits";
 import { offlineSigner } from "@/lib/courier/offline";
 import { updateOutbox } from "@/lib/courier/store";
 import { parseNoteInput } from "@/lib/courier/codec";
-import { NoteRow, OnlineBadge, PromiseBanner } from "@/components/v11-courier";
+import { NoteRow, OfflineAllowanceCard, OnlineBadge, PromiseBanner, UnsettledNotes } from "@/components/v11-courier";
 
 /** v1.1 courier hub: opt-in, the two flows, and both note lists. */
 export default function CourierHubPage() {
@@ -21,6 +30,14 @@ export default function CourierHubPage() {
   const { online } = useCourierSettlement();
   const { inbox, outbox } = useCourierStore();
   const signer = offlineSigner();
+  const me = useMe();
+  const profile = usePayeeProfile(me);
+  const nowS = useNowS();
+  const mine = (a: string) => !!me && a.toLowerCase() === me.toLowerCase();
+  // Unsettled = what this phone still risks; the rest is history.
+  const unsettled = useMemo(() => inbox.filter((i) => mine(i.to) && isUnsettled(i, nowS)), [inbox, me, nowS]); // eslint-disable-line react-hooks/exhaustive-deps
+  const history = useMemo(() => inbox.filter((i) => !unsettled.includes(i)), [inbox, unsettled]);
+  const allowance = useMemo(() => allowanceOf({ profile, inbox, account: me, nowS }), [profile, inbox, me, nowS]);
 
   return (
     <div className="flex flex-col gap-xl">
@@ -56,13 +73,16 @@ export default function CourierHubPage() {
 
       <PromiseBanner />
 
+      {me && <OfflineAllowanceCard allowance={allowance} profile={profile} />}
+      {me && <UnsettledNotes items={unsettled} nowS={nowS} />}
+
       <section>
-        <h2 className="mb-md text-lg font-medium text-foreground">{t("inboxTitle")}</h2>
-        {inbox.length === 0 ? (
+        <h2 className="mb-md text-lg font-medium text-foreground">{me ? t("limits.historyTitle") : t("inboxTitle")}</h2>
+        {history.length === 0 ? (
           <p className="rounded-md bg-surface p-lg text-sm text-muted">{t("empty")}</p>
         ) : (
           <ul className="divide-y divide-border rounded-md bg-surface shadow-sm">
-            {inbox.map((i) => (
+            {history.map((i) => (
               <NoteRow key={i.key} amount={i.amount} counterparty={i.from} validBefore={i.validBefore} status={i.status} unverifiedPayer={i.payerProven === false} />
             ))}
           </ul>

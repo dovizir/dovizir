@@ -27,6 +27,8 @@ import {
 } from "./store";
 import { loadSnapshot, offlineSigner, saveSnapshot, setOptedIn, isOptedInCached } from "./offline";
 import type { VerifyContext } from "./verify";
+import { guardAbi, kycAbi, registryAbi } from "@/lib/v1d/abi";
+import { loadPayeeProfile, savePayeeProfile, type KycTier, type PayeeProfile } from "./limits";
 
 function useIouBalanceFresh() {
   const b = useIouBalance();
@@ -127,12 +129,99 @@ export function useOfflineSync() {
   useEffect(() => {
     if (address && typeof optIn.data === "boolean") setOptedIn(address, optIn.data);
   }, [address, optIn.data]);
+  usePayeeProfileSync();
   const me = useMe();
   return {
     optedIn: typeof optIn.data === "boolean" ? optIn.data : isOptedInCached(me),
     refetchOptIn: optIn.refetch,
     snapshot: loadSnapshot(me),
   };
+}
+
+const PROFILE_EVENT = "dovizir:courier-payee";
+
+/**
+ * While online: cache what the offline exposure limits need about THIS
+ * account (limits.ts): KYC tier, wallet cap, certified-sarraf flag and the raw
+ * on-chain total. A failed read never overwrites a good cache; a contract that
+ * is not deployed leaves its field at the conservative default.
+ */
+function usePayeeProfileSync() {
+  const { address } = useAccount();
+  const { addresses, v1 } = useAddresses();
+  const zero = (a: Hex) => a === ZERO_ADDRESS;
+  const opts = (on: boolean) => ({ enabled: !!address && on, refetchInterval: 60_000 });
+  const tier = useReadContract({
+    address: v1.kycRegistry,
+    abi: kycAbi,
+    functionName: "tierOf",
+    args: address ? [address] : undefined,
+    query: opts(!zero(v1.kycRegistry)),
+  });
+  const cap = useReadContract({
+    address: v1.protocolGuard,
+    abi: guardAbi,
+    functionName: "walletCapOf",
+    args: address ? [address] : undefined,
+    query: opts(!zero(v1.protocolGuard)),
+  });
+  const sarraf = useReadContract({
+    address: addresses.sarrafRegistry,
+    abi: registryAbi,
+    functionName: "isCertified",
+    args: address ? [address] : undefined,
+    query: opts(!zero(addresses.sarrafRegistry)),
+  });
+  const total = useReadContract({
+    address: addresses.iouToken,
+    abi: iouTokenAbi,
+    functionName: "totalBalanceOf",
+    args: address ? [address] : undefined,
+    query: { enabled: !!address && !zero(addresses.iouToken), refetchInterval: 15_000 },
+  });
+  useEffect(() => {
+    if (!address) return;
+    // Nothing read yet (offline): keep the cache as it is.
+    if (!tier.isSuccess && !cap.isSuccess && !total.isSuccess) return;
+    const prev = loadPayeeProfile(address);
+    const t = tier.isSuccess ? Number(tier.data) : prev?.tier ?? 0;
+    const next: PayeeProfile = {
+      account: address,
+      tier: (t === 1 || t === 2 ? t : 0) as KycTier,
+      walletCap: cap.isSuccess ? (cap.data as bigint) : prev?.walletCap,
+      sarraf: sarraf.isSuccess ? !!sarraf.data : prev?.sarraf,
+      balance: total.isSuccess ? (total.data as bigint) : prev?.balance,
+      at: Date.now(),
+    };
+    savePayeeProfile(next);
+    window.dispatchEvent(new Event(PROFILE_EVENT));
+  }, [address, tier.isSuccess, tier.data, cap.isSuccess, cap.data, sarraf.isSuccess, sarraf.data, total.isSuccess, total.data]);
+}
+
+/** The cached payee profile of `me` (offline-safe), re-read when the sync writes it. */
+export function usePayeeProfile(me: Hex | undefined): PayeeProfile | null {
+  const [p, setP] = useState<PayeeProfile | null>(() => loadPayeeProfile(me));
+  useEffect(() => {
+    const load = () => setP(loadPayeeProfile(me));
+    load();
+    window.addEventListener(PROFILE_EVENT, load);
+    window.addEventListener("storage", load);
+    return () => {
+      window.removeEventListener(PROFILE_EVENT, load);
+      window.removeEventListener("storage", load);
+    };
+  }, [me]);
+  return p;
+}
+
+/** Re-renders every `ms` so time-based allowances (expiry) stay current. */
+export function useNowS(ms = 30_000) {
+  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
+  useEffect(() => {
+    const t = setInterval(() => setNow(Math.floor(Date.now() / 1000)), ms);
+    return () => clearInterval(t);
+  }, [ms]);
+  return now;
 }
 
 /** Module-wide: shared by every mounted copy of useCourierSettlement. */

@@ -17,6 +17,7 @@ payee (or anyone) relays later.** Both-offline e-cash notes (NoteVault) remain o
 | Deployed with v1 | `DeployV1.deploy` (relay + the one paymaster, `courier = relay`) |
 | Add to a stack deployed before RC1 | `packages/contracts/script/DeployCourier.s.sol` (`runCourier()`) |
 | Spendable balance everywhere | `apps/spa/src/lib/courier/reserve.ts`, applied in `useIouBalance` |
+| Payee offline exposure limits | `apps/spa/src/lib/courier/limits.ts`, checked in `/courier/receive` |
 | Typed data, flag, addresses | `packages/sdk/src/courier.ts`, ABI `packages/sdk/src/abi/CourierRelay.ts` |
 | Note codec, offline verify, offline sign | `apps/spa/src/lib/courier/{codec,verify,sign}.ts` |
 | IndexedDB inbox/outbox, settlement loop | `apps/spa/src/lib/courier/{store,relay,hooks,offline}.ts` |
@@ -135,6 +136,63 @@ The app never lets an honest user spend promised money, online or off. A reserva
 the note settles, is cancelled (online), or expires. Until the outbox learns a note settled, the
 money is briefly subtracted twice, which errs safe. With the flag off the reservation is always
 empty and the courier store is never loaded.
+
+### Offline exposure limits (payee protection)
+
+A payee who accepts a note offline cannot see whether the money is there. Every unsettled note
+is a risk: the payer may spend it elsewhere, sign it twice, or cancel. The payee's phone
+therefore caps how much unsettled promise it accepts (`limits.ts`, pure and device-local). A
+note over any limit is **refused**: it is not saved, the card says "Do not accept this note"
+with the reason, and nothing is counted. The receive screen and the hub show the remaining
+allowance, and the hub lists every unsettled note with its state and time to expiry.
+
+**Money limits.** They are fractions of the ProtocolGuard wallet cap ($2k), by the payee's own
+KYC tier (`KycRegistry.tierOf`):
+
+| Tier | Per note | Unsettled from one payer | Unsettled from all payers (inbox cap) |
+|---|---|---|---|
+| 0, registration only (the default) | $50 (2.5%) | $100 (5%) | $200 (10%) |
+| 1, ID checked | $200 (10%) | $400 (20%) | $800 (40%) |
+| 2, shop | $400 (20%) | $600 (30%) | $1,000 (50%) |
+
+- **Base.** The base is the payee's `walletCapOf`, when known, but never more than $2k. A lower
+  cap scales the limits down. Raising one account's cap does not raise what it risks offline.
+- **Unverified payer.** A note whose payer cannot be tied to its key offline (`keyOnly`, see
+  above) is held to the tier-0 per-note limit ($50) at every tier.
+- **Wallet-cap headroom.** The phone also refuses a note that would take the payee over its wallet
+  cap. It works from the last-seen on-chain total plus the unsettled notes it holds, because
+  such a note could never settle. A certified sarraf is exempt from this check, as on-chain, but
+  keeps the money limits.
+- **A payer who came up short.** If an earlier note from this payer is in `doubleSpend`, new notes
+  from that payer are refused until that note settles or expires.
+- **What counts as unsettled.** A received note counts if it is not settled, expired, cancelled
+  or invalid, and its `validBefore` has not passed. `pending`, `relaying`, `doubleSpend`, `cap`,
+  `notOptedIn` and `error` all count.
+- **Re-opening a held note.** A note already in the inbox is not judged again.
+- **Concurrency.** Checking and saving are serialized, so two notes opened at once cannot both
+  squeeze under one limit.
+
+**Time window.** These checks run before the money limits:
+- **Stale.** A note signed more than **72 h** ago is refused, because the payer has had time to
+  spend the money. The signing time is `validAfter` + the 5 min backdate.
+- **Too close to expiry.** A note with less than **24 h** left is refused offline, because the
+  payee needs time to get online. Online the limit is **15 min**, since the app settles at once
+  and the bundler refuses relays within 120 s of expiry.
+- **Not yet valid.** A note that only becomes valid more than 10 min from now is refused.
+
+**Where the numbers come from.** When online, the app caches the tier, the wallet cap, the
+certified flag and `totalBalanceOf` (`dovizir.courier.payee` in localStorage, scoped to the
+account). The cache is refreshed every minute. A failed read never replaces a good value. A
+phone that has never been online with its wallet uses tier 0 at the $2k base, with no headroom
+check, and says so ("The lowest limits apply…").
+
+**Limits.** The limits are local, not protocol rules. A payee could run another client, and the
+relay accepts any valid note. They protect an honest payee from accepting more than it can
+lose, and they hold even on a phone that is offline. The payee's clock is trusted for the time
+window. A wrong clock shifts the window, but every note still settles, or not, by chain time.
+
+**Strings.** The `v11courier.limits` strings are written carefully in en and fa. ar, tr, ur,
+fa-AF, ckb and ps are drafts that **need native review**.
 
 ### Caps at relay time
 
@@ -282,7 +340,10 @@ reads for courier calls and does not use TIMESTAMP.
   truncated, trailing and garbage input; challenge consistency; 6492 envelope; offline verify for
   passkey, keyOnly (unproven payer, including a forger's key naming a victim), EOA, tampering,
   high-s, wrong chain or relay, expiry; the online owner check; reservations (per tranche, per
-  account, expiry, settled/cancelled excluded); CREATE2 prediction against the live factory.
+  account, expiry, settled/cancelled excluded); CREATE2 prediction against the live factory;
+  offline exposure limits (`limits.test.ts`: every tier and limit at its boundary, unverified
+  payers, wallet-cap headroom, sarraf exemption, short payers, the time window, re-opened notes,
+  and the profile cache).
 - **Indexer** (`services/indexer/test/courier.test.ts`).
 
 Gas: see "Its own call-gas cap" above (`test_fork_measure_relayCallGas -vv` prints it).
@@ -317,7 +378,7 @@ env, made by hand once the paymaster is funded. No script writes it.
   and is upgraded by a live owner check online. A cache of owner sets was considered and
   rejected (see Offline verification). A signed owner-set attestation inside the note would
   close the gap and is worth designing.
-- Per-payer **offline exposure limits**. Today the only limits are the payer's balance and the
-  payee's judgment; the insurance-underwritten caps from the offline-notes design are not built.
-- A device-local cap on unsettled inbox value, with a warning when a payee accepts more than X
-  in promises.
+- **Offline exposure limits** are built for the payee, as device-local limits (see
+  "Offline exposure limits"). Still open: the insurance-underwritten caps from the
+  offline-notes design, and a payer-side tier signal in the note. The payee cannot see the
+  payer's KYC tier offline.
