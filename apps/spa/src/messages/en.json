@@ -685,7 +685,8 @@
     "yourCheckCode": "Your check code",
     "advancedTitle": "Advanced: my account address",
     "advancedBody": "Needed only to use this account on another phone: after adding that phone, or after your sarraf recovers it. To get paid, share your @handle instead. Do not post this: it shows your balance and history to anyone.",
-    "advancedCopy": "Copy address"
+    "advancedCopy": "Copy address",
+    "haveHandle": "I already have a handle"
   },
   "v1d": {
     "nav": {

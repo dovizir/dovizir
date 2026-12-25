@@ -15,6 +15,8 @@ import { classifyRecipient, DirectoryError, useResolve, type DirectoryProblem, t
 import { parsePayInput } from "@/lib/v1c/pay-link";
 import { rememberPaid, type Paid } from "@/lib/v1h/recipient";
 
+const HAS_ADDRESS = /0x[0-9a-fA-F]{40}/;
+
 /** v1 pay: to = @handle, phone, email or ~token, optional amount/memo (prefilled from the link). */
 export function V1cPay({ initial }: { initial: { to: string; amount: string; memo: string } }) {
   const t = useTranslations("v1c");
@@ -23,7 +25,9 @@ export function V1cPay({ initial }: { initial: { to: string; amount: string; mem
   const { total, byTranche } = useIouBalance();
   const sarraf = useMySarraf();
   const { writeContractAsync } = useWriteContract();
-  const [to, setTo] = useState(initial.to);
+  // An old link or QR that carries an address is not shown, and cannot be paid.
+  const [oldLink, setOldLink] = useState(() => HAS_ADDRESS.test(initial.to));
+  const [to, setTo] = useState(() => (HAS_ADDRESS.test(initial.to) ? "" : initial.to));
   const [amount, setAmount] = useState(initial.amount);
   const [memo, setMemo] = useState(initial.memo);
   const [scanning, setScanning] = useState(false);
@@ -49,7 +53,9 @@ export function V1cPay({ initial }: { initial: { to: string; amount: string; mem
 
   const onScan = useCallback((text: string) => {
     const p = parsePayInput(text);
-    setTo(p.to);
+    const old = HAS_ADDRESS.test(p.to);
+    setOldLink(old);
+    setTo(old ? "" : p.to);
     if (p.amount) setAmount(p.amount);
     if (p.memo) setMemo(p.memo);
     setScanning(false);
@@ -121,13 +127,16 @@ export function V1cPay({ initial }: { initial: { to: string; amount: string; mem
           onChange={(e) => {
             const v = e.target.value;
             if (/^https?:\/\/|^\/pay\?/i.test(v.trim())) onScan(v);
-            else setTo(v);
+            else {
+              setOldLink(false);
+              setTo(v);
+            }
           }}
           placeholder={t("payToPlaceholder")}
           className="w-full rounded-md border border-border bg-surface-alt px-lg py-md text-sm text-foreground outline-none placeholder:text-muted focus:border-focus"
         />
         {problem && <p className="mt-xs text-xs text-danger">{t(`lookup_${problem}`)}</p>}
-        {target.kind === "invalid" && <p className="mt-xs text-xs text-danger">{t("badRecipient")}</p>}
+        {(target.kind === "invalid" || oldLink) && <p className="mt-xs text-xs text-danger">{t("badRecipient")}</p>}
       </div>
       {scanning ? (
         <V1cScanner onResult={onScan} onClose={() => setScanning(false)} />

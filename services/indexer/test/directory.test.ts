@@ -6,6 +6,9 @@
  *    sarraf, is rate-limited per account and IP, and misses count
  */
 import { describe, it, expect } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import Fastify from "fastify";
 import { verifyTypedData } from "viem";
 import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
@@ -14,7 +17,10 @@ import { openDb } from "../src/db.js";
 import { registerDirectoryRoutes } from "../src/directory-routes.js";
 import {
   accountOfContact,
+  accountOfHandle,
   checkCode,
+  claimHandle,
+  retireHandle,
   createPayToken,
   initDirectorySchema,
   LOOKUP_LIMITS,
@@ -181,6 +187,22 @@ describe("handles", () => {
     expect((await s.app.inject({ url: "/directory/me", headers: as(ali) })).json().handle).toBe("ali-shop");
     s.members.set(lc(ali.address), lc(sarraf.address));
     expect((await resolve(s, "@ali-shop")).statusCode).toBe(200);
+  });
+});
+
+describe("backup and restore", () => {
+  it("an online backup carries handles, retirements included (they exist nowhere else)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "dvz-handles-"));
+    const live = openDb(join(dir, "live.db"));
+    initDirectorySchema(live);
+    claimHandle(live, ali.address, "ali-shop", NOW);
+    retireHandle(live, ali.address, "ali-shop", ali.address, NOW);
+    claimHandle(live, ali.address, "ali-2", NOW);
+    await live.backup(join(dir, "copy.db"));
+    const restored = openDb(join(dir, "copy.db"));
+    expect(accountOfHandle(restored, "ali-2")).toBe(lc(ali.address));
+    expect(claimHandle(restored, bob.address, "ali-shop", NOW)).toBe("unavailable");
+    rmSync(dir, { recursive: true, force: true });
   });
 });
 

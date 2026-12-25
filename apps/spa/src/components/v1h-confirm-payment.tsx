@@ -38,8 +38,8 @@ export function V1hConfirmPayment({ me, recipient, amount, memo, onCancel, onCon
         <div role="alert" data-testid="lookalike-warning" className="rounded-lg border-2 border-danger bg-danger/10 p-lg">
           <p className="text-base font-bold text-danger">{check.handleMoved ? t("movedTitle") : t("lookalikeTitle")}</p>
           <p className="mt-xs text-sm text-foreground">{check.handleMoved ? t("movedBody") : t("lookalikeBody")}</p>
-          <p dir="auto" className="mt-xs font-mono text-sm font-bold text-foreground">
-            {warn.handle ? <span dir="ltr">@{warn.handle}</span> : t("noHandle")}
+          <p className="mt-xs text-sm font-bold text-foreground">
+            {warn.handle ? <bdi dir="ltr" className="font-mono">@{warn.handle}</bdi> : t("noHandle")}
           </p>
         </div>
       )}
@@ -58,15 +58,15 @@ export function V1hConfirmPayment({ me, recipient, amount, memo, onCancel, onCon
           <dt className="text-xs text-muted">{t("paySarraf")}</dt>
           <dd data-testid="confirm-sarraf" className="text-sm text-foreground">
             {recipient.sarraf ? (
-              <span dir="auto" className="block font-bold">{recipient.sarraf.name ?? <span dir="ltr">{recipient.sarraf.slug}</span>}</span>
+              <bdi className="font-bold">{recipient.sarraf.name ?? recipient.sarraf.slug}</bdi>
             ) : t("noSarraf")}
           </dd>
         </div>
         {recipient.code && (
           <div>
             <dt className="text-xs text-muted">{t("checkCode")}</dt>
-            <dd dir="ltr" data-testid="confirm-code" className="font-mono text-2xl font-bold tracking-widest text-foreground">
-              {formatCode(recipient.code)}
+            <dd data-testid="confirm-code" className="font-mono text-2xl font-bold tracking-widest text-foreground">
+              <bdi dir="ltr">{formatCode(recipient.code)}</bdi>
             </dd>
             <dd className="mt-xs text-xs text-muted">{t("checkCodeHint")}</dd>
           </div>

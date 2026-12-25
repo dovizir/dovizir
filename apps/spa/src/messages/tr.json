@@ -685,7 +685,8 @@
     "yourCheckCode": "Kontrol kodunuz",
     "advancedTitle": "Gelişmiş: hesap adresim",
     "advancedBody": "Yalnızca bu hesabı başka bir telefonda kullanmak için gerekir: o telefonu ekledikten ya da sarrafınız kurtardıktan sonra. Para almak için @kullanıcı adınızı paylaşın. Bunu yayımlamayın: bakiyenizi ve geçmişinizi herkese gösterir.",
-    "advancedCopy": "Adresi kopyala"
+    "advancedCopy": "Adresi kopyala",
+    "haveHandle": "Zaten kullanıcı adım var"
   },
   "v1d": {
     "nav": {

@@ -1065,6 +1065,8 @@ try {
   // The new phone is not signed in: it scans or pastes the account code its sarraf shows.
   await phone2.getByRole("button", { name: "Use my account on this phone" }).locator("xpath=preceding-sibling::input[1]").fill(custAddr);
   await phone2.getByRole("button", { name: "Use my account on this phone" }).click();
+  // A new phone has not been told its @handle: one tap signs in and asks.
+  await phone2.getByRole("button", { name: "I already have a handle" }).click();
   await phone2.getByText(`@${handle}`).first().waitFor({ timeout: 60_000 });
   await shot(phone2, "new-phone-same-account");
   await phone2.goto(`${BASE}/pay?to=${deskPay}&amount=5`);

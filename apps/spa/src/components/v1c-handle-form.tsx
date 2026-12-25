@@ -66,6 +66,12 @@ export function V1cHandleCard() {
       >
         {busy ? "…" : t("claimHandle")}
       </button>
+      {/* A new phone has not been told yet: one tap signs in and asks. */}
+      {!me.known && (
+        <button type="button" onClick={() => void me.show().catch(() => undefined)} className="min-h-[44px] text-sm font-medium text-primary">
+          {t("haveHandle")}
+        </button>
+      )}
     </section>
   );
 }
