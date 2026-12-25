@@ -310,6 +310,60 @@ contract CourierForkTest is Test {
         assertEq(uint8(c.relay.stateOf(payer, a2.nonce)), uint8(CourierRelay.State.Unused), "still a pending promise");
     }
 
+    /// A note produced by the SPA's own signer + codec (apps/spa/src/lib/courier,
+    /// fixture from fork-fixture.test.ts) settles against the real Coinbase
+    /// account: the TS replay-safe hash, WebAuthn wrapper, 6492 envelope and
+    /// offline CREATE2 prediction all agree with the chain.
+    function test_fork_spaMadeNote_settles() public {
+        if (!forked) {
+            vm.skip(true);
+            return;
+        }
+        string memory f = vm.readFile("test/fixtures/courier-note.json");
+        uint256 key = vm.parseJsonUint(f, ".p256TestKey");
+        CourierRelay.Authorization memory a = CourierRelay.Authorization({
+            from: vm.parseJsonAddress(f, ".from"),
+            to: vm.parseJsonAddress(f, ".to"),
+            id: vm.parseJsonUint(f, ".id"),
+            amount: vm.parseJsonUint(f, ".amount"),
+            validAfter: vm.parseJsonUint(f, ".validAfter"),
+            validBefore: vm.parseJsonUint(f, ".validBefore"),
+            nonce: vm.parseJsonBytes32(f, ".nonce")
+        });
+        assertEq(address(c.relay), 0xe3dF8557aC2f30E333450E45C0A00D04284b12E9, "fixture relay address drifted");
+        assertEq(a.to, payee, "fixture payee drifted");
+        assertEq(a.id, tranche, "fixture tranche drifted");
+        bytes[] memory owners = new bytes[](2);
+        owners[0] = vm.parseJsonBytes(f, ".owner0");
+        owners[1] = abi.encode(address(v.recoveryModule));
+        assertEq(FACTORY.getAddress(owners, 0), a.from, "TS CREATE2 prediction == factory");
+        (uint256 x, uint256 y) = vm.publicKeyP256(key);
+        assertEq(owners[0], abi.encode(x, y));
+
+        _member(a.from);
+        vm.prank(sarraf);
+        v.pool.issue(a.from, 100e6);
+        // Opt in exactly like the app: the passkey's first op deploys + approves.
+        (payer, payerOwners) = (a.from, owners);
+        UserOperation memory op;
+        op.sender = payer;
+        op.initCode = abi.encodePacked(address(FACTORY), abi.encodeCall(ICbFactory.createAccount, (owners, 0)));
+        op.callData = abi.encodeWithSelector(
+            EXECUTE, address(v.iou), 0, abi.encodeCall(IouToken.setApprovalForAll, (address(c.relay), true))
+        );
+        op.callGasLimit = 200_000;
+        op.verificationGasLimit = 1_200_000;
+        op.preVerificationGas = 100_000;
+        _fees(op);
+        op.paymasterAndData = abi.encodePacked(address(c.paymaster));
+        op.signature = _webauthn(key, EP.getUserOpHash(op), 0);
+        _handle(op);
+
+        vm.warp(a.validAfter + 60);
+        _handle(_payeeRelayOp(a, vm.parseJsonBytes(f, ".signature"), 0));
+        assertEq(v.iou.balanceOf(payee, tranche), a.amount, "SPA-made note settled");
+    }
+
     function test_fork_tamperedAmount_neverMovesFunds() public {
         if (!forked) {
             vm.skip(true);
