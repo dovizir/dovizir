@@ -30,7 +30,10 @@
       "body": "An unexpected error occurred. Reloading usually fixes it.",
       "updatedTitle": "The app was updated",
       "updatedBody": "A new version is available. Reload to continue.",
-      "reload": "Reload"
+      "reload": "Reload",
+      "notFoundTitle": "Page not found",
+      "notFoundBody": "The link may be old or mistyped.",
+      "goHome": "Go to home"
     }
   },
   "locale": {
@@ -51,12 +54,15 @@
     "balanceHint": "Backed 1:1 by USDT held at your sarraf",
     "activityTitle": "Recent activity",
     "activityEmpty": "No activity yet",
+    "activityShowFull": "Show full history",
     "activityReceived": "Received",
     "activitySent": "Sent",
     "quickDeposit": "Deposit",
     "quickSend": "Send",
     "quickRedeem": "Redeem",
-    "balanceHintNamed": "Backed 1:1 by USDT held at {name}"
+    "balanceHintNamed": "Backed 1:1 by USDT held at {name}",
+    "activityIssued": "Cash in at your sarraf",
+    "activityRedeemed": "Redeemed at your sarraf"
   },
   "deposit": {
     "title": "Deposit",
@@ -290,7 +296,7 @@
       "sign": "Sign & publish",
       "publishing": "Publishing…",
       "published": "Published — this is the new guidance for {fiat}.",
-      "signHint": "Signs an IndicativeRate with your desk wallet, then posts it to the indexer."
+      "signHint": "Your rates are signed with your desk wallet and published, so customers see them."
     },
     "rfq": {
       "title": "RFQ inbox",
@@ -731,7 +737,7 @@
     "membersHint": "People who asked to join your desk. Approving adds them on-chain.",
     "membersTitle": "Join requests",
     "newCap": "New cap (USDT)",
-    "newKeyJson": "New device key (paste the JSON, or scan its QR)",
+    "newKeyJson": "New phone's key (paste the dvzkey:… text, or scan its QR)",
     "noRequests": "No pending requests.",
     "notAuthorised": "Not authorised",
     "notChosen": "This account did not choose you as its recoverer, so you cannot recover it.",
@@ -1230,7 +1236,7 @@
       "backing": {
         "title": "Backing and the 7-day wait",
         "summary": "Why you deposit USDT, and why certification takes a week.",
-        "body": "**Backing** is USDT that you deposit into the Dovizir contract on the Celo network. USDT is a widely used digital currency that follows the US dollar. Every digital dollar you issue to a customer must be covered by your backing, one for one. You can never issue more than your backing.\n\n**Why 7 days?** Certification looks at your average backing over the last 7 days, not at one moment. This stops someone from borrowing money for a few minutes just to look big. Keep your backing in place and the average climbs day by day.\n\n**The floor.** To be certified, your 7-day average must reach the floor. The floor is one fifth of all backing held by all desks together, and never more than 1,000,000 USDT. Your own deposit counts in that total, so the floor rises a little when you deposit. It is also never less than 1,000 USDT: while total backing is still small, you need a 7-day average of at least 1,000 USDT.\n\n**Evaluate.** When the bar on your dashboard reaches the floor, tap Evaluate. You can evaluate once every 24 hours.\n\n**Staying certified.** If your average later falls below 90% of the floor on three evaluations in a row, your desk loses certification. Then you cannot issue new digital dollars or approve new members until you are certified again.\n\n**Your cap.** How much you can issue is also limited by your sarraf cap. Headroom on your dashboard shows how much room is left under your cap."
+        "body": "**Backing** is USDT that you deposit into the Dovizir contract on the Celo network. USDT is a widely used digital currency that follows the US dollar. Every digital dollar you issue to a customer must be covered by your backing, one for one. You can never issue more than your backing.\n\n**Why 7 days?** Certification looks at your average backing over the last 7 days, not at one moment. This stops someone from borrowing money for a few minutes just to look big. Keep your backing in place and the average climbs day by day.\n\n**The floor.** To be certified, your 7-day average must reach the floor. The floor is one fifth of all backing held by all desks together, and never more than 1,000,000 USDT. Your own deposit counts in that total, so the floor rises a little when you deposit. It is also never less than 1,000 USDT: while total backing is still small, you need a 7-day average of at least 1,000 USDT.\n\n**Evaluate.** When the bar on your dashboard reaches the floor, tap Evaluate. You can evaluate once every 24 hours.\n\n**Staying certified.** If your average later falls below 90% of the floor (or below 900 USDT, if that is higher) on three evaluations in a row, your desk loses certification. Then you cannot issue new digital dollars or approve new members until you are certified again. Anyone can run this evaluation for your desk, but it uses up your same 24-hour wait, so it cannot make the drop happen faster.\n\n**Taking backing out.** Backing above what your issued digital dollars need (your excess) can come back to your account: tap **Withdraw excess backing** on your dashboard. It costs the same 0.9% fee as a redemption, rounded up, and the fee goes to the insurance fund. You can withdraw 24 hours after your last deposit, but not while the system is paused. While you are certified, your backing must stay at or above the floor (and at least 1,000 USDT), so only the part above it can come out.\n\n**Your cap.** How much you can issue is also limited by your sarraf cap. Headroom on your dashboard shows how much room is left under your cap."
       },
       "invite": {
         "title": "Inviting your first customers",
@@ -1265,7 +1271,7 @@
       "fees": {
         "title": "Fees: the 0.9% and where it goes",
         "summary": "One fee, on redemption, paid into the insurance fund.",
-        "body": "Dovizir charges one fee: **0.9%** each time digital dollars are turned back into USDT (a redemption). Sending and paying between accounts is free.\n\n- The fee goes to the **insurance fund**, a contract on the Celo network, not to your desk.\n- The fund is split into two equal halves: one for **overseeing** the system and one for its **maintenance**.\n- When you redeem what customers paid you at the counter, you pay the 0.9%. You can include it in your cash-out price.\n- For a remote cash out, the suggested quote already takes the fee off the customer's amount.\n\nYou earn from the difference between your buy and sell rates, as you do today. After certification, Dovizir pays the network fees for your desk and your members, so you no longer need CELO."
+        "body": "Dovizir charges one fee: **0.9%** each time digital dollars are turned back into USDT (a redemption). Sending and paying between accounts is free.\n\n- The fee goes to the **insurance fund**, a contract on the Celo network, not to your desk.\n- The same 0.9% (rounded up) is charged when a desk withdraws excess backing.\n- The fund is split into two equal halves: one for **overseeing** the system and one for its **maintenance**.\n- When you redeem what customers paid you at the counter, you pay the 0.9%. You can include it in your cash-out price.\n- For a remote cash out, the suggested quote already takes the fee off the customer's amount.\n\nYou earn from the difference between your buy and sell rates, as you do today. After certification, Dovizir pays the network fees for your desk and your members, so you no longer need CELO."
       },
       "security": {
         "title": "Keeping your desk safe",
@@ -1287,7 +1293,7 @@
       "join": {
         "title": "Joining a sarraf",
         "summary": "From an invite link to your own wallet.",
-        "body": "1. Get the invite link or QR code from your sarraf, in person or from someone you trust.\n2. Open it. Check the sarraf's name and the **Certified** badge, then tap **Join with this sarraf**.\n3. Tap **Create my wallet**. Your phone asks for your fingerprint, face or screen lock. There are no passwords and nothing to write down.\n4. Type your name and tap **Send request**. If you are at the desk, the sarraf can scan the code on your screen instead.\n5. When the sarraf approves you, the page updates by itself. Then choose an **@handle**, a short name people can use to pay you.\n\nYour sarraf may ask to see your ID before approving you."
+        "body": "1. Get the invite link or QR code from your sarraf, in person or from someone you trust.\n2. Open it. Check the sarraf's name and the **Certified** badge, then tap **Join with this sarraf**.\n3. Tap **Create my wallet**. Your phone asks for your fingerprint, face or screen lock. There are no passwords and nothing to write down.\n4. Type your name and tap **Send request**. If you are at the desk, the sarraf can scan the code on your screen instead.\n5. When the sarraf approves you, the page updates by itself. Then choose an **@handle**, a short name people can use to pay you.\n\nYour sarraf may ask to see your ID before approving you.\n\n**Leaving your sarraf.** Open **Security** and tap **Leave this sarraf** under Your sarraf. Your balance stays in your wallet and can still be cashed out at that sarraf. Until another sarraf adds you, your @handle does not receive payments and free transactions stop. Your identity check no longer counts, and account recovery is switched off (a recovery in progress is cancelled). For 72 hours, only the sarraf you name can add you."
       },
       "pay": {
         "title": "Paying and receiving",
@@ -1312,8 +1318,65 @@
       "safety": {
         "title": "Safety and scams",
         "summary": "How to spot fake desks and fake requests.",
-        "body": "- **Join only through a link or QR code you got from your sarraf in person**, or from someone you trust. Fake desk links exist.\n- **Look for Certified.** When you open an invite, the app shows whether the desk is certified, and warns you if it is not. If you see that warning, do not join and do not send money. A cash-in or cash-out link that points to an uncertified desk is ignored, and the app uses your own sarraf instead.\n- **Nobody from Dovizir will ever** ask for your PIN, your fingerprint or a code from your phone, or ask you to send money to \"unlock\", \"verify\" or \"upgrade\" your wallet.\n- **There is no secret word list to steal.** Your key stays in your phone's secure chip. If anyone asks you to type a list of words, it is a scam.\n- **Keep your phone locked**, and do not let others use it unlocked.\n- **A recovery warning you did not expect?** Tap Cancel and call your sarraf.\n- **Payments cannot be reversed.** Check the @handle before you pay."
+        "body": "- **Join only through a link or QR code you got from your sarraf in person**, or from someone you trust. Fake desk links exist.\n- **Look for Certified.** When you open an invite, the app shows whether the desk is certified, and warns you if it is not. If you see that warning, do not join and do not send money. A cash-in or cash-out link that points to an uncertified desk is ignored, and the app uses your own sarraf instead.\n- **Nobody from Dovizir will ever** ask for your PIN, your fingerprint or a code from your phone, or ask you to send money to \"unlock\", \"verify\" or \"upgrade\" your wallet.\n- **There is no secret word list to steal.** Your key stays in your phone's secure chip. If anyone asks you to type a list of words, it is a scam.\n- **Keep your phone locked**, and do not let others use it unlocked.\n- **A recovery warning you did not expect?** Tap Cancel and call your sarraf.\n- **The app says a different sarraf added you?** Recovery was not switched on for them. Leave that sarraf under **Security** and join the one you chose.\n- **Payments cannot be reversed.** Check the @handle before you pay."
       }
     }
+  },
+  "v1wx": {
+    "title": "Withdraw excess backing",
+    "hint": "Backing above the hawala you have issued can come back to your account. The same 0.9% fee as a redemption goes to the insurance fund.",
+    "excess": "Excess backing",
+    "available": "Withdrawable now",
+    "amount": "Amount (USDT)",
+    "max": "Max",
+    "fee": "Fee (0.9%)",
+    "net": "You receive",
+    "submit": "Withdraw excess backing",
+    "certifiedLimit": "While you are certified, your backing must stay at or above the floor, so only the part above it can be withdrawn.",
+    "locked": "Backing can be withdrawn 24 hours after your last deposit.",
+    "paused": "Withdrawals are paused for now. Try again later.",
+    "tooMuch": "That is more than you can withdraw right now.",
+    "kindWithdraw": "Excess backing withdrawn"
+  },
+  "v1ef": {
+    "lowStreak": "Low evaluations in a row",
+    "lowStreakHint": "Anyone can evaluate a certified desk once a day. Three low evaluations in a row (7-day average backing under 90% of the floor) end certification.",
+    "acceptTitle": "Take in customers from closed desks",
+    "acceptHint": "When another desk loses certification, its customers can move their hawala to you with no fee. Turn this on to accept them.",
+    "accepting": "Accepting",
+    "notAccepting": "Not accepting",
+    "acceptOn": "Start accepting",
+    "acceptOff": "Stop accepting",
+    "movedTitle": "Your sarraf is no longer certified",
+    "movedHint": "Your hawala is still fully backed. You can move it to another certified sarraf with no fee, or cash it out as usual.",
+    "pickSarraf": "Move to",
+    "noneAccepting": "No other sarraf is accepting customers right now. Your money is safe, and you can still cash it out.",
+    "move": "Move {amount} USDT with no fee"
+  },
+  "v1leave": {
+    "mismatchTitle": "A different sarraf added your account",
+    "mismatchBody": "You accepted the invite of {invited}, but {actual} added this account first.",
+    "mismatchRecoveryOff": "Account recovery was not switched on for {actual}. You can leave {actual} and join the sarraf you chose.",
+    "mismatchCta": "Review on the Security page",
+    "sectionTitle": "Your sarraf",
+    "currentSarraf": "Your account is with {sarraf}.",
+    "noSarraf": "Your account is not with any sarraf right now. Ask a sarraf to add you with their invite.",
+    "leaveCta": "Leave this sarraf",
+    "confirmTitle": "Leave {sarraf}?",
+    "consequenceBalance": "Your hawala balance stays in your wallet and can still be cashed out at {sarraf}.",
+    "consequenceHandle": "Your handle stops receiving payments until another sarraf adds you.",
+    "consequenceKyc": "Your identity check no longer counts. Your next sarraf will check you again.",
+    "consequenceRecovery": "Account recovery is switched off, and any recovery in progress is cancelled.",
+    "consequenceGas": "Free transactions stop until another sarraf adds you.",
+    "consequenceRejoin": "For 72 hours, only the sarraf you name below can add you.",
+    "nextLabel": "Your next sarraf's address (from their invite; optional)",
+    "nextInvalid": "Enter a valid address that is not your current sarraf.",
+    "typeToConfirm": "Type {word} to confirm.",
+    "confirmWord": "LEAVE",
+    "confirmButton": "Leave {sarraf}",
+    "keep": "Keep my sarraf",
+    "leaving": "Leaving…",
+    "left": "You have left your sarraf. Ask your new sarraf to add you.",
+    "failed": "Could not leave. If a recovery of this account is already running, wait for it to finish, then try again."
   }
 }

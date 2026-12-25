@@ -425,7 +425,7 @@ function BrowserWalletConnect() {
   const injected = connectors.find((c) => c.type === "injected");
   if (!injected) return null;
   return (
-    <button type="button" className={btn2Cls} disabled={isPending}
+    <button type="button" className={btn2Cls} disabled={isPending} data-testid="admin-browser-wallet"
       onClick={() => { disconnect(); connect({ connector: injected }); }}>
       {t("connectBrowserWallet")}
     </button>

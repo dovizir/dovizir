@@ -10,7 +10,7 @@
     "lint:messages": "node scripts/lint-messages.mjs",
     "test:sponsorship": "node src/lib/embedded/sponsorship.test.mjs",
     "check": "npm run lint:messages && npm run test:sponsorship && npm run test:aa && npm run test:notes && npm run test:gastank && npm run test:onboarding && npm run test:chunk && npm run test:tranche",
-    "test:onboarding": "node src/lib/onboarding/steps.test.mjs",
+    "test:onboarding": "node src/lib/onboarding/steps.test.mjs && node src/lib/onboarding/sponsor-check.test.mjs",
     "test:chunk": "node src/lib/chunk-error.test.mjs",
     "test:tranche": "node src/lib/notes/tranche.test.mjs",
     "test:aa": "node src/lib/embedded/aa-config.test.mjs",

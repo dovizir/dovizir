@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { HelpLink } from "@/components/help/help-link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useAccount, usePublicClient } from "wagmi";
 import { isHex, type Hex } from "viem";
 import { Card, TxStatus, Msg, Row, inputCls, btnCls, btn2Cls } from "@/components/v1d-ui";
@@ -35,6 +35,7 @@ function fmtLeft(s: number) {
 export default function RecoveryPage() {
   const t = useTranslations("v1d");
   const tu = useTranslations("v1ui");
+  const locale = useLocale();
   const tg = useTranslations("v1g2");
   const { address } = useAccount();
   const pc = usePublicClient();
@@ -147,7 +148,7 @@ export default function RecoveryPage() {
       {pending ? (
         <Card title={t("pendingTitle")}>
           <Row label={t("customerAccount")} value={short(account!)} />
-          <Row label={t("readyAt")} value={new Date(readyAt * 1000).toLocaleString()} />
+          <Row label={t("readyAt")} value={new Date(readyAt * 1000).toLocaleString(locale)} />
           <Row label={t("timeLeft")} value={ready ? t("ready") : fmtLeft(readyAt - chainNow)} />
           <Row label={t("startedBy")} value={mine ? t("you") : short(d!.req.initiatedBy)} />
           <div className="mt-md flex gap-sm">

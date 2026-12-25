@@ -6,7 +6,8 @@ import ur from "../messages/ur.json";
 import faAF from "../messages/fa-AF.json";
 import ckb from "../messages/ckb.json";
 import ps from "../messages/ps.json";
-import type { Locale } from "./config";
+import { rtlLocales, type Locale } from "./config";
+import { isolateTree } from "./bidi";
 
 export type Messages = typeof en;
 
@@ -35,6 +36,19 @@ function deepMerge<T extends Record<string, unknown>>(base: T, over: Record<stri
   return out as T;
 }
 
+const cache = new Map<Locale, Messages>();
+
+/**
+ * The merged catalogue for a locale. In right-to-left locales every simple
+ * {argument} is bidi-isolated (./bidi.ts), so an amount, @handle or address
+ * keeps its own order inside an RTL sentence.
+ */
 export function messagesFor(locale: Locale): Messages {
-  return deepMerge(en as Messages, raw[locale] ?? {});
+  let m = cache.get(locale);
+  if (!m) {
+    m = deepMerge(en as Messages, raw[locale] ?? {});
+    if (rtlLocales.has(locale)) m = isolateTree(m);
+    cache.set(locale, m);
+  }
+  return m;
 }

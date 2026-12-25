@@ -23,6 +23,8 @@ import {
 // @ts-expect-error — plain-JS config module, tested standalone (aa-config.test.mjs)
 import { resolveAaConfig } from "./aa-config.mjs";
 import { autoRecovererDecision, isRecoveryOptedOut } from "../v1c/recovery-opt";
+// @ts-expect-error — plain-JS module, tested standalone (sponsor-check.test.mjs)
+import { mayOptInRecovery } from "../onboarding/sponsor-check.mjs";
 import {
   createCredential,
   getSmartAccount,
@@ -123,6 +125,9 @@ function buildProvider(): EIP1193Provider {
     const d = autoRecovererDecision({ chosen, sponsor, current, optedOut: isRecoveryOptedOut(account) });
     if (d === "done") { recovererSet.add(account); return null; }
     if (d === "skip") return null;
+    // A different sarraf that added the account first is never opted in; the
+    // app warns instead (components/v1leave-sponsor-warning.tsx).
+    if (!mayOptInRecovery({ sponsor, invited: chosen })) return null;
     return { to: recovery, data: encodeFunctionData({ abi: parseAbi(["function setRecoverer(address)"]), args: [chosen] }), value: 0n };
   }
 

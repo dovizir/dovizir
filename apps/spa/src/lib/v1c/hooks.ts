@@ -5,6 +5,9 @@ import { zeroAddress } from "viem";
 import { useAddresses } from "@/lib/hooks/use-addresses";
 import { handleRegistryAbi, memberReadAbi, recoveryModuleAbi } from "./abis";
 import { isAddr } from "./pay-link";
+import { useDovizirWallet } from "@/lib/embedded/use-wallet";
+// @ts-expect-error — plain-JS module, tested standalone (sponsor-check.test.mjs)
+import { checkSponsor } from "@/lib/onboarding/sponsor-check.mjs";
 
 /** Is the connected account an approved member? Polls every 5s until true. */
 export function useIsMember() {
@@ -20,6 +23,18 @@ export function useIsMember() {
   });
   // Without a deployment/account we cannot gate anything: treat as member.
   return { isMember: enabled ? q.data === true : true, loading: enabled && q.isLoading, enabled };
+}
+
+/**
+ * The on-chain sponsor against the sarraf whose invite this device accepted.
+ * "mismatch" = another sarraf added this account first (joining needs no
+ * consent on chain): warn, and never opt that sarraf in to recovery.
+ */
+export function useSponsorCheck() {
+  const sponsor = useMySarraf();
+  const { joinedSarraf } = useDovizirWallet();
+  const status = checkSponsor({ sponsor, invited: joinedSarraf }) as "pending" | "match" | "mismatch" | "unknown";
+  return { status, sponsor, invited: joinedSarraf };
 }
 
 export function useMySarraf() {

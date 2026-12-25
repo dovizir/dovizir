@@ -1,0 +1,116 @@
+// Per-person history reads need a read session: self, the member's home
+// sarraf, or the maintainer. Everyone else gets 401 (no session) / 403.
+import { describe, expect, it } from "vitest";
+import Fastify from "fastify";
+import { verifyTypedData } from "viem";
+import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
+import { buildRampSessionTypedData } from "@dovizir/sdk";
+import { openDb, upsertEvents } from "../src/db.js";
+import { initRampSchema } from "../src/ramp-store.js";
+import { registerRampRoutes } from "../src/ramp-routes.js";
+import { registerPrivateReads } from "../src/private-reads.js";
+import type { IndexedEvent } from "../src/types.js";
+
+const CHAIN = 31337;
+const GUARD = "0x3333333333333333333333333333333333333333";
+const NOW = 1_800_000_000;
+const sarraf = privateKeyToAccount("0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a");
+const member = privateKeyToAccount("0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d");
+const otherSarraf = privateKeyToAccount("0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6");
+const maintainer = privateKeyToAccount("0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a");
+const lc = (a: string) => a.toLowerCase();
+const ZERO = "0x0000000000000000000000000000000000000000";
+
+let li = 0;
+const ev = (contract: IndexedEvent["contract"], event: string, args: Record<string, string>, block: number): IndexedEvent => ({
+  contract, event, args, blockNumber: block, blockTime: NOW - 100 + block, logIndex: li++, txHash: `0x${block.toString(16).padStart(64, "0")}`,
+});
+const tranche = BigInt(sarraf.address).toString();
+
+function setup(o: { maintainer?: () => Promise<string | null> } = {}) {
+  const db = openDb(":memory:");
+  initRampSchema(db);
+  upsertEvents(db, [
+    ev("memberRegistry", "MemberAdded", { member: lc(member.address), sarraf: lc(sarraf.address) }, 1),
+    ev("iouToken", "TransferSingle", { operator: ZERO, from: ZERO, to: lc(member.address), id: tranche, value: "5000000" }, 2),
+    ev("iouToken", "TransferSingle", { operator: ZERO, from: lc(member.address), to: lc(otherSarraf.address), id: tranche, value: "1000000" }, 3),
+  ]);
+  const app = Fastify();
+  const chain = { verifyTypedData: (x: any) => verifyTypedData(x) }; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const { reader } = registerRampRoutes(app, { db, chainId: CHAIN, guard: GUARD, chain, now: () => NOW, isCertified: () => true });
+  registerPrivateReads(app, { db, reader, maintainer: o.maintainer ?? (async () => maintainer.address) });
+  return app;
+}
+
+async function login(app: ReturnType<typeof setup>, signer: PrivateKeyAccount) {
+  const { nonce } = (await app.inject({ method: "POST", url: "/session/challenge" })).json();
+  const signature = await signer.signTypedData(
+    buildRampSessionTypedData({ party: signer.address, purpose: "ramp-read", nonce }, CHAIN, GUARD) as never,
+  );
+  const r = await app.inject({ method: "POST", url: "/session", payload: { party: signer.address, nonce, signature } });
+  expect(r.statusCode).toBe(200);
+  return { authorization: `Bearer ${r.json().token}` };
+}
+
+const paths = (m: string, s: string) => [`/member/${m}`, `/member/${m}/activity`, `/sarraf/${s}/activity`];
+
+describe("private reads: who may read whose history", () => {
+  it("no session: 401 on all three; a bad address is still 400", async () => {
+    const app = setup();
+    for (const url of paths(member.address, sarraf.address)) expect((await app.inject({ url })).statusCode, url).toBe(401);
+    expect((await app.inject({ url: "/member/0x1234" })).statusCode).toBe(400);
+    expect((await app.inject({ url: "/member/0x1234", headers: { authorization: "Bearer nope" } })).statusCode).toBe(400);
+  });
+
+  it("a member reads its own data, not another account's or a desk ledger", async () => {
+    const app = setup();
+    const h = await login(app, member);
+    const own = await app.inject({ url: `/member/${member.address}/activity`, headers: h });
+    expect(own.statusCode).toBe(200);
+    expect(own.json().transfers.map((t: { direction: string }) => t.direction)).toEqual(["out", "in"]);
+    expect((await app.inject({ url: `/member/${member.address}`, headers: h })).statusCode).toBe(200);
+    expect((await app.inject({ url: `/member/${otherSarraf.address}/activity`, headers: h })).statusCode).toBe(403);
+    expect((await app.inject({ url: `/sarraf/${sarraf.address}/activity`, headers: h })).statusCode).toBe(403);
+  });
+
+  it("a sarraf reads its own members and its own ledger; not another desk's members or ledger", async () => {
+    const app = setup();
+    const h = await login(app, sarraf);
+    expect((await app.inject({ url: `/member/${member.address}`, headers: h })).statusCode).toBe(200);
+    expect((await app.inject({ url: `/member/${member.address}/activity`, headers: h })).statusCode).toBe(200);
+    expect((await app.inject({ url: `/member/${sarraf.address}`, headers: h })).statusCode).toBe(200); // itself
+    const ledger = await app.inject({ url: `/sarraf/${sarraf.address}/activity`, headers: h });
+    expect(ledger.statusCode).toBe(200);
+    expect(ledger.json().circulation.length).toBeGreaterThan(0);
+
+    const o = await login(app, otherSarraf);
+    expect((await app.inject({ url: `/member/${member.address}/activity`, headers: o })).statusCode).toBe(403);
+    expect((await app.inject({ url: `/sarraf/${sarraf.address}/activity`, headers: o })).statusCode).toBe(403);
+    expect((await app.inject({ url: `/sarraf/${otherSarraf.address}/activity`, headers: o })).statusCode).toBe(200);
+  });
+
+  it("the maintainer reads all; an unknown maintainer (RPC down) grants nothing extra", async () => {
+    const app = setup();
+    const h = await login(app, maintainer);
+    for (const url of paths(member.address, sarraf.address)) expect((await app.inject({ url, headers: h })).statusCode, url).toBe(200);
+
+    const down = setup({ maintainer: async () => { throw new Error("rpc down"); } });
+    const hd = await login(down, maintainer);
+    for (const url of paths(member.address, sarraf.address)) expect((await down.inject({ url, headers: hd })).statusCode, url).toBe(403);
+  });
+
+  it("a removed member is no longer readable by its former sarraf", async () => {
+    const db2 = openDb(":memory:");
+    initRampSchema(db2);
+    upsertEvents(db2, [
+      ev("memberRegistry", "MemberAdded", { member: lc(member.address), sarraf: lc(sarraf.address) }, 1),
+      ev("memberRegistry", "MemberRemoved", { member: lc(member.address), sarraf: lc(sarraf.address) }, 4),
+    ]);
+    const app2 = Fastify();
+    const chain = { verifyTypedData: (x: any) => verifyTypedData(x) }; // eslint-disable-line @typescript-eslint/no-explicit-any
+    const { reader } = registerRampRoutes(app2, { db: db2, chainId: CHAIN, guard: GUARD, chain, now: () => NOW, isCertified: () => true });
+    registerPrivateReads(app2, { db: db2, reader, maintainer: async () => maintainer.address });
+    const h2 = await login(app2, sarraf);
+    expect((await app2.inject({ url: `/member/${member.address}`, headers: h2 })).statusCode).toBe(403);
+  });
+});

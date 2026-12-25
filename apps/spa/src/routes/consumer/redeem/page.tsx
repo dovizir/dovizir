@@ -82,20 +82,20 @@ export default function RedeemPage() {
         <dl className="flex flex-col gap-sm rounded-md bg-surface-alt p-lg text-sm">
           <div className="flex items-center justify-between">
             <dt className="text-muted">{t("youRedeem")}</dt>
-            <dd className="font-medium text-foreground" dir="ltr">
-              {formatIou(split.gross)} {tCommon("iou")}
+            <dd className="font-medium text-foreground">
+              <bdi dir="ltr">{formatIou(split.gross)}</bdi> {tCommon("iou")}
             </dd>
           </div>
           <div className="flex items-center justify-between">
             <dt className="text-muted">{t("fee", { feeBps: "0.9%" })}</dt>
-            <dd className="font-medium text-danger" dir="ltr">
-              −{formatIou(split.fee)} {tCommon("usdt")}
+            <dd className="font-medium text-danger">
+              <bdi dir="ltr">−{formatIou(split.fee)}</bdi> {tCommon("usdt")}
             </dd>
           </div>
           <div className="flex items-center justify-between border-t border-border pt-sm">
             <dt className="font-medium text-foreground">{t("youReceive")}</dt>
-            <dd className="font-bold text-success" dir="ltr">
-              {formatIou(split.net)} {tCommon("usdt")}
+            <dd className="font-bold text-success">
+              <bdi dir="ltr">{formatIou(split.net)}</bdi> {tCommon("usdt")}
             </dd>
           </div>
         </dl>
