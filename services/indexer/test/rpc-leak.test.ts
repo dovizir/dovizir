@@ -234,7 +234,7 @@ describe("the paid RPC URL never leaves the process", () => {
       for (const [p, who] of [
         ["/admin/ops", maintainer.address], [`/member/${C}`, C], [`/member/${C}/activity`, C], [`/member/${C}`, maintainer.address],
         [`/sarraf/${S}/activity`, S], [`/sarraf/${S}/activity`, maintainer.address], ["/rfq", C], [`/rfq/${r1.json.id}`, C],
-        ["/orders", C], [`/orders/${orderId}`, C], ["/receipts/nope", C],
+        ["/orders", C], [`/orders/${orderId}`, C], ["/receipts/nope", C], [`/courier/${C}`, C],
       ]) await call("GET", p, undefined, who);
 
       await call("POST", "/directory/register", { identifier: "+989120000000", wallet: C });
