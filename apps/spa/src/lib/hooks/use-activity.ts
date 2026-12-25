@@ -5,7 +5,8 @@ import { useAccount, usePublicClient } from "wagmi";
 import { parseAbiItem } from "viem";
 import { ZERO_ADDRESS, type Hex } from "@dovizir/sdk";
 import { useAddresses } from "./use-addresses";
-import { INDEXER_URL } from "../indexer";
+import { privateGet } from "../indexer";
+import { useRampSession } from "../ramp-auth";
 
 export interface ActivityItem {
   direction: "in" | "out";
@@ -40,6 +41,7 @@ export function useActivity(limit = 10) {
   const { address } = useAccount();
   const { addresses, deployed } = useAddresses();
   const publicClient = usePublicClient();
+  const session = useRampSession();
 
   return useQuery({
     queryKey: ["activity", addresses.iouToken, address],
@@ -50,20 +52,20 @@ export function useActivity(limit = 10) {
       // The indexer holds every transfer since the deploy block: one request,
       // no block-range cap, and history older than a few hours (Celo makes a
       // block every second, so an RPC scan of 10k blocks is under 3 hours).
+      // It is a per-person read: the indexer wants this account's read session.
       try {
-        const res = await fetch(`${INDEXER_URL}/member/${address}/activity?limit=${limit}`);
-        if (res.ok) {
-          const { transfers } = (await res.json()) as { transfers: IndexerTransfer[] };
-          return transfers.map((t) => ({
-            direction: t.direction,
-            counterparty: t.counterparty,
-            amount: BigInt(t.amount),
-            txHash: t.txHash,
-            blockNumber: BigInt(t.blockNumber),
-          }));
-        }
+        const { transfers } = await session.wrap(() =>
+          privateGet<{ transfers: IndexerTransfer[] }>(`/member/${address}/activity?limit=${limit}`),
+        );
+        return transfers.map((t) => ({
+          direction: t.direction,
+          counterparty: t.counterparty,
+          amount: BigInt(t.amount),
+          txHash: t.txHash,
+          blockNumber: BigInt(t.blockNumber),
+        }));
       } catch {
-        // indexer unreachable: fall back to the RPC scan below
+        // indexer unreachable or sign-in declined: fall back to the RPC scan below
       }
       try {
         const latest = await publicClient.getBlockNumber();
