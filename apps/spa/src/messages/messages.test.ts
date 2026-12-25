@@ -44,7 +44,7 @@ const SAME_AS_EN_KEYS = new Set([
 
 /** Per-locale exceptions: the English word is also the native word. */
 const SAME_AS_EN_BY_LOCALE: Record<string, Set<string>> = {
-  tr: new Set(["ramp.cashIn.pickSarraf", "v1g3.colName", "v1g3.logo"]), // "Sarraf" and "Logo" are Turkish words
+  tr: new Set(["ramp.cashIn.pickSarraf", "v1g3.colName", "v1g3.logo", "v1ops.colSarraf"]), // "Sarraf" and "Logo" are Turkish words
 };
 
 /** Brand/technical tokens that never translate; a value made only of these,
