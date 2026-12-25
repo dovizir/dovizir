@@ -403,7 +403,9 @@ import { execFileSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 const GUARD_STATE = process.env.GUARD_STATE;
 const guardState = () => { try { return JSON.parse(readFileSync(GUARD_STATE, "utf8")); } catch { return {}; } };
-const penalised = (a) => (guardState().senders?.[a.toLowerCase()]?.until ?? 0) > Date.now();
+// Penalties are held per signing key since verify/v1-rc3-guard ("0xsender#ownerIndex"); a plain "0xsender" entry also counts.
+const penalised = (a) => Object.entries(guardState().senders ?? {})
+  .some(([k, e]) => (k === a.toLowerCase() || k.startsWith(`${a.toLowerCase()}#`)) && (e?.until ?? 0) > Date.now());
 async function restartGuard(mode = "keep") {
   execFileSync(process.env.GUARD_RESTART, [mode], { stdio: "ignore" });
   for (let i = 0; i < 40; i++) { if (await rpc(BUNDLER, "eth_chainId").catch(() => null)) return; await sleep(250); }
@@ -509,6 +511,43 @@ async function scenarioPenaltyBreaker(rounds, bystander) {
   const sr2 = await trySend(await selfPaidOp(stranger));
   check(/protective mode/.test(sr2.refused ?? ""), "after a guard restart: the breaker is still open");
   await bundler("debug_bundler_setBundlingMode", ["auto"]);
+  // (e) verify/v1-rc3-guard: slot squatting. A member whose account has a passkey owner (the
+  //     guard leaves passkey signatures to Alto) is named by a stranger's junk-signature ops
+  //     from 5 other client IPs (~90 calls/s, under the global 6000/min). Before the fix their
+  //     pending requests held the member's 4 in-flight slots and refused the member's sends.
+  const sqOwner = privateKeyToAccount(keccak256(toHex(`repro-squat-${Date.now()}`)));
+  const sqOwners = [encodeAbiParameters([{ type: "address" }], [sqOwner.address]), keccak256(toHex("sq-x")) + keccak256(toHex("sq-y")).slice(2)];
+  const FA = parseAbi(["function getAddress(bytes[] owners, uint256 nonce) view returns (address)"]);
+  const sqAddr = await pub.readContract({ address: CB_FACTORY, abi: FA, functionName: "getAddress", args: [sqOwners, 0n] });
+  await pub.waitForTransactionReceipt({ hash: await dw.writeContract({ address: CB_FACTORY, abi: FACTORY, functionName: "createAccount", args: [sqOwners, 0n], gas: 600_000n, ...HARNESS_FEES }) });
+  const member = { account: await toCoinbaseSmartAccount({ client: pub, owners: [sqOwner], version: "1.1", address: sqAddr }), owner: sqOwner };
+  await sarrafTxs([{ address: dep.memberRegistry, abi: REG, functionName: "addMember", args: [sqAddr] }]);
+  const WRAP = [{ type: "tuple", components: [{ name: "ownerIndex", type: "uint256" }, { name: "signatureData", type: "bytes" }] }];
+  const junk = { ...formatUserOperationRequest(await signedOp(member, harmlessCall())),
+    signature: encodeAbiParameters(WRAP, [{ ownerIndex: 1n, signatureData: `0x${"00".repeat(400)}` }]) };
+  let stop = false, junkSent = 0;
+  const squat = async (w) => {
+    while (!stop) {
+      const t0 = Date.now();
+      await fetch(BUNDLER, { method: "POST", headers: { "content-type": "application/json", "x-real-ip": `6.6.6.${w}` },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_sendUserOperation", params: [junk, EP] }) }).catch(() => null);
+      junkSent++;
+      await sleep(Math.max(0, 1000 / 18 - (Date.now() - t0))); // ~18/s per IP: under BUNDLER_RATE_PER_MIN_IP (1200/min)
+    }
+  };
+  const squatters = Array.from({ length: 5 }, (_, w) => squat(w));
+  await sleep(500);
+  let squatted = 0, honestIn = 0;
+  for (let i = 0; i < 6; i++) {
+    const r = await trySend(await signedOp(member, harmlessCall()));
+    if (/too many pending/.test(r.refused ?? "")) squatted++;
+    else if (r.hash && (await waitFor(async () => !!(await receipt(r.hash)), 15_000))) honestIn++;
+  }
+  stop = true;
+  await Promise.all(squatters);
+  console.log(`   slot squat: ${junkSent} junk ops from 5 IPs; the member's 6 sends: ${squatted} refused "too many pending", ${honestIn} included`);
+  check(squatted === 0 && honestIn === 6, `slot squat: a stranger's junk ops naming a member do not block the member's sends (${squatted} refused)`);
+  check(!penalised(sqAddr), "slot squat: the member is not penalised");
   const bad = checks.filter(([ok]) => !ok).length;
   penaltyOk = bad === 0;
   results.push(`penalty-breaker: ${checks.length - bad}/${checks.length} checks passed; ${culprits.length} culprits penalised by AA25, AA10 victim spared, bystander never penalised, breaker at ${recent} reverts`);

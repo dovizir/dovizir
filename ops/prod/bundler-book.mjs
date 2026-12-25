@@ -21,8 +21,15 @@
 //      looked at. The penalty refuses the sender's sends for an escalating
 //      period (BUNDLER_PENALTY_LADDER_MIN, default 10,60,1440 minutes; strikes
 //      are remembered 7 days; several failures within a minute count once).
+//      verify/v1-rc3-guard: the penalty is held per SIGNING KEY (sender#ownerIndex,
+//      penaltyKey), so a recovered account's new owner does not inherit the old
+//      key's penalty; an AA25 whose nonce is AHEAD of the account's (a gap behind
+//      a dropped op of the same sequence) is not blamed; a struck sender loses
+//      its "known" status for the breaker until an op of it is included again.
 //   2. per-sender IN-FLIGHT cap (BUNDLER_MAX_INFLIGHT_PER_SENDER, default 4):
-//      ops forwarded and not yet included / dropped.
+//      ops Alto accepted and not yet included / dropped, plus the requests of
+//      the SAME client IP still on their way to Alto (verify/v1-rc3-guard: a
+//      stranger's junk-signature ops naming a member no longer hold its slots).
 //   3. the executor CIRCUIT BREAKER: >= BUNDLER_BREAKER_REVERTS (5) reverted
 //      bundles in BUNDLER_BREAKER_WINDOW_MIN (30) minutes. Reverts are counted
 //      from (a) our own "failed" ops' bundle tx, confirmed reverted by its
@@ -44,7 +51,7 @@
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 const require = createRequire(new URL("../../services/indexer/package.json", import.meta.url));
-const { decodeErrorResult, encodeFunctionData, parseAbi } = require("viem");
+const { decodeAbiParameters, decodeErrorResult, encodeFunctionData, parseAbi } = require("viem");
 
 export const MIN = 60_000;
 export const DAY = 24 * 60 * MIN;
@@ -58,6 +65,27 @@ export const EP_ABI = parseAbi([
   "error FailedOp(uint256 opIndex, string reason)",
   "error ValidationResult(ReturnInfo returnInfo, StakeInfo senderInfo, StakeInfo factoryInfo, StakeInfo paymasterInfo)",
 ]);
+
+export const GET_NONCE_ABI = parseAbi(["function getNonce(address sender, uint192 key) view returns (uint256)"]);
+const WRAPPER = [{ type: "tuple", components: [{ name: "ownerIndex", type: "uint256" }, { name: "signatureData", type: "bytes" }] }];
+
+/**
+ * The key a penalty is held under: the sender AND the owner index its
+ * signature names (verify/v1-rc3-guard). An attributable failure is the
+ * signing key's doing (its nonce, its signature, its owner slot), so a
+ * RecoveryModule.execute that swaps the account's owner, or a member's second
+ * device, does not inherit a penalty earned by the old key. A signature that
+ * is not a CSW SignatureWrapper keys on the sender alone. admit() checks both.
+ */
+export function penaltyKey(op) {
+  const s = lower(op?.sender);
+  try {
+    const [w] = decodeAbiParameters(WRAPPER, op.signature);
+    return `${s}#${w.ownerIndex}`;
+  } catch {
+    return s;
+  }
+}
 
 export const DEFAULTS = {
   maxInflight: 4,
@@ -118,7 +146,10 @@ export function loadBook(path) {
   try {
     const s = JSON.parse(readFileSync(path, "utf8"));
     const obj = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : {});
-    return { ...emptyBook(), senders: obj(s.senders), good: obj(s.good), tracked: obj(s.tracked), checkedTx: obj(s.checkedTx),
+    // A hand-edited or foreign entry must not crash the tracker (strike() reads .strikes).
+    const senders = Object.fromEntries(Object.entries(obj(s.senders)).filter(([, e]) => e && Array.isArray(e.strikes)
+      && e.strikes.every(Number.isFinite) && Number.isFinite(e.until)));
+    return { ...emptyBook(), senders, good: obj(s.good), tracked: obj(s.tracked), checkedTx: obj(s.checkedTx),
       reverts: Array.isArray(s.reverts) ? s.reverts.filter((r) => r && typeof r.h === "string" && Number.isFinite(r.t)) : [] };
   } catch {
     return emptyBook(); // a torn file must not stop the bundler
@@ -161,13 +192,27 @@ export function makeBook({ state = emptyBook(), paymaster, now = () => Date.now(
     state, cfg: c, dirty: false, reserved: new Map(),
     log: cfg.log ?? (() => {}),
 
-    penaltyLeft(sender) {
-      const e = state.senders[lower(sender)];
+    /** ms left on a penalty key (a sender, or sender#ownerIndex: penaltyKey). */
+    penaltyLeft(key) {
+      const e = state.senders[lower(key)];
       return e && e.until > now() ? e.until - now() : 0;
     },
-    inflight(sender) {
+    /** An op's penalty: its sender's (old state files, unwrapped signatures) or its signing key's. */
+    opPenaltyLeft(op) {
+      return Math.max(book.penaltyLeft(lower(op?.sender)), book.penaltyLeft(penaltyKey(op)));
+    },
+    /**
+     * Ops of `sender` in flight: accepted by Alto (tracked), plus the requests
+     * of THIS client IP that are still on their way to Alto (reserved). Other
+     * clients' pending requests do not count: anyone can send ops naming any
+     * sender, and the guard does not verify passkey signatures (Alto does), so
+     * reservations shared across clients let a stranger keep a member's slots
+     * full with junk-signature ops and refuse every send of the member
+     * (verify/v1-rc3-guard reproduced it on a Celo fork).
+     */
+    inflight(sender, ip = "") {
       const s = lower(sender);
-      let n = book.reserved.get(s) ?? 0;
+      let n = book.reserved.get(`${s}|${ip}`) ?? 0;
       for (const t of Object.values(state.tracked)) if (t.s === s) n++;
       return n;
     },
@@ -181,29 +226,29 @@ export function makeBook({ state = emptyBook(), paymaster, now = () => Date.now(
     },
 
     /** An eth_sendUserOperation's op → null (admit) or the refusal message. No chain reads. */
-    admit(op) {
+    admit(op, ip = "") {
       const s = lower(op?.sender);
-      const left = book.penaltyLeft(s);
+      const left = book.opPenaltyLeft(op);
       if (left) return `this account is paused on this bundler for ${Math.ceil(left / MIN)} more minute(s) after an operation of it failed validation at bundling`;
-      if (book.inflight(s) >= c.maxInflight) return `too many pending operations for this account (max ${c.maxInflight}); wait for one to complete`;
+      if (book.inflight(s, ip) >= c.maxInflight) return `too many pending operations for this account (max ${c.maxInflight}); wait for one to complete`;
       if (book.breakerOpen() && lower(op?.paymasterAndData) !== pm && !book.isGood(s)) {
         return "this bundler is in protective mode (too many failed bundles); only sponsored operations and known accounts are accepted for now";
       }
       return null;
     },
     /** Hold an in-flight slot for each op of an admitted request (re-checks the cap: requests interleave). */
-    reserve(ops) {
+    reserve(ops, ip = "") {
       const want = new Map();
       for (const op of ops) want.set(lower(op.sender), (want.get(lower(op.sender)) ?? 0) + 1);
-      for (const [s, k] of want) if (book.inflight(s) + k > c.maxInflight) return `too many pending operations for this account (max ${c.maxInflight}); wait for one to complete`;
-      for (const [s, k] of want) book.reserved.set(s, (book.reserved.get(s) ?? 0) + k);
+      for (const [s, k] of want) if (book.inflight(s, ip) + k > c.maxInflight) return `too many pending operations for this account (max ${c.maxInflight}); wait for one to complete`;
+      for (const [s, k] of want) book.reserved.set(`${s}|${ip}`, (book.reserved.get(`${s}|${ip}`) ?? 0) + k);
       return null;
     },
-    release(ops) {
+    release(ops, ip = "") {
       for (const op of ops) {
-        const s = lower(op.sender);
-        const k = (book.reserved.get(s) ?? 1) - 1;
-        if (k > 0) book.reserved.set(s, k); else book.reserved.delete(s);
+        const r = `${lower(op.sender)}|${ip}`;
+        const k = (book.reserved.get(r) ?? 1) - 1;
+        if (k > 0) book.reserved.set(r, k); else book.reserved.delete(r);
       }
     },
     /** Alto accepted `op` as `hash`: follow it until it settles. */
@@ -220,8 +265,8 @@ export function makeBook({ state = emptyBook(), paymaster, now = () => Date.now(
       book.dirty = true;
     },
     /** One attributed failure of `sender` → its new penalty (ms), escalating with the strikes of the last 7 days. */
-    strike(sender, why) {
-      const s = lower(sender);
+    strike(key, why) {
+      const s = lower(key);
       const t = now();
       const e = state.senders[s] ?? { strikes: [], until: 0 };
       e.strikes = e.strikes.filter((x) => x > t - c.strikeMemory);
@@ -231,6 +276,8 @@ export function makeBook({ state = emptyBook(), paymaster, now = () => Date.now(
       const mins = c.ladderMin[Math.min(e.strikes.length, c.ladderMin.length) - 1];
       e.until = Math.max(e.until, t + mins * MIN);
       state.senders[s] = e;
+      // A struck sender is no longer "known" for the breaker until an op of it is included again.
+      delete state.good[s.split("#")[0]];
       book.dirty = true;
       book.log(`penalty: ${s} paused ${mins} min (strike ${e.strikes.length} in 7 days): ${why}`);
       return e.until - t;
@@ -250,6 +297,14 @@ export function makeBook({ state = emptyBook(), paymaster, now = () => Date.now(
       for (const [s, e] of Object.entries(state.senders)) {
         e.strikes = (e.strikes ?? []).filter((x) => x > t - c.strikeMemory);
         if (!e.strikes.length && !(e.until > t)) delete state.senders[s];
+      }
+      // Bounded: past maxSenders, strike histories whose penalty is over go first, oldest
+      // last strike first (an active penalty is kept: at most attributionPerMin x 24 h of them).
+      const keys = Object.keys(state.senders);
+      if (keys.length > c.maxSenders) {
+        const spent = keys.filter((s) => !(state.senders[s].until > t))
+          .sort((a, b) => (state.senders[a].strikes.at(-1) ?? 0) - (state.senders[b].strikes.at(-1) ?? 0));
+        for (const s of spent.slice(0, keys.length - c.maxSenders)) delete state.senders[s];
       }
       for (const [s, g] of Object.entries(state.good)) if (!(g > t - c.goodMemory)) delete state.good[s];
       const good = Object.keys(state.good);
@@ -279,7 +334,7 @@ function bucket(perMin, now) {
  *   simulate(op)     → revert data of EntryPoint.simulateValidation(op) (paid RPC; per failed op only)
  *   receipt(hash)    → tx receipt | null (paid RPC; per distinct failed bundle tx only)
  */
-export function makeTracker(book, { statuses, simulate, receipt, now = () => Date.now() }) {
+export function makeTracker(book, { statuses, simulate, receipt, nonceOf = null, now = () => Date.now() }) {
   const allow = bucket(book.cfg.attributionPerMin, now);
   async function settleFailure(h, t, st) {
     delete book.state.tracked[h];
@@ -295,8 +350,20 @@ export function makeTracker(book, { statuses, simulate, receipt, now = () => Dat
     if (!allow()) { book.log(`attribution skipped (rate) for ${t.s}: ${st.status}`); return; }
     let data = null;
     try { data = await simulate(t.op); } catch { data = null; }
-    const v = data === null ? { blame: false, why: "check failed" } : attributeRevert(data);
-    if (v.blame) book.strike(t.s, `${st.status} op ${h.slice(0, 10)}…: ${v.why}`);
+    let v = data === null ? { blame: false, why: "check failed" } : attributeRevert(data);
+    // AA25 is the sender's doing only when the nonce is USED (it signed another op with it, or bumped it).
+    // A nonce AHEAD of the account's is a gap: an earlier op of the same sequence was dropped first (a
+    // paymaster verdict, an AA10 grief, ...), which is not attributable either (verify/v1-rc3-guard).
+    if (v.blame && /^AA25\b/.test(v.why) && nonceOf) {
+      try {
+        const n = BigInt(t.op.nonce);
+        const cur = BigInt(await nonceOf(t.op.sender, n >> 64n));
+        if (n > cur) v = { blame: false, why: `${v.why} (nonce gap: ${n & ((1n << 64n) - 1n)} > ${cur & ((1n << 64n) - 1n)}, an earlier op was dropped)` };
+      } catch {
+        v = { blame: false, why: `${v.why} (nonce check failed)` };
+      }
+    }
+    if (v.blame) book.strike(penaltyKey(t.op), `${st.status} op ${h.slice(0, 10)}…: ${v.why}`);
     else book.log(`no penalty for ${t.s} (${st.status} op ${h.slice(0, 10)}…): ${v.why}`);
   }
   return async function pass() {
