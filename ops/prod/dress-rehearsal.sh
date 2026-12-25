@@ -173,6 +173,13 @@ jrpc "$ROOT/_bundler/rpc" debug_bundler_dumpMempool "[\"$EP06\"]" | jq -e '.erro
 # rc3: the guard runs with env.sh's per-IP limit and its book (penalties, in-flight cap, breaker) in a 0600 state file.
 GLINE=$(grep -m1 "^bundler-guard :$BUNDLER_PORT" "$PROD_HOME/logs/guard.log" || true); echo "   guard: ${GLINE#bundler-guard }"
 grep -q "/min/IP" <<<"$GLINE" || fail "bundler-guard has no per-IP limit (BUNDLER_RATE_PER_MIN_IP)"
+# rc4: the three fair-shared lanes, each with a budget (never "unlimited" in production).
+grep -Eq "lanes known [0-9]+/min / send [0-9]+/min / read [0-9]+/min fair-shared" <<<"$GLINE" \
+  || fail "bundler-guard lanes not all limited (BUNDLER_RATE_PER_MIN_KNOWN / _SEND / _READ)"
+! grep -q "BUNDLER_RATE_PER_MIN_GLOBAL is IGNORED" "$PROD_HOME/logs/guard.log" || fail "a stale BUNDLER_RATE_PER_MIN_GLOBAL is set"
+# rc4: /_rpc's global budget is fair-shared by subnet too (a single bucket: ~17 IPs refused everyone).
+RLINE=$(grep -m1 "^rpc-guard :$RPC_PROXY_PORT" "$PROD_HOME/logs/rpc.log" || true); echo "   rpc: ${RLINE#rpc-guard }"
+grep -Eq "[0-9]+/min fair-shared by /24 and /48, [0-9]+/min/IP" <<<"$RLINE" || fail "rpc-guard has no fair-shared global limit (RPC_RATE_PER_MIN_GLOBAL)"
 grep -q "state $PROD_HOME/state/bundler-guard.json" <<<"$GLINE" || fail "bundler-guard keeps no state file"
 grep -q "^HEALTH_STATE=$PROD_HOME/logs/health-state.json$" < <(tr '\0' '\n' < "/proc/$GPID/environ") || fail "bundler-guard does not read health.mjs's state"
 echo "   ✓ $ROOT/_bundler → bundler-guard :$BUNDLER_PORT → Alto 127.0.0.1:$BUNDLER_ALTO_PORT (patched, safe mode $SAFE, prod flags); debug_* refused"

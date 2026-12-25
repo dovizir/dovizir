@@ -18,7 +18,10 @@
 #         on $BPORT with Alto private on $BAPORT. Exits 1 unless an honest op is
 #         still sponsored and included after every attack, and unless the guard
 #         refused every op of erc1271-owner (always run in this mode: a
-#         stranger's CSW whose owner contract answers ERC-1271 by timestamp).
+#         stranger's CSW whose owner contract answers ERC-1271 by timestamp),
+#         unless penalty-breaker passes, and (rc4) unless the flood scenario
+#         (N client IPs, one /24 and spread, flooding every rate lane) never
+#         refused the honest member's calls.
 #
 # Fork-only: anvil's PUBLIC dev keys, throwaway dirs, private ports (never the
 # qa 3000/4000/4337/8545/8645 nor prod 3100/4100/4437/8555). anvil >= 1.x runs
@@ -183,7 +186,8 @@ source "$REPO/ops/prod/env.sh" >/dev/null 2>&1
 for _ in \$(seq 40); do ss -ltn "( sport = :$BPORT )" | grep -q LISTEN || break; sleep 0.25; done
 [ "\${1:-keep}" = fresh ] && rm -f "$GUARD_STATE"
 GUARD_PORT="$BPORT" UPSTREAM="$BUNDLER_ADMIN" RPC_URL="$RPC" PAYMASTER="$PM" GUARD_STATE="$GUARD_STATE" \\
-  BUNDLER_RATE_PER_MIN_GLOBAL="\$BUNDLER_RATE_PER_MIN_GLOBAL" BUNDLER_RATE_PER_MIN_IP="\$BUNDLER_RATE_PER_MIN_IP" \\
+  BUNDLER_RATE_PER_MIN_IP="\$BUNDLER_RATE_PER_MIN_IP" BUNDLER_RATE_PER_MIN_KNOWN="\$BUNDLER_RATE_PER_MIN_KNOWN" \\
+  BUNDLER_RATE_PER_MIN_SEND="\$BUNDLER_RATE_PER_MIN_SEND" BUNDLER_RATE_PER_MIN_READ="\$BUNDLER_RATE_PER_MIN_READ" \\
   BUNDLER_MAX_INFLIGHT_PER_SENDER="\$BUNDLER_MAX_INFLIGHT_PER_SENDER" BUNDLER_PENALTY_LADDER_MIN="\$BUNDLER_PENALTY_LADDER_MIN" \\
   BUNDLER_BREAKER_REVERTS="\$BUNDLER_BREAKER_REVERTS" BUNDLER_BREAKER_WINDOW_MIN="\$BUNDLER_BREAKER_WINDOW_MIN" \\
   setsid node "$REPO/ops/prod/bundler-guard.mjs" >> "$T/guard.log" 2>&1 < /dev/null &

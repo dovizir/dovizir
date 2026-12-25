@@ -39,17 +39,24 @@ export PROD_ORIGIN="${PROD_ORIGIN:-https://app.dovizir.com}"   # decided 2026-12
 # paid plan: size it to the plan's requests/minute, minus headroom for the
 # bundler and indexer, which use RPC_URL directly and are not limited.
 export RPC_RATE_PER_MIN_IP="${RPC_RATE_PER_MIN_IP:-1200}"
-export RPC_RATE_PER_MIN_GLOBAL="${RPC_RATE_PER_MIN_GLOBAL:-20000}"
+export RPC_RATE_PER_MIN_GLOBAL="${RPC_RATE_PER_MIN_GLOBAL:-20000}"  # rc4: fair-shared by client /24 (/48)
 export RPC_MAX_BATCH="${RPC_MAX_BATCH:-100}"
 export RPC_PROXY_PORT="${RPC_PROXY_PORT:-8555}"        # public via root Caddy /_rpc
 export INDEXER_PORT="${INDEXER_PORT:-4100}"            # public via root Caddy /_indexer/*
 export WEB_PORT="${WEB_PORT:-3100}"                    # root Caddy → here for everything else
 export BUNDLER_PORT="${BUNDLER_PORT:-4437}"            # public via the SPA caddy /_bundler (bundler-guard.mjs)
 export BUNDLER_ALTO_PORT="${BUNDLER_ALTO_PORT:-4438}"  # Alto itself; private, only the guard calls it
-# bundler-guard's global budget, calls/minute (every bundler call costs Alto
-# several paid-RPC calls, and /_bundler is outside RPC_RATE_PER_MIN_GLOBAL).
-# The app polls receipts about once a second per pending op; size it to the plan.
-export BUNDLER_RATE_PER_MIN_GLOBAL="${BUNDLER_RATE_PER_MIN_GLOBAL:-6000}"
+# bundler-guard's budgets, calls/minute (every bundler call costs Alto several
+# paid-RPC calls, and /_bundler is outside RPC_RATE_PER_MIN_GLOBAL). rc4: one
+# budget per LANE, each fair-shared by client /24 (/48), replacing rc3's single
+# BUNDLER_RATE_PER_MIN_GLOBAL bucket that ~5 IPs could drain for everyone:
+#   KNOWN  sponsored sends from senders with an op included in the last 7 days
+#   SEND   every other send (first-time / self-paid)
+#   READ   estimates, receipt polls, status, gas price, chainId, entry points
+# Size the SUM to the paid RPC plan (README.md "Bundler and RPC rate limits").
+export BUNDLER_RATE_PER_MIN_KNOWN="${BUNDLER_RATE_PER_MIN_KNOWN:-1200}"
+export BUNDLER_RATE_PER_MIN_SEND="${BUNDLER_RATE_PER_MIN_SEND:-1200}"
+export BUNDLER_RATE_PER_MIN_READ="${BUNDLER_RATE_PER_MIN_READ:-3600}"
 # rc3: per client IP (X-Real-IP from the root Caddy; generous for CGNAT, like RPC_RATE_PER_MIN_IP).
 export BUNDLER_RATE_PER_MIN_IP="${BUNDLER_RATE_PER_MIN_IP:-1200}"
 # rc3 bundler-guard book (ops/prod/bundler-book.mjs), state in $PROD_STATE/bundler-guard.json (0600):

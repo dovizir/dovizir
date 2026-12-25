@@ -32,9 +32,27 @@
  *   - no eip7702Auth (Alto would put an authorization in OUR bundle tx);
  *   - methods: what the app and health.mjs use; no debug_*, no
  *     pimlico_sendUserOperationNow / boost_sendUserOperation;
- *   - rate: a global token bucket (BUNDLER_RATE_PER_MIN_GLOBAL, calls/minute),
- *     because every call here costs Alto several paid-RPC calls and /_bundler
- *     is outside rpc-guard's budget, and a per-IP one (BUNDLER_RATE_PER_MIN_IP).
+ *   - rate (rc4): every call here costs Alto several paid-RPC calls and
+ *     /_bundler is outside rpc-guard's budget, so calls are limited, all in
+ *     memory and before any upstream call, in this order:
+ *       1. per client IP, a plain token bucket (BUNDLER_RATE_PER_MIN_IP), so
+ *          one host cannot eat the guard's CPU;
+ *       2. three LANES, each its own budget (calls/minute), fair-shared by
+ *          client subnet (/24, /48: makeFairLimiter in ../qa/rpc-guard.mjs):
+ *            known  BUNDLER_RATE_PER_MIN_KNOWN  eth_sendUserOperation sponsored
+ *                   by DovizirPaymaster from a sender with an op included in
+ *                   the last 7 days (the book's "known" senders);
+ *            send   BUNDLER_RATE_PER_MIN_SEND   every other send (first-time
+ *                   and self-paid senders);
+ *            read   BUNDLER_RATE_PER_MIN_READ   everything else: estimates,
+ *                   receipts, getUserOperationByHash, status, gas price,
+ *                   supportedEntryPoints, chainId.
+ *     A flood of one kind cannot spend another lane's budget, and within a
+ *     lane a heavy subnet is held to its fair share once the lane is under
+ *     pressure, so a light client (a member: one estimate, one send, a few
+ *     receipt polls per payment) keeps passing. rc3's single global bucket
+ *     (6000/min) was drained by ~5 IPs at the per-IP limit, refusing EVERY
+ *     member. Threat model and sizing: README.md "Bundler and RPC rate limits".
  *     The client IP is the X-Real-IP header, trusted ONLY when the TCP peer is
  *     loopback (the SPA caddy); the root Caddy sets it from the real peer
  *     (Caddyfile.example `header_up X-Real-IP {client_ip}`), overwriting any
@@ -56,7 +74,7 @@
 import http from "node:http";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { makeLimiter } from "../qa/rpc-guard.mjs";
+import { makeFairLimiter, makeLimiter, subnetOf } from "../qa/rpc-guard.mjs";
 import {
   DEFAULTS, GET_NONCE_ABI, MIN, healthReverts, loadBook, makeBook, makeTracker, parseLadder, revertData, saveBook, simulateCalldata,
 } from "./bundler-book.mjs";
@@ -257,6 +275,32 @@ export function clientIp(req) {
   return peer;
 }
 
+/**
+ * The lane of one call (rc4; memory only, no chain read): "known" for a send
+ * sponsored by DovizirPaymaster from a known sender (an op included in the
+ * last 7 days and not struck since), "send" for any other send, "read" for
+ * everything else. The sender is not authenticated here (Alto checks
+ * signatures), so naming a member puts a stranger's op in the known lane too:
+ * the lane is still fair-shared by subnet, which is what keeps it usable.
+ */
+export function laneOf(call, { paymaster, book = null }) {
+  if (call?.method !== "eth_sendUserOperation") return "read";
+  const op = Array.isArray(call.params) ? call.params[0] : null;
+  if (op && typeof op === "object" && lower(op.paymasterAndData) === lower(paymaster) && book?.isGood(op.sender)) return "known";
+  return "send";
+}
+
+/**
+ * A body's calls → the lanes they need, { lane: count }. All of a body's
+ * lanes must admit it (a batch spends its tokens in each; Alto 0.0.21 refuses
+ * batches anyway, and the app never sends one).
+ */
+export function laneNeeds(body, ctx) {
+  const need = {};
+  for (const c of Array.isArray(body) ? body : [body]) { const l = laneOf(c, ctx); need[l] = (need[l] ?? 0) + 1; }
+  return need;
+}
+
 /** The eth_sendUserOperation calls of a body. */
 export function sendCalls(body) {
   return (Array.isArray(body) ? body : [body]).filter((c) => c?.method === "eth_sendUserOperation");
@@ -294,10 +338,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error(`bundler-guard: cannot read the chain id: ${e.message.replace(/https?:\/\/\S+/g, "<rpc>")}`);
     process.exit(1);
   }
-  const perMin = Number(process.env.BUNDLER_RATE_PER_MIN_GLOBAL ?? 0);
   const perIp = Number(process.env.BUNDLER_RATE_PER_MIN_IP ?? 0);
-  const lim = perMin > 0 ? makeLimiter({ perMin, burst: Math.max(100, perMin / 10), maxKeys: 1 }) : null;
   const ipLim = perIp > 0 ? makeLimiter({ perMin: perIp, burst: Math.max(50, perIp / 4) }) : null;
+  // rc4: one fair-shared budget per lane (laneOf); unset or 0 = that lane is not limited.
+  const laneMin = { known: Number(process.env.BUNDLER_RATE_PER_MIN_KNOWN ?? 0), send: Number(process.env.BUNDLER_RATE_PER_MIN_SEND ?? 0),
+    read: Number(process.env.BUNDLER_RATE_PER_MIN_READ ?? 0) };
+  const lanes = Object.fromEntries(Object.entries(laneMin).filter(([, v]) => v > 0).map(([k, v]) => [k, makeFairLimiter({ perMin: v })]));
+  if (Number(process.env.BUNDLER_RATE_PER_MIN_GLOBAL ?? 0) > 0) {
+    console.error("bundler-guard: WARNING: BUNDLER_RATE_PER_MIN_GLOBAL is IGNORED since rc4 (a single bucket a few IPs could drain); " +
+      "size BUNDLER_RATE_PER_MIN_KNOWN / _SEND / _READ instead (README.md \"Bundler and RPC rate limits\")");
+  }
   // rc3: the book (penalties, in-flight cap, breaker), persisted in GUARD_STATE.
   const env = process.env;
   const num = (k, d) => (Number(env[k]) > 0 ? Number(env[k]) : d);
@@ -364,7 +414,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     try { body = JSON.parse(raw); } catch { return send(400, err(null, "parse error", -32700)); }
     const n = Array.isArray(body) ? Math.max(1, body.length) : 1;
     const ip = clientIp(req);
-    if ((ipLim && !ipLim.take(ip, n)) || (lim && !lim.take("*", n))) {
+    // Memory only, before ANY upstream call: a refused flood costs no paid RPC.
+    let limited = !!ipLim && !ipLim.take(ip, n);
+    if (!limited) {
+      const net = subnetOf(ip);
+      for (const [lane, k] of Object.entries(laneNeeds(body, { paymaster: ctx.paymaster, book }))) {
+        if (lanes[lane] && !lanes[lane].take(net, k)) { limited = true; break; }
+      }
+    }
+    if (limited) {
       res.setHeader("retry-after", "5");
       return send(429, err(Array.isArray(body) ? null : body?.id, "rate limited", -32005));
     }
@@ -394,7 +452,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (ops.length) { book.release(ops, ip); persist(); }
     }
   }).listen(port, "127.0.0.1", () => console.log(`bundler-guard :${port} → ${upstream} (paymaster ${ctx.paymaster}, chain ${ctx.chainId}, ` +
-    `${perMin > 0 ? `${perMin}/min` : "no global limit"}, ${perIp > 0 ? `${perIp}/min/IP` : "no per-IP limit"}, ` +
+    `lanes ${Object.entries(laneMin).map(([k, v]) => `${k} ${v > 0 ? `${v}/min` : "unlimited"}`).join(" / ")} fair-shared by /24 and /48, ` +
+    `${perIp > 0 ? `${perIp}/min/IP` : "no per-IP limit"}, ` +
     `max ${book.cfg.maxInflight} in flight/sender, penalties ${book.cfg.ladderMin.join("/")} min, ` +
     `breaker ${book.cfg.breakerReverts}/${book.cfg.breakerWindow / MIN} min, state ${STATE ?? "in memory only"})`));
 }

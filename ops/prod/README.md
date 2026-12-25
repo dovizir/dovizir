@@ -135,9 +135,11 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
        recovers over the op's hash, checked by the guard (Solady tries ecrecover before ERC-1271, so that is final
        on-chain). Without this, a stranger's self-paid CSW with a timestamp-dependent ERC-1271 owner reverted 6 of 6 and
        11 of 11 of our bundles on a fork (about 0.056 CELO of executor gas each, nothing for the attacker).
-     - `eip7702Auth` is refused, and the guard has a global budget, `BUNDLER_RATE_PER_MIN_GLOBAL` (default 6000 calls/min):
-       every bundler call costs Alto several paid-RPC calls, and `/_bundler` is outside `RPC_RATE_PER_MIN_GLOBAL`. Size
-       it to the plan. rc3 adds a per-IP limit, `BUNDLER_RATE_PER_MIN_IP` (1200/min, generous for CGNAT). The SPA Caddy
+     - `eip7702Auth` is refused, and the guard rate-limits every call before any upstream call: every bundler call costs
+       Alto several paid-RPC calls, and `/_bundler` is outside `RPC_RATE_PER_MIN_GLOBAL`. rc4 replaced rc3's single
+       global bucket (`BUNDLER_RATE_PER_MIN_GLOBAL`, which ~5 IPs could drain for every member; it is now ignored, with a
+       warning) by three fair-shared lanes: see **Bundler and RPC rate limits** below, and size them to the plan. The
+       per-IP limit is `BUNDLER_RATE_PER_MIN_IP` (1200/min, generous for CGNAT). The SPA Caddy
        re-sets `X-Forwarded-For` to 127.0.0.1, so the root Caddy passes the real peer as `X-Real-IP`
        (`header_up X-Real-IP {client_ip}` in `Caddyfile.example`, overwriting any client value), and the guard trusts
        that header only from a loopback peer. `/_rpc` did not have the problem (root Caddy → rpc-guard directly; Caddy
@@ -167,8 +169,55 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
          self-paid stranger is told to retry later. Pausing ALL sends was rejected: it would be a one-lever outage for
          every member, triggered by the same five reverts.
    - `ops/prod/reputation-repro.sh` reproduces all of this on a Celo fork with a real Alto (flipped validations, same-block
-     flips, quota collisions, starvation). Re-run it (`PROD_TOPOLOGY=1`, the release gate) before changing the Alto
-     version or turning safe mode on.
+     flips, quota collisions, starvation, and since rc4 a `flood` of the guard from many client IPs). Re-run it
+     (`PROD_TOPOLOGY=1`, the release gate) before changing the Alto version, the rate limits or turning safe mode on.
+
+   #### Bundler and RPC rate limits (rc4)
+   All limits run in memory, before any upstream call, so a refused flood costs no paid RPC (HTTP 429, `retry-after: 5`).
+   The client is the real peer address (`X-Real-IP` from the root Caddy, trusted only from loopback; rpc-guard: Caddy's
+   `X-Forwarded-For`). **Fairness key:** the client's /24 (IPv4) or /48 (IPv6), because an attacker's addresses cluster
+   (one VPS range; one IPv6 /64 alone is 2^64 addresses).
+
+   | Limit | Default | Protects against |
+   |---|---|---|
+   | `BUNDLER_RATE_PER_MIN_IP` (plain bucket per IP) | 1200/min | one host eating the guard's CPU; it is not what protects members |
+   | `BUNDLER_RATE_PER_MIN_KNOWN`, the **known** lane: sponsored sends of senders with an op included in the last 7 days | 1200/min | first-time and junk sends crowding out members' payments |
+   | `BUNDLER_RATE_PER_MIN_SEND`, the **send** lane: every other `eth_sendUserOperation` | 1200/min | free-to-make counterfactual senders spending the budget |
+   | `BUNDLER_RATE_PER_MIN_READ`, the **read** lane: estimate, receipt, `getUserOperationByHash`, status, gas price, `supportedEntryPoints`, `chainId` | 3600/min | a receipt / estimate flood starving sends, and sends starving receipt polls |
+   | `RPC_RATE_PER_MIN_IP` / `RPC_RATE_PER_MIN_GLOBAL` (rpc-guard `/_rpc`, the global one fair-shared the same way) | 1200 / 20000 per min | the same, for the paid RPC behind `/_rpc` |
+
+   **How a lane shares its budget** (`makeFairLimiter`, `ops/qa/rpc-guard.mjs`). While the lane's bucket is at least half
+   full, anyone is admitted (a lone client may use the whole lane). Below half, a subnet is admitted only within its fair
+   share, `0.8 × lane / active subnets` (active = seen in the last minute), with 10 s of that share as its burst. All
+   subnets together then refill at most 80% of the lane, so the bucket climbs back instead of emptying: **a subnet that
+   uses less than its share is never refused**, however hard the others push. A member's payment is one estimate, one
+   send and a few receipt polls, far under any share at these sizes. The lanes are separate budgets, so no kind of flood
+   spends another lane's. rc3's failure (5 IPs at 1200/min drained the one 6000/min bucket and refused every member) is
+   reproduced and fixed in `node --test ops/qa/rpc-guard.test.mjs` and, against a real Alto, in the repro's `flood`
+   scenario (64 IPs of one /24, then 32 IPs spread over 32 /24s, all lanes flooded: the member is never refused).
+   The same single-bucket starvation existed on `/_rpc` (17 IPs at the per-IP limit drained 20000/min); it is fair-shared
+   the same way since rc4.
+
+   **Still possible (residual):**
+   - **Many subnets.** The guarantee holds while a client stays under `0.8 × lane / active subnets`. A botnet with more
+     distinct /24s than that pushes every client, members included, down to about 1/active of the lane: degraded for
+     everyone equally, never captured by a few. At the defaults a 1 Hz receipt poller is safe up to ~45 flooding /24s on
+     the read lane, and a member paying every 10 s up to ~150 on the known lane. Fresh subnets each start with a full burst,
+     so very large numbers of them (about lane/30 bursting at once) can also empty the bucket briefly.
+   - **Sharing a subnet with the attacker** (the same /24, a carrier CGNAT, or a Cloudflare front without
+     `trusted_proxies`): that subnet's share is split with the attacker.
+   - **The known lane is not authenticated.** The guard does not verify passkey signatures (Alto does), so anyone can name
+     a known member's address and land a junk op in the known lane. That costs the attacker nothing but buys only its own
+     subnet's share of the lane. A lane keyed on a verified signature would close this; it is not built.
+   - **Volumetric floods** (more requests than the box can parse) are below this layer: Caddy and the host, or a CDN.
+
+   **Sizing to the RPC plan.** Rough paid-RPC cost per admitted call: estimate ~3–5, send ~3 (guard reads) + ~3 (Alto's
+   simulation) + its share of the bundle, receipt / byHash ~1 (`eth_getLogs`), chainId / entry points / status ~0. So the
+   worst sustained load on the plan is about `5 × READ + 6 × (KNOWN + SEND)` paid calls/minute through `/_bundler`, plus
+   `RPC_RATE_PER_MIN_GLOBAL` through `/_rpc`, plus the indexer and health. Pick the lane sizes so that sum fits the
+   plan's per-minute limit with headroom, then check the guarantee: a member needs ~1 send per payment (known lane) and
+   ~1 estimate + ~5 receipt polls (read lane) within ~10 s. Raising a lane raises both the protected client count and the
+   worst-case bill; it is the fairness, not the size, that keeps a few IPs from refusing everyone.
 4. **Build + publish the SPA:** `ops/prod/publish-spa.sh`. It sets chain 42220, `NEXT_PUBLIC_DEV_CHAIN=0`,
    and the RPC, indexer and bundler as same-origin URLs under `PROD_ORIGIN` (`/_rpc`, `/_indexer`, `/_bundler/rpc`).
    It refuses to publish if the paid RPC's host appears in the bundle. The publish is additive.
@@ -177,7 +226,8 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
    - **RPC proxy decision:** the app reads through `PROD_ORIGIN/_rpc`, i.e. `ops/qa/rpc-guard.mjs` (reads + signed raw
      transactions only) in front of the paid RPC, so the API key never ships in the bundle. The cost: anyone can spend the
      paid plan's quota through it, so (decided 2026-12-19) the proxy is rate-limited: `RPC_RATE_PER_MIN_IP`
-     (default 1200, generous for carrier CGNAT), `RPC_RATE_PER_MIN_GLOBAL` (default 20000; **size it to the plan**) and
+     (default 1200, generous for carrier CGNAT), `RPC_RATE_PER_MIN_GLOBAL` (default 20000, fair-shared by client subnet
+     since rc4; **size it to the plan**, see "Bundler and RPC rate limits") and
      `RPC_MAX_BATCH` (100), set in `ops/prod/env.sh` and overridable in `~/.dovizir-prod/env`. Over the limit → HTTP 429.
 6. **Root Caddy (sudo):** install `ops/prod/Caddyfile.example` as described at its top, then
    `sudo caddy validate … && sudo systemctl reload caddy`, and point DNS for the host at the box. The block sets a CSP
@@ -255,7 +305,8 @@ ops/prod/stack.sh start indexer        # needs the SAME indexer-secrets.env (the
 ## 5. Launch checklist
 - [ ] `ops/prod/dress-rehearsal.sh` ends with **DRESS REHEARSAL OK** on the commit being deployed.
 - [ ] DNS for `app.dovizir.com` points at the box.
-- [ ] `RPC_RATE_PER_MIN_GLOBAL` is sized to the paid RPC plan.
+- [ ] `RPC_RATE_PER_MIN_GLOBAL` and `BUNDLER_RATE_PER_MIN_KNOWN` / `_SEND` / `_READ` are sized to the paid RPC plan
+      ("Bundler and RPC rate limits"), and no stale `BUNDLER_RATE_PER_MIN_GLOBAL` is left in `~/.dovizir-prod/env`.
 - [ ] `verify-deployment.mjs` passes on 42220 with the paymaster staked and funded.
 - [ ] A test sarraf goes through the product's own sign-up: deposit, then the 7-day average, then certified.
 - [ ] A test customer gets through: join link → passkey → desk approval → cash-in at the counter → pay a shop by @handle → cash-out.

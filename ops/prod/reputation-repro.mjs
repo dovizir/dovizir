@@ -28,6 +28,12 @@
 //                      passes Alto's simulation and reverts the bundle at
 //                      inclusion, on our executor's gas. With PROD_TOPOLOGY=1 the
 //                      guard must refuse every such op (always run by the gate).
+//   penalty-breaker    (PROD_TOPOLOGY=1, always run by the gate) the guard's
+//                      per-sender penalty, executor breaker and slot squatting.
+//   flood              (PROD_TOPOLOGY=1, always run by the gate; rc4) 64 attacker
+//                      IPs of one /24, then 32 spread over 32 /24s, flood every
+//                      rate lane of the guard while an honest member pays from
+//                      its own IP: none of its calls may be refused.
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 const require = createRequire(new URL("../../services/indexer/package.json", import.meta.url));
@@ -554,6 +560,107 @@ async function scenarioPenaltyBreaker(rounds, bystander) {
 }
 let penaltyOk = null;
 
+// rc4 flood: attacker client IPs flood ALL THREE lanes of the guard (read: receipt and
+// byHash polls for random hashes; known: junk-signature sponsored ops NAMING the honest
+// member, which Alto then validates; send: strangers' first ops, refused by the guard)
+// at ~18 calls/s each, just under BUNDLER_RATE_PER_MIN_IP, i.e. far over every lane's
+// budget. Phase 1: 64 IPs of ONE /24. Phase 2: 32 IPs, each in its own /24 (rc3's single
+// 6000/min bucket fell to ~5). Meanwhile an honest member runs whole payments from its
+// own IP exactly as the app does (estimate, send, receipt polling, no retries): not one
+// of its calls may be refused, and every op must be included.
+const FLOOD_SECONDS = Number(process.env.FLOOD_SECONDS ?? 40);
+let floodOk = null;
+async function scenarioFlood() {
+  console.log(`== flood: N attacker IPs (one /24, then spread over /24s) vs an honest member's payments (fresh guard state)`);
+  await restartGuard("fresh");
+  const c0 = checks.length;
+  const hOwner = privateKeyToAccount(keccak256(toHex(`repro-flood-${Date.now()}`)));
+  // owner #0 the member's key, owner #1 a passkey (the attackers' junk signatures name it: Alto checks them)
+  const hOwners = [encodeAbiParameters([{ type: "address" }], [hOwner.address]), keccak256(toHex("fl-x")) + keccak256(toHex("fl-y")).slice(2)];
+  const FA = parseAbi(["function getAddress(bytes[] owners, uint256 nonce) view returns (address)"]);
+  const hAddr = await pub.readContract({ address: CB_FACTORY, abi: FA, functionName: "getAddress", args: [hOwners, 0n] });
+  await pub.waitForTransactionReceipt({ hash: await dw.writeContract({ address: CB_FACTORY, abi: FACTORY, functionName: "createAccount", args: [hOwners, 0n], gas: 600_000n, ...HARNESS_FEES }) });
+  const member = { account: await toCoinbaseSmartAccount({ client: pub, owners: [hOwner], version: "1.1", address: hAddr }), owner: hOwner };
+  await sarrafTxs([{ address: dep.memberRegistry, abi: REG, functionName: "addMember", args: [hAddr] }]);
+  const HONEST_IP = "198.51.100.7";
+  const tally = { calls: 0, refused: 0, errors: [] };
+  const bc = createBundlerClient({ account: member.account, client: pub, transport: http(BUNDLER, {
+    retryCount: 0, fetchOptions: { headers: { "x-real-ip": HONEST_IP } },
+    onFetchResponse: (r) => { tally.calls++; if (r.status === 429) tally.refused++; },
+  }) });
+  /** One payment as the app makes it (sdk sponsor.ts): estimate unsponsored, sponsor, sign, send, poll. */
+  const pay = async () => {
+    try {
+      const f = await fees();
+      const draft = await bc.prepareUserOperation({ account: member.account, calls: harmlessCall(), paymasterAndData: "0x", ...f, parameters: ["factory", "fees", "nonce", "signature"] });
+      const est = await bc.estimateUserOperationGas({ ...draft, account: member.account, paymasterAndData: "0x", stateOverride: [{ address: hAddr, balance: 10n ** 18n }] });
+      est.callGasLimit = est.callGasLimit < 120_000n ? 120_000n : est.callGasLimit;
+      const op = { ...draft, ...est, ...sponsoredGasFields({ ...est }, f, dep.paymaster, caps) };
+      op.signature = await member.account.signUserOperation(op);
+      const h = await bc.request({ method: "eth_sendUserOperation", params: [formatUserOperationRequest(op), EP] });
+      for (let i = 0; i < 40; i++) {
+        if (await bc.request({ method: "eth_getUserOperationReceipt", params: [h] })) return true;
+        await sleep(1000);
+      }
+      tally.errors.push(`op ${h.slice(0, 10)}… not included in 40 s`);
+    } catch (e) {
+      tally.errors.push(String(e?.shortMessage ?? e?.message).slice(0, 120));
+    }
+    return false;
+  };
+  check(await pay(), "flood: the member's first payment (before any flood) included: it is now a known sender");
+  const knownOp = { ...formatUserOperationRequest(await signedOp(member, harmlessCall())) };
+  knownOp.signature = encodeAbiParameters([{ type: "tuple", components: [{ name: "ownerIndex", type: "uint256" }, { name: "signatureData", type: "bytes" }] }],
+    [{ ownerIndex: 1n, signatureData: `0x${"00".repeat(400)}` }]);
+  const sOwner = privateKeyToAccount(keccak256(toHex("flood-stranger")));
+  const sInit = CB_FACTORY + encodeFunctionData({ abi: FACTORY, functionName: "createAccount", args: [[encodeAbiParameters([{ type: "address" }], [sOwner.address])], 0n] }).slice(2);
+  const strangerOp = { ...knownOp, sender: await pub.readContract({ address: CB_FACTORY, abi: FA, functionName: "getAddress", args: [[encodeAbiParameters([{ type: "address" }], [sOwner.address])], 0n] }),
+    initCode: sInit, signature: encodeAbiParameters([{ type: "tuple", components: [{ name: "ownerIndex", type: "uint256" }, { name: "signatureData", type: "bytes" }] }],
+      [{ ownerIndex: 0n, signatureData: `0x${"11".repeat(64)}1b` }]) };
+  const bodies = [
+    () => ({ method: "eth_getUserOperationReceipt", params: [keccak256(toHex(Math.random()))] }),
+    () => ({ method: "eth_getUserOperationByHash", params: [keccak256(toHex(Math.random()))] }),
+    () => ({ method: "eth_sendUserOperation", params: [knownOp, EP] }),
+    () => ({ method: "eth_sendUserOperation", params: [strangerOp, EP] }),
+  ];
+  const phase = async (name, ips) => {
+    let stop = false;
+    const atk = { sent: 0, limited: 0 };
+    const flood = async (ip, w) => {
+      for (let i = w; !stop; i++) {
+        const t0 = Date.now();
+        const r = await fetch(BUNDLER, { method: "POST", headers: { "content-type": "application/json", "x-real-ip": ip },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, ...bodies[i % bodies.length]() }) }).catch(() => null);
+        atk.sent++;
+        if (r?.status === 429) atk.limited++;
+        await r?.arrayBuffer().catch(() => null);
+        await sleep(Math.max(0, 1000 / 18 - (Date.now() - t0)));
+      }
+    };
+    const workers = ips.map((ip, w) => flood(ip, w));
+    await sleep(3000); // the lanes are contended before the member starts
+    const before = { ...tally, errors: tally.errors.length };
+    let paid = 0, tried = 0;
+    const end = Date.now() + FLOOD_SECONDS * 1000;
+    while (Date.now() < end) { tried++; if (await pay()) paid++; }
+    stop = true;
+    await Promise.all(workers);
+    const calls = tally.calls - before.calls, refused = tally.refused - before.refused;
+    const subnets = new Set(ips.map((ip) => ip.split(".").slice(0, 3).join("."))).size;
+    console.log(`   ${name}: ${ips.length} attacker IPs in ${subnets} /24(s) sent ${atk.sent} calls in ${FLOOD_SECONDS + 3} s, ${atk.limited} refused 429; ` +
+      `the member: ${paid}/${tried} payments included, ${calls} calls, ${refused} refused`);
+    for (const e of tally.errors.slice(before.errors)) console.log(`     member error: ${e}`);
+    check(atk.limited > atk.sent / 3, `${name}: the flood was over the lanes' budgets (${atk.limited}/${atk.sent} attacker calls refused)`);
+    check(refused === 0 && paid === tried && paid >= 2, `${name}: the honest member was never refused (${refused}/${calls} calls) and all ${tried} payments were included`);
+    return { name, ips: ips.length, subnets, sent: atk.sent, limited: atk.limited, paid, tried, calls, refused };
+  };
+  const one = await phase("one /24", Array.from({ length: 64 }, (_, i) => `203.0.113.${i + 1}`));
+  const spread = await phase("spread", Array.from({ length: 32 }, (_, i) => `100.${64 + i}.${(i * 7) % 250}.9`));
+  check(!penalised(hAddr), "flood: the member is not penalised");
+  floodOk = checks.slice(c0).every(([ok]) => ok);
+  results.push(`flood: ${[one, spread].map((p) => `${p.name} (${p.ips} IPs / ${p.subnets} /24s, ${p.limited}/${p.sent} attacker calls refused): member ${p.paid}/${p.tried} payments included, ${p.refused}/${p.calls} calls refused`).join("; ")}`);
+}
+
 // ==========================================================================
 const want = new Set(process.argv.slice(2));
 const on = (s) => want.size === 0 || want.has(s);
@@ -585,6 +692,7 @@ if (on("erc1271-owner") || process.env.REQUIRE_HONEST === "1") {
   await scenarioErc1271Owner(Math.min(ROUNDS, 8));
 }
 if (GUARDED && (on("penalty-breaker") || process.env.REQUIRE_HONEST === "1")) await scenarioPenaltyBreaker(4, bystander);
+if (GUARDED && (on("flood") || process.env.REQUIRE_HONEST === "1")) await scenarioFlood();
 // Can honest users still get sponsored afterwards?
 let after = "n/a";
 try {
@@ -599,10 +707,11 @@ console.log(`   final ${fmt(await rep())}; honest op afterwards: ${after}`);
 if (process.env.REQUIRE_HONEST === "1") {
   // Every ERC-1271-owner op must be refused by the GUARD (Alto alone accepts
   // the ones simulated at an even timestamp, then reverts our bundle).
-  const ok = after === "sponsored + included" && erc1271Accepted === 0 && erc1271Unguarded === 0 && penaltyOk === true;
-  console.log(ok ? "REPUTATION GATE OK: an honest op is still sponsored and included after the attacks, the guard refused every ERC-1271-owner op, and its penalty/breaker checks passed"
+  const ok = after === "sponsored + included" && erc1271Accepted === 0 && erc1271Unguarded === 0 && penaltyOk === true && floodOk === true;
+  console.log(ok ? "REPUTATION GATE OK: an honest op is still sponsored and included after the attacks, the guard refused every ERC-1271-owner op, its penalty/breaker checks passed, and no flood refused the honest member"
     : `REPUTATION GATE FAILED${erc1271Unguarded ? ` (${erc1271Unguarded} ERC-1271-owner op(s) not refused by the guard, ${erc1271Accepted} accepted)` : ""}` +
-      `${penaltyOk !== true ? ` (penalty-breaker: ${penaltyOk === null ? "not run" : "checks failed"})` : ""}`);
+      `${penaltyOk !== true ? ` (penalty-breaker: ${penaltyOk === null ? "not run" : "checks failed"})` : ""}` +
+      `${floodOk !== true ? ` (flood: ${floodOk === null ? "not run" : "checks failed"})` : ""}`);
   process.exit(ok ? 0 : 1);
 }
 process.exit(0);

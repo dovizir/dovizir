@@ -4,8 +4,9 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import {
   CB_FACTORY, CB_IMPLEMENTATION, CB_PROXY_CODE, ENTRYPOINT_V06, EXECUTE_WITHOUT_CHAIN_ID, checkSendStatic, cswUserOpHash,
-  decodeWrapper, guardBody, guardCall, initCodeOwners, upstreamUrl,
+  decodeWrapper, guardBody, guardCall, initCodeOwners, laneNeeds, laneOf, upstreamUrl,
 } from "./bundler-guard.mjs";
+import { makeBook } from "./bundler-book.mjs";
 const require = createRequire(new URL("../../services/indexer/package.json", import.meta.url));
 const { encodeAbiParameters, encodeFunctionData, encodeFunctionResult, parseAbi } = require("viem");
 const { privateKeyToAccount } = require("viem/accounts");
@@ -146,4 +147,31 @@ test("a batch is forwarded only if every call passes", async () => {
   assert.equal(g.response.length, 2);
   assert.match(g.response[1].error.message, /not available/);
   assert.equal((await guardBody([], ctx())).forward, false);
+});
+
+test("rc4 lanes: known = sponsored send of a known sender; other sends; everything else is a read", () => {
+  let t = 1_000_000_000;
+  const book = makeBook({ paymaster: PM, now: () => t });
+  const c = { paymaster: PM, book };
+  assert.equal(laneOf(send(base()), c), "send"); // sponsored, but the sender has no included op yet
+  book.included(SENDER);
+  assert.equal(laneOf(send(base()), c), "known");
+  assert.equal(laneOf(send(base({ sender: SENDER.toUpperCase().replace("0X", "0x") })), c), "known");
+  assert.equal(laneOf(send(base({ paymasterAndData: "0x" })), c), "send"); // self-paid: not the known lane
+  assert.equal(laneOf(send(base({ paymasterAndData: PM + "00" })), c), "send");
+  for (const m of ["eth_estimateUserOperationGas", "eth_getUserOperationReceipt", "eth_getUserOperationByHash", "eth_chainId",
+    "eth_supportedEntryPoints", "pimlico_getUserOperationGasPrice", "pimlico_getUserOperationStatus", "debug_bundler_clearState"]) {
+    assert.equal(laneOf({ method: m, params: [] }, c), "read", m);
+  }
+  assert.equal(laneOf({ method: "eth_sendUserOperation", params: "junk" }, c), "send");
+  assert.equal(laneOf(null, c), "read");
+  // a strike takes the sender out of the known lane until it has an op included again
+  book.strike(SENDER + "#0", "test");
+  assert.equal(laneOf(send(base()), c), "send");
+  book.included(SENDER);
+  assert.equal(laneOf(send(base()), c), "known");
+  // known for 7 days
+  t += 8 * 24 * 3600_000;
+  assert.equal(laneOf(send(base()), c), "send");
+  assert.deepEqual(laneNeeds([send(base()), { method: "eth_chainId" }, { method: "eth_getUserOperationReceipt" }], c), { send: 1, read: 2 });
 });

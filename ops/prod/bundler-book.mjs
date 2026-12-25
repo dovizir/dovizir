@@ -38,6 +38,8 @@
 //      While open, only ops sponsored by DovizirPaymaster (members: the
 //      paymaster gates who they are) and ops from senders with an included op
 //      in the last 7 days are admitted; first-time self-paid strangers wait.
+//   rc4: the same "known" set (isGood) picks the guard's KNOWN rate lane for
+//   sponsored sends (bundler-guard.mjs laneOf); a strike takes a sender out of it.
 //
 // Cost: polling Alto's status (pimlico_getUserOperationStatus) is in-memory in
 // Alto (statusManager) and free; the paid RPC is read only per FAILED op (one
