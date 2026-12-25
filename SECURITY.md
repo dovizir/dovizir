@@ -1,7 +1,13 @@
 # Security Policy
 
 ## Status
-Dovizir v1 is **unaudited**. Mainnet launches as a **guarded launch** with a bounded pause the maintainer controls. **There is no per-wallet and no per-sarraf limit:** wallet balances and a sarraf's issuance (bounded only by its backing) are unlimited unless the maintainer sets a cap in `ProtocolGuard`. Account-takeover protections (outflow limits, a delay for new recipients, stronger recovery) are not built yet. Please treat it as early software.
+Dovizir v1 is early software. **Nothing limits what a bug or a stolen account can cost.** In plain words:
+
+- **No balance, sarraf or total limits by default.** Wallet balances, a sarraf's issuance (bounded only by its backing) and the total held in the pooled reserve are all unlimited. The maintainer can set wallet and sarraf caps later in `ProtocolGuard`; `deposit()` has no cap at all.
+- **The contracts are not audited.**
+- **The pause lasts at most 72 hours** (then a 7-day cooldown) and **cannot fix a bug:** the contracts are immutable.
+- **Tether can freeze the reserve** (the USDT held by the pool).
+- Account-takeover protections (outflow limits, a delay for new recipients, stronger recovery) are not built yet.
 
 ## Reporting a vulnerability
 - **Email:** security@dovizir.com. Include what you found, how to reproduce it, and the impact you expect.
