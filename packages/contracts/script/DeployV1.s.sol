@@ -84,6 +84,22 @@ contract DeployV1 is Script {
         return id == CELO || id == CELO_SEPOLIA || id == 8453 || id == 84532 || id == 42161;
     }
 
+    /// Audit A2: run() reads every parameter from the shell env, and the qa env
+    /// (ops/qa/env.sh) exports a 15-minute TWAB_WINDOW. The window is
+    /// IMMUTABLE, so on a mainnet it must be the 7-day default, and on Celo the
+    /// backing token must be Tether's USDT.
+    function _requireProductionParams(address usdt) internal view {
+        if (block.chainid == CELO || block.chainid == 8453 || block.chainid == 42161) {
+            require(
+                twabWindow == 0 || twabWindow == 7 days,
+                "DeployV1: TWAB_WINDOW must be the 7-day default on mainnet"
+            );
+        }
+        if (block.chainid == CELO) {
+            require(usdt == TETHER_CELO, "DeployV1: USDT must be Tether's USDT on Celo");
+        }
+    }
+
     struct V1 {
         address deployer;
         address maintainer;
@@ -217,6 +233,7 @@ contract DeployV1 is Script {
             else revert("DeployV1: set USDT for this chain (testnets: a 6-dp test token)");
         }
 
+        _requireProductionParams(usdt);
         v = deploy(deployer, maintainer, usdt);
 
         vm.stopBroadcast();

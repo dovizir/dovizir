@@ -61,6 +61,10 @@ ok(eq(await r(d.protocolGuard, "maintainer() view returns (address)"), d.maintai
 ok((await r(d.protocolGuard, "defaultWalletCap() view returns (uint256)")) === CAPS.wallet, `wallet cap = ${CAPS.wallet / 1_000_000n} USDT`);
 ok((await r(d.protocolGuard, "defaultSarrafCap() view returns (uint256)")) === CAPS.sarraf, `sarraf cap = ${CAPS.sarraf / 1_000_000n} USDT`);
 ok((await r(d.protocolGuard, "paused() view returns (bool)")) === false, "not paused");
+// Audit A2: the TWAB window is immutable; a qa env leak (TWAB_WINDOW=900) must not reach a mainnet.
+const twabWindow = await r(d.sarrafRegistry, "TWAB_WINDOW() view returns (uint256)");
+if ([42220, 8453, 42161].includes(chainId)) ok(twabWindow === 604800n, `TWAB window = 7 days (got ${twabWindow}s)`);
+else console.log(`  · TWAB window ${twabWindow}s (testnet)`);
 
 console.log("accounts");
 ok(eq(await r(d.handleRegistry, "memberRegistry() view returns (address)"), d.memberRegistry), "HandleRegistry.memberRegistry");
