@@ -57,8 +57,9 @@
   --spacing-2xl: 32px;
 
   /* NOTE: spacing is named with t-shirt keys (md/2xl/…), which Tailwind v4 also
-   * turns into max-w-md/2xl utilities (= these tiny values). Content containers
-   * therefore use explicit max-w-[..rem] widths instead of max-w-<name>. */
+   * turns into max-w-/w-/min-w-/basis-/h-/size-md utilities (= these tiny
+   * values). globals.css restores container widths for max-w, w, min-w and
+   * basis; h/min-h/max-h/size-<key> are forbidden (src/styles/max-width.test.ts). */
 
   /* shadows */
   --shadow-sm: 0 1px 3px rgba(0,0,0,.08);

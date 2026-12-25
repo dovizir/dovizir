@@ -47,3 +47,29 @@ describe("max-w-<key> vs the spacing tokens", () => {
     expect(bad).toEqual([]);
   });
 });
+
+/** The same clash for the other width utilities (w-sm was 8px, min-w-md 12px):
+ * each one's namespace needs an override per spacing key, and the height-like
+ * utilities, which have no standard t-shirt widths, must not use a spacing key. */
+const OVERRIDDEN = { w: "width", "min-w": "min-width", basis: "flex-basis" } as const;
+const FORBIDDEN = ["h", "min-h", "max-h", "size"];
+
+describe("w-/min-w-/basis-<key> vs the spacing tokens", () => {
+  for (const [util, ns] of Object.entries(OVERRIDDEN)) {
+    it(`every spacing key has a --${ns} override with a rem width (${util}-<key>)`, () => {
+      const over = keys(globals, ns);
+      for (const [k] of spacing) expect(over.get(k), `--${ns}-${k} missing in globals.css`).toMatch(/^\d+(\.\d+)?rem$/);
+    });
+  }
+
+  it(`no source file uses ${FORBIDDEN.join("/")}-<spacing key> (it would be 4–32px)`, () => {
+    const bad: string[] = [];
+    const re = new RegExp(`(?<![\\w-])(${FORBIDDEN.join("|")})-([a-z0-9]+)\\b(?!-|\\[)`, "g");
+    for (const f of files(SRC)) {
+      for (const m of readFileSync(f, "utf8").matchAll(re)) {
+        if (spacing.has(m[2])) bad.push(`${f.slice(SRC.length + 1)}: ${m[1]}-${m[2]} = ${spacing.get(m[2])}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+});
