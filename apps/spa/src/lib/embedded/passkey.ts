@@ -7,6 +7,7 @@ import {
   toCoinbaseSmartAccount,
 } from "viem/account-abstraction";
 import { getChain, getRpcUrl } from "@dovizir/sdk";
+import { paddedCredentialsGet } from "./webauthn-der";
 
 /**
  * Passkey-owned smart account — the production replacement for the raw key in
@@ -87,6 +88,8 @@ export async function createCredential(name = "Dovizir"): Promise<StoredCredenti
 export async function getSmartAccount(credential: StoredCredential) {
   const owner = toWebAuthnAccount({
     credential: { id: credential.id, publicKey: credential.publicKey },
+    // ox mis-parses 1 in 256 DER signatures (short r): see webauthn-der.ts.
+    getFn: paddedCredentialsGet(),
   });
   const client = createPublicClient({
     chain: getChain(),
