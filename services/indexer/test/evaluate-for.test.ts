@@ -1,5 +1,5 @@
 /**
- * Audit D-B: SarrafRegistry.evaluateFor lets anyone drop a drained sarraf's
+ * Audit D-B: SarrafRegistry.evaluateFor lets the maintainer drop a drained sarraf's
  * certification. On-chain it emits the SAME Decertified event (plus an
  * EvaluatedFor breadcrumb), so the indexer must flip the desk, stop serving
  * its profile, drop it from the certified list, and use the $1k-floored band.

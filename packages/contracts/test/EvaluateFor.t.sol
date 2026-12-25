@@ -5,7 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {DeployV1} from "../script/DeployV1.s.sol";
 import {MockUsdt} from "../src/MockUsdt.sol";
 
-/// Audit D-B: SarrafRegistry.evaluateFor — permissionless, decertify-only,
+/// Audit D-B: SarrafRegistry.evaluateFor — maintainer-only, decertify-only,
 /// shares the sarraf's 24h cooldown; exit band floored at 90% of MIN_ENTRY_TWAB.
 contract EvaluateForTest is Test {
     DeployV1.V1 internal v;
@@ -13,6 +13,7 @@ contract EvaluateForTest is Test {
     address internal a = makeAddr("sarrafA");
     address internal b = makeAddr("sarrafB");
     address internal member = makeAddr("member");
+    address internal maintainer = makeAddr("maintainer");
     address internal stranger = makeAddr("stranger");
     address internal attacker = makeAddr("attacker");
 
@@ -22,7 +23,7 @@ contract EvaluateForTest is Test {
     function setUp() public {
         vm.warp(1_800_000_000);
         usdt = new MockUsdt();
-        v = (new DeployV1()).deploy(address(this), makeAddr("maintainer"), address(usdt));
+        v = (new DeployV1()).deploy(address(this), maintainer, address(usdt));
     }
 
     function _dep(address who, uint256 amount) internal {
@@ -39,7 +40,7 @@ contract EvaluateForTest is Test {
     }
 
     function _evalFor(address target) internal {
-        vm.prank(stranger);
+        vm.prank(maintainer);
         v.sarrafRegistry.evaluateFor(target);
     }
 
@@ -64,7 +65,7 @@ contract EvaluateForTest is Test {
     /// backing out at 0.9%, and sits certified on ZERO backing. floor() is now
     /// 0, so without the exit minimum not even evaluateFor could drop it
     /// (0 < 90% of 0 is false). With max(floor, $1k) the exit band is $900.
-    function test_DB_drainedSoleDepositor_floorZero_isDecertifiedByAnyone() public {
+    function test_DB_drainedSoleDepositor_floorZero_isDecertifiedByMaintainer() public {
         _dep(a, 300_000e6);
         vm.warp(block.timestamp + 7 days);
         _eval(a);
@@ -82,11 +83,11 @@ contract EvaluateForTest is Test {
         vm.expectEmit(true, false, false, false, address(v.sarrafRegistry));
         emit Decertified(a);
         _evalFor(a);
-        assertFalse(v.sarrafRegistry.isCertified(a), "decertified by a stranger");
+        assertFalse(v.sarrafRegistry.isCertified(a), "decertified by the maintainer");
     }
 
     /// The member-facing payoff: a drained sarraf with members is decertified
-    /// by a third party, which unlocks the fee-free migrate (it requires the
+    /// by the maintainer, which unlocks the fee-free migrate (it requires the
     /// from-sarraf to be decertified) and rehomes the member.
     function test_DB_drainedSarrafWithMembers_membersMigrateFeeFree() public {
         _dep(a, 300_000e6);
@@ -125,7 +126,7 @@ contract EvaluateForTest is Test {
     function test_evaluateFor_neverCertifies() public {
         _dep(a, 300_000e6);
         vm.warp(block.timestamp + 7 days);
-        vm.prank(stranger);
+        vm.prank(maintainer);
         vm.expectRevert("SarrafRegistry: not certified");
         v.sarrafRegistry.evaluateFor(a);
         assertFalse(v.sarrafRegistry.isCertified(a));
@@ -136,7 +137,7 @@ contract EvaluateForTest is Test {
         _dep(a, 300_000e6);
         vm.warp(block.timestamp + 7 days);
         _eval(a);
-        vm.prank(stranger);
+        vm.prank(maintainer);
         vm.expectRevert("SarrafRegistry: cooldown");
         v.sarrafRegistry.evaluateFor(a);
         vm.warp(block.timestamp + 1 days);
@@ -144,8 +145,8 @@ contract EvaluateForTest is Test {
         vm.prank(a);
         vm.expectRevert("SarrafRegistry: cooldown");
         v.sarrafRegistry.evaluate();
-        // A different caller does not get a fresh slot either.
-        vm.prank(attacker);
+        // Nor does the maintainer get a fresh slot.
+        vm.prank(maintainer);
         vm.expectRevert("SarrafRegistry: cooldown");
         v.sarrafRegistry.evaluateFor(a);
     }
@@ -156,7 +157,7 @@ contract EvaluateForTest is Test {
         _eval(a);
         vm.warp(block.timestamp + 1 days);
         vm.expectEmit(true, true, false, true, address(v.sarrafRegistry));
-        emit EvaluatedFor(a, stranger, 0);
+        emit EvaluatedFor(a, maintainer, 0);
         _evalFor(a);
         assertTrue(v.sarrafRegistry.isCertified(a));
         assertEq(v.sarrafRegistry.lowStreak(a), 0);
@@ -171,14 +172,32 @@ contract EvaluateForTest is Test {
         _evalFor(a); // low 1
         vm.warp(block.timestamp + 1 days);
         _evalFor(a); // low 2
-        // Hammering inside the cooldown, from any address, does nothing.
+        // Hammering inside the cooldown does nothing.
         for (uint256 i; i < 5; ++i) {
-            vm.prank(address(uint160(0x9000 + i)));
+            vm.prank(maintainer);
             vm.expectRevert("SarrafRegistry: cooldown");
             v.sarrafRegistry.evaluateFor(a);
         }
         assertTrue(v.sarrafRegistry.isCertified(a), "still needs a 3rd day");
         assertEq(v.sarrafRegistry.lowStreak(a), 2);
+    }
+
+    /// Nobody but the maintainer: not a stranger, a rival, the deployer or the
+    /// sarraf itself (which has evaluate()). A refused call burns no cooldown.
+    function test_evaluateFor_onlyMaintainer() public {
+        _dep(a, 300_000e6);
+        vm.warp(block.timestamp + 7 days);
+        _eval(a);
+        vm.warp(block.timestamp + 1 days);
+        uint64 last = v.sarrafRegistry.lastEvaluatedAt(a);
+        address[4] memory callers = [stranger, attacker, address(this), a];
+        for (uint256 i; i < callers.length; ++i) {
+            vm.prank(callers[i]);
+            vm.expectRevert("SarrafRegistry: not maintainer");
+            v.sarrafRegistry.evaluateFor(a);
+        }
+        assertEq(v.sarrafRegistry.lastEvaluatedAt(a), last);
+        _evalFor(a);
     }
 
     /// A recovered evaluation still resets the streak, whoever triggers it.

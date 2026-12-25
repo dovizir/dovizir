@@ -72,9 +72,18 @@ if ([42220, 8453, 42161].includes(chainId) || TETHER[chainId] || process.env.EXP
   ok(twab === BigInt(process.env.EXPECT_TWAB_WINDOW ?? 7 * 86400), `sarraf backing average window ${twab}s (production: 7 days)`);
 else console.log(`  · sarraf backing average window ${twab}s (testnet)`);
 
+// evaluateFor is maintainer-only (read through pool → guard). eth_call it on a
+// never-certified target, so both callers revert, for different reasons.
+const refusal = (account) => pub.simulateContract({ account, address: d.sarrafRegistry, abi: parseAbi(["function evaluateFor(address)"]), functionName: "evaluateFor", args: [DEAD] })
+  .then(() => "no revert", (e) => e.shortMessage ?? String(e));
+ok((await refusal(DEAD)).includes("SarrafRegistry: not maintainer"), "evaluateFor refuses a third party");
+ok((await refusal(d.maintainer)).includes("SarrafRegistry: not certified"), "evaluateFor is the maintainer's");
+
 console.log("accounts");
 ok(eq(await r(d.handleRegistry, "memberRegistry() view returns (address)"), d.memberRegistry), "HandleRegistry.memberRegistry");
 ok(eq(await r(d.recoveryModule, "memberRegistry() view returns (address)"), d.memberRegistry), "RecoveryModule.memberRegistry");
+// Unset, leave() reverts and the deployer could still wire any module (one-time slot).
+ok(eq(await r(d.memberRegistry, "recovery() view returns (address)"), d.recoveryModule), "MemberRegistry.recovery = RecoveryModule");
 ok(!eq(d.maintainer, await r(d.iouToken, "deployer() view returns (address)")), "maintainer ≠ deployer (IouToken.deployer)");
 
 console.log("paymaster");

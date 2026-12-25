@@ -299,6 +299,25 @@ notice a malicious sarraf), every FeeTreasury payout proposed (7-day delay), and
 `/admin` → **Operations** tab shows the same things live (indexer `GET /admin/ops`, maintainer read session).
 `node --test ops/prod/health.test.mjs` covers the notice, burn-rate, reverted-bundle and executor-burn rules.
 
+### Decertifying a drained desk (maintainer)
+`SarrafRegistry.evaluateFor(desk)` is **maintainer-only** (the `ProtocolGuard` maintainer). A desk's own
+`evaluate()` is unchanged. Call it when a **certified** desk no longer holds its backing and is not evaluating
+itself: it redeemed or self-issued its backing away (and with it keeps the wallet-cap exemption and paymaster
+budget of a certified desk), or it is abandoned. It applies only the on-chain rule (7-day average below
+`exitThreshold()`), so it is not a fraud lever; for that, lower the desk's cap or pause. Check first: if the floor
+is high only because of one new large deposit, wait. Three low evaluations, at least 24h apart, decertify:
+
+```bash
+REG=$(jq -r .sarrafRegistry packages/contracts/deployments/42220.json); DESK=0x<desk>
+cast call $REG "isCertified(address)(bool)" $DESK --rpc-url $RPC_URL
+cast call $REG "twabOf(address)(uint256)" $DESK --rpc-url $RPC_URL        # USDT, 6 decimals
+cast call $REG "exitThreshold()(uint256)" --rpc-url $RPC_URL              # low if the average is below this
+cast send $REG "evaluateFor(address)" $DESK --rpc-url $RPC_URL --ledger   # or --account maintainer (keystore)
+cast call $REG "lowStreak(address)(uint8)" $DESK --rpc-url $RPC_URL       # 1, 2; the third call decertifies (0)
+```
+Never pass a raw private key. If the maintainer is a Safe, send the same call from the Safe. `health.mjs` does not
+watch for drained desks: check the certified desks' averages weekly.
+
 ## 4. Backups
 `backup.sh` (cron above) takes a consistent online copy of the indexer DB daily (`indexer-<ts>.db.gz`), plus the
 sarraf branding, which is **not** in the DB: the profile store `sarraf-profiles.json` and the `sarraf-logos/` dir
@@ -345,5 +364,6 @@ Tether freezes Iran-linked Tron addresses, so keep the float small.
 ## Known v1 limits (accepted)
 - Recovery protects a **lost** device, not a stolen unlocked one.
 - A sarraf topping up backing before certification pays its own gas. **Put at least 1.5 CELO in the desk account before its first deposit**: the bundler wants the whole gas prefund up front (gas limits × twice the 200 gwei base fee), and 0.5 CELO is refused ("Smart Account does not have sufficient funds"). The first deposit (account creation + approve + deposit) actually spends about 0.53 CELO (about $0.025); the rest stays in the account. The desk app states this minimum on Celo and holds the deposit button, with a warning showing the balance, until the account has it.
+- **Each desk keeps a little CELO (about 1.5) after certification too.** A decertified desk is neither certified nor a member, so the paymaster refuses even its `evaluate()` and `withdrawExcess`; with CELO in the account the app pays the fee itself. Tell every sarraf at onboarding.
 - An idle account's first bundle of the day may use up to 2× its daily op quota.
 - A sybil can claim and release a handle, which retires it permanently.

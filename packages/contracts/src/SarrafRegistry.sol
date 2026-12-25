@@ -5,6 +5,11 @@ import {ISarrafRegistry} from "dovizir-acceptance/interfaces/IDovizir.sol";
 
 interface IPoolTotals {
     function totalDeposits() external view returns (uint256);
+    function guard() external view returns (address);
+}
+
+interface IGuardMaintainer {
+    function maintainer() external view returns (address);
 }
 
 /// @title SarrafRegistry — TWAB-based Sarraf certification with hysteresis
@@ -18,9 +23,10 @@ interface IPoolTotals {
 ///    resets the streak);
 ///  - evaluate() evaluates msg.sender and is rate-limited to once per 24h per
 ///    sarraf (referee interpretation);
-///  - v1 (audit D-B): evaluateFor(sarraf) lets ANYONE run the same evaluation
-///    for a CERTIFIED sarraf. It can only keep or drop certification, never
-///    grant it, and it shares the sarraf's 24h cooldown;
+///  - v1 (audit D-B): evaluateFor(sarraf) lets the MAINTAINER (the
+///    ProtocolGuard's) run the same evaluation for a CERTIFIED sarraf. It can
+///    only keep or drop certification, never grant it, and it shares the
+///    sarraf's 24h cooldown;
 ///  - v1 (audit D-B): the exit band is 90% of the ENTRY threshold
 ///    max(floor, MIN_ENTRY_TWAB), so it is never below $900.
 ///
@@ -50,7 +56,7 @@ contract SarrafRegistry is ISarrafRegistry {
     uint256 public constant MIN_ENTRY_TWAB = 1_000e6; // $1k
 
     /// v1 (audit D-B): emitted by evaluateFor, whatever the outcome, so a desk
-    /// (and monitoring) sees a third party driving its low streak.
+    /// (and monitoring) sees the maintainer driving its low streak.
     event EvaluatedFor(address indexed sarraf, address indexed caller, uint8 lowStreak);
 
     // --------------------------------------------------------------- storage
@@ -142,17 +148,27 @@ contract SarrafRegistry is ISarrafRegistry {
         _evaluate(msg.sender);
     }
 
-    /// @notice Audit D-B: anyone may evaluate a CERTIFIED sarraf, so a sarraf
-    /// that has drained its backing (issue-to-self + redeem cycles at 0.9%, or
-    /// plain redemptions) cannot stay certified just by never evaluating
-    /// itself. Runs the exact check evaluate() runs, against the sarraf's own
-    /// 24h cooldown (a third-party call uses up the sarraf's slot, and vice
+    /// @notice Audit D-B: the maintainer may evaluate a CERTIFIED sarraf, so a
+    /// sarraf that has drained its backing (issue-to-self + redeem cycles at
+    /// 0.9%, or plain redemptions) cannot stay certified just by never
+    /// evaluating itself. Runs the exact check evaluate() runs, against the
+    /// sarraf's own 24h cooldown (this call uses up the sarraf's slot, and vice
     /// versa), so it can never speed up the 3-evaluation exit. It can never
     /// certify: an uncertified target reverts.
+    /// Maintainer only: floor() reads SPOT deposits, so an open call let anyone
+    /// with capital raise the floor for three evaluations and decertify honest,
+    /// fully backed sarrafs. The maintainer is the ProtocolGuard's, reached
+    /// through the pool; an unguarded pool has none, so the call reverts.
     function evaluateFor(address sarraf) external {
+        require(msg.sender == _maintainer(), "SarrafRegistry: not maintainer");
         require(_certified[sarraf], "SarrafRegistry: not certified");
         _evaluate(sarraf);
         emit EvaluatedFor(sarraf, msg.sender, lowStreak[sarraf]);
+    }
+
+    function _maintainer() internal view returns (address) {
+        address g = IPoolTotals(reservePool).guard();
+        return g == address(0) ? address(0) : IGuardMaintainer(g).maintainer();
     }
 
     /// @notice 90% of the entry threshold max(floor, MIN_ENTRY_TWAB): a
