@@ -157,10 +157,10 @@ describe("push subscriptions: cap + dedup", () => {
     const hs = await login(app, stranger);
     await subscribe(app, hs, fcm("s"));
     expect(subscriptionsOf(db, stranger.address)).toHaveLength(1);
-    // The same browser signed in as someone else moves to that account.
-    await subscribe(app, hs, fcm(6));
-    expect(subscriptionsOf(db, customer.address).map((r) => r.endpoint)).not.toContain(fcm(6));
-    expect(subscriptionsOf(db, stranger.address)).toHaveLength(2);
+    // The same endpoint offered by someone else is NOT moved (binding, see below).
+    expect((await subscribe(app, hs, fcm(6))).statusCode).toBe(409);
+    expect(subscriptionsOf(db, customer.address).map((r) => r.endpoint)).toContain(fcm(6));
+    expect(subscriptionsOf(db, stranger.address)).toHaveLength(1);
   });
 });
 
@@ -447,12 +447,16 @@ describe("push review: subscription storage is bounded", () => {
     const app = Fastify();
     // Every request is a different throwaway account (sessions are cheap).
     let n = 0;
-    const reader = () => `0x${(++n).toString(16).padStart(40, "0")}`;
+    const reader = (req: { headers: Record<string, unknown> }) =>
+      typeof req.headers["x-who"] === "string" ? req.headers["x-who"] : `0x${(++n).toString(16).padStart(40, "0")}`;
     registerPushRoutes(app, { db, reader, publicKey: "BPUBLIC", now: () => NOW, ...o });
     return { app, db };
   }
-  const sub = (app: ReturnType<typeof routes>["app"], i: number, ip = "203.0.113.1") =>
-    app.inject({ method: "POST", url: "/push/subscribe", remoteAddress: ip, payload: { endpoint: fcm(`spray-${i}`), keys: keys() } });
+  const sub = (app: ReturnType<typeof routes>["app"], i: number, ip = "203.0.113.1", who?: string) =>
+    app.inject({
+      method: "POST", url: "/push/subscribe", remoteAddress: ip, headers: who ? { "x-who": who } : {},
+      payload: { endpoint: fcm(`spray-${i}`), keys: keys() },
+    });
 
   it("rate-limits subscribe per client IP (key spraying)", async () => {
     const { app, db } = routes({ subscribeRate: { burst: 3, perSecond: 0.0001 } });
@@ -464,10 +468,11 @@ describe("push review: subscription storage is bounded", () => {
 
   it("refuses NEW endpoints past the table cap (re-subscribing a known one still works)", async () => {
     const { app } = routes({ maxTotal: 2, subscribeRate: { burst: 100, perSecond: 1 } });
+    const owner = `0x${"ab".repeat(20)}`;
     expect((await sub(app, 0)).statusCode).toBe(201);
-    expect((await sub(app, 1)).statusCode).toBe(201);
+    expect((await sub(app, 1, undefined, owner)).statusCode).toBe(201);
     expect((await sub(app, 2)).statusCode).toBe(503);
-    expect((await sub(app, 1)).statusCode).toBe(201);
+    expect((await sub(app, 1, undefined, owner)).statusCode).toBe(201);
   });
 });
 
@@ -484,5 +489,28 @@ describe("push review: join-request push flood", () => {
     }
     await push.idle();
     expect(sent).toHaveLength(1);
+  });
+});
+
+describe("push review: endpoint binding (no takeover)", () => {
+  it("another account cannot re-point a known endpoint at itself; after the owner unsubscribes it can", async () => {
+    const { app, db, push, sent } = setup();
+    const hv = await login(app, customer);
+    expect((await subscribe(app, hv, fcm("victim"))).statusCode).toBe(201);
+    const ha = await login(app, stranger);
+    // The attacker learned the victim's endpoint and tries to bind it to their own account.
+    const r = await subscribe(app, ha, fcm("victim"));
+    expect(r.statusCode).toBe(409);
+    const row = db.prepare("SELECT account FROM push_subscriptions WHERE endpoint = ?").get(fcm("victim")) as { account: string };
+    expect(row.account).toBe(customer.address.toLowerCase());
+    // The victim still gets their pushes.
+    push.notify(customer.address, "recovery");
+    await push.idle();
+    expect(sent.map((s) => s.endpoint)).toEqual([fcm("victim")]);
+    // The owner re-subscribing its own endpoint (key rotation) is fine.
+    expect((await subscribe(app, hv, fcm("victim"))).statusCode).toBe(201);
+    // After the owner unsubscribes, the endpoint is free.
+    await app.inject({ method: "DELETE", url: "/push/subscribe", headers: hv, payload: { endpoint: fcm("victim") } });
+    expect((await subscribe(app, ha, fcm("victim"))).statusCode).toBe(201);
   });
 });

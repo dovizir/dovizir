@@ -284,8 +284,10 @@ export function subscriptionsOf(db: DB, account: string): PushSubscriptionRow[] 
 }
 
 /**
- * Upsert (dedup by endpoint: one browser = one row, owned by whoever
- * subscribed it last) and keep the account at <= MAX_SUBS_PER_ACCOUNT by
+ * Upsert (dedup by endpoint: one browser = one row). An endpoint stays BOUND
+ * to the account that first subscribed it: a row of another account is never
+ * taken over here (the route answers 409; its owner must unsubscribe, or the
+ * browser re-subscribes, which mints a new endpoint). Keeps the account at <= MAX_SUBS_PER_ACCOUNT by
  * evicting its oldest rows, so reinstalling the app never locks anyone out.
  */
 export function saveSubscription(db: DB, s: PushSubscriptionRow, now: number): void {
@@ -293,8 +295,9 @@ export function saveSubscription(db: DB, s: PushSubscriptionRow, now: number): v
   db.transaction(() => {
     db.prepare(
       `INSERT INTO push_subscriptions (endpoint, account, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(endpoint) DO UPDATE SET account=excluded.account, p256dh=excluded.p256dh,
-         auth=excluded.auth, created_at=excluded.created_at`,
+       ON CONFLICT(endpoint) DO UPDATE SET p256dh=excluded.p256dh,
+         auth=excluded.auth, created_at=excluded.created_at
+       WHERE push_subscriptions.account = excluded.account`,
     ).run(s.endpoint, account, s.p256dh, s.auth, now);
     db.prepare(
       `DELETE FROM push_subscriptions WHERE account = ? AND endpoint NOT IN (
@@ -566,7 +569,13 @@ export function registerPushRoutes(
     if (bad) return reply.code(400).send({ error: bad });
     const rl = bucket((req as { ip?: string }).ip ?? "?");
     if (!rl.ok) return reply.code(429).header("retry-after", String(rl.retryAfter)).send({ error: "too many subscriptions, retry later" });
-    const known = db.prepare(`SELECT 1 FROM push_subscriptions WHERE endpoint = ?`).get(b.data.endpoint);
+    const known = db.prepare(`SELECT account FROM push_subscriptions WHERE endpoint = ?`).get(b.data.endpoint) as
+      | { account: string }
+      | undefined;
+    // Binding: whoever learns an endpoint (a capability URL) must not re-point
+    // it at their own account, silencing its owner's alerts (recovery!).
+    if (known && known.account !== who)
+      return reply.code(409).send({ error: "this push endpoint belongs to another account: unsubscribe it there, or re-subscribe this browser" });
     if (!known && (db.prepare(`SELECT count(*) AS n FROM push_subscriptions`).get() as { n: number }).n >= maxTotal)
       return reply.code(503).send({ error: "push is at capacity, retry later" });
     saveSubscription(db, { endpoint: b.data.endpoint, account: who, p256dh: b.data.keys.p256dh, auth: b.data.keys.auth }, now());
