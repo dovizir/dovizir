@@ -1,0 +1,221 @@
+#!/usr/bin/env bash
+# dress-rehearsal.sh: the FULL production go-live, rehearsed on a local anvil
+# fork of Celo mainnet and driven by the REAL production scripts, in the order
+# README.md gives them. Nothing is sent to Celo and no real key is read: the
+# identities are anvil's PUBLIC dev keys, and every prod dir is a throwaway
+# under $T (the real ~/.dovizir-prod and ~/dovizir-prod are never touched).
+#
+#   1. anvil --fork-url forno --block-time 1, with the base fee held at Celo's
+#      real 200 gwei (anvil would otherwise decay it towards 0 on empty blocks)
+#   2. deploy-mainnet.sh ITSELF: a throwaway cast keystore as DEPLOYER, the
+#      typed confirmation piped in. Its deployments/ files are moved to $T.
+#   3. the maintainer steps deploy-mainnet.sh prints (stake + deposit), run
+#      verbatim with the maintainer dev key; then verify-deployment.mjs must say
+#      ALL CHECKS PASSED
+#   4. the secrets dir as README §2.1 lays it out; Alto installed per §2.3
+#   5. publish-spa.sh, stack.sh start, and the root Caddyfile.example served by a
+#      local caddy as https://localhost:$ROOT_PORT (`tls internal`)
+#   6. curl checks through the root caddy (headers, SPA fallback, /_rpc allow-list)
+#   7. health.mjs
+#   8. the FULL browser e2e (ops/qa/e2e-browser.mjs, E2E_TARGET=celo-fork) under
+#      the DEFAULT production rate limits; test USDT is real Tether taken from the
+#      Legacy Mesh pool by impersonation and the 7-day/72-hour waits are warped
+#      (ops/qa/fork/*.sh, fork-only tooling)
+#   9. backup.sh, then a restore drill: the backup restored into a fresh dir, a
+#      second indexer started on it, and it must serve the same state
+#
+#   ops/prod/dress-rehearsal.sh [--quick]     (--quick: skip step 8; HOLD=1 keeps the stack up at exit)
+# Needs anvil/cast/forge/caddy/jq/openssl/python3, playwright-core in
+# /home/dovizir/tools/pw, and network access to forno.celo.org and npm.
+set -euo pipefail
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+C="$REPO/packages/contracts"
+QUICK=0; [ "${1:-}" = --quick ] && QUICK=1
+export PATH="$HOME/.foundry/bin:$PATH"
+FORK_URL="${FORK_URL:-https://forno.celo.org}"
+APORT="${APORT:-8756}" ROOT_PORT="${ROOT_PORT:-3120}" RESTORE_PORT="${RESTORE_PORT:-4111}"
+export RPC_PROXY_PORT="${RPC_PROXY_PORT:-8565}" INDEXER_PORT="${INDEXER_PORT:-4110}"
+export WEB_PORT="${WEB_PORT:-3110}" BUNDLER_PORT="${BUNDLER_PORT:-4447}"
+export ALTO_SAFE_MODE=false   # anvil has no debug_traceCall tracer; production keeps safe mode on
+for p in $APORT $ROOT_PORT $RESTORE_PORT $RPC_PROXY_PORT $INDEXER_PORT $WEB_PORT $BUNDLER_PORT; do
+  case $p in 3000|4000|4337|8545|8645|8555|4100|3100|4437) echo "refusing qa/prod port $p"; exit 1;; esac
+  ! ss -ltn "( sport = :$p )" | grep -q LISTEN || { echo "port $p busy"; exit 1; }
+done
+for f in json env startblock; do
+  [ ! -e "$C/deployments/42220.$f" ] || { echo "refusing: $C/deployments/42220.$f exists (a REAL deployment?)"; exit 1; }
+done
+# The rehearsal's deployer is a dev key; a real one must never be in scope.
+unset PRIVATE_KEY TWAB_WINDOW ETHERSCAN_API_KEY ETH_KEYSTORE ETH_KEYSTORE_ACCOUNT ETH_PASSWORD
+
+T="${REHEARSAL_DIR:-$(mktemp -d -t dovizir-dress-rehearsal.XXXX)}"
+export PROD_HOME="$T/prod" PROD_SECRETS="$T/secrets"
+export PROD_ORIGIN="https://localhost:$ROOT_PORT"
+export ALTO_HOME="${ALTO_HOME:-$PROD_HOME/alto}"
+RPC="http://127.0.0.1:$APORT"; ROOT="$PROD_ORIGIN"
+case "$PROD_SECRETS" in "$HOME/.dovizir-prod"*) echo "refusing the real secrets dir"; exit 1;; esac
+mkdir -p "$PROD_HOME/deployments"; ( umask 077; mkdir -p "$PROD_SECRETS" "$T/keystore" )
+
+# anvil's PUBLIC dev keys: fork-only identities (#0 deployer, #2 maintainer, #8/#9 Alto).
+DEPLOYER_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
+MAINTAINER_KEY=0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a
+EXECUTOR_KEY=0xdbda1821b80551c9d65939329250298aa3472ba22feea921c0cf5d620ea67b97
+UTILITY_KEY=0x2a871d0798f97d79848a013d4936a73bf4cc922c825d33c1cf7073dff6d409c6
+MAINTAINER=$(cast wallet address "$MAINTAINER_KEY")
+BASE_FEE=200000000000   # Celo mainnet's base fee (measured 2026-12: 200 gwei)
+
+cleanup() {
+  set +e
+  if [ -n "${HOLD:-}" ]; then   # HOLD=1: keep the stack up for debugging until $T/release exists
+    echo "(HOLD: stack kept up; touch $T/release to tear down)"
+    while [ ! -e "$T/release" ]; do sleep 2; done
+  fi
+  "$REPO/ops/prod/stack.sh" stop >/dev/null 2>&1
+  for p in "${RESTORE_PID:-}" "${CADDY_PID:-}" "${PIN_PID:-}" "${ANVIL_PID:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null; done
+  # A failed run must not leave fork addresses in the repo's deployments/.
+  for f in json env startblock; do rm -f "$C/deployments/42220.$f"; done
+  rm -rf "$C/broadcast/DeployV1.s.sol/42220"
+  echo "(logs and state kept in $T)"
+}
+trap cleanup EXIT
+fail() { echo "   ✗ $*"; exit 1; }
+
+echo "== 1. fork Celo mainnet → $RPC (block time 1 s, base fee held at 200 gwei)"
+anvil --fork-url "$FORK_URL" --port "$APORT" --block-time 1 --base-fee "$BASE_FEE" --silent > "$T/anvil.log" 2>&1 & ANVIL_PID=$!
+for _ in $(seq 90); do cast chain-id --rpc-url "$RPC" >/dev/null 2>&1 && break; sleep 1; done
+[ "$(cast chain-id --rpc-url "$RPC")" = 42220 ] || fail "fork is not chain 42220"
+# Celo's base fee does not decay on empty blocks the way anvil's EIP-1559 does.
+( while kill -0 "$ANVIL_PID" 2>/dev/null; do
+    cast rpc anvil_setNextBlockBaseFeePerGas "$BASE_FEE" --rpc-url "$RPC" >/dev/null 2>&1; sleep 0.4
+  done ) & PIN_PID=$!
+
+echo "== 2. deploy-mainnet.sh (throwaway keystore; typed confirmation piped in)"
+PW="$T/keystore/password"; ( umask 077; openssl rand -hex 16 > "$PW" )
+cast wallet import deployer --private-key "$DEPLOYER_KEY" --keystore-dir "$T/keystore" --unsafe-password "$(cat "$PW")" >/dev/null
+echo "DEPLOY 42220" | RPC_URL="$RPC" MAINTAINER="$MAINTAINER" \
+  DEPLOYER="--keystore $T/keystore/deployer --password-file $PW" \
+  "$REPO/ops/prod/deploy-mainnet.sh" > "$T/deploy.log" 2>&1 || { tail -40 "$T/deploy.log"; fail "deploy-mainnet.sh failed"; }
+grep -E "^  [✓!✗]|deploy block|wrote" "$T/deploy.log" | sed 's/^/   /' | tail -12
+mv "$C/deployments/42220.json" "$C/deployments/42220.env" "$C/deployments/42220.startblock" "$PROD_HOME/deployments/"
+rm -rf "$C/broadcast/DeployV1.s.sol/42220"
+DEP="$PROD_HOME/deployments/42220.json"; dep() { jq -r ".$1" "$DEP"; }
+echo "   paymaster $(dep paymaster) · usdt $(dep usdt) · start block $(cat "$PROD_HOME/deployments/42220.startblock")"
+
+echo "== 3. the maintainer steps, exactly as deploy-mainnet.sh printed them"
+grep -E '^  cast send ' "$T/deploy.log" > "$T/maintainer-steps.sh" || fail "deploy-mainnet.sh printed no maintainer steps"
+[ "$(wc -l < "$T/maintainer-steps.sh")" = 2 ] || fail "expected 2 maintainer commands"
+while read -r line; do
+  cmd="${line//\$RPC_URL/$RPC}"; cmd="${cmd//<maintainer signer>/--private-key $MAINTAINER_KEY}"
+  echo "   $(sed -E 's/--private-key 0x[0-9a-f]+/--private-key <maintainer>/' <<<"$cmd")"
+  eval "$cmd" >/dev/null
+done < "$T/maintainer-steps.sh"
+RPC_URL="$RPC" node "$REPO/ops/prod/verify-deployment.mjs" "$DEP" > "$T/verify.log" 2>&1 || { cat "$T/verify.log"; fail "verify-deployment.mjs"; }
+grep -E "deposit|window|ALL CHECKS" "$T/verify.log" | sed 's/^/   /'
+
+echo "== 4. production secrets layout (throwaway) + Alto"
+( umask 077
+  printf 'RPC_URL=%s\nPROD_ORIGIN=%s\nSARRAF_ADDRESSES=\n' "$RPC" "$PROD_ORIGIN" > "$PROD_SECRETS/env"
+  echo "$EXECUTOR_KEY $(cast wallet address "$EXECUTOR_KEY")" > "$PROD_SECRETS/executor.key"
+  echo "$UTILITY_KEY $(cast wallet address "$UTILITY_KEY")" > "$PROD_SECRETS/utility.key"
+  chmod 600 "$PROD_SECRETS"/* )
+if [ ! -x "$ALTO_HOME/node_modules/.bin/alto" ]; then
+  ALTO_VERSION="${ALTO_VERSION:-0.0.21}"
+  npm i --silent --prefix "$ALTO_HOME" "@pimlico/alto@$ALTO_VERSION" > "$T/alto-install.log" 2>&1 || { tail "$T/alto-install.log"; fail "Alto install"; }
+fi
+
+echo "== 5. publish-spa.sh + stack.sh start + root caddy (Caddyfile.example, tls internal)"
+"$REPO/ops/prod/publish-spa.sh" | sed 's/^/   /'
+"$REPO/ops/prod/stack.sh" start | sed 's/^/   /'
+{ printf '{\n\tadmin off\n\tpersist_config off\n\tskip_install_trust\n\tauto_https disable_redirects\n}\n'
+  sed -e "s#@SITE@#localhost:$ROOT_PORT#; s#@RPC_PROXY_PORT@#$RPC_PROXY_PORT#; s#@INDEXER_PORT@#$INDEXER_PORT#; s#@WEB_PORT@#$WEB_PORT#" \
+      -e "s#^localhost:$ROOT_PORT {#&\n\tbind 127.0.0.1\n\ttls internal#" \
+    "$REPO/ops/prod/Caddyfile.example"; } > "$T/root.Caddyfile"
+caddy validate --config "$T/root.Caddyfile" --adapter caddyfile > "$T/root-caddy-validate.log" 2>&1 || { cat "$T/root-caddy-validate.log"; fail "Caddyfile.example does not validate"; }
+XDG_DATA_HOME="$T/caddy" XDG_CONFIG_HOME="$T/caddy" caddy run --config "$T/root.Caddyfile" --adapter caddyfile > "$T/root-caddy.log" 2>&1 & CADDY_PID=$!
+CA="$T/caddy/caddy/pki/authorities/local/root.crt"
+for _ in $(seq 30); do [ -f "$CA" ] && curl -sf --cacert "$CA" "$ROOT/" -o /dev/null && break; sleep 1; done
+export NODE_EXTRA_CA_CERTS="$CA"   # node (health.mjs, e2e) trusts the local CA
+CURL=(curl -sf --cacert "$CA")
+jrpc() { "${CURL[@]}" -X POST -H 'content-type: application/json' -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$2\",\"params\":${3:-[]}}" "$1"; }
+for _ in $(seq 120); do jrpc "$ROOT/_bundler/rpc" eth_supportedEntryPoints >/dev/null 2>&1 && break; sleep 1; done
+for _ in $(seq 60); do "${CURL[@]}" "$ROOT/_indexer/health" >/dev/null 2>&1 && break; sleep 1; done
+"$REPO/ops/prod/stack.sh" status | sed 's/^/   /'
+
+echo "== 6. through the root caddy"
+H=$("${CURL[@]}" -D - -o "$T/index.html" "$ROOT/") || fail "SPA not served"
+grep -q '<div id="root">' "$T/index.html" || fail "SPA shell missing"
+for h in content-security-policy strict-transport-security x-frame-options permissions-policy; do
+  grep -qi "^$h:" <<<"$H" || fail "missing header $h"
+done
+grep -qi "frame-ancestors 'none'" <<<"$H" || fail "CSP lacks frame-ancestors 'none'"
+echo "   ✓ SPA 200 with CSP/HSTS/XFO/Permissions-Policy"
+"${CURL[@]}" "$ROOT/some/deep/link" | grep -q '<div id="root">' || fail "SPA fallback route"
+echo "   ✓ deep link falls back to the SPA"
+[ "$(jrpc "$ROOT/_rpc" eth_chainId | jq -r .result)" = 0xa4ec ] || fail "/_rpc eth_chainId"
+echo "   ✓ /_rpc eth_chainId 0xa4ec (42220)"
+jrpc "$ROOT/_rpc" anvil_setBalance '["0x0000000000000000000000000000000000000001","0x1"]' | jq -e .error >/dev/null || fail "/_rpc forwarded a cheat method"
+echo "   ✓ /_rpc refuses non-allow-listed methods"
+grep -q '<script>' "$PROD_HOME/www/index.html" && fail "inline <script> in index.html (CSP script-src 'self' would block it)"
+echo "   ✓ no inline script in the shell"
+
+echo "== 7. health.mjs"
+HEALTH=(env APP_URL="$ROOT/" INDEXER_URL="$ROOT/_indexer" BUNDLER_URL="$ROOT/_bundler/rpc" RPC_URL="$RPC"
+  DEPLOYMENT="$DEP" EXECUTOR="$(cast wallet address "$EXECUTOR_KEY")" node "$REPO/ops/prod/health.mjs")
+"${HEALTH[@]}" | sed 's/^/   /'
+
+if [ "$QUICK" = 0 ]; then
+  echo "== 8. the FULL browser e2e on the fork (default production rate limits)"
+  ( umask 077; echo "MAINTAINER_KEY=$MAINTAINER_KEY" > "$T/maintainer.keys" )
+  LEAF_SPKI=$(openssl s_client -connect "127.0.0.1:$ROOT_PORT" -servername localhost </dev/null 2>/dev/null \
+    | openssl x509 -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64)
+  mkdir -p "$T/e2e"
+  E2E_TARGET=celo-fork E2E_RPC="$RPC" FORK_RPC="$RPC" E2E_DEPLOYMENT="$DEP" E2E_MAINTAINER_KEYS="$T/maintainer.keys" \
+    E2E_CHROMIUM_ARGS="--ignore-certificate-errors-spki-list=$LEAF_SPKI" OUT="${E2E_OUT:-$T/e2e}" \
+    node "$REPO/ops/qa/e2e-browser.mjs" "$ROOT" 2>&1 | tee "$T/e2e.log" | sed 's/^/   /' || true
+  grep -q "^BROWSER E2E OK" "$T/e2e.log" || fail "browser e2e failed (screenshots in ${E2E_OUT:-$T/e2e})"
+  if grep -q '"rate limited"\|status 429\| 429 ' "$T/e2e.log" "$PROD_HOME/logs/"*.log 2>/dev/null; then
+    echo "   ! a rate limit answered 429 during the e2e (see $T/e2e.log)"
+  fi
+  "${HEALTH[@]}" | sed 's/^/   /'   # still healthy after the e2e (and after the warps)
+fi
+
+echo "== 9. backup.sh + restore drill"
+DB="$PROD_HOME/state/indexer-42220.db"
+"$REPO/ops/prod/backup.sh" "$DB" "$PROD_HOME/backups" 30 "$PROD_HOME/sarraf-profiles.json" "$PROD_HOME/sarraf-logos" | sed 's/^/   /'
+# Restore exactly as README §4 says, into a fresh prod home.
+R="$T/restore"; mkdir -p "$R/state"
+gunzip -c "$(ls -t "$PROD_HOME"/backups/indexer-*.db.gz | head -1)" > "$R/state/indexer-42220.db"
+FILES=$(ls -t "$PROD_HOME"/backups/files-*.tar.gz 2>/dev/null | head -1 || true)
+[ -n "$FILES" ] && tar -xzf "$FILES" -C "$R"
+(
+  set -a; source "$PROD_SECRETS/indexer-secrets.env"; set +a
+  cd "$REPO/services/indexer"
+  START_BLOCK="$(cat "$PROD_HOME/deployments/42220.startblock")" RPC_URL="$RPC" CHAIN_ID=42220 PORT="$RESTORE_PORT" \
+  DEPLOYMENTS_DIR="$PROD_HOME/deployments" DB_PATH="$R/state/indexer-42220.db" SARRAF_PROFILES_PATH="$R/sarraf-profiles.json" \
+    exec node_modules/.bin/tsx src/server.ts > "$T/restore-indexer.log" 2>&1
+) & RESTORE_PID=$!
+for _ in $(seq 60); do curl -sf "http://127.0.0.1:$RESTORE_PORT/health" >/dev/null 2>&1 && break; sleep 1; done
+curl -sf "http://127.0.0.1:$RESTORE_PORT/health" >/dev/null || { tail "$T/restore-indexer.log"; fail "restored indexer did not start"; }
+# The restored copy resumes from the backup's cursor: wait until it has re-synced
+# past where the live indexer is now, so both serve the same chain-derived state.
+synced() { curl -sf "http://127.0.0.1:$1/health" | jq -r '.lastSyncedBlock // 0'; }
+live=$(synced "$INDEXER_PORT")
+for _ in $(seq 120); do [ "$(synced "$RESTORE_PORT")" -ge "$live" ] && break; sleep 1; done
+[ "$(synced "$RESTORE_PORT")" -ge "$live" ] || fail "restored indexer never caught up to block $live"
+sleep 3   # and one more poll on both, past the same head
+paths=(/admin/sarrafs /stats "/rates?fiat=IRR")
+if [ "$QUICK" = 0 ]; then
+  DESK=$(grep -oE 'desk account 0x[0-9a-fA-F]{40}' "$T/e2e.log" | head -1 | awk '{print $3}')
+  CUST=$(grep -oE 'customer account 0x[0-9a-fA-F]{40}' "$T/e2e.log" | head -1 | awk '{print $3}')
+  LOGO=$(curl -s "http://127.0.0.1:$INDEXER_PORT/sarraf/$DESK/profile" | jq -r '.profile.logo // empty' | sed -E 's#.*/sarraf-logos/#/sarraf-logos/#')
+  paths+=("/sarraf/$DESK" "/sarraf/$DESK/profile" "/sarraf/$DESK/activity" "/member/$CUST" "/member/$CUST/activity" ${LOGO:+"$LOGO"})
+fi
+# JSON is compared canonically (sync cursors dropped); anything else (a logo) by hash.
+view() { local f; f=$(mktemp); curl -sf "http://127.0.0.1:$1$2" -o "$f" || { rm -f "$f"; return 0; }
+  jq -S 'del(.. | .lastSyncedBlock?, .head?, .headBlock?, .updatedAt?)' "$f" 2>/dev/null || sha256sum < "$f"; rm -f "$f"; }
+same=0
+for p in "${paths[@]}"; do
+  a=$(view "$INDEXER_PORT" "$p"); b=$(view "$RESTORE_PORT" "$p")
+  if [ -n "$a" ] && [ "$a" = "$b" ]; then echo "   ✓ $p identical on the restored indexer ($(printf %s "$a" | wc -c) bytes)"; same=$((same+1))
+  else echo "   ✗ $p differs"; diff <(echo "$a") <(echo "$b") | head -10; fail "restore drill: $p"; fi
+done
+echo "== DRESS REHEARSAL OK ($same indexer views restored identically; logs in $T)"

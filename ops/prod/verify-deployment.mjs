@@ -61,6 +61,12 @@ ok(eq(await r(d.protocolGuard, "maintainer() view returns (address)"), d.maintai
 ok((await r(d.protocolGuard, "defaultWalletCap() view returns (uint256)")) === CAPS.wallet, `wallet cap = ${CAPS.wallet / 1_000_000n} USDT`);
 ok((await r(d.protocolGuard, "defaultSarrafCap() view returns (uint256)")) === CAPS.sarraf, `sarraf cap = ${CAPS.sarraf / 1_000_000n} USDT`);
 ok((await r(d.protocolGuard, "paused() view returns (bool)")) === false, "not paused");
+// The backing-average window is immutable. A mainnet deploy must use the 7-day
+// production window (a leaked TWAB_WINDOW=900 from a testnet shell would not).
+const twab = await r(d.sarrafRegistry, "TWAB_WINDOW() view returns (uint256)");
+if (TETHER[chainId] || process.env.EXPECT_TWAB_WINDOW)
+  ok(twab === BigInt(process.env.EXPECT_TWAB_WINDOW ?? 7 * 86400), `sarraf backing average window ${twab}s (production: 7 days)`);
+else console.log(`  · sarraf backing average window ${twab}s (testnet)`);
 
 console.log("accounts");
 ok(eq(await r(d.handleRegistry, "memberRegistry() view returns (address)"), d.memberRegistry), "HandleRegistry.memberRegistry");
