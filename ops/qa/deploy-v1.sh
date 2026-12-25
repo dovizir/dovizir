@@ -40,7 +40,7 @@ else
      forge script script/DeployV1.s.sol:DeployV1 --rpc-url "$RPC" --broadcast \
      >"$QA_LOGS/deploy.log" 2>&1) || { tail -20 "$QA_LOGS/deploy.log"; exit 1; }
   cp "$C/deployments/$CHAIN_ID.json" "$C/deployments/$CHAIN_ID.env" "$QA_DEPLOYMENTS/"
-  grep -E "^  (iouToken|reservePool|paymaster|handleRegistry|recoveryModule|protocolGuard) " "$QA_LOGS/deploy.log" || true
+  grep -E "^  (iouToken|reservePool|paymaster|recoveryModule|protocolGuard) " "$QA_LOGS/deploy.log" || true
 
   echo "== 3. maintainer stakes + funds the paymaster"
   PM=$(dep paymaster)

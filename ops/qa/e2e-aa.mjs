@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 // e2e-aa.mjs — prove the v1 staging's sponsored-gas path end to end:
 // a brand-new Coinbase Smart Wallet with ZERO ETH, approved by the qa sarraf,
-// sends its FIRST UserOperation (deploy account + claim @handle + choose its
-// recoverer) through our self-hosted Alto, gas paid by DovizirPaymaster.
+// sends its FIRST UserOperation (deploy account + choose its recoverer) through our self-hosted Alto, gas paid by DovizirPaymaster.
 // Usage: services/indexer/node_modules/.bin/tsx ops/qa/e2e-aa.mjs [bundlerUrl]
 //        (default http://127.0.0.1:4337; tsx so it can import the SDK source)
 import { createRequire } from "node:module";
@@ -47,25 +46,21 @@ const fees = async () => {
 };
 const bundler = createBundlerClient({ account, client: pub, transport: http(BUNDLER) });
 
-const handle = `qa-${owner.address.slice(2, 8).toLowerCase()}`;
 const before = await pub.readContract({ address: dep.paymaster, abi: parseAbi(["function getDeposit() view returns (uint256)"]), functionName: "getDeposit" });
 const hash = await sendSponsoredUserOperation({
   bundler, account, paymaster: dep.paymaster, fees, caps: await readPaymasterCaps(pub, dep.paymaster),
   calls: [
-    { to: dep.handleRegistry, data: encodeFunctionData({ abi: parseAbi(["function claim(string)"]), args: [handle] }) },
     { to: dep.recoveryModule, data: encodeFunctionData({ abi: parseAbi(["function setRecoverer(address)"]), args: [sarraf.address] }) },
   ],
 });
 const r = await bundler.waitForUserOperationReceipt({ hash });
 const after = await pub.readContract({ address: dep.paymaster, abi: parseAbi(["function getDeposit() view returns (uint256)"]), functionName: "getDeposit" });
 
-const resolved = await pub.readContract({ address: dep.handleRegistry, abi: parseAbi(["function resolve(string) view returns (address)"]), functionName: "resolve", args: [handle] });
 const recoverer = await pub.readContract({ address: dep.recoveryModule, abi: parseAbi(["function recovererOf(address) view returns (address)"]), functionName: "recovererOf", args: [account.address] });
 const eth = await pub.getBalance({ address: account.address });
 const moduleIsOwner = await pub.readContract({ address: account.address, abi: parseAbi(["function isOwnerAddress(address) view returns (bool)"]), functionName: "isOwnerAddress", args: [dep.recoveryModule] });
-const ok = r.success && resolved === account.address && recoverer === sarraf.address && eth === 0n && moduleIsOwner;
+const ok = r.success && recoverer === sarraf.address && eth === 0n && moduleIsOwner;
 console.log(`userop ${r.success ? "succeeded" : "FAILED"} in tx ${r.receipt.transactionHash}`);
-console.log(`@${handle} → ${resolved}`);
 console.log(`recoverer → ${recoverer}`);
 console.log(`RecoveryModule is an owner: ${moduleIsOwner}`);
 const gasUsed = BigInt(r.actualGasUsed);

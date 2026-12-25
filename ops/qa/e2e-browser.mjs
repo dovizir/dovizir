@@ -18,7 +18,9 @@ import { randomBytes } from "node:crypto";
 const pwReq = createRequire("/home/dovizir/tools/pw/package.json");
 const { chromium } = pwReq("playwright-core");
 const vreq = createRequire(new URL("../../services/indexer/package.json", import.meta.url));
-const { createPublicClient, http, parseAbiItem, zeroAddress, keccak256, encodeAbiParameters } = vreq("viem");
+const { createPublicClient, http, parseAbiItem, zeroAddress, keccak256, encodeAbiParameters, toBytes } = vreq("viem");
+/** SDK sarrafSlug: what invite links and the desk's pay code carry. */
+const sarrafSlug = (a) => `s-${keccak256(toBytes(a.toLowerCase())).slice(2, 14)}`;
 const { toCoinbaseSmartAccount, toWebAuthnAccount } = vreq("viem/account-abstraction");
 const { defineChain } = vreq("viem");
 
@@ -50,7 +52,48 @@ const LOCALE = process.env.E2E_LOCALE ?? "en";
 const pub = createPublicClient({ chain, transport: http(RPC) });
 const sh = (script, ...args) => execFileSync(`${TOOLS}${script}`, args, { encoding: "utf8" }).trim();
 let n = 0;
-const shot = async (page, name) => { const f = `${OUT}/${String(++n).padStart(2, "0")}-${name}.png`; await page.screenshot({ path: f, fullPage: true }); console.log(`  📸 ${f}`); };
+// ---- privacy: members and shops never see an address or a transaction hash ----
+// Checked on every screenshot of a member's page and by privacySweep(): the
+// whole DOM (text, links, attributes, QR payloads), full and shortened forms.
+const MEMBER_PAGES = new Set(["customer", "tablet", "new-phone", "shop"]);
+const pageNames = new Map();
+const LEAKS = [/0x[0-9a-fA-F]{40}/, /0x[0-9a-fA-F]{2,}…/];
+async function assertNoAddress(page, where) {
+  const html = await page.evaluate(() => {
+    const copy = document.body.cloneNode(true);
+    copy.querySelectorAll("script, style, [data-testid=own-address]").forEach((e) => e.remove());
+    // Typed by the person themselves (linking a new phone), not shown by us.
+    copy.querySelectorAll("input, textarea").forEach((e) => { e.removeAttribute("value"); e.textContent = ""; });
+    return `${location.pathname}${location.search}\n${copy.outerHTML}`;
+  });
+  for (const re of LEAKS) {
+    const hit = html.match(re);
+    if (hit) problems.push(`PRIVACY ${where}: "${html.slice(Math.max(0, hit.index - 80), hit.index + 60)}"`);
+  }
+}
+async function privacySweep(page, who) {
+  for (const path of ["/", "/pay", "/receive", "/cash-in", "/cash-out", "/redeem", "/rates", "/security", "/orders", "/help", "/help/pay", "/help/lostPhone"]) {
+    await page.goto(`${BASE}${path}`);
+    await page.locator("main, header").first().waitFor();
+    await page.waitForTimeout(1500);
+    // With a session, so names, history and codes are on screen.
+    const full = page.getByTestId("activity-show-full");
+    if (await full.count()) await full.click().then(() => page.waitForTimeout(1500));
+    const code = page.getByTestId("receive-locked");
+    if (await code.count()) await code.getByRole("button").click().then(() => page.waitForTimeout(2000));
+    await assertNoAddress(page, `${who} ${path}`);
+  }
+  const orders = page.getByTestId("order-row");
+  await page.goto(`${BASE}/orders`);
+  await orders.first().waitFor({ timeout: 30_000 }).catch(() => {});
+  if (await orders.count()) {
+    await orders.first().click();
+    await page.waitForTimeout(2000);
+    await assertNoAddress(page, `${who} order detail`);
+  }
+  console.log(`  ✓ privacy sweep (${who}): no address or hash on any member screen`);
+}
+const shot = async (page, name) => { if (MEMBER_PAGES.has(pageNames.get(page))) await assertNoAddress(page, name); const f = `${OUT}/${String(++n).padStart(2, "0")}-${name}.png`; await page.screenshot({ path: f, fullPage: true }); console.log(`  📸 ${f}`); };
 const step = (s) => console.log(`\n== ${s}`);
 
 // Console hygiene: ANY uncaught page error, and any same-origin 4xx/5xx that is
@@ -114,6 +157,7 @@ async function persona(browser, name, opts = {}) {
   const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal",
     hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
   personas.set(name, { page, cdp, authenticatorId });
+  pageNames.set(page, name);
   page.setDefaultTimeout(60_000);
   return page;
 }
@@ -295,7 +339,7 @@ try {
   const inviteCard = desk.getByTestId("desk-invite");
   await inviteCard.waitFor();
   const inviteUrl = (await inviteCard.locator("p.font-mono").textContent()).trim();
-  if (inviteUrl !== `${origin}/welcome?sarraf=${deskAddr}`) throw new Error(`invite link ${inviteUrl}`);
+  if (inviteUrl !== `${origin}/welcome?sarraf=${sarrafSlug(deskAddr)}`) throw new Error(`invite link ${inviteUrl}`);
   await inviteCard.getByRole("button", { name: "Copy link" }).click();
   await inviteCard.getByRole("button", { name: "Copied" }).waitFor();
   const clip = await desk.evaluate(() => navigator.clipboard.readText()).catch((e) => `(unreadable: ${e.message})`);
@@ -306,12 +350,19 @@ try {
   step("2. a customer opens the invite card's link and creates a passkey wallet");
   const cust = await persona(browser, "customer");
   const inv = new URL(inviteUrl); // the link exactly as the desk's invite card gave it
+  await shots360(cust, "welcome-invite", async () => { await cust.goto(`${BASE}${inv.pathname}${inv.search}`); await cust.getByTestId("locale-ready").or(cust.locator("main ul li")).first().waitFor(); });
   const custAddr = await createWallet(cust, inv.pathname + inv.search, "Join with this sarraf");
   console.log(`  customer account ${custAddr}`);
   await cust.getByText("Ask your sarraf to approve you").waitFor();
   await cust.getByLabel(/Your name/).fill("Sara Karimi");
   await cust.getByRole("button", { name: "Send request" }).click();
   await cust.getByText(/Request sent/).waitFor();
+  // The newcomer's check code, which the desk must see on the request it approves.
+  const joinCode = (await cust.getByTestId("my-check-code").textContent()).trim();
+  await shots360(cust, "awaiting-approval", async () => { await cust.goto(`${BASE}/`); await cust.getByTestId("my-check-code").waitFor(); });
+  await cust.getByRole("button", { name: "Show my code" }).click();
+  const awaitPayload = await cust.getByTestId("await-qr").locator("[data-payload]").getAttribute("data-payload");
+  if (!/^~[A-Za-z0-9_-]{22}$/.test(awaitPayload)) throw new Error(`the awaiting QR carries ${awaitPayload}`);
   await shot(cust, "customer-awaiting-approval");
 
   step("3. a compromised indexer swaps the address: the desk refuses; then it approves the real request (ID checked)");
@@ -333,6 +384,9 @@ try {
   await desk.goto(`${BASE}/desk/members`);
   await desk.getByRole("button", { name: /Show requests|Show/ }).first().click();
   await desk.getByText("Sara Karimi").waitFor();
+  const deskSees = (await desk.getByTestId("join-code").textContent()).trim();
+  if (deskSees !== joinCode) throw new Error(`check codes differ: desk ${deskSees}, customer ${joinCode}`);
+  console.log("  ✓ the desk and the newcomer see the same check code");
   await desk.getByLabel("ID checked").check();
   await shot(desk, "desk-join-queue");
   await desk.getByRole("button", { name: "Approve" }).first().click();
@@ -358,7 +412,7 @@ try {
   await cust.goto(`${BASE}/`);
   await cust.getByText("Choose your @handle").waitFor({ timeout: 60_000 });
   const handle = `shop-${custAddr.slice(2, 7).toLowerCase()}`;
-  await cust.getByPlaceholder(/handle|shop/i).first().fill(handle).catch(async () => cust.locator("input").first().fill(handle));
+  await cust.getByLabel("Handle").fill(handle);
   await cust.getByRole("button", { name: "Claim handle" }).click();
   await cust.getByText(`@${handle}`).first().waitFor({ timeout: 120_000 });
   await shot(cust, "customer-handle");
@@ -378,23 +432,29 @@ try {
   await shot(desk, "desk-counter-issue");
 
   step("6. the customer sees the balance and pays 20 USDT back to the desk (cash-out)");
-  await cust.goto(`${BASE}/pay?to=${deskAddr}&amount=20`);
+  // The link on the desk's own pay code: its slug, not its address.
+  const deskPay = sarrafSlug(deskAddr);
+  await desk.goto(`${BASE}/desk/counter`);
+  const deskQr = await desk.getByTestId("desk-pay-code").locator("[data-payload]").getAttribute("data-payload");
+  if (deskQr !== `${origin}/pay?to=${deskPay}`) throw new Error(`desk pay code carries ${deskQr}`);
+  await cust.goto(`${BASE}/pay?to=${deskPay}&amount=20`);
   await shot(cust, "customer-pay");
   // An address with the same ends as one "already paid" must be called out.
   const twin = `0x${deskAddr.slice(2, 6)}${"0".repeat(32)}${deskAddr.slice(-4)}`;
   const paidKey = `dovizir.paid.${custAddr.toLowerCase()}`;
   await cust.evaluate(([k, a]) => localStorage.setItem(k, JSON.stringify([{ address: a, handle: "" }])), [paidKey, twin]);
   await shots360(cust, "confirm-payment", async (loc) => {
-    await cust.goto(`${BASE}/pay?to=${deskAddr}&amount=20`);
+    await cust.goto(`${BASE}/pay?to=${deskPay}&amount=20`);
     await cust.getByRole("button", { name: messages(loc).v1c.payNow }).click();
     await cust.getByTestId("lookalike-warning").waitFor();
     await cust.getByTestId("first-time").waitFor();
-    const shown = (await cust.getByTestId("confirm-address").textContent()).trim();
-    if (shown.toLowerCase() !== deskAddr.toLowerCase()) throw new Error(`confirmation shows ${shown}`);
+    const code = (await cust.getByTestId("confirm-code").textContent()).trim();
+    if (!/^\d{3} \d{3}$/.test(code)) throw new Error(`confirmation code ${code}`);
+    await cust.getByTestId("confirm-sarraf").waitFor();
   });
-  console.log("  ✓ a pay link stops at the confirmation: full address, first time, look-alike warning");
+  console.log("  ✓ a pay link stops at the confirmation: sarraf, check code, first time, look-alike warning; no address");
   await cust.evaluate((k) => localStorage.removeItem(k), paidKey);
-  await cust.goto(`${BASE}/pay?to=${deskAddr}&amount=20`);
+  await cust.goto(`${BASE}/pay?to=${deskPay}&amount=20`);
   await payNow(cust);
   await cust.getByText("Paid").first().waitFor({ timeout: 120_000 });
   await shot(cust, "customer-paid");
@@ -404,10 +464,10 @@ try {
   const r = (address, sig, args) => pub.readContract({ address, abi: [{ type: "function", name: sig[0], stateMutability: "view", inputs: sig[1].map((t) => ({ type: t })), outputs: [{ type: sig[2] }] }], functionName: sig[0], args });
   const bal = await r(dep.iouToken, ["totalBalanceOf", ["address"], "uint256"], [custAddr]);
   const rec = await r(dep.recoveryModule, ["recovererOf", ["address"], "address"], [custAddr]);
-  const res = await r(dep.handleRegistry, ["resolve", ["string"], "address"], [handle]);
+
   const eth = await pub.getBalance({ address: custAddr });
-  console.log(`  customer balance ${Number(bal) / 1e6} USDT (expect 130), recoverer ${rec}, @${handle} → ${res}, customer ETH ${eth}`);
-  const ok = bal === 130_000_000n && rec.toLowerCase() === deskAddr.toLowerCase() && res.toLowerCase() === custAddr.toLowerCase() && eth === 0n;
+  console.log(`  customer balance ${Number(bal) / 1e6} USDT (expect 130), recoverer ${rec}, customer ETH ${eth}`);
+  const ok = bal === 130_000_000n && rec.toLowerCase() === deskAddr.toLowerCase() && eth === 0n;
   const modOwner = await r(custAddr, ["isOwnerAddress", ["address"], "bool"], [dep.recoveryModule]);
   console.log(`  RecoveryModule is an owner of the customer account: ${modOwner}`);
   if (!ok || !modOwner) throw new Error("on-chain state after step 6 is wrong");
@@ -464,6 +524,19 @@ try {
       await cust.getByText(/Toman|تومان/).first().waitFor();
     });
   }
+
+  await cust.goto(`${BASE}/receive`);
+  const receiveQr = await cust.locator("[data-payload]").first().getAttribute("data-payload");
+  if (receiveQr !== `${origin}/pay?to=%40${handle}`) throw new Error(`receive QR carries ${receiveQr}`);
+  if ((await cust.getByTestId("my-check-code").textContent()).trim() !== joinCode) throw new Error("the Receive code is not the join code");
+  await shots360(cust, "receive", async () => { await cust.goto(`${BASE}/receive`); await cust.getByTestId("my-check-code").waitFor(); });
+  await privacySweep(cust, "customer");
+  await shots360(cust, "home-activity", async () => {
+    await cust.goto(`${BASE}/`);
+    await cust.getByTestId("activity-show-full").click();
+    await cust.getByTestId("activity-party").first().waitFor();
+  });
+  await shots360(cust, "security", async () => { await cust.goto(`${BASE}/security`); await cust.getByTestId("own-address").waitFor(); });
 
   step("7c. the desk redeems the 20 paid back: outstanding −20, fee 0.18");
   const R2 = (sig, args) => r(dep.reservePool, sig, args);
@@ -613,12 +686,12 @@ try {
     if (links) throw new Error(`${links} link(s) to notes/market/courier on ${where}`);
   }
   for (const [path, lands] of [["/notes", "/"], ["/notes/carve", "/"], ["/notes/redeem", "/"], ["/market", "/"], ["/market/offer/1", "/"],
-    [`/send?to=${deskAddr}&method=courier`, "/pay"]]) {
+    [`/send?to=${deskPay}&method=courier`, "/pay"]]) {
     await cust.goto(`${BASE}${path}`);
     await cust.waitForURL((u) => u.pathname === lands, { timeout: 30_000 });
     await noCourier(cust, path);
   }
-  for (const path of ["/", `/pay?to=${deskAddr}&amount=1`, "/receive", "/security", "/cash-out", "/help"]) {
+  for (const path of ["/", `/pay?to=${deskPay}&amount=1`, "/receive", "/security", "/cash-out", "/help"]) {
     await cust.goto(`${BASE}${path}`);
     await noCourier(cust, path);
   }
@@ -701,8 +774,8 @@ try {
   const tablet = await persona(browser, "tablet");
   await tablet.goto(`${BASE}/security`);
   await tablet.getByRole("button", { name: "Create a key on this phone" }).click();
-  const tabletKey = (await tablet.getByText(/^dvzkey:0x[0-9a-f]{64}:0x[0-9a-f]{64}$/).first().textContent()).trim();
-  const [, tx, ty] = tabletKey.split(":");
+  const tabletKey = (await tablet.getByText(/^dvzkey:[0-9a-f]{64}:[0-9a-f]{64}$/).first().textContent()).trim();
+  const [tx, ty] = tabletKey.split(":").slice(1).map((h) => `0x${h}`);
   const code = (await tablet.getByTestId("device-code").textContent()).trim();
   const isOwner = () => pub.readContract({ address: custAddr, abi: OWN7, functionName: "isOwnerPublicKey", args: [tx, ty] });
   // A link carrying a key does nothing: the flow has to be started by hand.
@@ -763,8 +836,8 @@ try {
   const phone2 = await persona(browser, "new-phone");
   await phone2.goto(`${BASE}/security`);
   await phone2.getByRole("button", { name: "Create a key on this phone" }).click();
-  const keyText = (await phone2.getByText(/^dvzkey:0x[0-9a-f]{64}:0x[0-9a-f]{64}$/).first().textContent()).trim();
-  const [, newX, newY] = keyText.split(":");
+  const keyText = (await phone2.getByText(/^dvzkey:[0-9a-f]{64}:[0-9a-f]{64}$/).first().textContent()).trim();
+  const [newX, newY] = keyText.split(":").slice(1).map((h) => `0x${h}`);
   await shots360(phone2, "new-phone-key", async () => {
     await phone2.goto(`${BASE}/security`);
     await phone2.getByTestId("device-code").scrollIntoViewIfNeeded();
@@ -773,7 +846,7 @@ try {
     await desk.goto(`${BASE}/desk/recovery`);
     await desk.getByPlaceholder("0x…").first().fill(`@${handle}`); // the owner knows their handle, not their address
     await desk.getByTestId("recovery-resolved").waitFor();
-    await desk.getByPlaceholder("dvzkey:0x…:0x…").fill(keyText);
+    await desk.getByPlaceholder("dvzkey:…").fill(keyText);
     await desk.getByRole("button", { name: /Start recovery/ }).click();
     await desk.getByRole("button", { name: "Withdraw request" }).waitFor({ timeout: 120_000 });
     const q = await until(`${label}: request on-chain`, async () => { const x = await reqOf(custAddr); return x.readyAt !== 0n && x; });
@@ -781,6 +854,14 @@ try {
     return q;
   }
   await deskStartRecovery("request 1");
+  await shots360(desk, "desk-recovery-account-code", async () => {
+    await desk.goto(`${BASE}/desk/recovery`);
+    await desk.locator("main input[dir=ltr]").first().fill(`@${handle}`);
+    await desk.locator("[data-testid=recovery-account-code] summary").click();
+  });
+  await desk.goto(`${BASE}/desk/recovery`);
+  await desk.getByPlaceholder("0x…").first().fill(`@${handle}`);
+  await desk.getByRole("button", { name: "Withdraw request" }).waitFor();
   await shot(desk, "desk-recovery-started");
   await cust.goto(`${BASE}/`);
   await cust.getByText(/Someone started a recovery/).waitFor();
@@ -922,7 +1003,7 @@ try {
   await shot(cust, "member-recovery-off");
   console.log("  ✓ off: recovererOf = 0 and the pending request is cancelled");
   // The opt-out sticks: after a reload, a sponsored write must not batch an automatic re-opt-in.
-  await cust.goto(`${BASE}/pay?to=${deskAddr}&amount=1`);
+  await cust.goto(`${BASE}/pay?to=${deskPay}&amount=1`);
   await payNow(cust);
   await cust.getByText("Paid").first().waitFor({ timeout: 120_000 });
   if ((await recovererOf(custAddr)) !== zeroAddress) throw new Error("a later write silently re-opted the member into recovery");
@@ -981,11 +1062,12 @@ try {
   if (afterOwners.length !== 2) throw new Error(`owners after recovery: ${afterOwners.length} (want 2: the new key + the module)`);
   console.log(`  ✓ recovery executed on-chain: owners ${ownersBefore.length} → ${afterOwners.length} (new phone key + RecoveryModule); the ${oldKeys.length} old passkey(s) removed`);
   await phone2.goto(`${BASE}/security`);
-  await phone2.getByPlaceholder("0x…").last().fill(custAddr);
+  // The new phone is not signed in: it scans or pastes the account code its sarraf shows.
+  await phone2.getByRole("button", { name: "Use my account on this phone" }).locator("xpath=preceding-sibling::input[1]").fill(custAddr);
   await phone2.getByRole("button", { name: "Use my account on this phone" }).click();
   await phone2.getByText(`@${handle}`).first().waitFor({ timeout: 60_000 });
   await shot(phone2, "new-phone-same-account");
-  await phone2.goto(`${BASE}/pay?to=${deskAddr}&amount=5`);
+  await phone2.goto(`${BASE}/pay?to=${deskPay}&amount=5`);
   await payNow(phone2);
   await phone2.getByText("Paid").first().waitFor({ timeout: 120_000 });
   const bal2 = await r(dep.iouToken, ["totalBalanceOf", ["address"], "uint256"], [custAddr]);
@@ -1111,6 +1193,16 @@ try {
     console.log("  ✓ an early-adopter desk issues free");
     await desk.addInitScript((l) => { try { localStorage.setItem("dovizir.locale", l); } catch {} }, LOCALE);
   }
+
+  step("11. privacy: every member screen again, after orders, recovery and fees");
+  await privacySweep(phone2, "new-phone");
+  // The one place a member may read their own address, closed until asked for.
+  await phone2.goto(`${BASE}/security`);
+  const ownBox = phone2.getByTestId("own-address");
+  if (await phone2.getByTestId("own-address-value").count()) throw new Error("the address is shown before the box is opened");
+  await ownBox.locator("summary").click();
+  await shot(phone2, "security-advanced-open");
+  if ((await phone2.getByTestId("own-address-value").textContent()).toLowerCase() !== custAddr.toLowerCase()) throw new Error("Advanced shows another address");
 
   await dumpPersonas({ deskAddr, custAddr, handle, maintainerKeys: MAINTAINER_KEYS });
   finish(bal2 === 144_000_000n);

@@ -34,7 +34,8 @@ export function QrCode({ value, size = 208 }: { value: string; size?: number }) 
     );
   }
   return (
-    <div className="inline-block rounded-md bg-white p-sm" style={{ width: size + 16 }}>
+    // data-payload: what the picture says, so the privacy sweep can read it.
+    <div className="inline-block rounded-md bg-white p-sm" style={{ width: size + 16 }} data-payload={value}>
       {dataUrl ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={dataUrl} alt="QR code" width={size} height={size} />

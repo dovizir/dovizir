@@ -277,6 +277,14 @@ view() { local f; f=$(mktemp); curl -sf "http://127.0.0.1:$1$2" -o "$f" || { rm 
 # view is compared only while BOTH indexers report the same synced block, before
 # and after the reads; a real restore defect differs on every attempt.
 same_head() { local x y; for _ in $(seq 30); do x=$(synced "$INDEXER_PORT"); y=$(synced "$RESTORE_PORT"); [ "$x" = "$y" ] && { echo "$x"; return; }; sleep 1; done; echo none; }
+# Handles exist nowhere but in this database: the restored copy must hold them all, retired ones included.
+handles() { node -e 'const D = require(process.argv[2]); const db = new D(process.argv[1], { readonly: true });
+  console.log(JSON.stringify(db.prepare("SELECT handle, account, retired_at FROM handles ORDER BY handle").all()))' \
+  "$1" "$REPO/services/indexer/node_modules/better-sqlite3"; }
+H_LIVE=$(handles "$DB"); H_BACK=$(handles "$R/state/indexer-42220.db")
+[ "$H_LIVE" = "$H_BACK" ] || fail "restore drill: handles differ ($H_LIVE vs $H_BACK)"
+[ "$QUICK" = 1 ] || [ "$(jq length <<<"$H_LIVE")" -gt 0 ] || fail "restore drill: the e2e claimed no handle"
+echo "   ✓ $(jq length <<<"$H_LIVE") handle(s) identical in the restored database"
 same=0
 for p in "${paths[@]}"; do
   ok=0

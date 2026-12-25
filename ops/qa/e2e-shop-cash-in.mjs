@@ -19,7 +19,9 @@ import { mkdirSync, readFileSync } from "node:fs";
 const pwReq = createRequire("/home/dovizir/tools/pw/package.json");
 const { chromium } = pwReq("playwright-core");
 const vreq = createRequire(new URL("../../services/indexer/package.json", import.meta.url));
-const { createPublicClient, http, defineChain, parseAbi } = vreq("viem");
+const { createPublicClient, http, defineChain, parseAbi, keccak256, toBytes } = vreq("viem");
+/** SDK sarrafSlug: what an invite link carries. */
+const sarrafSlug = (a) => `s-${keccak256(toBytes(a.toLowerCase())).slice(2, 14)}`;
 const { toCoinbaseSmartAccount, toWebAuthnAccount } = vreq("viem/account-abstraction");
 
 const BASE = process.argv[2];
@@ -97,6 +99,18 @@ async function createWallet(page, url, joinLabel) {
   return accountOf(page);
 }
 
+/** Members and shops never see an address: text, attributes, links and QR payloads. */
+async function assertNoAddress(page, where) {
+  const html = await page.evaluate(() => {
+    const copy = document.body.cloneNode(true);
+    copy.querySelectorAll("script, style").forEach((e) => e.remove());
+    copy.querySelectorAll("input, textarea").forEach((e) => e.removeAttribute("value"));
+    return copy.outerHTML;
+  });
+  const hit = html.match(/0x[0-9a-fA-F]{40}|0x[0-9a-fA-F]{2,}…/);
+  if (hit) problems.push(`PRIVACY ${where}: ${html.slice(Math.max(0, hit.index - 80), hit.index + 60)}`);
+}
+
 /** Move inside the running app: a reload would drop the read session and spend the sign-in budget. */
 async function go(page, path) {
   if (!page.url().startsWith(BASE)) return page.goto(`${BASE}${path}`);
@@ -114,6 +128,7 @@ async function shot(page, name, ready, file = String(++n).padStart(2, "0")) {
     if (over > 0) problems.push(`${name} ${loc}: page scrolls ${over}px sideways`);
     const f = `${OUT}/${file}-${name}-${loc}.png`;
     await page.screenshot({ path: f, fullPage: true });
+    if (!name.startsWith("desk") && !name.startsWith("help-desk")) await assertNoAddress(page, `${name} ${loc}`);
     console.log(`  📸 ${f}`);
   }
   await setLocale(page, "en");
@@ -152,7 +167,7 @@ try {
   const people = {};
   for (const name of ["shop", "customer"]) {
     const page = await persona(browser, name);
-    const addr = await createWallet(page, `/welcome?sarraf=${deskAddr}`, "Join with this sarraf");
+    const addr = await createWallet(page, `/welcome?sarraf=${sarrafSlug(deskAddr)}`, "Join with this sarraf");
     await page.getByText("Ask your sarraf to approve you").waitFor();
     await page.getByLabel(/Your name/).fill(name);
     await page.getByRole("button", { name: "Send request" }).click();
@@ -166,6 +181,15 @@ try {
   }
   const { page: shop, addr: shopAddr } = people.shop;
   const { page: cust, addr: custAddr } = people.customer;
+  // The shop names its customer by @handle: it never handles an address.
+  const custHandle = `buyer-${custAddr.slice(2, 8).toLowerCase()}`;
+  await cust.goto(`${BASE}/`);
+  const consent = cust.getByTestId("recovery-consent");
+  if (await consent.waitFor({ timeout: 30_000 }).then(() => true, () => false))
+    await consent.getByRole("button", { name: "Keep it off" }).click().catch(() => {});
+  await cust.getByLabel("Handle").fill(custHandle);
+  await cust.getByRole("button", { name: "Claim handle" }).click();
+  await cust.getByTestId("my-handle").waitFor();
   const row = desk.locator(`[data-testid=member-kyc-row][data-member="${shopAddr.toLowerCase()}"]`);
   await desk.goto(`${BASE}/desk/members`);
   await row.waitFor();
@@ -196,7 +220,7 @@ try {
   await go(shop, `/shop-cash-in`);
   await shop.getByTestId("cashin-counter").waitFor();
   const amount = shop.locator("#cashin-amount");
-  await shop.getByPlaceholder("@handle or address").fill(custAddr);
+  await shop.getByPlaceholder("Customer's @handle or phone").fill(`@${custHandle}`);
   await amount.fill("150");
   await shop.getByText("Over the limit for one purchase.").waitFor();
   if (!(await shop.getByTestId("cashin-create").isDisabled())) throw new Error("$150 can be submitted");
@@ -208,7 +232,7 @@ try {
   if (r150.status !== 422 || b150.code !== "per-sale") throw new Error(`$150: ${r150.status} ${JSON.stringify(b150)}`);
   ok("$150 refused by the screen and by the server (422 per-sale)");
   await shot(shop, "shop-counter", "[data-testid=cashin-counter]");
-  await shop.getByPlaceholder("@handle or address").fill(custAddr);
+  await shop.getByPlaceholder("Customer's @handle or phone").fill(`@${custHandle}`);
   await amount.fill("");
   await amount.pressSequentially("٤٠");
   if ((await amount.inputValue()) !== "40") throw new Error("Arabic-Indic digits not accepted");
@@ -254,7 +278,7 @@ try {
 
   step("4. over the customer's daily limit: $40 + $70 is refused");
   await go(shop, `/shop-cash-in`);
-  await shop.getByPlaceholder("@handle or address").fill(custAddr);
+  await shop.getByPlaceholder("Customer's @handle or phone").fill(`@${custHandle}`);
   await shop.locator("#cashin-amount").fill("70");
   expecting = { path: "/cashin/orders", status: 422 };
   await shop.getByTestId("cashin-create").click();
@@ -280,7 +304,7 @@ try {
 
   step("6. a dispute goes to the desk, which releases it");
   await go(shop, `/shop-cash-in`);
-  await shop.getByPlaceholder("@handle or address").fill(custAddr);
+  await shop.getByPlaceholder("Customer's @handle or phone").fill(`@${custHandle}`);
   await shop.locator("#cashin-amount").fill("10");
   await shop.getByTestId("cashin-create").click();
   await shop.locator(order("PENDING")).waitFor();

@@ -200,7 +200,8 @@ export const OPEN_RFQ_WINDOW_SECONDS = 3600;
  * of 30, refilling 1 every 5 s. A sign-in costs 2, so one IP can hold at most
  * ~195 live sessions (30-min TTL) instead of filling the 200k session cap.
  */
-export const SESSION_RATE = { burst: 30, perSecond: 0.2 };
+/** Every payment by @handle needs a session, and many customers share one carrier IP. */
+export const SESSION_RATE = { burst: 60, perSecond: 0.5 };
 
 /** How long a receipt read URL stays valid. */
 export const RECEIPT_URL_TTL_SECONDS = 300;
