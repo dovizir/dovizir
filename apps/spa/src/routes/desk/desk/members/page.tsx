@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useAccount, usePublicClient } from "wagmi";
 import type { Hex } from "viem";
 import { Card, TxStatus, Msg, inputCls, btnCls, btn2Cls } from "@/components/v1d-ui";
@@ -20,6 +20,7 @@ type Req = { account: Hex; name: string; createdAt: number };
 
 function RequestRow({ r, onDone, dismiss }: { r: Req; onDone: () => void; dismiss: (a: string) => Promise<unknown> }) {
   const t = useTranslations("v1d");
+  const locale = useLocale();
   const a = useV1();
   const tx = useTx();
   const markShop = useShopMark();
@@ -42,7 +43,7 @@ function RequestRow({ r, onDone, dismiss }: { r: Req; onDone: () => void; dismis
         <div>
           <p className="text-sm font-medium text-foreground" dir="auto">{r.name}</p>
           <p className="text-xs text-muted">
-            <span dir="ltr" className="font-mono">{short(r.account)}</span> · {new Date(r.createdAt * (r.createdAt < 1e12 ? 1000 : 1)).toLocaleString()}
+            <span dir="ltr" className="font-mono">{short(r.account)}</span> · {new Date(r.createdAt * (r.createdAt < 1e12 ? 1000 : 1)).toLocaleString(locale)}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-md text-xs text-foreground">

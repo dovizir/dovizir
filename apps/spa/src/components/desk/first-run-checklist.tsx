@@ -116,7 +116,7 @@ function useChecklistInput(): ChecklistInput | null {
 function Mark({ status }: { status: StepStatus }) {
   const base = "flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold";
   if (status === "done") return <span className={`${base} bg-success text-white`} aria-hidden>✓</span>;
-  if (status === "waiting") return <span className={`${base} bg-warning/20 text-warning`} aria-hidden>⏳</span>;
+  if (status === "waiting") return <span className={`${base} bg-warning/20 text-warning-ink`} aria-hidden>⏳</span>;
   return <span className={`${base} border-2 ${status === "locked" ? "border-border" : "border-primary"}`} aria-hidden />;
 }
 
@@ -217,13 +217,13 @@ export function FirstRunChecklist() {
                 <div className="mt-xs flex flex-wrap items-center gap-md text-xs">
                   {showAction ? (
                     action!.startsWith("#") ? (
-                      <a href={action} className="font-semibold text-primary">{actionLabel[s.id]}</a>
+                      <a href={action} className="tap-link -my-[13px] font-semibold text-primary">{actionLabel[s.id]}</a>
                     ) : (
-                      <Link href={action!} className="font-semibold text-primary">{actionLabel[s.id]}</Link>
+                      <Link href={action!} className="tap-link -my-[13px] font-semibold text-primary">{actionLabel[s.id]}</Link>
                     )
                   ) : null}
                   {s.status !== "done" ? (
-                    <Link href={helpHref("desk", STEP_HELP[s.id])} className="text-muted underline">
+                    <Link href={helpHref("desk", STEP_HELP[s.id])} className="tap-link -my-[13px] text-muted underline">
                       {t("how")}
                     </Link>
                   ) : null}

@@ -15,7 +15,7 @@ export function HelpCenter({ audience }: { audience: HelpAudience }) {
       return (
         <div className="mx-auto flex max-w-[40rem] flex-col gap-lg">
           <p className="rounded-md bg-surface p-lg text-sm text-muted">{t("center.notFound")}</p>
-          <Link href={helpHref(audience)} className="text-sm font-medium text-primary">
+          <Link href={helpHref(audience)} className="tap-link text-sm font-medium text-primary">
             {t("center.allTopics")}
           </Link>
         </div>
@@ -23,7 +23,7 @@ export function HelpCenter({ audience }: { audience: HelpAudience }) {
     }
     return (
       <article className="mx-auto flex max-w-[40rem] flex-col gap-lg" data-testid="help-article">
-        <Link href={helpHref(audience)} className="text-sm font-medium text-primary">
+        <Link href={helpHref(audience)} className="tap-link text-sm font-medium text-primary">
           <span aria-hidden className="inline-block rtl:-scale-x-100">←</span> {t("center.allTopics")}
         </Link>
         <h1 className="font-heading text-xl font-bold text-foreground">{t(`${audience}.${id}.title`)}</h1>
@@ -61,7 +61,7 @@ export function HelpCenter({ audience }: { audience: HelpAudience }) {
           </li>
         ))}
       </ul>
-      <Link href={helpHref(other)} className="text-sm font-medium text-primary">
+      <Link href={helpHref(other)} className="tap-link text-sm font-medium text-primary">
         {audience === "desk" ? t("center.customerLink") : t("center.deskLink")}
       </Link>
     </div>

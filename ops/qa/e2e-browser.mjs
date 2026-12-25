@@ -13,7 +13,7 @@
 //   node ops/qa/e2e-browser.mjs [baseUrl]
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 const pwReq = createRequire("/home/dovizir/tools/pw/package.json");
 const { chromium } = pwReq("playwright-core");
@@ -85,6 +85,24 @@ function watch(page, name) {
   });
 }
 
+const personas = new Map(); // name -> { page, cdp, authenticatorId }
+/**
+ * E2E_PERSONA_DUMP=<file>: at the end of a good run, write each passkey
+ * persona's virtual-authenticator credentials and storage state (mode 600), so
+ * ops/qa/ui-sweep.mjs can sign back in as them on a HOLD=1 rehearsal stack.
+ * Fork/qa throwaway accounts only; never set it against a real deployment.
+ */
+async function dumpPersonas(extra) {
+  const file = process.env.E2E_PERSONA_DUMP;
+  if (!file) return;
+  const out = { base: BASE, deployment: DEP_FILE, ...extra, personas: {} };
+  for (const [name, { page, cdp, authenticatorId }] of personas) {
+    const { credentials } = await cdp.send("WebAuthn.getCredentials", { authenticatorId });
+    out.personas[name] = { credentials, storage: await page.context().storageState({ indexedDB: true }) };
+  }
+  writeFileSync(file, JSON.stringify(out), { mode: 0o600 });
+  console.log(`  ✓ personas dumped for the UI sweep (${[...personas.keys()].join(", ")})`);
+}
 async function persona(browser, name, opts = {}) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
   await context.addInitScript((loc) => { try { localStorage.setItem("dovizir.locale", loc); } catch {} }, LOCALE);
@@ -93,8 +111,9 @@ async function persona(browser, name, opts = {}) {
   watch(page, name);
   const cdp = await context.newCDPSession(page);
   await cdp.send("WebAuthn.enable");
-  await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal",
+  const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal",
     hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
+  personas.set(name, { page, cdp, authenticatorId });
   page.setDefaultTimeout(60_000);
   return page;
 }
@@ -787,6 +806,7 @@ try {
   await phone2.getByText("Paid").first().waitFor({ timeout: 120_000 });
   const bal2 = await r(dep.iouToken, ["totalBalanceOf", ["address"], "uint256"], [custAddr]);
   console.log(`  new phone paid 5 from the recovered account → balance ${Number(bal2) / 1e6} USDT (expect 144: 150 − 1 − 5)`);
+  await dumpPersonas({ deskAddr, custAddr, handle, maintainerKeys: MAINTAINER_KEYS });
   finish(bal2 === 144_000_000n);
 } catch (e) {
   if (e === DONE) { /* finish() already set the exit code */ } else {

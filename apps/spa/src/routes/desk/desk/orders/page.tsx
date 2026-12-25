@@ -267,7 +267,7 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
           {/* on-ramp: confirm + issue on-chain */}
           {o.direction === "on-ramp" && o.status === "FIAT_CLAIMED" && (
             <>
-              <p className="text-xs text-warning">{t("verifyManual")}</p>
+              <p className="text-xs text-warning-ink">{t("verifyManual")}</p>
               <button
                 type="button"
                 disabled={busy}
@@ -285,7 +285,7 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
           )}
           {o.direction === "off-ramp" && o.status === "IOU_SENT" && (
             <>
-              <p className="text-xs text-warning">{t("verifyManual")}</p>
+              <p className="text-xs text-warning-ink">{t("verifyManual")}</p>
               <input
                 ref={fileInput}
                 type="file"

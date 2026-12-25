@@ -38,7 +38,8 @@ export function DeskNav({ variant = "rail" }: { variant?: "rail" | "strip" } = {
             key={item.href}
             href={item.href}
             aria-current={active ? "page" : undefined}
-            className={`whitespace-nowrap rounded-md px-md py-sm text-sm font-medium ${
+            ref={active && variant === "strip" ? (el) => el?.scrollIntoView({ block: "nearest", inline: "nearest" }) : undefined}
+            className={`inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-md px-md text-sm font-medium ${
               active ? "bg-primary/10 text-primary" : "text-muted hover:text-foreground"
             }`}
           >

@@ -26,6 +26,7 @@ contract DeployV1Test is Test {
         assertEq(address(v.iou.guard()), address(v.guard), "iou guard");
         assertEq(address(v.pool.guard()), address(v.guard), "pool guard");
         assertEq(v.iou.reservePool(), address(v.pool), "iou reservePool");
+        assertEq(v.memberRegistry.recovery(), address(v.recoveryModule), "member registry -> recovery (leave hook)");
     }
 
     function test_guardParams() public view {

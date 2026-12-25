@@ -4,7 +4,7 @@ import { useState } from "react";
 import { HelpLink } from "@/components/help/help-link";
 import { useTranslations } from "next-intl";
 import { parseAbi, parseUnits } from "viem";
-import { Card, TxStatus, Msg, inputCls, btnCls } from "@/components/v1d-ui";
+import { Card, Field, TxStatus, Msg, inputCls, btnCls } from "@/components/v1d-ui";
 import { ScanButton } from "@/components/v1d-scan";
 import { parsePayInput } from "@/lib/v1c/pay-link";
 import { useResolveTarget } from "@/lib/v1c/hooks";
@@ -34,9 +34,13 @@ export default function CounterPage() {
     <div className="flex flex-col gap-xl">
       <Card title={t("counterTitle")} hint={t("counterHint")} help={<HelpLink audience="desk" article="counter" />}>
         <ScanButton onText={(txt) => { const p = parsePayInput(txt); setTo(p.to); if (p.amount) setAmount(p.amount); }} />
-        <input dir="ltr" className={inputCls} value={to} onChange={(e) => setTo(e.target.value)} placeholder={tu("handleOrAddress")} aria-label={t("customerAccount")} />
+        <Field label={t("customerAccount")}>
+          <input dir="ltr" className={inputCls} value={to} onChange={(e) => setTo(e.target.value)} placeholder={tu("handleOrAddress")} />
+        </Field>
         {target.state === "notFound" && <Msg tone="danger">{t("badAddress")}</Msg>}
-        <input dir="ltr" inputMode="decimal" className={inputCls} value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" aria-label={t("counterAmount")} />
+        <Field label={t("counterAmount")}>
+          <input dir="ltr" inputMode="decimal" className={inputCls} value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" />
+        </Field>
         <button type="button" className={btnCls}
           disabled={target.state !== "found" || units === 0n || tx.state.status === "pending"}
           onClick={() => tx.send({ address: a.reservePool, abi: issueAbi, functionName: "issue", args: [target.address!, units] })}>

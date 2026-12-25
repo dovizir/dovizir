@@ -156,7 +156,7 @@ function CashOutInner() {
           <HelpLink audience="customer" article="cash" />
         </div>
         <p className="mt-xs text-sm text-muted">{t("subtitle", { unit })}</p>
-        <Link href="/orders" data-testid="my-orders-link" className="mt-xs inline-block text-sm text-primary underline">
+        <Link href="/orders" data-testid="my-orders-link" className="tap-link text-sm text-primary underline">
           {tO("myOrders")}
         </Link>
       </header>
@@ -181,7 +181,7 @@ function CashOutInner() {
               {t("indicativeQuote", { fiat: formatFiat(suggested), fiatCode: fiat })}
             </p>
           ) : (
-            !my.rateLoading && (
+            !my.rateLoading && !my.rate && (
               <p className="mt-sm text-xs text-muted">{tc("noSarrafRate")}</p>
             )
           )}
@@ -201,10 +201,12 @@ function CashOutInner() {
           <p className="text-xs text-muted">
             {method === "card" ? tG("cardPlaceholder") : tG("ibanPlaceholder")}
           </p>
-          <textarea
+          <input
             id="cashout-bank"
             dir="ltr"
-            rows={2}
+            type="text"
+            inputMode={method === "card" ? "numeric" : "text"}
+            autoComplete="off"
             value={bank}
             onChange={(e) => setBank(e.target.value)}
             // A format example, not prose: prose in an LTR box scrambles in RTL locales.

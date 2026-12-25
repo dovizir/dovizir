@@ -29,7 +29,7 @@ export function ConnectButton() {
           type="button"
           onClick={() => setOpen((v) => !v)}
           title={t("yourWallet")}
-          className="whitespace-nowrap rounded-pill border border-border bg-surface px-lg py-sm text-sm font-medium text-foreground"
+          className="whitespace-nowrap rounded-pill border border-border bg-surface px-md text-sm font-medium text-foreground"
         >
           <span dir="ltr">{shortAddress(address)}</span>
         </button>
@@ -66,7 +66,7 @@ export function ConnectButton() {
   return (
     <Link
       href="/welcome"
-      className="whitespace-nowrap rounded-pill bg-primary px-lg py-sm text-sm font-medium text-primary-foreground shadow-sm"
+      className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-pill bg-primary px-lg text-sm font-medium text-primary-foreground shadow-sm"
     >
       {isPending ? t("creating") : t("createWallet")}
     </Link>

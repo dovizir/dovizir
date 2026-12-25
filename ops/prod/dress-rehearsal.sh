@@ -258,7 +258,10 @@ if [ "$QUICK" = 0 ]; then
   DESK=$(grep -oE 'desk account 0x[0-9a-fA-F]{40}' "$T/e2e.log" | head -1 | awk '{print $3}')
   CUST=$(grep -oE 'customer account 0x[0-9a-fA-F]{40}' "$T/e2e.log" | head -1 | awk '{print $3}')
   LOGO=$(curl -s "http://127.0.0.1:$INDEXER_PORT/sarraf/$DESK/profile" | jq -r '.profile.logo // empty' | sed -E 's#.*/sarraf-logos/#/sarraf-logos/#')
-  paths+=("/sarraf/$DESK" "/sarraf/$DESK/profile" "/sarraf/$DESK/activity" "/member/$CUST" "/member/$CUST/activity" ${LOGO:+"$LOGO"})
+  # /member/* and /sarraf/*/activity need a read session (private-reads.ts),
+  # and sessions are per indexer process: compare the public views here; the
+  # private ones derive from the same events (indexer vitest covers them).
+  paths+=("/sarraf/$DESK" "/sarraf/$DESK/profile" "/sarraf/$DESK/insurance" ${LOGO:+"$LOGO"})
 fi
 # JSON is compared canonically (sync cursors dropped); anything else (a logo) by hash.
 view() { local f; f=$(mktemp); curl -sf "http://127.0.0.1:$1$2" -o "$f" || { rm -f "$f"; return 0; }

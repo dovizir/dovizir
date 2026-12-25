@@ -8,8 +8,9 @@
  *   GET  /snapshot               desk payload (stats + every sarraf book)
  *   GET  /sarraf/:addr           coverage + cert + members + computed credit + pnl
  *   GET  /sarraf/:addr/pnl       act-2 yardstick P&L only
- *   GET  /sarraf/:addr/activity  desk ledger: issue/redeem history, holders, fees
- *   GET  /member/:addr           balance, sponsor, tx history
+ *   GET  /sarraf/:addr/activity  desk ledger (read session: the sarraf / maintainer)
+ *   GET  /member/:addr           balance, sponsor, tx history (read session: self / home sarraf / maintainer)
+ *   GET  /member/:addr/activity  recent IOU transfers (same rule; private-reads.ts)
  *   GET  /serials/pending        offline-notes pending feed
  *   GET  /serials/:serial        spent | pending | unknown
  *   POST /serials                submit a spend transcript { serial, payload }
@@ -33,8 +34,8 @@ import {
 } from "./db.js";
 import { allEvents } from "./db.js";
 import { insuranceView } from "./insurance.js";
-import { holderActivity, sarrafActivity } from "./activity.js";
-import { certStatus } from "./derive.js";
+import { registerPrivateReads } from "./private-reads.js";
+import { certStatus, certifiedSarrafs } from "./derive.js";
 import { loadProfiles, profileFor } from "./profiles.js";
 import {
   initDirectorySchema,
@@ -42,7 +43,7 @@ import {
   resolveContact,
 } from "./directory.js";
 import { buildSources, runSyncLoop } from "./sync.js";
-import { memberView, sarrafView, snapshot } from "./store.js";
+import { sarrafView, snapshot } from "./store.js";
 import { networkStats, sarrafPnl } from "./derive.js";
 import { initRampSchema } from "./ramp-store.js";
 import { initP2pSchema } from "./p2p-store.js";
@@ -164,13 +165,6 @@ async function main() {
     return sarrafPnl(allEvents(db), parsed.data);
   });
 
-  // Desk ledger. Public chain data only (the same events anyone can read).
-  app.get("/sarraf/:addr/activity", async (req, reply) => {
-    const parsed = addr.safeParse((req.params as { addr: string }).addr);
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    return sarrafActivity(allEvents(db), parsed.data);
-  });
-
   app.get("/sarraf/:addr/insurance", async (req, reply) => {
     const parsed = addr.safeParse((req.params as { addr: string }).addr);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
@@ -187,17 +181,16 @@ async function main() {
     return { profile: profileFor(profiles, parsed.data, certStatus(allEvents(db), parsed.data)) };
   });
 
-  app.get("/member/:addr", async (req, reply) => {
-    const parsed = addr.safeParse((req.params as { addr: string }).addr);
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    return memberView(allEvents(db), parsed.data);
-  });
-
-  app.get("/member/:addr/activity", async (req, reply) => {
-    const parsed = addr.safeParse((req.params as { addr: string }).addr);
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    const limit = Number((req.query as { limit?: string }).limit ?? 20) || 20;
-    return { holder: parsed.data, transfers: holderActivity(allEvents(db), parsed.data, limit) };
+  // Audit D-B: certified desks (public chain data + listed name), for the
+  // member migrate picker when the member's own sarraf is decertified.
+  app.get("/sarrafs/certified", async () => {
+    const profiles = loadProfiles(profilesPath);
+    return {
+      sarrafs: certifiedSarrafs(allEvents(db)).map((address) => ({
+        address,
+        name: profiles[address]?.name ?? null,
+      })),
+    };
   });
 
   // ---- contact directory (Phase 3 / G6) --------------------------------
@@ -342,6 +335,10 @@ async function main() {
     guard: cfg.protocolGuard,
     maintainer,
   });
+
+  // Per-person history (/member/:addr[/activity], /sarraf/:addr/activity):
+  // read session; self, the member's home sarraf, or the maintainer.
+  registerPrivateReads(app, { db, reader, maintainer });
 
   // Operations dashboard: maintainer read session only (ops.ts).
   const A = cfg.addresses;
