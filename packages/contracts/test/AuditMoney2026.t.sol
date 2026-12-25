@@ -153,8 +153,8 @@ contract AuditMoney2026Test is Test {
     /// D-B (decided: option 1, evaluateFor). Formerly
     /// test_DECISION_certification_isSticky_withZeroBacking: a sarraf whose
     /// backing is fully redeemed no longer stays certified just by never
-    /// evaluating itself — anyone can run the (decertify-only) evaluation.
-    function test_DB_zeroBackingSarraf_isDecertifiedByAnyone() public {
+    /// evaluating itself — the maintainer can run the (decertify-only) evaluation.
+    function test_DB_zeroBackingSarraf_isDecertifiedByMaintainer() public {
         _certify(sarraf, 10_000e6);
         vm.prank(sarraf);
         v.memberRegistry.addMember(member);
@@ -167,11 +167,11 @@ contract AuditMoney2026Test is Test {
         assertLt(v.sarrafRegistry.twabOf(sarraf), v.sarrafRegistry.floor());
         assertTrue(v.sarrafRegistry.isCertified(sarraf), "still certified until evaluated");
         for (uint256 i; i < 3; ++i) {
-            vm.prank(attacker); // any address
+            vm.prank(maintainer);
             v.sarrafRegistry.evaluateFor(sarraf);
             vm.warp(block.timestamp + 1 days);
         }
-        assertFalse(v.sarrafRegistry.isCertified(sarraf), "decertified by a third party");
+        assertFalse(v.sarrafRegistry.isCertified(sarraf), "decertified by the maintainer");
     }
 
     /// DECISION D-C (fee custody): the maintainer alone can pay out 100% of

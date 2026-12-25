@@ -11,9 +11,8 @@
  *   GET  /sarraf/:addr/activity  desk ledger (read session: the sarraf / maintainer)
  *   GET  /member/:addr           balance, sponsor, tx history (read session: self / home sarraf / maintainer)
  *   GET  /member/:addr/activity  recent IOU transfers (same rule; private-reads.ts)
- *   GET  /serials/pending        offline-notes pending feed
- *   GET  /serials/:serial        spent | pending | unknown
- *   POST /serials                submit a spend transcript { serial, payload }
+ *   GET|POST /serials...         offline notes; off unless INDEXER_ENABLE_NOTES=1
+ *   GET  /recovery/history/:addr did the account ever set/clear a recoverer
  *   GET  /admin/sarrafs          maintainer console: every sarraf + stored profile
  *   POST /admin/sarraf-profile   maintainer-signed name / logo / listed
  *   GET  /admin/ops              maintainer read session: recoveries, gas, payouts, protocol
@@ -27,13 +26,12 @@ import { addressesConfigured, loadConfig, makeClient } from "./config.js";
 import {
   eventCount,
   getLastBlock,
-  getPendingSerials,
-  getSerial,
-  insertPendingSerial,
   openDb,
 } from "./db.js";
 import { allEvents } from "./db.js";
 import { insuranceView } from "./insurance.js";
+import { registerSerialRoutes } from "./serials-routes.js";
+import { registerRecoveryHistory } from "./recovery-history.js";
 import { registerPrivateReads } from "./private-reads.js";
 import { certStatus, certifiedSarrafs } from "./derive.js";
 import { loadProfiles, profileFor } from "./profiles.js";
@@ -76,10 +74,6 @@ const iouTransferAbi = parseAbi([
 ]);
 
 const addr = z.string().regex(/^0x[0-9a-fA-F]{40}$/, "expected a 20-byte hex address");
-const serialSubmit = z.object({
-  serial: z.string().regex(/^0x[0-9a-fA-F]{64}$/, "serial must be bytes32 hex"),
-  payload: z.string().min(1),
-});
 
 async function main() {
   const cfg = await loadConfig();
@@ -244,18 +238,6 @@ async function main() {
     }
   });
 
-  app.get("/serials/pending", async () => ({ pending: getPendingSerials(db) }));
-
-  app.get("/serials/:serial", async (req, reply) => {
-    const serial = (req.params as { serial: string }).serial.toLowerCase();
-    if (!/^0x[0-9a-fA-F]{64}$/.test(serial)) {
-      return reply.code(400).send({ error: "serial must be bytes32 hex" });
-    }
-    const row = getSerial(db, serial);
-    if (!row) return { serial, status: "unknown" as const };
-    return row;
-  });
-
   // Fiat-ramp product layer: rates, RFQ, on/off-ramp orders + receipt evidence.
   // The chain client lets smart-account (passkey) sarrafs sign rates/quotes.
   // P2P escrow (fiat-ramp §4) is cut from v1: its routes are not served
@@ -413,18 +395,15 @@ async function main() {
     },
   });
 
+  // Offline notes are out of v1: off unless explicitly enabled.
+  registerSerialRoutes(app, { db, now, enabled: process.env.INDEXER_ENABLE_NOTES === "1" });
 
-
-  app.post("/serials", async (req, reply) => {
-    const parsed = serialSubmit.safeParse(req.body);
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    const serial = parsed.data.serial.toLowerCase();
-    const existing = getSerial(db, serial);
-    if (existing && existing.status === "spent") {
-      return reply.code(409).send({ error: "serial already settled on-chain", serial, status: existing });
-    }
-    insertPendingSerial(db, serial, parsed.data.payload, now());
-    return reply.code(201).send({ serial, status: "pending" });
+  // Has an account ever set or cleared a recoverer? (the app's auto opt-in gate)
+  registerRecoveryHistory(app, {
+    db,
+    module: cfg.addresses.recoveryModule,
+    startBlock: cfg.startBlock,
+    reorgDepth: cfg.reorgDepth,
   });
 
   await app.listen({ port: cfg.port, host: "0.0.0.0" });

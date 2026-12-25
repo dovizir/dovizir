@@ -12,7 +12,7 @@ import { indexer } from "@/lib/indexer";
 
 /**
  * Audit D-B: when a member's sarraf is decertified (by itself or, now, by
- * anyone via evaluateFor), the member's hawala is still fully backed and can
+ * the maintainer via evaluateFor), the member's hawala is still fully backed and can
  * move 1:1, fee-free, to a certified sarraf that accepts migrations
  * (ReservePool.migrate also rehomes the membership). Shown only then.
  */

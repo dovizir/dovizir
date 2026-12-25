@@ -368,7 +368,7 @@ export function certBand(twabValue: bigint, floor: bigint): CertBand {
 
 /**
  * Every sarraf currently certified per Certified/Decertified events (whoever
- * triggered them: evaluate() or, since audit D-B, anyone's evaluateFor()).
+ * triggered them: evaluate() or, since audit D-B, the maintainer's evaluateFor()).
  * The migrate picker reads isAccepting live on top of this list; the
  * accepting flag emits no event.
  */
