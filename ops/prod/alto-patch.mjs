@@ -24,8 +24,33 @@
 //    keeps `ALTO_SAFE_MODE=true` from being an instant outage.
 // 3. Listen on 127.0.0.1, not the hard-coded 0.0.0.0 (rpc/server.js): Alto is
 //    meant to be reachable only through ops/prod/bundler-guard.mjs.
-import { readFileSync, writeFileSync } from "node:fs";
+//
+// Integrity: every file it touches is pinned by sha256, both as npm ships it
+// (checked against `npm pack @pimlico/alto@0.0.21`) and as patched. A file is
+// either left alone (already the patched pin), patched (the pristine pin, and
+// the result must hash to the patched pin), or the run refuses before writing
+// anything: an edited, half-patched or tampered install never starts. Each
+// write is tmp + rename, so a crash leaves every file pristine or patched.
+import { createHash } from "node:crypto";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const sha256 = (s) => createHash("sha256").update(s).digest("hex");
+export const PINS = {
+  "esm/mempool/mempool.js": {
+    pristine: "5a4e05d3928b565c81962a2dae16d58754f0aeee1fe097eebf745199bd2a1efc",
+    patched: "a2b17d275fe0a317f08d4f3416fa8797934fd30407270680fa335a6e3c57349a",
+  },
+  "esm/rpc/validation/SafeValidator.js": {
+    pristine: "e9f3575ff7041d0448ab17753f75e15ae15a4c0638199edc481bf0170b7c76a4",
+    patched: "fe6557c9eb1177b2c5cd7dec542316699f63da85cb9b03b664eaaa5bf843ec35",
+  },
+  "esm/rpc/server.js": {
+    pristine: "ab88a74ffbb24f19fe46a360f0602fa69e64f25df57f732be0a533ac57768fcb",
+    patched: "c164f453da659336ce6f9b4c434ff118832897ac27a8a497f2a26f809404bae9",
+  },
+};
 
 const MARK = "/* dovizir-alto-patch */";
 const PATCHES = [
@@ -75,38 +100,64 @@ import { bundlerCollectorTracer as bundlerCollectorTracerV06 } from "./BundlerCo
   },
 ];
 
-const args = process.argv.slice(2);
-const check = args[0] === "--check";
-const home = check ? args[1] : args[0];
-if (!home) {
-  console.error("usage: alto-patch.mjs [--check] <ALTO_HOME>");
-  process.exit(2);
-}
-const pkgDir = join(home, "node_modules/@pimlico/alto");
-const version = JSON.parse(readFileSync(join(pkgDir, "package.json"), "utf8")).version;
-if (version !== "0.0.21") {
-  console.error(`alto-patch: Alto ${version} is not 0.0.21; re-review the patches for this version`);
-  process.exit(1);
-}
-let missing = 0;
-for (const p of PATCHES) {
-  const f = join(pkgDir, p.file);
-  const src = readFileSync(f, "utf8");
-  if (src.includes(p.to)) {
-    console.log(`= ${p.name}`);
-    continue;
+/**
+ * Plan the patch of an install: → { status: "patched" | "apply" | "refuse", lines, writes }.
+ * Nothing is written here; `writes` is [file, content] for every file to patch.
+ */
+export function plan(pkgDir, { check = false, read = (f) => readFileSync(f, "utf8") } = {}) {
+  const lines = [];
+  const writes = [];
+  let missing = 0;
+  for (const [file, pin] of Object.entries(PINS)) {
+    const f = join(pkgDir, file);
+    const src = read(f);
+    const h = sha256(src);
+    const names = PATCHES.filter((p) => p.file === file).map((p) => p.name).join(", ");
+    if (h === pin.patched) {
+      lines.push(`= ${file} (${names})`);
+      continue;
+    }
+    if (h !== pin.pristine) {
+      return { status: "refuse", lines: [...lines, `alto-patch: ${file} is neither the reviewed 0.0.21 source nor its patched form (sha256 ${h}); reinstall @pimlico/alto@0.0.21`], writes: [] };
+    }
+    missing++;
+    if (check) {
+      lines.push(`alto-patch: NOT applied: ${file} (${names})`);
+      continue;
+    }
+    let out = src;
+    for (const p of PATCHES.filter((x) => x.file === file)) {
+      const n = out.split(p.from).length - 1;
+      if (n !== 1) return { status: "refuse", lines: [...lines, `alto-patch: ${file}: expected the reviewed source exactly once, found ${n}`], writes: [] };
+      out = out.replace(p.from, p.to);
+    }
+    if (sha256(out) !== pin.patched) return { status: "refuse", lines: [...lines, `alto-patch: ${file}: the patched result does not match its pin`], writes: [] };
+    writes.push([f, out]);
+    lines.push(`+ ${file} (${names})`);
   }
-  const n = src.split(p.from).length - 1;
-  if (n !== 1) {
-    console.error(`alto-patch: ${p.file}: expected the reviewed source exactly once, found ${n}`);
+  return { status: missing === 0 ? "patched" : check ? "refuse" : "apply", lines, writes };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2);
+  const check = args[0] === "--check";
+  const home = check ? args[1] : args[0];
+  if (!home) {
+    console.error("usage: alto-patch.mjs [--check] <ALTO_HOME>");
+    process.exit(2);
+  }
+  const pkgDir = join(home, "node_modules/@pimlico/alto");
+  const version = JSON.parse(readFileSync(join(pkgDir, "package.json"), "utf8")).version;
+  if (version !== "0.0.21") {
+    console.error(`alto-patch: Alto ${version} is not 0.0.21; re-review the patches for this version`);
     process.exit(1);
   }
-  if (check) {
-    console.error(`alto-patch: NOT applied: ${p.name}`);
-    missing++;
-    continue;
+  const r = plan(pkgDir, { check });
+  for (const l of r.lines) (l.startsWith("alto-patch:") ? console.error : console.log)(l);
+  if (r.status === "refuse") process.exit(1);
+  for (const [f, out] of r.writes) {
+    writeFileSync(`${f}.dovizir-tmp`, out);
+    renameSync(`${f}.dovizir-tmp`, f);
   }
-  writeFileSync(f, src.replace(p.from, p.to));
-  console.log(`+ ${p.name}`);
+  process.exit(0);
 }
-process.exit(missing ? 1 : 0);
