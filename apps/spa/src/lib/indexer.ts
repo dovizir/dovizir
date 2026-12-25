@@ -104,6 +104,9 @@ export const indexer = {
   member: (addr: string, signal?: AbortSignal) => get(`/member/${addr}`, signal),
   insurance: (addr: string, signal?: AbortSignal) =>
     get<SarrafInsuranceView>(`/sarraf/${addr}/insurance`, signal),
+  /** Audit D-B: certified desks (migrate targets; isAccepting is read live). */
+  certifiedSarrafs: (signal?: AbortSignal) =>
+    get<{ sarrafs: { address: string; name: string | null }[] }>("/sarrafs/certified", signal),
 };
 
 // ------------------------------------------------------------ admin (G3)

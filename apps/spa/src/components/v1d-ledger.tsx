@@ -22,7 +22,7 @@ export function useSarrafState() {
     refetchInterval: 15_000,
     queryFn: async () => {
       const me = address!;
-      const [certified, backing, outstanding, cap, twab, floor, last, usdt, native] = await Promise.all([
+      const [certified, backing, outstanding, cap, twab, floor, last, usdt, native, lowStreak, accepting] = await Promise.all([
         pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "isCertified", args: [me] }),
         pc!.readContract({ address: a.reservePool, abi: poolAbi, functionName: "backingOf", args: [me] }),
         pc!.readContract({ address: a.reservePool, abi: poolAbi, functionName: "outstandingOf", args: [me] }),
@@ -32,6 +32,8 @@ export function useSarrafState() {
         pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "lastEvaluatedAt", args: [me] }),
         pc!.readContract({ address: a.usdt, abi: erc20Abi, functionName: "balanceOf", args: [me] }),
         pc!.getBalance({ address: me }), // gas for the unsponsored pre-certification deposit
+        pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "lowStreak", args: [me] }),
+        pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "isAccepting", args: [me] }),
       ]);
       // Audit A1 (#78): entry needs twab >= max(floor, MIN_ENTRY_TWAB). A
       // registry without the constant (pre-v1-rc1 deployments) reads as 0.
@@ -39,13 +41,14 @@ export function useSarrafState() {
         .readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "MIN_ENTRY_TWAB" })
         .catch(() => 0n);
       const entry = entryThreshold(floor, minEntry);
-      return { certified, backing, outstanding, cap, twab, floor, entry, last: Number(last), usdt, native };
+      return { certified, backing, outstanding, cap, twab, floor, entry, last: Number(last), usdt, native, lowStreak: Number(lowStreak), accepting };
     },
   });
 }
 
 export function LedgerPanel() {
   const t = useTranslations("v1d");
+  const te = useTranslations("v1ef");
   const s = useSarrafState().data;
   if (!s) return null;
   const headroom = s.cap > s.outstanding ? s.cap - s.outstanding : 0n;
@@ -56,6 +59,40 @@ export function LedgerPanel() {
       <Row label={t("sarrafCap")} value={`${fmt6(s.cap)} USDT`} />
       <Row label={t("headroom")} value={`${fmt6(headroom)} USDT`} />
       <Row label={t("certStatus")} value={s.certified ? t("certified") : t("notCertified")} />
+      {s.certified ? (
+        <>
+          <Row label={te("lowStreak")} value={`${s.lowStreak} / 3`} />
+          <p className={`mt-xs text-xs ${s.lowStreak > 0 ? "text-danger" : "text-muted"}`}>{te("lowStreakHint")}</p>
+        </>
+      ) : null}
+    </Card>
+  );
+}
+
+/** Audit D-B: opt in to receiving members of decertified desks (migrate). */
+export function AcceptingPanel() {
+  const t = useTranslations("v1ef");
+  const a = useV1();
+  const qc = useQueryClient();
+  const s = useSarrafState().data;
+  const tx = useTx();
+  if (!s || !s.certified) return null;
+  return (
+    <Card title={t("acceptTitle")} hint={t("acceptHint")}>
+      <Row label={t("acceptTitle")} value={s.accepting ? t("accepting") : t("notAccepting")} />
+      <div className="mt-sm">
+        <button
+          className={btnCls}
+          disabled={tx.state.status === "pending"}
+          onClick={async () => {
+            await tx.send({ address: a.sarrafRegistry, abi: registryAbi, functionName: "setAccepting", args: [!s.accepting] });
+            qc.invalidateQueries({ queryKey: ["v1d-sarraf"] });
+          }}
+        >
+          {s.accepting ? t("acceptOff") : t("acceptOn")}
+        </button>
+        <TxStatus state={tx.state} />
+      </div>
     </Card>
   );
 }

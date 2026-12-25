@@ -3,18 +3,48 @@ pragma solidity ^0.8.24;
 
 import {IMemberRegistry, ISarrafRegistry} from "dovizir-acceptance/interfaces/IDovizir.sol";
 
+/// Called on {MemberRegistry.leave}: the recovery module clears the account's
+/// recoverer and cancels a pending (not yet executing) request.
+interface IRecoveryOnLeave {
+    function onLeave(address account) external;
+}
+
 /// @title MemberRegistry — single-sponsor membership records
 /// @notice Implements the frozen IMemberRegistry:
 ///  - onboarding is Sarraf-initiated and requires the caller to be CERTIFIED;
 ///  - a member belongs to exactly one sponsoring Sarraf at a time;
 ///  - removal only by the current sponsor;
 ///  - rehoming only through the ReservePool's migrate flow (pool-only caller).
+/// Extension (not in the frozen interface): a member may {leave} its sarraf.
+/// Joining needs no consent (frozen addMember), so leaving is the member's
+/// way out of a sponsor it did not choose. After leaving, for REJOIN_COOLDOWN
+/// only the sarraf the member named may add it again, so the sarraf it left
+/// (or any other) cannot grab the address back the moment it is free.
 contract MemberRegistry is IMemberRegistry {
     ISarrafRegistry public immutable sarrafRegistry;
     address public immutable deployer;
     address public reservePool; // set once via init
 
     mapping(address => address) internal _sarrafOf;
+
+    /// Equal to RecoveryModule.DELAY: the window in which a departed member's
+    /// address is reserved for the sarraf it named.
+    uint256 public constant REJOIN_COOLDOWN = 72 hours;
+    /// The recovery module notified on {leave}; set once by the deployer.
+    address public recovery;
+
+    struct Exit {
+        address nextSarraf; // the only sarraf that may re-add before `until` (0: none)
+        uint64 until;
+    }
+    mapping(address => Exit) public exitOf;
+
+    /// Bumped whenever a membership ENDS (removal, leave, rehome): a record
+    /// made during one membership (a KYC vouch) is not revived by the next,
+    /// even with the same sarraf.
+    mapping(address => uint256) public membershipEpochOf;
+
+    event MemberLeft(address indexed member, address indexed sarraf, address indexed nextSarraf);
 
     /// @notice Emitted on sponsor-initiated removal (extension event; not part
     /// of the frozen interface, which only defines Added/Rehomed).
@@ -33,11 +63,25 @@ contract MemberRegistry is IMemberRegistry {
         reservePool = reservePool_;
     }
 
+    function initRecovery(address recovery_) external {
+        require(msg.sender == deployer, "MemberRegistry: only deployer");
+        require(recovery == address(0), "MemberRegistry: already initialized");
+        require(recovery_ != address(0), "MemberRegistry: zero address");
+        recovery = recovery_;
+    }
+
     /// @inheritdoc IMemberRegistry
+    /// @dev Unchanged for an address that never left. A departed member, during
+    /// its REJOIN_COOLDOWN, may only be added by the sarraf it named.
     function addMember(address member) external {
         require(sarrafRegistry.isCertified(msg.sender), "MemberRegistry: caller not certified");
         require(member != address(0), "MemberRegistry: zero member");
         require(_sarrafOf[member] == address(0), "MemberRegistry: already sponsored");
+        Exit memory e = exitOf[member];
+        if (e.until != 0) {
+            require(block.timestamp >= e.until || msg.sender == e.nextSarraf, "MemberRegistry: rejoin reserved");
+            delete exitOf[member];
+        }
         _sarrafOf[member] = msg.sender;
         emit MemberAdded(member, msg.sender);
     }
@@ -46,7 +90,30 @@ contract MemberRegistry is IMemberRegistry {
     function removeMember(address member) external {
         require(_sarrafOf[member] == msg.sender, "MemberRegistry: caller not sponsor");
         delete _sarrafOf[member];
+        ++membershipEpochOf[member];
         emit MemberRemoved(member, msg.sender);
+    }
+
+    /// @notice The member (msg.sender) leaves its sarraf. `nextSarraf` is the
+    /// only sarraf that may add it back during REJOIN_COOLDOWN (0: nobody).
+    /// What leaving does, and does not do:
+    ///  - IOUs stay in the wallet and stay redeemable at their issuing sarraf
+    ///    (ReservePool.redeem is not membership-gated);
+    ///  - the handle stays the member's but stops resolving (HandleRegistry
+    ///    resolves current members only) until it joins a sarraf again;
+    ///  - KYC lapses: KycRegistry counts only the current sponsor's vouch;
+    ///  - the recovery module clears the recoverer and cancels a pending
+    ///    request; leaving reverts once a request is executing, so leaving is
+    ///    never stronger than the veto it replaces.
+    function leave(address nextSarraf) external {
+        address sarraf = _sarrafOf[msg.sender];
+        require(sarraf != address(0), "MemberRegistry: not a member");
+        require(recovery != address(0), "MemberRegistry: recovery not wired");
+        delete _sarrafOf[msg.sender];
+        ++membershipEpochOf[msg.sender];
+        exitOf[msg.sender] = Exit(nextSarraf, uint64(block.timestamp + REJOIN_COOLDOWN));
+        IRecoveryOnLeave(recovery).onLeave(msg.sender);
+        emit MemberLeft(msg.sender, sarraf, nextSarraf);
     }
 
     /// @inheritdoc IMemberRegistry
@@ -56,6 +123,7 @@ contract MemberRegistry is IMemberRegistry {
         require(fromSarraf != address(0), "MemberRegistry: not a member");
         require(newSarraf != address(0), "MemberRegistry: zero sarraf");
         _sarrafOf[member] = newSarraf;
+        ++membershipEpochOf[member];
         emit MemberRehomed(member, fromSarraf, newSarraf);
     }
 

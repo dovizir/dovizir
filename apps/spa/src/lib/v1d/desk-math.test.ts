@@ -8,6 +8,7 @@ import {
   parseUsdt,
   redeemQuote,
   selfPayMinimum,
+  withdrawExcessQuote,
 } from "./desk-math";
 
 const A = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
@@ -31,6 +32,26 @@ describe("redeemQuote — mirrors ReservePool.redeem", () => {
   });
   it("treats non-positive amounts as zero", () => {
     expect(redeemQuote(-5n)).toEqual({ amount: 0n, fee: 0n, net: 0n, maintenance: 0n, overseeing: 0n });
+  });
+});
+
+describe("withdrawExcessQuote — mirrors ReservePool.withdrawExcess", () => {
+  it("charges 90 bps on round amounts, like a redeem", () => {
+    const q = withdrawExcessQuote(50_000_000_000n); // 50,000 USDT
+    expect(q.fee).toBe(450_000_000n);
+    expect(q.net).toBe(49_550_000_000n);
+    expect(q.fee + q.net).toBe(q.amount);
+  });
+  it("rounds the fee UP, so dust always pays and it is never below a redeem", () => {
+    expect(withdrawExcessQuote(1n).fee).toBe(1n);
+    expect(withdrawExcessQuote(111n).fee).toBe(1n);
+    expect(withdrawExcessQuote(10_000_000_001n).fee).toBe(90_000_001n);
+    for (const a of [1n, 111n, 112n, 999_999n, 1_234_567n]) {
+      expect(withdrawExcessQuote(a).fee).toBeGreaterThanOrEqual(redeemQuote(a).fee);
+    }
+  });
+  it("treats non-positive amounts as zero", () => {
+    expect(withdrawExcessQuote(0n).fee).toBe(0n);
   });
 });
 

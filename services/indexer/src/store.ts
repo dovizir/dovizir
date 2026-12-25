@@ -52,8 +52,9 @@ export function sarrafView(events: IndexedEvent[], sarraf: string, now: number):
     certifiedOnChain: d.certStatus(events, sarraf),
     twab: twabValue.toString(),
     certificationFloor: floor.toString(),
-    exitFloor: d.exitFloor(floor).toString(),
-    certBand: d.certBand(twabValue, floor),
+    // Audit D-B: the chain's exit band is 90% of max(floor, MIN_ENTRY_TWAB).
+    exitFloor: d.exitFloor(d.effectiveFloor(floor)).toString(),
+    certBand: d.certBand(twabValue, d.effectiveFloor(floor)),
     memberCount: members.length,
     members,
     pnl: d.sarrafPnl(events, sarraf),

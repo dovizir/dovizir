@@ -22,6 +22,18 @@ export function redeemQuote(amount: bigint): FeeQuote {
   return { amount: a, fee, net: a - fee, maintenance, overseeing: fee - maintenance };
 }
 
+/**
+ * Mirrors ReservePool.withdrawExcess: the same 90 bps as a redeem, rounded UP
+ * (fee = ceil(amount * 90 / 10_000)), so it is never cheaper than
+ * self-issue-and-redeem and dust always pays at least one unit.
+ */
+export function withdrawExcessQuote(amount: bigint): FeeQuote {
+  const a = amount > 0n ? amount : 0n;
+  const fee = (a * FEE_BPS + BPS_DENOMINATOR - 1n) / BPS_DENOMINATOR;
+  const maintenance = fee / 2n;
+  return { amount: a, fee, net: a - fee, maintenance, overseeing: fee - maintenance };
+}
+
 /** "12.5" -> 12_500_000n (6 decimals). Anything malformed or > 6 dp -> 0n. */
 export function parseUsdt(input: string): bigint {
   const s = input.trim();
