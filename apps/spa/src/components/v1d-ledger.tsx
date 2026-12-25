@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { HelpLink } from "@/components/help/help-link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useAccount, usePublicClient } from "wagmi";
@@ -41,7 +42,7 @@ export function LedgerPanel() {
   if (!s) return null;
   const headroom = s.cap > s.outstanding ? s.cap - s.outstanding : 0n;
   return (
-    <Card title={t("ledgerTitle")} hint={t("ledgerHint")}>
+    <Card title={t("ledgerTitle")} hint={t("ledgerHint")} help={<HelpLink audience="desk" article="backing" />}>
       <Row label={t("backing")} value={`${fmt6(s.backing)} USDT`} />
       <Row label={t("outstanding")} value={`${fmt6(s.outstanding)} USDT`} />
       <Row label={t("sarrafCap")} value={`${fmt6(s.cap)} USDT`} />
@@ -73,7 +74,8 @@ export function SignupPanel() {
   const done = () => qc.invalidateQueries({ queryKey: ["v1d-sarraf"] });
 
   return (
-    <Card title={t("becomeTitle")} hint={t("becomeHint")}>
+    <div id="become">
+    <Card title={t("becomeTitle")} hint={t("becomeHint")} help={<HelpLink audience="desk" article="backing" />}>
       <Msg>{t("noGasNote", { coin: getChain().nativeCurrency.symbol })}</Msg>
       <div className="mt-md flex flex-wrap items-center gap-sm">
         <input dir="ltr" inputMode="decimal" className={`${inputCls} max-w-[12rem]`} placeholder="0.00" value={amt} onChange={(e) => setAmt(e.target.value)} />
@@ -117,5 +119,6 @@ export function SignupPanel() {
         </div>
       </div>
     </Card>
+    </div>
   );
 }

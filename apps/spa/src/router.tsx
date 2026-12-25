@@ -55,6 +55,8 @@ export const router = createBrowserRouter([
       { path: "orders", element: L(() => import("./routes/consumer/orders/page")) },
       { path: "orders/rfq/:id", element: L(() => import("./routes/consumer/orders/detail").then((m) => ({ default: m.RfqDetailPage }))) },
       { path: "orders/:id", element: L(() => import("./routes/consumer/orders/detail")) },
+      { path: "help", element: L(() => import("./routes/help/page").then((m) => ({ default: m.CustomerHelpPage }))) },
+      { path: "help/:id", element: L(() => import("./routes/help/page").then((m) => ({ default: m.CustomerHelpPage }))) },
     ],
   },
   {
@@ -69,6 +71,8 @@ export const router = createBrowserRouter([
       { path: "desk/members", element: L(() => import("./routes/desk/desk/members/page")) },
       { path: "desk/recovery", element: L(() => import("./routes/desk/desk/recovery/page")) },
       { path: "desk/ledger", element: L(() => import("./routes/desk/desk/ledger/page")) },
+      { path: "desk/help", element: L(() => import("./routes/help/page")) },
+      { path: "desk/help/:id", element: L(() => import("./routes/help/page")) },
     ],
   },
   {

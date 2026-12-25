@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { HelpLink } from "@/components/help/help-link";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
@@ -34,7 +35,10 @@ export default function DeskOrdersPage() {
   return (
     <div className="flex max-w-[48rem] flex-col gap-xl">
       <header>
-        <h1 className="font-heading text-lg font-semibold text-foreground">{t("title")}</h1>
+        <div className="flex items-center justify-between gap-md">
+          <h1 className="font-heading text-lg font-semibold text-foreground">{t("title")}</h1>
+          <HelpLink audience="desk" article="remote" />
+        </div>
         <p className="mt-xs text-sm text-muted">{t("subtitle")}</p>
       </header>
 

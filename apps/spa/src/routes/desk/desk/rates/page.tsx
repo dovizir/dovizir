@@ -1,4 +1,5 @@
 import { CORRIDORS, defaultFiat, type Corridor } from "@/lib/fiat";
+import { HelpLink } from "@/components/help/help-link";
 "use client";
 
 import { useState } from "react";
@@ -68,7 +69,10 @@ export default function DeskRatesPage() {
   return (
     <div className="flex max-w-[42rem] flex-col gap-xl">
       <header>
-        <h1 className="font-heading text-lg font-semibold text-foreground">{t("title")}</h1>
+        <div className="flex items-center justify-between gap-md">
+          <h1 className="font-heading text-lg font-semibold text-foreground">{t("title")}</h1>
+          <HelpLink audience="desk" article="rates" />
+        </div>
         <p className="mt-xs text-sm text-muted">{t("subtitle")}</p>
       </header>
 

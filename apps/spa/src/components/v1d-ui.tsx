@@ -4,10 +4,17 @@ import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import type { TxState } from "@/lib/v1d/use-v1d";
 
-export function Card({ title, children, hint }: { title?: string; hint?: string; children: ReactNode }) {
+export function Card({ title, children, hint, help }: { title?: string; hint?: string; help?: ReactNode; children: ReactNode }) {
   return (
     <section className="rounded-lg bg-surface p-lg shadow-card">
-      {title ? <h2 className="mb-xs text-base font-semibold text-foreground">{title}</h2> : null}
+      {title && help ? (
+        <div className="mb-xs flex items-start justify-between gap-md">
+          <h2 className="text-base font-semibold text-foreground">{title}</h2>
+          {help}
+        </div>
+      ) : title ? (
+        <h2 className="mb-xs text-base font-semibold text-foreground">{title}</h2>
+      ) : null}
       {hint ? <p className="mb-md text-xs text-muted">{hint}</p> : null}
       {children}
     </section>

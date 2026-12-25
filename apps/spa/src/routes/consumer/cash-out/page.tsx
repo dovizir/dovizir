@@ -1,4 +1,5 @@
 import { defaultFiat } from "@/lib/fiat";
+import { HelpLink } from "@/components/help/help-link";
 "use client";
 
 import { Suspense, useState } from "react";
@@ -150,7 +151,10 @@ function CashOutInner() {
     <div className="flex flex-col gap-xl">
       <NotDeployedBanner />
       <header>
-        <h1 className="text-xl font-medium text-foreground">{t("title")}</h1>
+        <div className="flex items-center justify-between gap-md">
+          <h1 className="text-xl font-medium text-foreground">{t("title")}</h1>
+          <HelpLink audience="customer" article="cash" />
+        </div>
         <p className="mt-xs text-sm text-muted">{t("subtitle", { unit })}</p>
         <Link href="/orders" data-testid="my-orders-link" className="mt-xs inline-block text-sm text-primary underline">
           {tO("myOrders")}

@@ -134,6 +134,7 @@ export default function WelcomePage() {
   const [accepted, setAccepted] = useState(false);
   const [failed, setFailed] = useState(false);
   const tSec = useTranslations("v1sec");
+  const tHelp = useTranslations("v1help.welcome");
   const derived: LocalStep = deriveOnboardingStep({
     hasWallet: hasStoredWallet(),
     isConnected: isReady,
@@ -210,7 +211,7 @@ export default function WelcomePage() {
                     </p>
                   )}
                   <div className="mt-xs flex flex-wrap items-center gap-sm">
-                    {sarrafInfo.data?.certBand === "certified" && (
+                    {sarrafInfo.data?.certifiedOnChain === true && (
                       <span className="rounded-pill bg-success/10 px-md py-xs text-xs font-medium text-success">
                         {t("join.certified")}
                       </span>
@@ -223,7 +224,14 @@ export default function WelcomePage() {
                   </div>
                 </div>
               </div>
-            ) : (
+            ) : null}
+            {joinedSarraf && (sarrafInfo.isError || (sarrafInfo.isSuccess && sarrafInfo.data?.certifiedOnChain !== true)) ? (
+              <div role="alert" data-testid="welcome-uncertified" className="rounded-lg border border-danger/40 bg-danger/10 p-lg">
+                <p className="text-sm font-semibold text-danger">{tHelp("uncertifiedTitle")}</p>
+                <p className="mt-xs text-sm text-foreground">{tHelp("uncertifiedBody")}</p>
+              </div>
+            ) : null}
+            {joinedSarraf ? null : (
               <div className="rounded-lg border border-dashed border-border bg-surface p-lg">
                 <p className="text-sm font-medium text-foreground">{t("join.noSarrafTitle")}</p>
                 <p className="mt-xs text-sm text-muted">{t("join.noSarrafHint")}</p>

@@ -5,6 +5,7 @@ import { ConnectButton } from "@/components/connect-button";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { PersonaSwitcher } from "@/components/persona-switcher";
 import { JoinCapture } from "@/components/join-capture";
+import { HelpIndexLink } from "@/components/help/help-link";
 
 /** Consumer shell: wordmark header, content column, bottom navigation. */
 export default function ConsumerLayout() {
@@ -21,6 +22,7 @@ export default function ConsumerLayout() {
           </span>
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-sm">
             <PersonaSwitcher />
+            <HelpIndexLink />
             <LocaleSwitcher />
             <ConnectButton />
           </div>

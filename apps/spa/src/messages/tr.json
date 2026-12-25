@@ -975,5 +975,165 @@
     "actAccept": "Teklifi kabul et",
     "requestAgain": "Yeni teklif iste",
     "overrideRejected": "Bu bağlantı onaylı olmayan bir sarrafı gösteriyor; bunun yerine kendi sarrafınızı kullanıyoruz."
+  },
+  "v1help": {
+    "center": {
+      "title": "Yardım",
+      "subtitle": "Günlük işler için kısa rehberler.",
+      "deskTitle": "Masa yardımı",
+      "deskSubtitle": "Masanızı yönetmek için kısa rehberler.",
+      "allTopics": "Tüm yardım konuları",
+      "notFound": "Bu yardım makalesi bulunamadı.",
+      "helpLink": "Yardım",
+      "openArticle": "Yardım: {title}",
+      "deskLink": "Sarraf masaları için yardım",
+      "customerLink": "Müşteriler için yardım"
+    },
+    "checklist": {
+      "title": "Masanızı hazırlayın",
+      "subtitle": "Bu adımlar siz ilerledikçe kendiliğinden işaretlenir.",
+      "progress": "{done} / {total} tamamlandı",
+      "how": "Nasıl?",
+      "allDone": "Hepsi tamam. Masanız müşterilere hazır.",
+      "dismiss": "Listeyi gizle",
+      "stepDone": "Tamam",
+      "account": "Hesap oluşturuldu",
+      "accountHint": "Masa hesabınız bu telefonda duruyor.",
+      "gas": "Ağ ücretleri için CELO",
+      "gasHintMin": "Onay alana kadar ağ ücretlerini kendiniz ödersiniz. Burada en az {min} {coin} tutun. Şu an {balance} var.",
+      "gasHint": "Onay alana kadar ağ ücretlerini kendiniz ödersiniz. Burada biraz {coin} tutun. Şu an {balance} var.",
+      "gasSponsored": "Artık gerek yok: ağ ücretlerinizi artık Dovizir ödüyor.",
+      "gasAction": "Adresim",
+      "backing": "Teminat yatırıldı",
+      "backingHint": "Aşağıdan USDT yatırın. Düzenlediğiniz her dijital doların arkasında bu teminat durur.",
+      "backingAction": "Yatır",
+      "certified": "Onaylı",
+      "certWaiting": "7 günlük ortalamanız büyüyor. {eta} sonra değerlendirme yapabilirsiniz.",
+      "certCooldown": "Kısa süre önce değerlendirme yaptınız. {eta} sonra tekrar yapabilirsiniz.",
+      "certReady": "7 günlük ortalamanız tabana ulaştı. Aşağıdaki Değerlendir düğmesine dokunun.",
+      "certShort": "Teminatınız {floor} USDT tabanının altında. Uygun olmak için daha fazla yatırın.",
+      "certNoBacking": "Önce teminat yatırın. 7 günlük bekleme ondan sonra başlar.",
+      "certAction": "Değerlendir",
+      "rates": "Kurlar yayımlandı",
+      "ratesHint": "Müşteriler fiyatları görsün diye alış ve satış kurlarınızı girin.",
+      "ratesAction": "Kurlar",
+      "invite": "İlk davet paylaşıldı",
+      "inviteHint": "Davet bağlantınızı veya QR kodunuzu bir müşteriyle paylaşın.",
+      "inviteAction": "Davet et",
+      "member": "İlk üye onaylandı",
+      "memberHint": "Kişinin kimliğini kontrol ettikten sonra bir katılım isteğini onaylayın.",
+      "memberHintLocked": "Masanız onay aldıktan sonra üye onaylayabilirsiniz.",
+      "memberAction": "Üyeler",
+      "etaDays": "yaklaşık {days} gün {hours} saat",
+      "etaHours": "yaklaşık {hours} saat",
+      "etaMinutes": "bir saatten az"
+    },
+    "invite": {
+      "title": "Müşteri davet edin",
+      "hint": "Bu bağlantıyı paylaşın ya da müşterinin kodu taramasına izin verin. Müşteri bir cüzdan oluşturur ve size katılım isteği gönderir.",
+      "notCertified": "Şimdi paylaşabilirsiniz; istekleri ise masanız onay aldıktan sonra onaylayabilirsiniz.",
+      "copy": "Bağlantıyı kopyala",
+      "copied": "Kopyalandı",
+      "share": "Paylaş",
+      "shareText": "Dovizir'de masama katılın"
+    },
+    "welcome": {
+      "uncertifiedTitle": "Bu masa onaylı değil",
+      "uncertifiedBody": "Dovizir bu masayı doğrulayamadı. Bu bağlantıyı sarrafınızdan yüz yüze aldıysanız katılın ve masada Onaylı yazısı görünene kadar para göndermeyin."
+    },
+    "desk": {
+      "start": {
+        "title": "Masanızla ilk adımlar",
+        "summary": "Yeni hesaptan ilk müşterinize hizmet etmeye kadar adımlar.",
+        "body": "Masanız telefonunuzda çalışır. Şifre yok, not alınacak gizli kelime listesi de yok: anahtarınız telefonunuzun parmak izi, yüz tanıma veya ekran kilididir.\n\n1. **Hesabınızı oluşturun.** Uygulamayı açın, Davetsiz devam et düğmesine dokunun ve cüzdanınızı oluşturun. Sonra masayı açın.\n2. **Ağ ücretleri için CELO ekleyin.** Masanız onay alana kadar küçük ağ ücretlerini kendiniz, CELO ile (Celo ağının parası) ödersiniz. Ana Celo ağında masa hesabınızda en az 1.5 CELO tutun. Hesap adresiniz Gişe sayfasında görünür.\n3. **Teminat olarak USDT yatırın.** Müşterilere verdiğiniz her dijital doların arkasında duran para budur.\n4. **Onayı bekleyin.** Teminatınız 7 gün yerinde kalmalı. Sonra Değerlendir düğmesine dokunun.\n5. **Kurlarınızı yayımlayın**; böylece müşteriler fiyatları kendi para birimlerinde görür.\n6. **Müşterileri davet edin**; davet bağlantınızı veya QR kodunuzu kullanın.\n7. **İlk üyenizi onaylayın**; bunu Üyeler sayfasında yaparsınız.\n\nPanonuzdaki kontrol listesi siz ilerledikçe bu adımları kendiliğinden işaretler."
+      },
+      "backing": {
+        "title": "Teminat ve 7 günlük bekleme",
+        "summary": "Neden USDT yatırırsınız ve onay neden bir hafta sürer.",
+        "body": "**Teminat**, Celo ağındaki Dovizir sözleşmesine yatırdığınız USDT'dir. USDT, ABD dolarını takip eden ve yaygın kullanılan bir dijital paradır. Bir müşteriye düzenlediğiniz her dijital dolar, birebir teminatınızla karşılanmalıdır. Hiçbir zaman teminatınızdan fazlasını düzenleyemezsiniz.\n\n**Neden 7 gün?** Onay, tek bir ana değil, son 7 gündeki ortalama teminatınıza bakar. Böylece kimse büyük görünmek için birkaç dakikalığına borç para alamaz. Teminatınızı yerinde tutun, ortalama gün gün yükselir.\n\n**Taban.** Onay almak için 7 günlük ortalamanızın tabana ulaşması gerekir. Taban, tüm masaların toplam teminatının beşte biridir ve hiçbir zaman 1.000.000 USDT'yi geçmez. Kendi yatırdığınız para da bu toplama girer, yani yatırdığınızda taban biraz yükselir.\n\n**Değerlendir.** Panonuzdaki çubuk tabana ulaşınca Değerlendir düğmesine dokunun. 24 saatte bir değerlendirme yapabilirsiniz.\n\n**Onaylı kalmak.** Ortalamanız daha sonra art arda üç değerlendirmede tabanın 90%'ının altına düşerse masanız onayını kaybeder. O zaman yeniden onay alana kadar yeni dijital dolar düzenleyemez ve yeni üye onaylayamazsınız.\n\n**Limitiniz.** Ne kadar düzenleyebileceğiniz sarraf limitinizle de sınırlıdır. Panonuzdaki Kalan limit, limitinizin altında ne kadar yer kaldığını gösterir."
+      },
+      "invite": {
+        "title": "İlk müşterilerinizi davet etmek",
+        "summary": "Bağlantınızı paylaşın, kişiyi kontrol edin, onaylayın.",
+        "body": "Müşteriler masanız üzerinden katılır. Davetinizi istediğiniz zaman paylaşabilirsiniz, ama üyeleri ancak masanız onay aldıktan sonra onaylayabilirsiniz.\n\n1. **Üyeler** sayfasını açın ve davet bağlantınızı paylaşın ya da müşterinin davet QR kodunuzu taramasına izin verin.\n2. Müşteri bağlantıyı açar, Bu sarrafla katıl düğmesine dokunur ve telefonunda bir cüzdan oluşturur. Birkaç saniye sürer, şifre gerekmez.\n3. Müşteri adını yazar ve size bir katılım isteği gönderir.\n4. Üyeler sayfasında **İstekleri göster** düğmesine dokunun. Telefonunuz imza ister: bu, sunucuya masanın siz olduğunuzu kanıtlar.\n5. Müşterinin kimliğini kontrol edin. Kontrol ettiyseniz **Kimlik kontrol edildi** kutusunu, müşteri bir işletmeyse **Dükkân** kutusunu işaretleyin. Sonra **Onayla** düğmesine dokunun.\n\nMüşteri gişenizdeyse isteği beklemenize gerek yok: **Adresle onayla** bölümünde müşterinin telefonundaki kodu tarayın.\n\nOnaydan sonra müşteri bir **@kullanıcı adı** seçebilir: uzun bir adres yerine insanların ödeme yapabileceği @sara-shop gibi kısa bir ad."
+      },
+      "counter": {
+        "title": "Gişede para yatırma ve para çekme",
+        "summary": "Müşteri nakit verir, siz düzenlersiniz; müşteri size öder, siz nakit verirsiniz.",
+        "body": "**Para yatırma: müşteri size nakit verir.**\n\n1. Nakdi alın.\n2. **Gişe** sayfasını açın. Müşterinin @kullanıcı adını veya adresini ve USDT cinsinden tutarı girin.\n3. **Müşteriye ihraç et** düğmesine dokunun. Dijital dolarlar müşterinin cüzdanına gelir.\n\nYalnızca kendi üyelerinize düzenleyebilirsiniz; teminatınızın ve limitinizin izin verdiğinden fazlasını asla düzenleyemezsiniz.\n\n**Para çekme: müşteri nakit ister.**\n\n1. Gişe sayfasında ödeme kodunuzu gösterin. Müşteri kodu tarar ya da @kullanıcı adınızı yazar ve telefonundan size öder.\n2. Ödeme Gişeye son ödemeler listesinde görünene kadar bekleyin. Sonra nakdi teslim edin.\n\n**Dijital doları yeniden USDT'ye çevirmek.** Müşterilerin size ödediği para masa hesabınızda kalır. **USDT'ye çevir** bölümünden bunu yeniden USDT'ye çevirebilirsiniz: 0.9% sigorta fonuna gider, kalanı size gelir. Dolaşımdaki tutarınız ve teminatınız aynı miktarda düşer, kalan limitiniz geri gelir. Daha fazla düzenlemek için yeniden USDT yatırın."
+      },
+      "remote": {
+        "title": "Banka havalesiyle uzaktan talepler",
+        "summary": "Teklif, kabul, banka bilgileri, dekont, onay.",
+        "body": "Gişenizde olmayan müşteriler banka havalesiyle para yatırabilir veya çekebilir. Her talep aynı adımlardan geçer ve ikiniz de talebin hangi aşamada olduğunu görürsünüz.\n\n**Uzaktan para yatırma: müşteri size bankadan öder.**\n\n1. Müşteri teklif ister. İstek **Teklif talepleri** kutunuza düşer.\n2. Fiyat, yayımladığınız kurdan otomatik doldurulur; isterseniz talebin büyüklüğüne göre değiştirin. **İmzala ve teklif gönder** düğmesine dokunun. Teklif, belirlediğiniz süre boyunca geçerlidir.\n3. Müşteri kabul edince **Talepler** sayfasını açın ve banka veya kart bilgilerinizi paylaşın.\n4. Müşteri parayı gönderir ve banka dekontunu yükler.\n5. Anlaşılan tutarın gerçekten geldiğini kendi banka hesabınızda kontrol edin. Ancak ondan sonra **Onayla ve ihraç et** düğmesine dokunun. Dijital dolarlar müşteriye gider.\n\n**Uzaktan para çekme: siz müşteriye bankadan ödersiniz.**\n\n1. Müşteri teklif ister ve banka bilgilerini verir. Teklif talepleri kutusundan bir teklif gönderin. Önerilen fiyat, USDT'ye çevirirken sizin ödediğiniz 0.9% komisyondan sonra kalan tutar üzerinden hesaplanır.\n2. Müşteri kabul eder ve size dijital doları gönderir.\n3. Anlaşılan tutarı müşterinin hesabına ödeyin, sonra ödeme dekontunuzu **Talepler** sayfasına yükleyin. Talep kapanır.\n\n**Asla yalnızca dekont resmine bakarak onaylamayın.** Dekontlar sahte olabilir. Her zaman banka hesabınızı kontrol edin."
+      },
+      "rates": {
+        "title": "Kurlarınızı belirlemek",
+        "summary": "Müşterilerin gördüğü alış ve satış fiyatlarını yayımlayın.",
+        "body": "Kurlarınız, müşterilerin kur tablosunda gördüğü fiyatlardır. Uygulama bunları müşterilere bakiyelerini kendi para birimlerinde göstermek için de kullanır.\n\n1. **Kurlar** sayfasını açın ve para birimini seçin: İran riyali (IRR), Afgan afganisi (AFN) veya Türk lirası (TRY).\n2. **Alış kuru** (1 USDT için ödediğiniz) ve **Satış kuru** (1 USDT için aldığınız) değerlerini, ayrıca bu kurlarla kabul ettiğiniz en küçük ve en büyük talebi girin.\n3. **İmzala ve yayımla** düğmesine dokunun. Telefonunuz kurları imzalar, böylece kimse sizin adınıza fiyat yayımlayamaz.\n\nYayımlanan kurlar yol göstericidir. Yenilerini yayımlayana kadar geçerli kalırlar, bu yüzden piyasa değişince güncelleyin. Her uzaktan talep için yine kesin bir teklif gönderirsiniz ve bunu tutara göre ayarlayabilirsiniz."
+      },
+      "kyc": {
+        "title": "Kimlik doğrulama seviyeleri",
+        "summary": "Her seviye ne anlama gelir ve kim belirleyebilir.",
+        "body": "Kimlik doğrulama, müşterinizin kim olduğunu kontrol etmek demektir. Her üyenin, neyi kontrol ettiğinizi kaydeden bir kimlik doğrulama seviyesi vardır. Belgelerin kendisi asla blokzincire veya Dovizir'e gitmez: sizde kalır.\n\n- **0 · Kayıt:** onayladığınız ama henüz belgesi kontrol edilmemiş üye.\n- **1 · Yasal kimlik:** kimlik belgesini kontrol ettiniz. Onaylarken Kimlik kontrol edildi kutusunu işaretlemek bu seviyeyi verir.\n- **2 · Dükkân:** adresini ve işletmesini de kontrol ettiniz.\n\nSeviyeyi değiştirmek için **Üyeler** sayfasını açın, üyeyi Üyelerin kimlik doğrulama seviyesi bölümünde bulun, seviyeyi seçin ve **Seviyeyi ayarla** düğmesine dokunun. Seviyeyi düşürebilirsiniz de; örneğin bir belgenin süresi dolduğunda.\n\nÜyenin seviyesini yalnızca siz, üyenin masası olarak belirleyebilirsiniz; o da yalnızca masanız onaylıyken. Belirlediğiniz her seviyenin arkasında masanız durur, bu yüzden seviyeyi yalnızca gerçek bir kontrolden sonra belirleyin."
+      },
+      "recovery": {
+        "title": "Bir müşteri telefonunu kaybederse",
+        "summary": "Hesabını 72 saatlik güvenlik beklemesiyle yeni bir telefona taşıyın.",
+        "body": "Müşterinin cüzdanı kendi telefonunda durur. Telefonunu kaybederse hesabını yeni bir telefona taşıyabilirsiniz. Aynı hesap, aynı bakiye ve aynı @kullanıcı adı onda kalır.\n\n1. Müşteri yeni telefonda **Güvenlik** sayfasını açar ve **Bu telefonda anahtar oluştur** düğmesine dokunur. Bir anahtar kodu görünür.\n2. **Kurtarma** sayfasını açın. Müşterinin @kullanıcı adını veya hesap adresini girin, sonra yeni telefondaki anahtar kodunu tarayın ya da yapıştırın.\n3. **Kurtarmayı başlat (72 saat bekleme)** düğmesine dokunun.\n4. 72 saat boyunca müşterinin diğer cihazlarında bir uyarı görünür ve oradan iptal edilebilir. Siz de isteği geri çekebilirsiniz.\n5. 72 saat sonra **Kurtarmayı tamamla** düğmesine dokunun. Müşteri yeni telefonda Güvenlik bölümüne hesap adresini girer ve **Hesabımı bu telefonda kullan** düğmesine dokunur. Adresi Kurtarma sayfanızdan ona okuyabilirsiniz.\n\n**Sizin sorumluluğunuz.** Kurtarma, bir hesabı yeni bir telefona teslim eder. Başlatmadan önce kişinin kimliğini yüz yüze, büyük bir nakit ödemedeki kadar dikkatle kontrol edin. Bir telefon araması veya mesaj yüzünden asla kurtarma başlatmayın. 72 saatlik bekleme gerçek sahibinin bir hatayı durdurmasını sağlar, ama yalnızca elinde başka bir cihaz varsa.\n\nKurtarma yalnızca sizi kurtarıcı olarak seçen kendi üyeleriniz için çalışır. Uygulama bunu, üyeler hesaplarını ilk kullandıklarında kendiliğinden yapar. Bu, kaybolan telefon içindir: bir hırsızın elinde kilidi açık telefon varsa kurtarma işe yaramayabilir."
+      },
+      "fees": {
+        "title": "Komisyon: 0.9% ve nereye gittiği",
+        "summary": "Tek komisyon, USDT'ye çevirirken alınır ve sigorta fonuna gider.",
+        "body": "Dovizir tek bir komisyon alır: dijital dolar her yeniden USDT'ye çevrildiğinde **0.9%**. Hesaplar arasında para göndermek ve ödemek ücretsizdir.\n\n- Komisyon masanıza değil, Celo ağındaki bir sözleşme olan **sigorta fonuna** gider.\n- Fon iki eşit yarıya bölünür: biri sistemin **denetimi**, diğeri **bakımı** için.\n- Müşterilerin gişede size ödediği parayı USDT'ye çevirdiğinizde 0.9%'u siz ödersiniz. Bunu nakit çekme fiyatınıza katabilirsiniz.\n- Uzaktan para çekmede önerilen teklif, komisyonu müşterinin tutarından zaten düşer.\n\nKazancınız, bugün olduğu gibi alış ve satış kurlarınız arasındaki farktan gelir. Onaydan sonra masanızın ve üyelerinizin ağ ücretlerini Dovizir öder, yani artık CELO'ya ihtiyacınız kalmaz."
+      },
+      "security": {
+        "title": "Masanızı güvende tutmak",
+        "summary": "Telefonunuz masanızın anahtarıdır.",
+        "body": "Telefonunuz masanızın ve teminatınızın anahtarıdır. Ona kasanızın anahtarı gibi davranın.\n\n- **Telefonunuzu kilitleyin**; güçlü bir PIN, parmak izi veya yüz tanıma kullanın. Telefonunuzun kilidini açabilen herkes masanızı kullanabilir.\n- **Kilidi açık telefonunuzu asla** bir müşteriye veya yabancıya vermeyin.\n- **İkinci bir cihaz ekleyin.** Güvenlik bölümündeki Cihaz ekle ile ikinci bir telefon veya tablet masa hesabınızı kullanabilir. Kendi hesabınızı başka hiçbir masa kurtaramaz, bu yüzden telefonunuzu kaybederseniz yedeğiniz ikinci cihazdır.\n- **Yalnızca kendi başlattığınız işlemi imzalayın.** Telefonunuz parmak izinizi veya yüzünüzü istediğinde bir şey imzalıyordur. Bunu yalnızca uygulamada az önce başlattığınız bir işlem için yapın.\n- **Uygulamayı yer imlerinizden açın**, mesajlardaki bağlantılardan değil.\n\n**Asla istemeyeceğimiz şeyler.** Dovizir sizden asla PIN'inizi, parmak izinizi veya telefonunuza gelen bir kodu istemez. Masanızı “doğrulamak” veya “kilidini açmak” için USDT ya da dijital dolar göndermenizi asla istemeyiz; başkası adına üye onaylamanızı veya kurtarma başlatmanızı da asla istemeyiz. Gizli kelime listesi yoktur: biri sizden böyle bir liste yazmanızı isterse bu bir dolandırıcılıktır."
+      },
+      "disappears": {
+        "title": "Dovizir ortadan kaybolursa ne olur?",
+        "summary": "Teminatınız bizde değil, sözleşmede durur.",
+        "body": "Teminatınızı Dovizir tutmaz. Herkese açık Celo ağındaki bir sözleşmede durur ve Dovizir'den hiç kimse onu hareket ettiremez.\n\n- Her dijital dolar, teminatınız üzerinde bir alacaktır. Elinde dijital dolar olan herkes, bu uygulama ve sunucularımız olmadan, aynı 0.9% komisyonla doğrudan sözleşmeden USDT'ye çevirebilir.\n- Dovizir acil bir durumda sistemi duraklatabilir, ama her seferinde en fazla 72 saat; sonra yeniden duraklatabilmek için 7 gün beklemek zorundadır. Parayı daha uzun süre donduramaz.\n- Limitler yalnızca içeri giren parayı sınırlar. Kimsenin para göndermesini veya USDT'ye çevirmesini asla engellemez.\n- Sözleşme kodu yayımlandıktan sonra değiştirilemez.\n- Uygulama ve sunucusu yalnızca işleri kolaylaştırır: defterinizi gösterir, teklifleri ve dekontları taşır, kurları listeler. Ortadan kalksalar bile para ve kurallar blokzincirde kalır.\n\nBir masa onayını kaybederse üyeleri bakiyelerini birebir, kendilerini kabul eden başka bir onaylı masaya taşıyabilir."
+      }
+    },
+    "customer": {
+      "what": {
+        "title": "Dovizir doları nedir?",
+        "summary": "Sarrafınızdan, USDT teminatlı dijital dolar.",
+        "body": "Dovizir doları, **sarrafınızın düzenlediği dijital bir dolardır**. Uygulamada adı havaledir. Güvendiğiniz bir masadan aldığınız havale gibi çalışır, ama telefonunuzda durur.\n\n- Her dijital dolar sarrafınızın bir sözüdür ve **birebir USDT ile teminatlıdır**. USDT, ABD dolarını takip eden ve yaygın kullanılan bir dijital paradır. Sarrafınız bu USDT'yi Dovizir sözleşmesine kilitler.\n- Sarrafınız kilitlediği USDT'den fazla dijital dolar düzenleyemez.\n- Uygulama bakiyenizi sarrafınızın yayımladığı kurla kendi para biriminizde de gösterebilir. Bu rakam yaklaşıktır.\n- Bakiyeniz sizindir. Sarrafınız onu cüzdanınızdan alamaz."
+      },
+      "join": {
+        "title": "Bir sarrafa katılmak",
+        "summary": "Davet bağlantısından kendi cüzdanınıza.",
+        "body": "1. Davet bağlantısını veya QR kodunu sarrafınızdan yüz yüze ya da güvendiğiniz birinden alın.\n2. Açın. Sarrafın adını ve **Onaylı** rozetini kontrol edin, sonra **Bu sarrafla katıl** düğmesine dokunun.\n3. **Cüzdanımı oluştur** düğmesine dokunun. Telefonunuz parmak izinizi, yüzünüzü veya ekran kilidinizi ister. Şifre yok, not alınacak bir şey yok.\n4. Adınızı yazın ve **İstek gönder** düğmesine dokunun. Masadaysanız sarraf bunun yerine ekranınızdaki kodu tarayabilir.\n5. Sarraf sizi onaylayınca sayfa kendiliğinden güncellenir. Sonra bir **@kullanıcı adı** seçin: insanların size ödeme yaparken kullanabileceği kısa bir ad.\n\nSarrafınız sizi onaylamadan önce kimliğinizi görmek isteyebilir."
+      },
+      "pay": {
+        "title": "Ödeme yapmak ve almak",
+        "summary": "@kullanıcı adı veya QR koduyla para gönderin.",
+        "body": "**Ödemek için:** **Öde** düğmesine dokunun, kişinin @kullanıcı adını girin veya QR kodunu tarayın, tutarı yazın ve **Şimdi öde** düğmesine dokunun. Parmak izinizle veya yüzünüzle onaylayın.\n\n**Almak için:** **Al** düğmesine dokunup kodunuzu gösterin ya da kişiye @kullanıcı adınızı söyleyin. Dükkânlar kodlarını çıkartma olarak yazdırabilir.\n\nPara göndermek ve ödemek ücretsizdir: ağ ücreti ödemek için hiçbir şey satın almanız gerekmez. Bir hesabın günde yapabileceği işlem sayısının bir sınırı vardır; sınıra ulaşırsanız ertesi gün tekrar deneyin.\n\n**Ödemeden önce @kullanıcı adını kontrol edin.** Yapılan ödeme geri alınamaz."
+      },
+      "cash": {
+        "title": "Para yatırma ve para çekme",
+        "summary": "Masada veya banka havalesiyle.",
+        "body": "**Masada.** Para yatırmak için sarrafınıza nakdi verin, o da aynı tutarı cüzdanınıza gönderir. Para çekmek için sarrafınıza uygulamadan ödeyin (kodunu tarayın veya @kullanıcı adını kullanın), o da nakdi size verir.\n\n**Banka havalesiyle:**\n\n1. **Nakit** düğmesine dokunun, para yatırma veya para çekmeyi seçin, tutarı girin ve **Kesin teklif iste** düğmesine dokunun.\n2. Sarrafınız kesin bir fiyat gönderir. Fiyat kısa bir süre geçerlidir. Uygunsa **Teklifi kabul et** düğmesine dokunun.\n3. Para yatırma: parayı sarrafınızın paylaştığı banka bilgilerine gönderin, sonra banka dekontunuzu yükleyin. Sarrafınız kontrol eder ve dijital doları size gönderir.\n4. Para çekme: kart veya banka bilgilerinizi verin, sonra dijital doları gönderin. Sarrafınız hesabınıza öder ve dekontu yükler.\n\nHer adımı **Siparişlerim** bölümünden takip edin. Diğer onaylı sarrafların kurlarını kur tablosunda karşılaştırabilirsiniz."
+      },
+      "fees": {
+        "title": "Komisyonlar",
+        "summary": "Neler ücretsiz, neler ücretli.",
+        "body": "- **Cüzdan oluşturmak, para göndermek ve ödemek:** ücretsiz.\n- **Para çekmek:** tutarın 0.9%'u. Bu komisyon sarrafınıza değil, sistemin denetimini ve bakımını karşılayan Dovizir sigorta fonuna gider. Bankadan para çekerken ekran, onaylamadan önce komisyonu ve size kalacak tutarı gösterir. Gişede fiyatı sarrafınıza sorun.\n- **Döviz kuru:** sarrafınız, her döviz bürosu gibi kendi kurlarıyla alıp satar. Kurları kur tablosunda karşılaştırın."
+      },
+      "lostPhone": {
+        "title": "Telefonunuzu mu kaybettiniz?",
+        "summary": "Sarrafınız hesabınızı yeni bir telefona taşıyabilir.",
+        "body": "Aynı bakiye ve aynı @kullanıcı adı sizde kalır.\n\n1. Yeni telefonda uygulamayı açın, **Güvenlik** bölümüne gidin ve **Bu telefonda anahtar oluştur** düğmesine dokunun.\n2. Yeni telefonu sarrafınıza götürün. Sarraf kimliğinizi kontrol eder ve anahtarınızla bir kurtarma başlatır.\n3. Kurtarma **72 saat** sonra tamamlanır. Bu bekleme sizi korur: başka biri hesabınızı almaya çalışırsa diğer cihazlarınızda bir uyarı görünür ve **İptal et — bu ben değildim** düğmesine dokunabilirsiniz.\n4. İşlem bitince yeni telefonda Güvenlik bölümüne hesap adresinizi girin ve **Hesabımı bu telefonda kullan** düğmesine dokunun. Adresi sarrafınız size söyleyebilir.\n\n**Daha iyisi: şimdi ikinci bir cihaz ekleyin.** Güvenlik bölümündeki Cihaz ekle ile diğer telefonunuz veya tabletiniz aynı hesabı kullanabilir. O zaman bir telefonu kaybetmek sorun olmaz.\n\nKurtarma uyarısı görürseniz ve siz istemediyseniz hemen iptal edin ve sarrafınızı arayın."
+      },
+      "safety": {
+        "title": "Güvenlik ve dolandırıcılık",
+        "summary": "Sahte masaları ve sahte istekleri nasıl fark edersiniz.",
+        "body": "- **Yalnızca sarrafınızdan yüz yüze aldığınız bir bağlantı veya QR koduyla katılın**, ya da güvendiğiniz birinden aldığınız. Sahte masa bağlantıları vardır.\n- **Onaylı ibaresine bakın.** Bir daveti açtığınızda uygulama masanın onaylı olup olmadığını gösterir, değilse sizi uyarır. Bu uyarıyı görürseniz katılmayın ve para göndermeyin. Onaysız bir masaya giden para yatırma veya çekme bağlantısı yok sayılır ve uygulama onun yerine kendi sarrafınızı kullanır.\n- **Dovizir'den hiç kimse sizden asla** PIN'inizi, parmak izinizi veya telefonunuza gelen bir kodu istemez; cüzdanınızı “kilidini açmak”, “doğrulamak” veya “yükseltmek” için para göndermenizi de istemez.\n- **Çalınacak gizli kelime listesi yoktur.** Anahtarınız telefonunuzun güvenli çipinde kalır. Biri sizden bir kelime listesi yazmanızı isterse bu bir dolandırıcılıktır.\n- **Telefonunuzu kilitli tutun** ve başkalarının onu kilidi açıkken kullanmasına izin vermeyin.\n- **Beklemediğiniz bir kurtarma uyarısı mı?** İptal'e dokunun ve sarrafınızı arayın.\n- **Ödemeler geri alınamaz.** Ödemeden önce @kullanıcı adını kontrol edin."
+      }
+    }
   }
 }
