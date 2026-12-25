@@ -11,8 +11,12 @@
 # Restore: gunzip -c indexer-<ts>.db.gz > state/indexer-42220.db (indexer stopped),
 # tar -xzf files-<ts>.tar.gz -C ~/dovizir-prod, start the indexer.
 set -euo pipefail
+# The copies hold what the DB holds (bank details, receipts, names, push
+# subscriptions): owner-only, whatever umask cron starts us with.
+umask 077
 DB="$1"; DIR="$2"; KEEP="${3:-14}"; shift $(( $# < 3 ? $# : 3 ))
 mkdir -p "$DIR"
+chmod 700 "$DIR"
 TS=$(date -u +%Y%m%dT%H%M%SZ)
 OUT="$DIR/indexer-$TS.db"
 node -e '

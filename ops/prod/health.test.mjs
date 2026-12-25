@@ -7,7 +7,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  DAY, addGas, burnPerDay, depositDays, emptyState, eventNotices, loadState, pruneSeen, ranges, saveState,
+  DAY, addGas, burnPerDay, depositDays, emptyState, eventNotices, flushAlerts, loadState, pruneSeen, ranges, redact, saveState,
 } from "./health-lib.mjs";
 
 const ACCT = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
@@ -78,4 +78,40 @@ test("burn rate is the faster of the 7-day average and the last 24h", () => {
 test("block ranges are inclusive and bounded", () => {
   assert.deepEqual([...ranges(0n, 25n, 10n)], [[0n, 9n], [10n, 19n], [20n, 25n]]);
   assert.deepEqual([...ranges(5n, 5n, 10n)], [[5n, 5n]]);
+});
+
+// ---- verify/v1-rc1-offchain review findings ----
+test("a one-shot notice is NOT lost when the webhook is down: it is re-sent next run", async () => {
+  const path = join(mkdtempSync(join(tmpdir(), "health-")), "s.json");
+  const s = loadState(path);
+  const notes = eventNotices([log("RecoveryInitiated", { account: ACCT, sarraf: SARRAF, readyAt: 1_800_000_000n })], s);
+  assert.equal(notes.length, 1);
+  const down = async () => { throw new Error("webhook unreachable"); };
+  assert.equal(await flushAlerts(s, [], notes, down), false);
+  saveState(path, s);
+  // Next cron run: the block is past the reorg margin, so no new notice; the pending one goes out.
+  const s2 = loadState(path);
+  assert.deepEqual(eventNotices([], s2), []);
+  const sent = [];
+  assert.equal(await flushAlerts(s2, ["indexer: lagging"], [], async (t) => (sent.push(t), true)), true);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /indexer: lagging/);
+  assert.match(sent[0], /NEW RECOVERY on 0x3C44/);
+  assert.deepEqual(s2.pending, []);
+  // A non-2xx answer is a failure too.
+  const s3 = emptyState();
+  assert.equal(await flushAlerts(s3, [], ["x"], async () => false), false);
+  assert.deepEqual(s3.pending, ["x"]);
+});
+
+test("error text never carries the RPC URL (API key) or the webhook URL", () => {
+  const rpc = "https://celo-mainnet.example-rpc.io/v2/SECRETAPIKEY123";
+  const hook = "https://hooks.example.com/services/T000/B000/XXXXSECRET";
+  const viemMsg = `HTTP request failed.\n\nURL: ${rpc}\nRequest body: {"method":"eth_blockNumber"}\n\nDetails: fetch failed`;
+  const out = redact(viemMsg, [rpc, hook]);
+  assert.doesNotMatch(out, /SECRETAPIKEY123/);
+  assert.match(out, /HTTP request failed/);
+  assert.doesNotMatch(redact(`posting to ${hook}?x=1 failed`), /XXXXSECRET/);
+  assert.doesNotMatch(redact("https://user:pw@rpc.example.org/key"), /pw|key/);
+  assert.match(redact("https://rpc.example.org/key"), /rpc\.example\.org/);
 });

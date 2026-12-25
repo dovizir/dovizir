@@ -30,7 +30,8 @@ import { findClaimedOnRampOrder, updateOrder } from "./ramp-store.js";
 import { statusFromEvent } from "./p2p.js";
 import { patchOrderFromChain, upsertCreatedOrder } from "./p2p-store.js";
 import { CHAIN_PUSH_MAX_AGE_S, type Notifier } from "./push.js";
-import { recordRecoveryEvents } from "./recovery-alerts.js";
+import { pruneReorgedRecoveryAlerts, recordRecoveryEvents } from "./recovery-alerts.js";
+import { redact } from "./redact.js";
 import {
   feeTreasuryEvents,
   handleRegistryEvents,
@@ -150,6 +151,9 @@ export async function syncOnce(deps: SyncDeps): Promise<bigint> {
   }
 
   await scanRange(deps, sources, from, head, resolveTime);
+  // A RecoveryInitiated that the re-scan did not find again was reorged out.
+  const pruned = pruneReorgedRecoveryAlerts(db, Number(from));
+  if (pruned) deps.log?.(`dropped ${pruned} reorged-out recovery alert(s)`);
 
   setSyncedSources(db, sources);
   setLastBlock(db, head);
@@ -364,7 +368,8 @@ export async function runSyncLoop(deps: SyncDeps, signal?: { stopped: boolean })
       const head = await syncOnce(deps);
       deps.log?.(`synced to block ${head}`);
     } catch (err) {
-      deps.log?.(`sync error: ${(err as Error).message}`);
+      // viem errors embed the transport URL, i.e. the paid RPC's API key.
+      deps.log?.(`sync error: ${redact((err as Error).message, [deps.cfg.rpcUrl])}`);
     }
     await new Promise((r) => setTimeout(r, deps.cfg.pollIntervalMs));
   }

@@ -2,7 +2,7 @@
 // added to an already-synced DB backfilled from START_BLOCK.
 import { describe, expect, it } from "vitest";
 import { openDb, setLastBlock } from "../src/db.js";
-import { buildSources, syncOnce } from "../src/sync.js";
+import { buildSources, runSyncLoop, syncOnce } from "../src/sync.js";
 import type { IndexerConfig } from "../src/config.js";
 
 const Z = "0x0000000000000000000000000000000000000000" as const;
@@ -74,5 +74,23 @@ describe("ops sources", () => {
     const c = client(200n);
     await syncOnce({ db, cfg: cfg(), client: c as never, sources: buildSources(cfg()) });
     expect(c.calls.every((x) => x.from === 95n && x.to === 200n)).toBe(true);
+  });
+});
+
+describe("sync error log", () => {
+  it("never prints the RPC URL (the paid API key) that viem embeds in errors", async () => {
+    const rpc = "https://celo-mainnet.example-rpc.io/v2/SECRETAPIKEY123";
+    const c = { ...cfg(), rpcUrl: rpc };
+    const stop = { stopped: false };
+    const lines: string[] = [];
+    const failing = {
+      getBlockNumber: async () => {
+        stop.stopped = true;
+        throw new Error(`HTTP request failed.\n\nURL: ${rpc}\nRequest body: {"method":"eth_blockNumber"}`);
+      },
+    };
+    await runSyncLoop({ db: openDb(":memory:"), cfg: c, client: failing as never, sources: [], log: (m) => lines.push(m) }, stop);
+    expect(lines.join("\n")).toMatch(/sync error: HTTP request failed/);
+    expect(lines.join("\n")).not.toMatch(/SECRETAPIKEY123/);
   });
 });

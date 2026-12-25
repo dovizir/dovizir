@@ -6,12 +6,13 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createECDH, randomBytes } from "node:crypto";
-import { openDb } from "../src/db.js";
+import { deleteEventsFrom, openDb, upsertEvents } from "../src/db.js";
 import { createPushService, initPushSchema, saveSubscription, type PushSender } from "../src/push.js";
 import {
   createRecoveryAlerter,
   dueStage,
   initRecoveryAlertSchema,
+  pruneReorgedRecoveryAlerts,
   recordRecoveryEvents,
   RECOVERY_ALERT_RETRY_S,
 } from "../src/recovery-alerts.js";
@@ -27,6 +28,12 @@ const ev = (event: string, args: Record<string, string>, blockNumber: number, bl
 });
 const initiated = (block = 10, at = T0, account = WHO) =>
   ev("RecoveryInitiated", { account, sarraf: OTHER, x: "0x1", y: "0x2", readyAt: String(at + 72 * H) }, block, at);
+
+/** As the sync loop does: index the logs, then fold them into the schedule. */
+const record = (db: Parameters<typeof upsertEvents>[0], batch: IndexedEvent[]) => {
+  upsertEvents(db, batch);
+  recordRecoveryEvents(db, batch);
+};
 
 type Sent = { endpoint: string; payload: string; opts: { TTL: number; urgency: string } };
 
@@ -62,7 +69,7 @@ describe("recovery alert schedule", () => {
     const w = world();
     w.device();
     w.device(WHO, "2");
-    recordRecoveryEvents(w.db, [initiated()]);
+    record(w.db, [initiated()]);
     await at(w, T0 + 5);
     expect(w.sent).toHaveLength(2); // both devices, immediately
     for (const s of w.sent) {
@@ -86,10 +93,10 @@ describe("recovery alert schedule", () => {
   it("re-scanned logs (reorg window) do not reset or duplicate the schedule", async () => {
     const w = world();
     w.device();
-    recordRecoveryEvents(w.db, [initiated()]);
+    record(w.db, [initiated()]);
     await at(w, T0);
-    recordRecoveryEvents(w.db, [initiated()]);
-    recordRecoveryEvents(w.db, [initiated()]);
+    record(w.db, [initiated()]);
+    record(w.db, [initiated()]);
     await at(w, T0 + 1);
     expect(w.sent).toHaveLength(1);
   });
@@ -98,10 +105,10 @@ describe("recovery alert schedule", () => {
     const w = world();
     w.device();
     w.device(OTHER);
-    recordRecoveryEvents(w.db, [initiated(10, T0), initiated(11, T0, OTHER)]);
+    record(w.db, [initiated(10, T0), initiated(11, T0, OTHER)]);
     await at(w, T0);
     expect(w.sent).toHaveLength(2);
-    recordRecoveryEvents(w.db, [ev(closing, { account: WHO }, 20, T0 + H)]);
+    record(w.db, [ev(closing, { account: WHO }, 20, T0 + H)]);
     await at(w, T0 + 24 * H);
     await at(w, T0 + 60 * H);
     // Only the other, still-pending account keeps getting reminded.
@@ -111,7 +118,7 @@ describe("recovery alert schedule", () => {
   it("a cancel in the same batch as the initiation (resync) sends nothing", async () => {
     const w = world();
     w.device();
-    recordRecoveryEvents(w.db, [ev("RecoveryCancelled", { account: WHO }, 12, T0 + 60), initiated(10)]);
+    record(w.db, [ev("RecoveryCancelled", { account: WHO }, 12, T0 + 60), initiated(10)]);
     await at(w, T0 + 120);
     expect(w.sent).toHaveLength(0);
   });
@@ -119,9 +126,9 @@ describe("recovery alert schedule", () => {
   it("a newer initiation supersedes the old schedule (one alert per request)", async () => {
     const w = world();
     w.device();
-    recordRecoveryEvents(w.db, [initiated(10, T0)]);
+    record(w.db, [initiated(10, T0)]);
     await at(w, T0);
-    recordRecoveryEvents(w.db, [ev("RecoveryCancelled", { account: WHO }, 11, T0 + H), initiated(12, T0 + 2 * H)]);
+    record(w.db, [ev("RecoveryCancelled", { account: WHO }, 11, T0 + H), initiated(12, T0 + 2 * H)]);
     await at(w, T0 + 2 * H);
     await at(w, T0 + 24 * H); // old +24h: closed, new one not due yet
     expect(w.sent).toHaveLength(2);
@@ -132,7 +139,7 @@ describe("recovery alert schedule", () => {
   it("catching up late sends one alert for the latest due stage, not a burst", async () => {
     const w = world();
     w.device();
-    recordRecoveryEvents(w.db, [initiated()]);
+    record(w.db, [initiated()]);
     await at(w, T0 + 30 * H); // indexer was down for a day
     expect(w.sent).toHaveLength(1);
     await at(w, T0 + 60 * H);
@@ -142,7 +149,7 @@ describe("recovery alert schedule", () => {
   it("a long-stale never-closed request (resync from genesis) stays silent", async () => {
     const w = world();
     w.device();
-    recordRecoveryEvents(w.db, [initiated()]);
+    record(w.db, [initiated()]);
     await at(w, T0 + 72 * H + 25 * H);
     expect(w.sent).toHaveLength(0);
     expect(dueStage({ initiated_at: T0, ready_at: T0 + 72 * H, stage_sent: -1 }, T0 + 97 * H)).toBe(-1);
@@ -150,7 +157,7 @@ describe("recovery alert schedule", () => {
 
   it("an account with no device yet still gets the later reminders once it subscribes", async () => {
     const w = world();
-    recordRecoveryEvents(w.db, [initiated()]);
+    record(w.db, [initiated()]);
     await at(w, T0);
     expect(w.sent).toHaveLength(0);
     w.device();
@@ -165,7 +172,7 @@ describe("recovery alerts are durable", () => {
     const clock = { t: T0 };
     const a = world(path, clock);
     a.device();
-    recordRecoveryEvents(a.db, [initiated()]);
+    record(a.db, [initiated()]);
     await at(a, T0);
     await at(a, T0 + 24 * H);
     expect(a.sent).toHaveLength(2);
@@ -189,7 +196,7 @@ describe("recovery alerts are durable", () => {
     };
     const a = world(path, clock, down);
     a.device();
-    recordRecoveryEvents(a.db, [initiated()]);
+    record(a.db, [initiated()]);
     await at(a, T0);
     expect(calls).toBe(2); // first try + one retry in the queue
     await at(a, T0 + 60); // within the retry window: not hammered
@@ -209,9 +216,37 @@ describe("recovery alerts are durable", () => {
       throw Object.assign(new Error("gone"), { statusCode: 410 });
     });
     w.device();
-    recordRecoveryEvents(w.db, [initiated()]);
+    record(w.db, [initiated()]);
     await at(w, T0);
     const row = w.db.prepare(`SELECT stage_sent, next_try FROM recovery_alerts`).get() as { stage_sent: number; next_try: number };
     expect(row).toEqual({ stage_sent: 0, next_try: 0 });
+  });
+});
+
+// ---- verify/v1-rc1-offchain review follow-up: reorgs ----
+describe("recovery alerts: reorged-out initiations", () => {
+  it("an initiation that a reorg removed is dropped and never alerts", async () => {
+    const w = world();
+    w.device();
+    record(w.db, [initiated(50)]);
+    // Reorg: the sync loop deletes the window and the re-scan no longer finds the log.
+    deleteEventsFrom(w.db, 45n);
+    await at(w, T0); // mid-sync tick: the log is gone, nothing is sent
+    await w.push.idle();
+    expect(w.sent).toHaveLength(0);
+    expect(pruneReorgedRecoveryAlerts(w.db, 45)).toBe(1);
+    await at(w, T0 + 25 * H);
+    await w.push.idle();
+    expect(w.sent).toHaveLength(0);
+  });
+
+  it("a real initiation survives the prune and still alerts", async () => {
+    const w = world();
+    w.device();
+    record(w.db, [initiated(50)]);
+    expect(pruneReorgedRecoveryAlerts(w.db, 45)).toBe(0);
+    await at(w, T0);
+    await w.push.idle();
+    expect(w.sent).toHaveLength(1);
   });
 });

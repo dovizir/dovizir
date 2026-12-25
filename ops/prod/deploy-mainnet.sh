@@ -69,7 +69,9 @@ echo "== simulation against live $NAME state (nothing is sent)"
 read -r -p "Type DEPLOY $CHAIN to broadcast to $NAME: " answer
 [ "$answer" = "DEPLOY $CHAIN" ] || { echo "aborted"; exit 1; }
 
-VERIFY=(); [ -n "${ETHERSCAN_API_KEY:-}" ] && VERIFY=(--verify --etherscan-api-key "$ETHERSCAN_API_KEY")
+# --verify only: forge reads the key from ETHERSCAN_API_KEY itself. Passing it as
+# --etherscan-api-key would put it in argv, readable by every user through ps.
+VERIFY=(); [ -n "${ETHERSCAN_API_KEY:-}" ] && VERIFY=(--verify)
 (cd "$C" && MAINTAINER="$MAINTAINER" USDT="$USDT" forge script script/DeployV1.s.sol:DeployV1 \
    --rpc-url "$RPC_URL" $DEPLOYER --sender "$DEPLOYER_ADDR" --broadcast --slow "${VERIFY[@]}")
 

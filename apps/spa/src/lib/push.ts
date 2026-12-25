@@ -99,6 +99,11 @@ export async function pushState(): Promise<PushState> {
 }
 
 async function send(method: "POST" | "DELETE", body: unknown): Promise<boolean> {
+  return (await sendStatus(method, body)) === "ok";
+}
+
+/** "ok", "taken" (409: the endpoint is bound to another account) or "failed". */
+async function sendStatus(method: "POST" | "DELETE", body: unknown): Promise<"ok" | "taken" | "failed"> {
   try {
     const res = await withTimeout(
       fetch(`${INDEXER_URL}/push/subscribe`, {
@@ -108,9 +113,9 @@ async function send(method: "POST" | "DELETE", body: unknown): Promise<boolean> 
       }),
       8000,
     );
-    return res.ok;
+    return res.ok ? "ok" : res.status === 409 ? "taken" : "failed";
   } catch {
-    return false;
+    return "failed";
   }
 }
 
@@ -149,7 +154,21 @@ export async function enablePush(ensureSession: () => Promise<void>, strings: Pu
     return "off";
   }
   const j = sub.toJSON();
-  return (await send("POST", { endpoint: j.endpoint, keys: j.keys })) ? "on" : "unavailable";
+  const r = await sendStatus("POST", { endpoint: j.endpoint, keys: j.keys });
+  if (r !== "taken") return r === "ok" ? "on" : "unavailable";
+  // This browser's endpoint is bound to the account that used it before (shared
+  // phone). Drop it (that account stops getting pushes here) and mint a new one.
+  try {
+    await sub.unsubscribe();
+    const fresh = await withTimeout(
+      reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlToBytes(key) }),
+      15000,
+    );
+    const f = fresh.toJSON();
+    return (await send("POST", { endpoint: f.endpoint, keys: f.keys })) ? "on" : "unavailable";
+  } catch {
+    return "unavailable";
+  }
 }
 
 /** Turn push off for this browser: unsubscribe locally, then tell the indexer (best effort). */
