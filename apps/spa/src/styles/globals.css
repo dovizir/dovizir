@@ -1,6 +1,22 @@
 @import "tailwindcss";
 @import "./tokens.css";
 
+/* tokens.css names spacing with t-shirt keys (--spacing-xs … -2xl, 4–32px).
+ * Tailwind 4 resolves max-w-<key> from --max-width-*, then --spacing-*, then
+ * --container-*, so without this block max-w-sm was 8px and max-w-md 12px (a
+ * confirmation dialog, the error page and the desk QR scanner collapsed).
+ * --max-width-* has priority, so these restore Tailwind's standard container
+ * widths for max-w-* only; the spacing scale (p-sm, gap-md, …) is unchanged.
+ * Guarded by src/styles/max-width.test.ts: every spacing key needs a value here. */
+@theme {
+  --max-width-xs: 20rem;
+  --max-width-sm: 24rem;
+  --max-width-md: 28rem;
+  --max-width-lg: 32rem;
+  --max-width-xl: 36rem;
+  --max-width-2xl: 42rem;
+}
+
 /* next/font provided these CSS vars in the Next build; in Vite the faces come
  * from @fontsource (imported in main.tsx) and we bind the vars to the family
  * names here so tokens.css (--font-body/--font-heading) resolves unchanged. */

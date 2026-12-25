@@ -33,7 +33,9 @@ export function V1cRecoveryBanner() {
     try {
       await writeContractAsync({ address: addresses.recoveryModule, abi: recoveryModuleAbi, functionName: "cancel", args: [address!] });
       await refetch();
-    } catch {
+    } catch (e) {
+      // The member sees "try again"; the reason goes to the console for support.
+      console.error("[recovery] veto failed:", (e as Error)?.message ?? e);
       setError(true);
     } finally {
       setBusy(false);

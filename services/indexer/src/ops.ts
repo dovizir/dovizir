@@ -119,6 +119,8 @@ export interface OpsFromEvents {
 
 export interface OpsChain {
   head(): Promise<bigint>;
+  /** Unix seconds of the latest block: the clock every "time left" uses. */
+  headTime?(): Promise<number>;
   /** EntryPoint.getDepositInfo(paymaster). */
   paymasterInfo(): Promise<{ deposit: bigint; staked: boolean; stake: bigint; unstakeDelaySec: number; withdrawTime: number }>;
   balance(address: string): Promise<bigint>;
@@ -371,7 +373,12 @@ export function registerOpsRoutes(app: FastifyInstance, deps: OpsDeps): void {
     if (!maintainer) return reply.code(503).send({ error: "maintainer unknown (chain unreachable)" });
     if (lc(maintainer) !== lc(who)) return reply.code(403).send({ error: "maintainer only" });
 
-    const t = now();
+    // "Time left" and the 24h/7d windows are measured in CHAIN time: the
+    // RecoveryModule and FeeTreasury compare block.timestamp, so that is when a
+    // recovery becomes executable. The host clock is only the fallback (a
+    // drifting host, or a fork whose clock was warped, must not misreport).
+    const chainNow = deps.chain.headTime ? await settle(() => deps.chain.headTime!()) : { value: null };
+    const t = chainNow.value ?? now();
     const events = allEvents(deps.db);
     const store = loadProfileStore(deps.profilesPath);
     const names = Object.fromEntries(Object.entries(store).map(([k, v]) => [k, v.name]));

@@ -672,7 +672,15 @@
     "linkBody": "Diğer telefonunuz bu anahtarı ekledikten — ya da sarrafınız kurtarmayı tamamladıktan — sonra hesabınızı bu telefonda kullanmak için hesap adresinizi girin.",
     "linkButton": "Hesabımı bu telefonda kullan",
     "linkNotYet": "Bu anahtar o hesaba henüz eklenmedi.",
-    "haveAccount": "Zaten hesabınız var mı? Bu telefonu ekleyin"
+    "haveAccount": "Zaten hesabınız var mı? Bu telefonu ekleyin",
+    "recoveryChoiceTitle": "Sarrafınız aracılığıyla kurtarma",
+    "recoveryChoiceOn": "Açık. Bu telefonu kaybederseniz sarrafınız ({sarraf}) hesabınızı yeni bir telefona taşıyabilir. İptal etmek için her zaman 72 saatiniz olur.",
+    "recoveryChoiceOff": "Kapalı. Bu telefonu kaybederseniz hesabınızı kimse kurtaramaz. Sarrafınızın yardım edebilmesi için açın.",
+    "recoveryTurnOff": "Kurtarmayı kapat",
+    "recoveryTurnOn": "Sarrafım aracılığıyla kurtarmayı aç",
+    "recoveryOffConfirmTitle": "Kurtarma kapatılsın mı?",
+    "recoveryOffConfirmBody": "Bu telefonu kaybederseniz hesabınızı ve içindeki parayı kimse, sarrafınız bile, kurtaramaz. Kurtarmayı istediğiniz zaman yeniden açabilirsiniz.",
+    "recoveryOffConfirm": "Kapat"
   },
   "v1d": {
     "nav": {

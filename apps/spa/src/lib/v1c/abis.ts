@@ -28,6 +28,8 @@ export const recoveryModuleAbi = [
     ],
   },
   { type: "function", name: "cancel", stateMutability: "nonpayable", inputs: [{ name: "account", type: "address" }], outputs: [] },
+  { type: "function", name: "recovererOf", stateMutability: "view", inputs: [{ name: "account", type: "address" }], outputs: [{ name: "", type: "address" }] },
+  { type: "function", name: "setRecoverer", stateMutability: "nonpayable", inputs: [{ name: "sarraf", type: "address" }], outputs: [] },
 ] as const;
 
 export const smartWalletOwnerAbi = parseAbi(["function addOwnerPublicKey(bytes32 x, bytes32 y)"]);
