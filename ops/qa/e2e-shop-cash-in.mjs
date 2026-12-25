@@ -142,11 +142,11 @@ try {
   await new Promise((r) => setTimeout(r, 20_000));
   await until(async () => (await (await fetch(`${BASE}/_indexer/sarraf/${deskAddr}`)).json()).certifiedOnChain === true, "indexed certification");
   await desk.goto(`${BASE}/desk/rates`);
-  await desk.getByLabel(/Buy rate/).fill("1000000");
-  await desk.getByLabel(/Sell rate/).fill("1020000");
+  await desk.getByLabel(/Buy rate \(Toman/).fill("100000");
+  await desk.getByLabel(/Sell rate \(Toman/).fill("102000");
   await desk.getByRole("button", { name: "Sign & publish" }).click();
   await desk.getByText(/Published/).first().waitFor();
-  ok(`desk ${deskAddr} certified, sell rate 1,020,000`);
+  ok(`desk ${deskAddr} certified, sell rate 102,000 toman (1,020,000 rial)`);
 
   step("setup: a shop and a customer join; the shop gets KYC level 2 and 200 USDT");
   const people = {};
