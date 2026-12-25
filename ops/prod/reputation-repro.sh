@@ -16,7 +16,9 @@
 #       … production AS CONFIGURED (the release gate): env.sh's ALTO_SAFE_MODE,
 #         alto-patch.mjs, and the attackers' ops sent through ops/prod/bundler-guard.mjs
 #         on $BPORT with Alto private on $BAPORT. Exits 1 unless an honest op is
-#         still sponsored and included after every attack.
+#         still sponsored and included after every attack, and unless the guard
+#         refused every op of erc1271-owner (always run in this mode: a
+#         stranger's CSW whose owner contract answers ERC-1271 by timestamp).
 #
 # Fork-only: anvil's PUBLIC dev keys, throwaway dirs, private ports (never the
 # qa 3000/4000/4337/8545/8645 nor prod 3100/4100/4437/8555). anvil >= 1.x runs

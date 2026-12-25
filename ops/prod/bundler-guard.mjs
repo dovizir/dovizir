@@ -15,14 +15,44 @@
  *   - sender: a Coinbase Smart Wallet, i.e. initCode through the CB factory, or
  *     deployed code equal to the CB ERC-1967 proxy with the CB implementation
  *     in its implementation slot (an account that upgraded itself is refused);
+ *   - signer: the CSW owner the signature names must make validation a pure
+ *     function of the op. CSW code is fixed, but its OWNERS are not: a 32-byte
+ *     owner that is a contract is asked through ERC-1271, i.e. arbitrary code
+ *     (TIMESTAMP, its own toggle, ...). verify/v1-rc2-bundler reproduced that on a
+ *     Celo fork: a stranger's self-paid CSW whose owner contract answers by
+ *     timestamp parity reverted 6 of 6 of our bundles it got into (0.056 CELO of
+ *     executor gas each, 0 for the attacker). So only these pass:
+ *       · a 64-byte owner (passkey: WebAuthn/P-256, pure);
+ *       · a 32-byte (address) owner with a 65-byte ECDSA signature (v 27/28)
+ *         that recovers to it over the op's hash, checked HERE. Solady's
+ *         SignatureCheckerLib tries ecrecover before ERC-1271, so a signature
+ *         that recovers is accepted on-chain whatever code the owner has;
+ *     and the wrapper and the factory call must be canonical ABI (so the guard
+ *     and the contracts decode the same owner index and owners);
+ *   - no eip7702Auth (Alto would put an authorization in OUR bundle tx);
  *   - methods: what the app and health.mjs use; no debug_*, no
- *     pimlico_sendUserOperationNow / boost_sendUserOperation.
+ *     pimlico_sendUserOperationNow / boost_sendUserOperation;
+ *   - rate: a global token bucket (BUNDLER_RATE_PER_MIN_GLOBAL, calls/minute),
+ *     because every call here costs Alto several paid-RPC calls and /_bundler
+ *     is outside rpc-guard's budget. (Per-IP is not possible here: the SPA
+ *     Caddy in front rewrites X-Forwarded-For to 127.0.0.1.)
+ * What it cannot stop: state that a THIRD tx flips between Alto's last
+ * simulation and the bundle (an owner removing the signing key, a sarraf
+ * removing a member, a front-run of the same op): those still revert a bundle,
+ * at the cost of one tx to the attacker each (health.mjs "reverted bundles").
  *
- *   GUARD_PORT=4437 UPSTREAM=http://127.0.0.1:4438 RPC_URL=… PAYMASTER=0x… \
+ *   GUARD_PORT=4437 UPSTREAM=http://127.0.0.1:4438 RPC_URL=… PAYMASTER=0x… [CHAIN_ID=42220] \
  *     node ops/prod/bundler-guard.mjs
  */
 import http from "node:http";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { makeLimiter } from "../qa/rpc-guard.mjs";
+const require = createRequire(new URL("../../services/indexer/package.json", import.meta.url));
+const {
+  decodeAbiParameters, decodeFunctionData, decodeFunctionResult, encodeAbiParameters, encodeFunctionData, keccak256,
+  parseAbi, recoverAddress,
+} = require("viem");
 
 export const ENTRYPOINT_V06 = "0x5ff137d4b0fdcd49dca30c7cf57e578a026d2789";
 export const CB_FACTORY = "0xba5ed110efdba3d005bfc882d75358acbbb85842";
@@ -31,6 +61,11 @@ export const CB_IMPLEMENTATION = "0x00000110dcdedc9581cb5ecb8467282f2926534d"; /
 export const CB_PROXY_CODE =
   "0x363d3d373d3d363d7f360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc545af43d6000803e6038573d6000fd5b3d6000f3";
 export const ERC1967_IMPL_SLOT = "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc";
+/** CSW executeWithoutChainIdValidation(bytes[]): its ops are signed over a hash without the chain id. */
+export const EXECUTE_WITHOUT_CHAIN_ID = "0x2c2abd1e";
+const FACTORY_ABI = parseAbi(["function createAccount(bytes[] owners, uint256 nonce) payable returns (address)"]);
+const CSW_ABI = parseAbi(["function ownerAtIndex(uint256 index) view returns (bytes)"]);
+const WRAPPER = [{ type: "tuple", components: [{ name: "ownerIndex", type: "uint256" }, { name: "signatureData", type: "bytes" }] }];
 
 const ALLOWED = new Set([
   "eth_chainId", "eth_supportedEntryPoints", "eth_estimateUserOperationGas", "eth_sendUserOperation",
@@ -40,6 +75,7 @@ const ALLOWED = new Set([
 
 const err = (id, message, code = -32601) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
 const lower = (x) => (typeof x === "string" ? x.toLowerCase() : "");
+const isHex = (x) => typeof x === "string" && /^0x([0-9a-fA-F]{2})*$/.test(x);
 
 /**
  * The static part of the policy (no chain reads). → null if acceptable so far,
@@ -47,10 +83,11 @@ const lower = (x) => (typeof x === "string" ? x.toLowerCase() : "");
  * code must still be checked.
  */
 export function checkSendStatic(params, paymaster) {
-  if (!Array.isArray(params) || params.length < 2) return { refusal: "bad params" };
+  if (!Array.isArray(params) || params.length !== 2) return { refusal: "bad params" };
   const [op, ep] = params;
   if (lower(ep) !== ENTRYPOINT_V06) return { refusal: "only EntryPoint v0.6" };
-  if (!op || typeof op !== "object") return { refusal: "bad user operation" };
+  if (!op || typeof op !== "object" || Array.isArray(op)) return { refusal: "bad user operation" };
+  if (op.eip7702Auth !== undefined && op.eip7702Auth !== null) return { refusal: "EIP-7702 user operations are not allowed on this bundler" };
   const pmd = lower(op.paymasterAndData ?? "0x");
   if (pmd !== "0x" && pmd !== lower(paymaster)) return { refusal: "paymaster not allowed on this bundler" };
   const init = lower(op.initCode ?? "0x");
@@ -69,30 +106,114 @@ export function checkSenderCode(code, implSlot) {
   return null;
 }
 
+/** op.signature → { ownerIndex, signatureData }, or null unless it is the canonical CSW SignatureWrapper. */
+export function decodeWrapper(signature) {
+  if (!isHex(signature)) return null;
+  try {
+    const [w] = decodeAbiParameters(WRAPPER, signature);
+    return lower(encodeAbiParameters(WRAPPER, [w])) === lower(signature) ? w : null;
+  } catch {
+    return null;
+  }
+}
+
+/** CB factory initCode → its owners (bytes[]), or null unless it is a canonical createAccount call. */
+export function initCodeOwners(initCode) {
+  const data = "0x" + lower(initCode).slice(42);
+  if (!isHex(data)) return null;
+  try {
+    const { functionName, args } = decodeFunctionData({ abi: FACTORY_ABI, data });
+    if (functionName !== "createAccount") return null;
+    return lower(encodeFunctionData({ abi: FACTORY_ABI, functionName, args })) === data ? args[0] : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The hash CSW v1.1 validateUserOp checks the signature against: the standard
+ * v0.6 userOpHash, or (executeWithoutChainIdValidation) the same without the
+ * chain id. Numbers are parsed as Alto parses them (hex string or JSON number).
+ */
+export function cswUserOpHash(op, chainId) {
+  const n = (x) => BigInt(x);
+  for (const k of ["initCode", "callData", "paymasterAndData"]) if (!isHex(op[k] ?? "")) throw new Error(`bad ${k}`);
+  if (!/^0x[0-9a-f]{40}$/.test(lower(op.sender))) throw new Error("bad sender");
+  const packed = encodeAbiParameters(
+    ["address", "uint256", "bytes32", "bytes32", "uint256", "uint256", "uint256", "uint256", "uint256", "bytes32"].map((type) => ({ type })),
+    [lower(op.sender), n(op.nonce), keccak256(op.initCode), keccak256(op.callData), n(op.callGasLimit), n(op.verificationGasLimit),
+      n(op.preVerificationGas), n(op.maxFeePerGas), n(op.maxPriorityFeePerGas), keccak256(op.paymasterAndData)],
+  );
+  const inner = keccak256(packed);
+  if (lower(op.callData).slice(0, 10) === EXECUTE_WITHOUT_CHAIN_ID) {
+    return keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "address" }], [inner, ENTRYPOINT_V06]));
+  }
+  return keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "address" }, { type: "uint256" }], [inner, ENTRYPOINT_V06, BigInt(chainId)]));
+}
+
+/**
+ * The signing owner's bytes (from initCode, or ownerAtIndex on the deployed
+ * account) + the op → null if its validation is a pure function of the op,
+ * else the refusal message.
+ */
+export async function checkSigner(op, wrapper, ownerBytes, chainId) {
+  const ob = lower(ownerBytes);
+  if (ob.length === 2 + 128) return null; // passkey (x, y): WebAuthn over P-256, no external call
+  if (ob.length !== 2 + 64) return "account owner not allowed on this bundler";
+  if (!/^0x0{24}[0-9a-f]{40}$/.test(ob)) return "account owner not allowed on this bundler";
+  const owner = "0x" + ob.slice(-40);
+  const sig = lower(wrapper.signatureData);
+  // Exactly the form Solady's ecrecover branch takes (65 bytes, v 27/28);
+  // anything else falls through to ERC-1271 on the owner, i.e. arbitrary code.
+  if (sig.length !== 2 + 130 || !["1b", "1c"].includes(sig.slice(-2))) return "signature must be a passkey or a plain ECDSA signature on this bundler";
+  try {
+    const signer = await recoverAddress({ hash: cswUserOpHash(op, chainId), signature: sig });
+    if (lower(signer) === owner) return null;
+  } catch {
+    /* refused below */
+  }
+  return "signature does not recover to the account owner (ERC-1271 owners are not allowed on this bundler)";
+}
+
 async function rpc(url, method, params) {
   const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }).then((x) => x.json());
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(10_000) }).then((x) => x.json());
   if (r.error) throw new Error(r.error.message);
   return r.result;
 }
 
 /** One JSON-RPC call → null (forward it) or a refusal response. */
-export async function guardCall(call, { paymaster, rpcUrl, read = rpc }) {
+export async function guardCall(call, { paymaster, rpcUrl, chainId, read = rpc }) {
   if (!call || typeof call !== "object" || !ALLOWED.has(call.method)) {
     return err(call?.id, `method not available on this bundler: ${call?.method}`);
   }
   if (call.method !== "eth_sendUserOperation") return null;
   const s = checkSendStatic(call.params, paymaster);
   if (s.refusal) return err(call.id, s.refusal, -32602);
-  if (!s.needsCode) return null;
-  const sender = call.params[0].sender;
+  const op = call.params[0];
+  const w = decodeWrapper(op.signature);
+  if (!w) return err(call.id, "signature is not a Coinbase Smart Wallet signature", -32602);
+  if (!s.needsCode) {
+    const owners = initCodeOwners(op.initCode);
+    if (!owners) return err(call.id, "account factory call not allowed on this bundler", -32602);
+    if (w.ownerIndex >= BigInt(owners.length)) return err(call.id, "signature names no owner of this account", -32602);
+    const why = await checkSigner(op, w, owners[Number(w.ownerIndex)], chainId);
+    return why ? err(call.id, why, -32602) : null;
+  }
+  const sender = op.sender;
   try {
-    const [code, slot] = await Promise.all([
+    const [code, slot, owner] = await Promise.all([
       read(rpcUrl, "eth_getCode", [sender, "latest"]),
       read(rpcUrl, "eth_getStorageAt", [sender, ERC1967_IMPL_SLOT, "latest"]),
+      read(rpcUrl, "eth_call", [{ to: sender, data: encodeFunctionData({ abi: CSW_ABI, functionName: "ownerAtIndex", args: [w.ownerIndex] }) }, "latest"])
+        .catch(() => null),
     ]);
     const why = checkSenderCode(code, slot);
-    return why ? err(call.id, why, -32602) : null;
+    if (why) return err(call.id, why, -32602);
+    if (owner === null) throw new Error("ownerAtIndex failed");
+    const ownerBytes = decodeFunctionResult({ abi: CSW_ABI, functionName: "ownerAtIndex", data: owner });
+    const bad = await checkSigner(op, w, ownerBytes, chainId);
+    return bad ? err(call.id, bad, -32602) : null;
   } catch {
     return err(call.id, "bundler guard: chain read failed, try again", -32603);
   }
@@ -108,14 +229,30 @@ export async function guardBody(body, ctx) {
   return { forward: false, response: Array.isArray(body) ? out : out[0] };
 }
 
+/** The upstream URL for a request path: Alto's own routes only, never another host. */
+export function upstreamUrl(upstream, path) {
+  const p = typeof path === "string" ? path.split("?")[0] : "/";
+  return upstream.replace(/\/$/, "") + (/^\/(v\d+\/)?rpc$/.test(p) ? p : "/");
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.GUARD_PORT ?? 4437);
   const upstream = process.env.UPSTREAM ?? "http://127.0.0.1:4438";
-  const ctx = { paymaster: process.env.PAYMASTER, rpcUrl: process.env.RPC_URL };
+  const ctx = { paymaster: process.env.PAYMASTER, rpcUrl: process.env.RPC_URL, chainId: process.env.CHAIN_ID };
   if (!/^0x[0-9a-fA-F]{40}$/.test(ctx.paymaster ?? "") || !ctx.rpcUrl) {
     console.error("bundler-guard: PAYMASTER and RPC_URL are required");
     process.exit(1);
   }
+  try {
+    const onChain = BigInt(await rpc(ctx.rpcUrl, "eth_chainId", []));
+    if (ctx.chainId && BigInt(ctx.chainId) !== onChain) throw new Error(`CHAIN_ID ${ctx.chainId} but the RPC is chain ${onChain}`);
+    ctx.chainId = onChain;
+  } catch (e) {
+    console.error(`bundler-guard: cannot read the chain id: ${e.message.replace(/https?:\/\/\S+/g, "<rpc>")}`);
+    process.exit(1);
+  }
+  const perMin = Number(process.env.BUNDLER_RATE_PER_MIN_GLOBAL ?? 0);
+  const lim = perMin > 0 ? makeLimiter({ perMin, burst: Math.max(100, perMin / 10), maxKeys: 1 }) : null;
   http.createServer(async (req, res) => {
     const send = (status, obj) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(obj)); };
     if (req.method !== "POST") return send(405, err(null, "POST only", -32600));
@@ -123,14 +260,19 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     for await (const chunk of req) { raw += chunk; if (raw.length > 256 * 1024) return send(413, err(null, "too large", -32600)); }
     let body;
     try { body = JSON.parse(raw); } catch { return send(400, err(null, "parse error", -32700)); }
+    if (lim && !lim.take("*", Array.isArray(body) ? Math.max(1, body.length) : 1)) {
+      res.setHeader("retry-after", "5");
+      return send(429, err(Array.isArray(body) ? null : body?.id, "rate limited", -32005));
+    }
     const g = await guardBody(body, ctx);
     if (!g.forward) return send(200, g.response);
     try {
-      const up = await fetch(upstream + (req.url === "/" ? "" : req.url), { method: "POST", headers: { "content-type": "application/json" }, body: raw });
+      const up = await fetch(upstreamUrl(upstream, req.url), { method: "POST", headers: { "content-type": "application/json" }, body: raw,
+        signal: AbortSignal.timeout(60_000) });
       res.writeHead(up.status, { "content-type": "application/json" });
       res.end(await up.text());
     } catch {
       send(502, err(null, "bundler unavailable", -32603));
     }
-  }).listen(port, "127.0.0.1", () => console.log(`bundler-guard :${port} → ${upstream} (paymaster ${ctx.paymaster})`));
+  }).listen(port, "127.0.0.1", () => console.log(`bundler-guard :${port} → ${upstream} (paymaster ${ctx.paymaster}, chain ${ctx.chainId}, ${perMin > 0 ? `${perMin}/min` : "no rate limit"})`));
 }

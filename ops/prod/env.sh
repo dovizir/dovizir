@@ -46,6 +46,10 @@ export INDEXER_PORT="${INDEXER_PORT:-4100}"            # public via root Caddy /
 export WEB_PORT="${WEB_PORT:-3100}"                    # root Caddy → here for everything else
 export BUNDLER_PORT="${BUNDLER_PORT:-4437}"            # public via the SPA caddy /_bundler (bundler-guard.mjs)
 export BUNDLER_ALTO_PORT="${BUNDLER_ALTO_PORT:-4438}"  # Alto itself; private, only the guard calls it
+# bundler-guard's global budget, calls/minute (every bundler call costs Alto
+# several paid-RPC calls, and /_bundler is outside RPC_RATE_PER_MIN_GLOBAL).
+# The app polls receipts about once a second per pending op; size it to the plan.
+export BUNDLER_RATE_PER_MIN_GLOBAL="${BUNDLER_RATE_PER_MIN_GLOBAL:-6000}"
 export ALTO_HOME="${ALTO_HOME:-$PROD_HOME/alto}"       # npm i @pimlico/alto@0.0.21 there; stack.sh patches it (alto-patch.mjs)
 # Safe mode OFF (2026-12-25, branch fix/v1-paymaster-reputation):
 #  - Alto 0.0.21's safe mode rejects EVERY EntryPoint v0.6 op (SafeValidator.js

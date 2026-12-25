@@ -123,11 +123,24 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
      The patch also makes Alto **listen on 127.0.0.1**. 0.0.21 hard-codes `0.0.0.0` (`rpc/server.js`) and has no flag
      for it, so the "private" `:4438` was reachable from the network and anyone could go around `bundler-guard`. The rc2
      dress rehearsal found this: its step 5b checks that Alto is on loopback only.
+     Each file it touches is pinned by sha256, as npm ships it and as patched: an edited, half-patched or tampered install
+     is refused before anything is written (`node --test ops/prod/alto-patch.test.mjs`, with `ALTO_HOME=` for the real files).
    - Safe mode is **off** (`ALTO_SAFE_MODE=false`). 0.0.21's safe mode rejects every EntryPoint v0.6 op, and unsafe mode has
      no reputation manager, so nothing can get the paymaster throttled or banned. `ops/prod/bundler-guard.mjs` (the `guard`
      component, the public `:4437`; Alto itself listens on the private `:4438`) admits only Coinbase Smart Wallet senders,
      only DovizirPaymaster or self-paid ops, and only the app's methods. It replaces what safe mode did against strangers'
      entities. `node --test ops/prod/bundler-guard.test.mjs` covers it.
+     - The CSW's code is fixed but its **owners** are not: an owner that is a contract is asked through ERC-1271, which is
+       arbitrary code. So the signing owner must be a passkey (64 bytes) or an address whose plain 65-byte ECDSA signature
+       recovers over the op's hash, checked by the guard (Solady tries ecrecover before ERC-1271, so that is final
+       on-chain). Without this, a stranger's self-paid CSW with a timestamp-dependent ERC-1271 owner reverted 6 of 6 and
+       11 of 11 of our bundles on a fork (about 0.056 CELO of executor gas each, nothing for the attacker).
+     - `eip7702Auth` is refused, and the guard has a global budget, `BUNDLER_RATE_PER_MIN_GLOBAL` (default 6000 calls/min):
+       every bundler call costs Alto several paid-RPC calls, and `/_bundler` is outside `RPC_RATE_PER_MIN_GLOBAL`. Size
+       it to the plan. A per-IP limit is not possible there: the SPA Caddy rewrites `X-Forwarded-For` to 127.0.0.1.
+     - What no guard can stop: a THIRD tx that flips state between Alto's last simulation and the bundle, in the same block
+       (an owner removing the signing key or draining a self-paid account, the op front-run straight to the EntryPoint, a
+       sarraf removing a member). Each costs the attacker one tx and reverts one bundle; `health.mjs` alerts on it.
    - `ops/prod/reputation-repro.sh` reproduces all of this on a Celo fork with a real Alto (flipped validations, same-block
      flips, quota collisions, starvation). Re-run it (`PROD_TOPOLOGY=1`, the release gate) before changing the Alto
      version or turning safe mode on.

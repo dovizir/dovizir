@@ -22,6 +22,12 @@
 //                      (AA32): filterOps drops them.
 //   recovery-cancel    a REMOVED member's sponsored recovery veto; the sarraf
 //                      (initiatedBy) cancels its own request before bundling.
+//   erc1271-owner      a STRANGER's self-paid CSW (CB factory initCode, so it
+//                      passes the account checks) whose owner is a contract
+//                      with a timestamp-parity ERC-1271 isValidSignature: it
+//                      passes Alto's simulation and reverts the bundle at
+//                      inclusion, on our executor's gas. With PROD_TOPOLOGY=1 the
+//                      guard must refuse every such op (always run by the gate).
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 const require = createRequire(new URL("../../services/indexer/package.json", import.meta.url));
@@ -336,6 +342,57 @@ async function scenarioStarvation(k, bystander) {
   record("starvation", before, await rep(), `(${accepted} flipped low-fee ops; ${line})`);
 }
 
+async function scenarioErc1271Owner(rounds) {
+  console.log(`== erc1271-owner: a stranger's self-paid CSW, owner = a contract valid only at even timestamps, x ${rounds}`);
+  // runtime: isValidSignature → magic iff block.timestamp is even
+  const rt = "42600116601757631626ba7e60e01b60005260206000f35b60206000f3";
+  const len = (rt.length / 2).toString(16).padStart(2, "0");
+  const ownerC = (await pub.waitForTransactionReceipt({ hash: await dw.sendTransaction({ data: `0x60${len}600c60003960${len}6000f3${rt}` }) })).contractAddress;
+  const owners = [encodeAbiParameters([{ type: "address" }], [ownerC])];
+  const salt = BigInt(Date.now());
+  const FA = parseAbi(["function getAddress(bytes[] owners, uint256 nonce) view returns (address)"]);
+  const sender = await pub.readContract({ address: CB_FACTORY, abi: FA, functionName: "getAddress", args: [owners, salt] });
+  const initCode = CB_FACTORY + encodeFunctionData({ abi: FACTORY, functionName: "createAccount", args: [owners, salt] }).slice(2);
+  await pub.waitForTransactionReceipt({ hash: await dw.sendTransaction({ to: sender, value: 2n * 10n ** 18n }) });
+  const signature = encodeAbiParameters([{ type: "tuple", components: [{ name: "ownerIndex", type: "uint256" }, { name: "signatureData", type: "bytes" }] }], [{ ownerIndex: 0n, signatureData: "0x" }]);
+  const callData = encodeFunctionData({ abi: parseAbi(["function execute(address,uint256,bytes)"]), functionName: "execute", args: [deployer.address, 0n, "0x"] });
+  let accepted = 0, refusedByGuard = 0, reverted = 0;
+  for (let i = 0; i < rounds; i++) {
+    const deployed = (await pub.getCode({ address: sender })) ?? "0x";
+    const nonce = await pub.readContract({ address: EP, abi: parseAbi(["function getNonce(address,uint192) view returns (uint256)"]), functionName: "getNonce", args: [sender, 0n] });
+    const f = await fees();
+    const op = { sender, nonce: numberToHex(nonce), initCode: deployed !== "0x" ? "0x" : initCode, callData, callGasLimit: numberToHex(80_000),
+      verificationGasLimit: numberToHex(700_000), preVerificationGas: numberToHex(120_000), maxFeePerGas: numberToHex(f.maxFeePerGas),
+      maxPriorityFeePerGas: numberToHex(f.maxPriorityFeePerGas), paymasterAndData: "0x", signature };
+    let h;
+    try { h = await bundler("eth_sendUserOperation", [op, EP]); } catch (e) {
+      if (/on this bundler/.test(e.message)) refusedByGuard++;
+      else console.log(`   round ${i}: refused by Alto: ${e.message.slice(0, 100)}`);
+      await sleep(400);
+      continue;
+    }
+    accepted++;
+    for (let k = 0; k < 20; k++) {
+      await sleep(500);
+      const st = await bundler("pimlico_getUserOperationStatus", [h]).catch(() => null);
+      if (st && !["not_submitted", "submitted", "queued"].includes(st.status)) {
+        if (st.status === "failed" && st.transactionHash) {
+          const rc = await pub.getTransactionReceipt({ hash: st.transactionHash }).catch(() => null);
+          if (rc && rc.status !== "success") reverted++;
+        }
+        break;
+      }
+    }
+  }
+  erc1271Accepted = accepted;
+  erc1271Unguarded = rounds - refusedByGuard;
+  const line = `${accepted} accepted, ${refusedByGuard} refused by the guard, ${reverted} of OUR bundles reverted on-chain`;
+  console.log(`   ${line}`);
+  results.push(`erc1271-owner: ${line}`);
+}
+let erc1271Accepted = 0;
+let erc1271Unguarded = 0;
+
 // ==========================================================================
 const want = new Set(process.argv.slice(2));
 const on = (s) => want.size === 0 || want.has(s);
@@ -355,6 +412,7 @@ if (on("same-block")) await scenarioSameBlock(K, ROUNDS, bystander);
 if (on("quota")) await scenarioQuota(K, ROUNDS);
 if (want.has("starvation")) await scenarioStarvation(Number(process.env.STARVE ?? 12), bystander); // opt-in only: it wedges the bundler
 if (on("recovery-cancel")) await scenarioRecoveryCancel(3, Math.min(ROUNDS, 4));
+if (on("erc1271-owner") || process.env.REQUIRE_HONEST === "1") await scenarioErc1271Owner(Math.min(ROUNDS, 8));
 // Can honest users still get sponsored afterwards?
 let after = "n/a";
 try {
@@ -367,8 +425,11 @@ console.log("== SUMMARY");
 for (const l of results) console.log(`   ${l}`);
 console.log(`   final ${fmt(await rep())}; honest op afterwards: ${after}`);
 if (process.env.REQUIRE_HONEST === "1") {
-  const ok = after === "sponsored + included";
-  console.log(ok ? "REPUTATION GATE OK: an honest op is still sponsored and included after the attacks" : "REPUTATION GATE FAILED");
+  // Every ERC-1271-owner op must be refused by the GUARD (Alto alone accepts
+  // the ones simulated at an even timestamp, then reverts our bundle).
+  const ok = after === "sponsored + included" && erc1271Accepted === 0 && erc1271Unguarded === 0;
+  console.log(ok ? "REPUTATION GATE OK: an honest op is still sponsored and included after the attacks, and the guard refused every ERC-1271-owner op"
+    : `REPUTATION GATE FAILED${erc1271Unguarded ? ` (${erc1271Unguarded} ERC-1271-owner op(s) not refused by the guard, ${erc1271Accepted} accepted)` : ""}`);
   process.exit(ok ? 0 : 1);
 }
 process.exit(0);
