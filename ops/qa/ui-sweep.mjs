@@ -45,7 +45,7 @@ const anon = [
 const member = [
   ["member", "/", "home"],
   ["member", "/pay", "send"],
-  ["member", `/pay?to=${dump?.deskAddr ?? ""}&amount=5`, "send-prefilled"],
+  ["member", `/pay?to=${dump?.deskSlug ?? ""}&amount=5`, "send-prefilled"],
   ["member", "/receive", "receive"],
   ["member", "/cash-in", "cash-in"],
   ["member", "/cash-out", "cash-out"],

@@ -1206,7 +1206,7 @@ try {
   await shot(phone2, "security-advanced-open");
   if ((await phone2.getByTestId("own-address-value").textContent()).toLowerCase() !== custAddr.toLowerCase()) throw new Error("Advanced shows another address");
 
-  await dumpPersonas({ deskAddr, custAddr, handle, maintainerKeys: MAINTAINER_KEYS });
+  await dumpPersonas({ deskAddr, deskSlug: sarrafSlug(deskAddr), custAddr, handle, maintainerKeys: MAINTAINER_KEYS });
   finish(bal2 === 144_000_000n);
 } catch (e) {
   if (e === DONE) { /* finish() already set the exit code */ } else {
