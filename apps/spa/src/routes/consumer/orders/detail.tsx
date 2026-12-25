@@ -1,5 +1,6 @@
 "use client";
 
+import { FiatAmount } from "@/components/fiat-amount";
 import Link from "next/link";
 import { useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
@@ -10,7 +11,7 @@ import { formatIou, type Hex } from "@dovizir/sdk";
 import { useRampAuth } from "@/lib/ramp-auth";
 import { useSend } from "@/lib/hooks";
 import { PayMethodPicker } from "@/components/v1g1-ramp-bits";
-import { fileToBase64, formatFiat, ramp, type OrderRecord, type PayMethod } from "@/lib/ramp";
+import { fileToBase64, ramp, type OrderRecord, type PayMethod } from "@/lib/ramp";
 import {
   isFinal,
   orderActions,
@@ -57,7 +58,7 @@ function Now({ actor, hint }: { actor: Actor; hint: NextHint }) {
   );
 }
 
-function Amounts({ rows }: { rows: [string, string][] }) {
+function Amounts({ rows }: { rows: [string, ReactNode][] }) {
   return (
     <dl className="flex flex-col gap-xs text-sm">
       {rows.map(([k, v]) => (
@@ -136,7 +137,7 @@ export function OrderDetailPage() {
   const actions = orderActions(o);
   const next = orderNext(o);
   const usdt = `${formatIou(BigInt(o.usdtAmount))} ${unit}`;
-  const fiat = `${formatFiat(o.fiatAmount)} ${o.fiat}`;
+  const fiat = <FiatAmount value={o.fiatAmount} fiat={o.fiat} />;
   const tone = o.status === "SETTLED" ? "done" : o.status === "REJECTED" ? "failed" : next.actor === "you" ? "you" : "open";
 
   const report = (hash: string) =>
@@ -304,7 +305,7 @@ export function RfqDetailPage() {
   const canAccept = rfqActions(entry, now).includes("accept");
   const usdtRaw = quote?.usdtAmount ?? rfq.usdtAmount;
   const usdt = usdtRaw ? `${formatIou(BigInt(usdtRaw))} ${unit}` : "—";
-  const fiat = quote ? `${formatFiat(quote.fiatAmount)} ${rfq.fiat}` : "—";
+  const fiat = quote ? <FiatAmount value={quote.fiatAmount} fiat={rfq.fiat} /> : "—";
 
   async function accept() {
     if (!quote) return;

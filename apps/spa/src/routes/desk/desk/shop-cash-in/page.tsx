@@ -11,7 +11,8 @@ import { toAsciiDigits } from "@/lib/ascii-digits";
 import { short } from "@/lib/v1d/use-v1d";
 import { useAccountInput } from "@/lib/v1d/use-account-input";
 import { useCashInApi, type CashInOrder, type CashInShop } from "@/lib/cashin/api";
-import { Rial, StatusChip, Usdt, useCashInErrorText } from "@/lib/cashin/ui";
+import { StatusChip, Usdt, useCashInErrorText } from "@/lib/cashin/ui";
+import { FiatAmount } from "@/components/fiat-amount";
 
 type Settings = Pick<CashInShop, "shop" | "enabled" | "suspended" | "dailyLimit" | "commissionBps">;
 
@@ -220,7 +221,7 @@ export default function DeskShopCashInPage() {
               <li key={o.id} className="flex flex-col gap-xs py-md" data-testid="cashin-desk-order" data-status={o.status}>
                 <div className="flex flex-wrap items-center justify-between gap-sm">
                   <span className="text-sm font-medium text-foreground">
-                    <Usdt value={o.amount} /> · <Rial value={o.fiatAmount} />
+                    <Usdt value={o.amount} /> · <FiatAmount value={o.fiatAmount} fiat={o.fiat} />
                   </span>
                   <StatusChip status={o.status} />
                 </div>

@@ -212,7 +212,7 @@ try {
   await amount.fill("");
   await amount.pressSequentially("٤٠");
   if ((await amount.inputValue()) !== "40") throw new Error("Arabic-Indic digits not accepted");
-  await shop.getByTestId("cashin-preview").getByText("41,004,000 rial").waitFor();
+  await shop.getByTestId("cashin-preview").getByText("4,100,400 Toman").waitFor();
   await shop.getByTestId("cashin-create").click();
   await shop.locator(order("PENDING")).waitFor();
   const url1 = new URL(shop.url()).pathname;
@@ -227,7 +227,7 @@ try {
   await cust.screenshot({ path: `${OUT}/03-customer-home-tile-en.png` });
   await go(cust, `${url1}`);
   await cust.locator(order("PENDING")).waitFor();
-  await cust.getByTestId("cashin-rial").getByText("41,004,000 rial").waitFor();
+  await cust.getByTestId("cashin-fiat").getByText("4,100,400 Toman").waitFor();
   await shot(cust, "customer-order-confirm", order("PENDING"));
   await cust.getByTestId("cashin-confirm").click();
   await cust.locator(order("CONFIRMED")).waitFor();

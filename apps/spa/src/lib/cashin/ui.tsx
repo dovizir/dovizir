@@ -2,7 +2,7 @@
 import { useLocale, useTranslations } from "next-intl";
 import { formatIou } from "@dovizir/sdk";
 import { UnitMark } from "@/components/unit-mark";
-import { formatLocaleNumber } from "@/lib/ramp";
+import { FiatAmount } from "@/components/fiat-amount";
 import { CashInError, type CashInOrder, type CashInStatus } from "./api";
 
 const ERROR_CODES = [
@@ -21,12 +21,6 @@ export function useCashInErrorText() {
 }
 
 export const usdt = (amount: string) => formatIou(BigInt(amount));
-
-export function Rial({ value }: { value: string }) {
-  const t = useTranslations("cashin");
-  const locale = useLocale();
-  return <span>{t("rial", { amount: formatLocaleNumber(Number(value), locale) })}</span>;
-}
 
 export function Usdt({ value }: { value: string }) {
   return (
@@ -51,7 +45,7 @@ export function StatusChip({ status }: { status: CashInStatus }) {
   return <span className={`shrink-0 rounded-pill px-sm py-xs text-xs font-medium ${TONE[status]}`}>{t(status)}</span>;
 }
 
-/** What is exchanged: rial cash, hawala, the rate and the shop's commission. */
+/** What is exchanged: local cash, hawala, the rate and the shop's commission. */
 export function Amounts({ o, shop = false }: { o: CashInOrder; shop?: boolean }) {
   const t = useTranslations("cashin");
   const locale = useLocale();
@@ -60,8 +54,8 @@ export function Amounts({ o, shop = false }: { o: CashInOrder; shop?: boolean })
     <dl className="text-sm" data-testid="cashin-amounts">
       <div className={row}>
         <dt className="text-muted">{t(shop ? "cashToTake" : "cashToPay")}</dt>
-        <dd className="text-lg font-bold text-foreground" data-testid="cashin-rial">
-          <Rial value={o.fiatAmount} />
+        <dd className="text-lg font-bold text-foreground" data-testid="cashin-fiat">
+          <FiatAmount value={o.fiatAmount} fiat={o.fiat} />
         </dd>
       </div>
       <div className={row}>
@@ -73,7 +67,7 @@ export function Amounts({ o, shop = false }: { o: CashInOrder; shop?: boolean })
       <div className={row}>
         <dt className="text-muted">{t("sellRate")}</dt>
         <dd className="text-foreground">
-          <Rial value={o.sellRate} />
+          <FiatAmount value={o.sellRate} fiat={o.fiat} />
         </dd>
       </div>
       <div className={row}>

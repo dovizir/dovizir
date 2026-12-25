@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { FiatAmount } from "@/components/fiat-amount";
+import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
 import { formatIou } from "@dovizir/sdk";
 import { useEscrow } from "@/lib/hooks";
-import { formatFiat } from "@/lib/ramp";
 import { p2p, type P2pOrderRecord } from "@/lib/p2p";
 import { P2pStatusPill, pricePerUnit } from "../../../consumer/market/_parts";
 
@@ -84,8 +84,8 @@ function DisputeRow({ order, onResolved }: { order: P2pOrderRecord; onResolved: 
 
       <dl className="mt-md grid grid-cols-2 gap-x-lg gap-y-xs text-sm">
         <Cell label={t("amount")} value={`${formatIou(BigInt(o.usdtAmount))} ${unit}`} />
-        <Cell label={t("agreedPrice")} value={`${formatFiat(o.fiatAmount)} ${o.fiat}`} />
-        <Cell label={t("perUnit")} value={`${formatFiat(pricePerUnit(o))} ${o.fiat}`} />
+        <Cell label={t("agreedPrice")} value={<FiatAmount value={o.fiatAmount} fiat={o.fiat} />} />
+        <Cell label={t("perUnit")} value={<FiatAmount value={pricePerUnit(o)} fiat={o.fiat} />} />
         <Cell label={t("raisedBy")} value={o.disputeBy ? `${o.disputeBy.slice(0, 10)}…` : "—"} mono />
         <Cell label={t("maker")} value={`${o.maker.slice(0, 10)}…`} mono />
         <Cell label={t("taker")} value={o.taker ? `${o.taker.slice(0, 10)}…` : "—"} mono />
@@ -155,7 +155,7 @@ function DisputeRow({ order, onResolved }: { order: P2pOrderRecord; onResolved: 
   );
 }
 
-function Cell({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+function Cell({ label, value, mono }: { label: string; value: ReactNode; mono?: boolean }) {
   return (
     <div>
       <dt className="text-xs text-muted">{label}</dt>

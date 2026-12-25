@@ -4,6 +4,7 @@ import { defaultFiat } from "@/lib/fiat";
 import { useState } from "react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
+import { formatFiatAmount } from "@/lib/fiat-amount";
 import { useMyRate } from "@/lib/hooks/use-my-rate";
 import { fiatEquivalent, formatLocaleNumber } from "@/lib/ramp";
 import { useAccount } from "wagmi";
@@ -38,10 +39,10 @@ export default function HomePage() {
   const locale = useLocale();
   const tO = useTranslations("v1orders");
   const tCashIn = useTranslations("cashin");
-  // Rial equivalent at the own sarraf's posted buy rate (what they pay per
+  // Local-currency equivalent at the own sarraf's posted buy rate (what they pay per
   // unit). No posted rate, or nothing held → no figure at all, never a 0.
   const myRate = useMyRate(defaultFiat(locale));
-  const irr = !isLoading && total > 0n ? fiatEquivalent(total, myRate.rate?.buyRate) : null;
+  const local = !isLoading && total > 0n ? fiatEquivalent(total, myRate.rate?.buyRate) : null;
   const activity = useActivity();
   const items = activity.data?.items;
   // Full history needs a read session; the home never starts one by itself,
@@ -106,13 +107,15 @@ export default function HomePage() {
               <UnitMark onBrand />
             </span>
           </p>
-          {irr !== null && (
+          {local !== null && (
             <p
               data-testid="balance-irr"
               title={tG("balanceIrrHint")}
               className="mt-xs text-sm font-medium opacity-90"
             >
-              {tG("balanceIrr", { amount: formatLocaleNumber(irr, locale) })}
+              {defaultFiat(locale) === "IRR"
+                ? tG("balanceIrr", { amount: formatFiatAmount(local, "IRR", locale, { approx: true }) })
+                : tG("balanceAfn", { amount: formatLocaleNumber(local, locale) })}
             </p>
           )}
           {profile ? (

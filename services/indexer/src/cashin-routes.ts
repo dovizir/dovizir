@@ -312,7 +312,7 @@ export function registerCashInRoutes(app: FastifyInstance, deps: CashInDeps): { 
     if (customer) await requireMember(customer, cfg);
     const rate = getIndicativeRate(db, cfg.sarraf, CASH_IN_FIAT);
     const fiatAmount = rate ? cashInFiatAmount(amount, rate.sellRate, cfg.commissionBps) : null;
-    if (!rate || fiatAmount === null) throw refuse(422, "no-rate", "the sarraf has not posted a rial rate");
+    if (!rate || fiatAmount === null) throw refuse(422, "no-rate", "the sarraf has not posted a toman rate");
     const id = randomUUID();
     // Check and reserve with no await in between: concurrent creations cannot overshoot.
     db.transaction(() => {

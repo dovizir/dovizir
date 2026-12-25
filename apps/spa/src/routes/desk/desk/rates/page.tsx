@@ -8,7 +8,9 @@ import { useLocale, useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
 import type { Hex } from "@dovizir/sdk";
 import { useRampSign } from "@/lib/hooks";
-import { formatFiat, ramp, type IndicativeRateRecord } from "@/lib/ramp";
+import { FiatAmount } from "@/components/fiat-amount";
+import { fiatKeystroke, fiatUnit, formatFiatAmount, parseFiatInput } from "@/lib/fiat-amount";
+import { ramp, type IndicativeRateRecord } from "@/lib/ramp";
 
 
 /** Sarraf desk: set/update the signed indicative buy/sell rate per corridor. */
@@ -38,18 +40,23 @@ export default function DeskRatesPage() {
     queryFn: () => ramp.getRate(address!, fiat).catch(() => null),
   });
 
+  // Typed in toman for IRR; `buy`/`sell` are what gets signed (rial).
+  const buy = parseFiatInput(buyRate, fiat);
+  const sell = parseFiatInput(sellRate, fiat);
+  const currency = fiatUnit(fiat, locale);
+
   async function publish() {
     setError(null);
     setDone(false);
-    if (!address) return;
+    if (!address || !buy || !sell) return;
     try {
       setBusy(true);
       const nonce = Math.floor(Date.now() / 1000);
       const signed = await signIndicativeRate({
         sarraf: address as Hex,
         fiat,
-        buyRate,
-        sellRate,
+        buyRate: buy,
+        sellRate: sell,
         minUsdt,
         maxUsdt,
         nonce,
@@ -87,7 +94,7 @@ export default function DeskRatesPage() {
               fiat === code ? "bg-primary text-primary-foreground" : "bg-surface text-muted"
             }`}
           >
-            {code}
+            {fiatUnit(code, locale)}
           </button>
         ))}
       </div>
@@ -98,15 +105,15 @@ export default function DeskRatesPage() {
         {c ? (
           <div className="mt-sm grid grid-cols-2 gap-md text-sm">
             <div>
-              <span className="text-muted">{t("buyRate", { unit })}: </span>
-              <span dir="ltr" className="font-bold text-foreground">
-                {formatFiat(c.buyRate)}
+              <span className="text-muted">{t("buyRate", { unit, currency })}: </span>
+              <span className="font-bold text-foreground">
+                <FiatAmount value={c.buyRate} fiat={c.fiat} />
               </span>
             </div>
             <div>
-              <span className="text-muted">{t("sellRate", { unit })}: </span>
-              <span dir="ltr" className="font-bold text-foreground">
-                {formatFiat(c.sellRate)}
+              <span className="text-muted">{t("sellRate", { unit, currency })}: </span>
+              <span className="font-bold text-foreground">
+                <FiatAmount value={c.sellRate} fiat={c.fiat} />
               </span>
             </div>
             <div className="col-span-2 text-xs text-muted" dir="ltr">
@@ -121,21 +128,26 @@ export default function DeskRatesPage() {
       {/* setter */}
       <section className="rounded-lg bg-surface p-lg shadow-card">
         <div className="grid grid-cols-2 gap-md">
-          <Field label={t("buyRate", { unit })} value={buyRate} onChange={setBuyRate} />
-          <Field label={t("sellRate", { unit })} value={sellRate} onChange={setSellRate} />
+          <Field label={t("buyRate", { unit, currency })} suffix={currency} value={buyRate} onChange={setBuyRate} />
+          <Field label={t("sellRate", { unit, currency })} suffix={currency} value={sellRate} onChange={setSellRate} />
           <Field label={t("minUsdt", { unit })} value={minUsdt} onChange={setMinUsdt} />
           <Field label={t("maxUsdt", { unit })} value={maxUsdt} onChange={setMaxUsdt} />
         </div>
+        {buy && sell && (
+          <p data-testid="sign-confirm" className="mt-md rounded-md border border-primary/40 bg-primary/5 p-md text-sm font-semibold text-foreground">
+            {t("confirm", { unit, buy: formatFiatAmount(buy, fiat, locale), sell: formatFiatAmount(sell, fiat, locale) })}
+          </p>
+        )}
         <p className="mt-md text-xs text-muted">{t("signHint")}</p>
         <button
           type="button"
-          disabled={!isConnected || !buyRate || !sellRate || busy}
+          disabled={!isConnected || !buy || !sell || busy}
           onClick={publish}
           className="mt-md rounded-pill bg-primary px-xl py-sm text-sm font-bold text-primary-foreground disabled:opacity-50"
         >
           {busy ? t("publishing") : t("sign")}
         </button>
-        {done && <p className="mt-sm text-sm text-success">{t("published", { fiat })}</p>}
+        {done && <p className="mt-sm text-sm text-success">{t("published", { fiat: currency })}</p>}
         {error && <p className="mt-sm text-sm text-danger">{error}</p>}
       </section>
     </div>
@@ -146,7 +158,9 @@ function Field({
   label,
   value,
   onChange,
+  suffix,
 }: {
+  suffix?: string;
   label: string;
   value: string;
   onChange: (v: string) => void;
@@ -154,16 +168,19 @@ function Field({
   return (
     <label className="block">
       <span className="mb-xs block text-xs font-medium text-muted">{label}</span>
-      <input
-        dir="ltr"
-        inputMode="numeric"
-        value={value}
-        onChange={(e) => {
-          const v = e.target.value;
-          if (v === "" || /^\d*$/.test(v)) onChange(v);
-        }}
-        className="w-full rounded-md border border-border bg-surface-alt px-md py-sm text-sm text-foreground outline-none focus:border-focus"
-      />
+      <span className="flex items-center gap-xs">
+        <input
+          dir="ltr"
+          inputMode="numeric"
+          value={value}
+          onChange={(e) => {
+            const v = fiatKeystroke(e.target.value);
+            if (v !== null) onChange(v);
+          }}
+          className="w-full min-w-0 rounded-md border border-border bg-surface-alt px-md py-sm text-sm text-foreground outline-none focus:border-focus"
+        />
+        {suffix && <span aria-hidden className="shrink-0 text-xs font-medium text-foreground">{suffix}</span>}
+      </span>
     </label>
   );
 }
