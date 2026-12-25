@@ -13,7 +13,7 @@
 //   node ops/qa/e2e-browser.mjs [baseUrl]
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 const pwReq = createRequire("/home/dovizir/tools/pw/package.json");
 const { chromium } = pwReq("playwright-core");
@@ -168,6 +168,46 @@ async function maintainerPage(browser) {
   return page;
 }
 
+// ---- account-takeover defences: helpers -------------------------------
+const messages = (loc) => JSON.parse(readFileSync(new URL(`../../apps/spa/src/messages/${loc}.json`, import.meta.url), "utf8"));
+/**
+ * A 360px screenshot in fa and en (the run's locale last, so the page is left
+ * in it): `open` brings the screen up again after each reload. No horizontal
+ * scroll, in the page or in an open dialog.
+ */
+async function shots360(page, name, open) {
+  const was = page.viewportSize();
+  await page.setViewportSize({ width: 360, height: 780 });
+  for (const loc of ["fa", "en"].filter((l) => l !== LOCALE).concat(LOCALE)) {
+    await page.addInitScript((l) => { try { localStorage.setItem("dovizir.locale", l); } catch {} }, loc);
+    await open(loc);
+    await page.waitForTimeout(1000); // fonts
+    const wide = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, ...[...document.querySelectorAll("dialog[open]")].map((d) => d.scrollWidth)));
+    if (wide > 360) throw new Error(`${name} (${loc}): horizontal scroll, ${wide}px`);
+    await shot(page, `${name}-360-${loc}`);
+  }
+  await page.setViewportSize(was);
+}
+/** Past the alerts step that follows "Turn on recovery". */
+async function passAlerts(page) {
+  const alerts = page.getByTestId("recovery-alerts");
+  await alerts.waitFor({ timeout: 120_000 });
+  await alerts.getByRole("button", { name: /^(Done|Continue without alerts)$/ }).click();
+  await alerts.waitFor({ state: "detached" });
+}
+/** /security: the switch opens the consent screen; only its own button turns recovery on. */
+async function turnOnRecovery(page) {
+  await page.getByTestId("recovery-choice").getByRole("button", { name: "Turn on recovery by my sarraf" }).click();
+  await page.getByTestId("recovery-consent").getByRole("button", { name: "Turn on recovery" }).click();
+  await passAlerts(page);
+}
+/** Pay now, then the confirmation every payment goes through. */
+async function payNow(page) {
+  await page.getByRole("button", { name: "Pay now" }).click();
+  const confirm = page.getByTestId("confirm-payment");
+  await confirm.getByRole("button", { name: /^(Confirm payment|Pay this new account anyway)$/ }).click();
+}
+
 // The desk's first-run checklist (data-step / data-status on each row). Its
 // reads refetch every 30-60 s, so poll, reloading now and then.
 async function expectChecklist(page, want, label, timeoutMs = 120_000) {
@@ -274,7 +314,22 @@ try {
   await cust.getByText(/Request sent/).waitFor();
   await shot(cust, "customer-awaiting-approval");
 
-  step("3. the desk approves the request (ID checked)");
+  step("3. a compromised indexer swaps the address: the desk refuses; then it approves the real request (ID checked)");
+  const EVIL = "0x000000000000000000000000000000000000bad1";
+  await desk.route("**/members/queue", async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    await route.fulfill({ response: res, json: { requests: body.requests.map((q) => ({ ...q, account: EVIL })) } });
+  });
+  await shots360(desk, "desk-join-unverified", async (loc) => {
+    await desk.goto(`${BASE}/desk/members`);
+    await desk.getByRole("button", { name: messages(loc).v1d.showRequests }).click();
+    await desk.getByTestId("join-unverified").waitFor();
+    await desk.getByTestId("join-unverified").scrollIntoViewIfNeeded();
+    if (await desk.getByRole("button", { name: messages(loc).v1d.approve }).first().isEnabled()) throw new Error("a swapped address can be approved");
+  });
+  console.log("  ✓ swapped address: signature check fails, Approve is disabled");
+  await desk.unroute("**/members/queue");
   await desk.goto(`${BASE}/desk/members`);
   await desk.getByRole("button", { name: /Show requests|Show/ }).first().click();
   await desk.getByText("Sara Karimi").waitFor();
@@ -285,7 +340,21 @@ try {
   console.log("  ✓ approved");
   await expectChecklist(desk, { member: "done", rates: "todo" }, "first member approved");
 
-  step("4. the customer (a shop) claims a handle — first sponsored op also opts into recovery");
+  step("4. the approved customer is ASKED about recovery (nothing was switched on), turns it on, then claims a handle");
+  const DEP4 = JSON.parse(execFileSync("cat", [DEP_FILE], { encoding: "utf8" }));
+  const recoverer4 = () => pub.readContract({ address: DEP4.recoveryModule, abi: [{ type: "function", name: "recovererOf", stateMutability: "view", inputs: [{ type: "address" }], outputs: [{ type: "address" }] }], functionName: "recovererOf", args: [custAddr] });
+  const consent = cust.getByTestId("recovery-consent");
+  await shots360(cust, "recovery-consent", async () => {
+    await cust.goto(`${BASE}/`);
+    await consent.waitFor({ timeout: 90_000 });
+  });
+  if ((await recoverer4()) !== zeroAddress) throw new Error("recovery was switched on without a choice");
+  await consent.getByRole("button", { name: "Turn on recovery" }).click();
+  await cust.getByTestId("recovery-alerts").waitFor({ timeout: 120_000 });
+  await shot(cust, "recovery-alerts");
+  await passAlerts(cust);
+  if ((await recoverer4()).toLowerCase() !== deskAddr.toLowerCase()) throw new Error("consent did not reach the chain");
+  console.log("  ✓ recovery on only after the member's own choice");
   await cust.goto(`${BASE}/`);
   await cust.getByText("Choose your @handle").waitFor({ timeout: 60_000 });
   const handle = `shop-${custAddr.slice(2, 7).toLowerCase()}`;
@@ -311,7 +380,22 @@ try {
   step("6. the customer sees the balance and pays 20 USDT back to the desk (cash-out)");
   await cust.goto(`${BASE}/pay?to=${deskAddr}&amount=20`);
   await shot(cust, "customer-pay");
-  await cust.getByRole("button", { name: "Pay now" }).click();
+  // An address with the same ends as one "already paid" must be called out.
+  const twin = `0x${deskAddr.slice(2, 6)}${"0".repeat(32)}${deskAddr.slice(-4)}`;
+  const paidKey = `dovizir.paid.${custAddr.toLowerCase()}`;
+  await cust.evaluate(([k, a]) => localStorage.setItem(k, JSON.stringify([{ address: a, handle: "" }])), [paidKey, twin]);
+  await shots360(cust, "confirm-payment", async (loc) => {
+    await cust.goto(`${BASE}/pay?to=${deskAddr}&amount=20`);
+    await cust.getByRole("button", { name: messages(loc).v1c.payNow }).click();
+    await cust.getByTestId("lookalike-warning").waitFor();
+    await cust.getByTestId("first-time").waitFor();
+    const shown = (await cust.getByTestId("confirm-address").textContent()).trim();
+    if (shown.toLowerCase() !== deskAddr.toLowerCase()) throw new Error(`confirmation shows ${shown}`);
+  });
+  console.log("  ✓ a pay link stops at the confirmation: full address, first time, look-alike warning");
+  await cust.evaluate((k) => localStorage.removeItem(k), paidKey);
+  await cust.goto(`${BASE}/pay?to=${deskAddr}&amount=20`);
+  await payNow(cust);
   await cust.getByText("Paid").first().waitFor({ timeout: 120_000 });
   await shot(cust, "customer-paid");
 
@@ -577,6 +661,58 @@ try {
   await cust.locator("[data-testid=push-toggle] [role=switch][aria-checked=false]").waitFor();
   console.log("  ✓ turned off again: DELETE /push/subscribe with the session → 200");
 
+  step("7j. add a device: only from /security, warning + the new device's code (Persian digits); then remove it");
+  const OWN7 = [{ type: "function", name: "ownerAtIndex", stateMutability: "view", inputs: [{ type: "uint256" }], outputs: [{ type: "bytes" }] },
+    { type: "function", name: "nextOwnerIndex", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+    { type: "function", name: "isOwnerPublicKey", stateMutability: "view", inputs: [{ type: "bytes32" }, { type: "bytes32" }], outputs: [{ type: "bool" }] }];
+  const tablet = await persona(browser, "tablet");
+  await tablet.goto(`${BASE}/security`);
+  await tablet.getByRole("button", { name: "Create a key on this phone" }).click();
+  const tabletKey = (await tablet.getByText(/^dvzkey:0x[0-9a-f]{64}:0x[0-9a-f]{64}$/).first().textContent()).trim();
+  const [, tx, ty] = tabletKey.split(":");
+  const code = (await tablet.getByTestId("device-code").textContent()).trim();
+  const isOwner = () => pub.readContract({ address: custAddr, abi: OWN7, functionName: "isOwnerPublicKey", args: [tx, ty] });
+  // A link carrying a key does nothing: the flow has to be started by hand.
+  await cust.goto(`${BASE}/security?key=${encodeURIComponent(tabletKey)}#${encodeURIComponent(tabletKey)}`);
+  await cust.getByTestId("devices").waitFor();
+  await cust.waitForTimeout(1500);
+  if (await cust.locator("textarea").count() || await cust.getByTestId("add-device-warning").count()) throw new Error("a link started the add-device flow");
+  const warning = cust.getByTestId("add-device-warning");
+  const openWarning = async (loc) => {
+    const m = messages(loc);
+    await cust.goto(`${BASE}/security`);
+    await cust.getByRole("button", { name: m.v1h.addStart }).click();
+    await cust.locator("textarea").fill(tabletKey);
+    await cust.getByRole("button", { name: m.v1h.addContinue }).click();
+    await warning.waitFor();
+  };
+  await shots360(cust, "add-device-warning", openWarning);
+  await openWarning(LOCALE);
+  const give = warning.getByRole("button", { name: "It is my device: give it full control" });
+  if (await give.isEnabled()) throw new Error("add device enabled without the code");
+  await warning.locator("#add-code").fill(code === "0000" ? "1111" : "0000");
+  if (await give.isEnabled()) throw new Error("add device enabled with a wrong code");
+  await warning.locator("#add-code").fill(code.replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]));
+  await give.click();
+  await cust.getByText(/^Device added\./).waitFor({ timeout: 120_000 });
+  if (!(await isOwner())) throw new Error("the new device is not an owner on chain");
+  console.log("  ✓ added (sponsored) after the warning and the code in Persian digits");
+  const ownerRows = cust.getByTestId("devices").getByTestId("owner");
+  await cust.locator('[data-testid=owner][data-removable=ok]').waitFor({ timeout: 60_000 });
+  const kinds = await ownerRows.evaluateAll((els) => els.map((e) => e.dataset.removable).sort());
+  if (kinds.join() !== "ok,recovery,thisDevice") throw new Error(`owner rows: ${kinds}`);
+  await shots360(cust, "devices-list", async () => {
+    await cust.goto(`${BASE}/security`);
+    await cust.locator('[data-testid=owner][data-removable=ok]').waitFor({ timeout: 60_000 });
+    await cust.getByTestId("devices").scrollIntoViewIfNeeded();
+  });
+  await cust.locator('[data-testid=owner][data-removable=ok]').getByRole("button", { name: "Remove" }).click();
+  await shot(cust, "remove-device-confirm");
+  await cust.getByTestId("remove-device-confirm").getByRole("button", { name: "Remove" }).click();
+  await cust.getByText("Device removed.").waitFor({ timeout: 120_000 });
+  if (await isOwner()) throw new Error("the removed device is still an owner");
+  console.log("  ✓ removed (sponsored); this device and the recovery module have no Remove button");
+
   step("8. lost phone: the new phone makes a key; the desk starts a recovery and withdraws it");
   const RQ = [{ type: "function", name: "requestOf", stateMutability: "view", inputs: [{ type: "address" }],
     outputs: [{ type: "tuple", components: [{ name: "x", type: "bytes32" }, { name: "y", type: "bytes32" }, { name: "readyAt", type: "uint64" }, { name: "initiatedBy", type: "address" }, { name: "cursor", type: "uint64" }, { name: "started", type: "bool" }] }] },
@@ -596,7 +732,10 @@ try {
   await phone2.getByRole("button", { name: "Create a key on this phone" }).click();
   const keyText = (await phone2.getByText(/^dvzkey:0x[0-9a-f]{64}:0x[0-9a-f]{64}$/).first().textContent()).trim();
   const [, newX, newY] = keyText.split(":");
-  await shot(phone2, "new-phone-key");
+  await shots360(phone2, "new-phone-key", async () => {
+    await phone2.goto(`${BASE}/security`);
+    await phone2.getByTestId("device-code").scrollIntoViewIfNeeded();
+  });
   async function deskStartRecovery(label) {
     await desk.goto(`${BASE}/desk/recovery`);
     await desk.getByPlaceholder("0x…").first().fill(`@${handle}`); // the owner knows their handle, not their address
@@ -751,7 +890,7 @@ try {
   console.log("  ✓ off: recovererOf = 0 and the pending request is cancelled");
   // The opt-out sticks: after a reload, a sponsored write must not batch an automatic re-opt-in.
   await cust.goto(`${BASE}/pay?to=${deskAddr}&amount=1`);
-  await cust.getByRole("button", { name: "Pay now" }).click();
+  await payNow(cust);
   await cust.getByText("Paid").first().waitFor({ timeout: 120_000 });
   if ((await recovererOf(custAddr)) !== zeroAddress) throw new Error("a later write silently re-opted the member into recovery");
   console.log("  ✓ a later sponsored payment (1 USDT) leaves recovery off");
@@ -760,7 +899,7 @@ try {
   console.log("  ✓ no recovery prompt after the member's own opt-out");
   await cust.goto(`${BASE}/security`);
   await cust.locator("[data-testid=recovery-choice][data-on=false]").waitFor({ timeout: 60_000 });
-  await choice.getByRole("button", { name: "Turn on recovery by my sarraf" }).click();
+  await turnOnRecovery(cust);
   await cust.locator("[data-testid=recovery-choice][data-on=true]").waitFor({ timeout: 120_000 });
   if ((await recovererOf(custAddr)).toLowerCase() !== deskAddr.toLowerCase()) throw new Error("opt-in did not reach the chain");
   const after = await reqOf(custAddr);
@@ -814,7 +953,7 @@ try {
   await phone2.getByText(`@${handle}`).first().waitFor({ timeout: 60_000 });
   await shot(phone2, "new-phone-same-account");
   await phone2.goto(`${BASE}/pay?to=${deskAddr}&amount=5`);
-  await phone2.getByRole("button", { name: "Pay now" }).click();
+  await payNow(phone2);
   await phone2.getByText("Paid").first().waitFor({ timeout: 120_000 });
   const bal2 = await r(dep.iouToken, ["totalBalanceOf", ["address"], "uint256"], [custAddr]);
   console.log(`  new phone paid 5 from the recovered account → balance ${Number(bal2) / 1e6} USDT (expect 144: 150 − 1 − 5)`);
@@ -822,7 +961,7 @@ try {
   const sarrafOf = () => r(dep.memberRegistry, ["sarrafOf", ["address"], "address"], [custAddr]);
   await phone2.goto(`${BASE}/security`);
   await phone2.locator("[data-testid=recovery-choice][data-on=true]").waitFor({ timeout: 60_000 }).catch(async () => {
-    await phone2.getByTestId("recovery-choice").getByRole("button", { name: "Turn on recovery by my sarraf" }).click();
+    await turnOnRecovery(phone2);
     await phone2.locator("[data-testid=recovery-choice][data-on=true]").waitFor({ timeout: 120_000 });
   });
   await phone2.getByRole("button", { name: "Leave this sarraf" }).click();
@@ -856,7 +995,7 @@ try {
   await phone2.locator("[data-testid=recovery-choice][data-on=false]").waitFor({ timeout: 60_000 });
   await shot(phone2, "recovery-prompt-target-360");
   if ((await recovererOf(custAddr)) !== zeroAddress) throw new Error("the prompt switched recovery on by itself");
-  await phone2.getByTestId("recovery-choice").getByRole("button", { name: "Turn on recovery by my sarraf" }).click();
+  await turnOnRecovery(phone2);
   await phone2.locator("[data-testid=recovery-choice][data-on=true]").waitFor({ timeout: 120_000 });
   await phone2.goto(`${BASE}/`);
   await phone2.getByText(`@${handle}`).first().waitFor({ timeout: 60_000 });

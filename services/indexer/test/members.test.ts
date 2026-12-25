@@ -38,7 +38,8 @@ describe("join queue", () => {
     expect((await a.inject({ method: "POST", url: "/members/join", payload: await join() })).statusCode).toBe(201);
     const q = await a.inject({ method: "POST", url: "/members/queue", payload: await access() });
     expect(q.statusCode).toBe(200);
-    expect(q.json().requests).toEqual([{ account: user.address.toLowerCase(), name: "Sara", createdAt: NOW }]);
+    // The desk gets the signature back and checks it itself (SPA verify-join).
+    expect(q.json().requests).toEqual([{ account: user.address.toLowerCase(), name: "Sara", createdAt: NOW, issuedAt: NOW, signature: expect.stringMatching(/^0x[0-9a-f]{130}$/) }]);
     const d = await a.inject({ method: "POST", url: "/members/queue", payload: { ...(await access()), dismiss: user.address } });
     expect(d.json().requests).toEqual([]);
   });
@@ -70,5 +71,17 @@ describe("join queue", () => {
   it("rejects an over-long name", async () => {
     const r = await app().inject({ method: "POST", url: "/members/join", payload: await join(user, "x".repeat(65)) });
     expect(r.statusCode).toBe(400);
+  });
+});
+
+describe("join queue from before signatures were kept", () => {
+  it("gains the column; old rows stay unverifiable (null)", () => {
+    const db = openDb(":memory:");
+    db.exec(`CREATE TABLE join_requests (account TEXT NOT NULL, sarraf TEXT NOT NULL, name TEXT NOT NULL,
+      issued_at INTEGER NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (account, sarraf))`);
+    db.prepare(`INSERT INTO join_requests VALUES ('0xa', '0xb', 'Old', 1, 1)`).run();
+    initMembersSchema(db);
+    initMembersSchema(db);
+    expect(db.prepare(`SELECT signature FROM join_requests`).get()).toEqual({ signature: null });
   });
 });

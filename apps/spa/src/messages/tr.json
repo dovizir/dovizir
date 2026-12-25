@@ -680,7 +680,7 @@
     "linkNotYet": "Bu anahtar o hesaba henüz eklenmedi.",
     "haveAccount": "Zaten hesabınız var mı? Bu telefonu ekleyin",
     "recoveryChoiceTitle": "Sarrafınız aracılığıyla kurtarma",
-    "recoveryChoiceOn": "Açık. Bu telefonu kaybederseniz sarrafınız ({sarraf}) hesabınızı yeni bir telefona taşıyabilir. İptal etmek için her zaman 72 saatiniz olur.",
+    "recoveryChoiceOn": "Açık. 72 saat sonra sarrafınız ({sarraf}) hesabınızı yeni bir cihaza taşıyabilir. Zamanında iptal etmezseniz paranızın kontrolü onda olur.",
     "recoveryChoiceOff": "Kapalı. Bu telefonu kaybederseniz hesabınızı kimse kurtaramaz. Sarrafınızın yardım edebilmesi için açın.",
     "recoveryTurnOff": "Kurtarmayı kapat",
     "recoveryTurnOn": "Sarrafım aracılığıyla kurtarmayı aç",
@@ -1061,6 +1061,10 @@
       "generic": {
         "title": "Dovizir",
         "body": "Bir şey değişti. Görmek için uygulamayı açın."
+      },
+      "device": {
+        "title": "Hesabınıza yeni bir cihaz eklendi",
+        "body": "Paranızı harcayabilir. Bunu siz yapmadıysanız hemen kaldırın."
       }
     }
   },
@@ -1270,7 +1274,7 @@
       "recovery": {
         "title": "Bir müşteri telefonunu kaybederse",
         "summary": "Hesabını 72 saatlik güvenlik beklemesiyle yeni bir telefona taşıyın.",
-        "body": "Müşterinin cüzdanı kendi telefonunda durur. Telefonunu kaybederse hesabını yeni bir telefona taşıyabilirsiniz. Aynı hesap, aynı bakiye ve aynı @kullanıcı adı onda kalır.\n\n1. Müşteri yeni telefonda **Güvenlik** sayfasını açar ve **Bu telefonda anahtar oluştur** düğmesine dokunur. Bir anahtar kodu görünür.\n2. **Kurtarma** sayfasını açın. Müşterinin @kullanıcı adını veya hesap adresini girin, sonra yeni telefondaki anahtar kodunu tarayın ya da yapıştırın.\n3. **Kurtarmayı başlat (72 saat bekleme)** düğmesine dokunun.\n4. 72 saat boyunca müşterinin diğer cihazlarında bir uyarı görünür ve oradan iptal edilebilir. Siz de isteği geri çekebilirsiniz.\n5. 72 saat sonra **Kurtarmayı tamamla** düğmesine dokunun. Müşteri yeni telefonda Güvenlik bölümüne hesap adresini girer ve **Hesabımı bu telefonda kullan** düğmesine dokunur. Adresi Kurtarma sayfanızdan ona okuyabilirsiniz.\n\n**Sizin sorumluluğunuz.** Kurtarma, bir hesabı yeni bir telefona teslim eder. Başlatmadan önce kişinin kimliğini yüz yüze, büyük bir nakit ödemedeki kadar dikkatle kontrol edin. Bir telefon araması veya mesaj yüzünden asla kurtarma başlatmayın. 72 saatlik bekleme gerçek sahibinin bir hatayı durdurmasını sağlar, ama yalnızca elinde başka bir cihaz varsa.\n\nKurtarma yalnızca sizi kurtarıcı olarak seçen kendi üyeleriniz için çalışır. Uygulama bunu, üyeler hesaplarını ilk kullandıklarında kendiliğinden yapar. Bu, kaybolan telefon içindir: bir hırsızın elinde kilidi açık telefon varsa kurtarma işe yaramayabilir."
+        "body": "Müşterinin cüzdanı kendi telefonunda durur. Telefonunu kaybederse hesabını yeni bir telefona taşıyabilirsiniz. Aynı hesap, aynı bakiye ve aynı @kullanıcı adı onda kalır.\n\n1. Müşteri yeni telefonda **Güvenlik** sayfasını açar ve **Bu telefonda anahtar oluştur** düğmesine dokunur. Bir anahtar kodu görünür.\n2. **Kurtarma** sayfasını açın. Müşterinin @kullanıcı adını veya hesap adresini girin, sonra yeni telefondaki anahtar kodunu tarayın ya da yapıştırın.\n3. **Kurtarmayı başlat (72 saat bekleme)** düğmesine dokunun.\n4. 72 saat boyunca müşterinin diğer cihazlarında bir uyarı görünür ve oradan iptal edilebilir. Siz de isteği geri çekebilirsiniz.\n5. 72 saat sonra **Kurtarmayı tamamla** düğmesine dokunun. Müşteri yeni telefonda Güvenlik bölümüne hesap adresini girer ve **Hesabımı bu telefonda kullan** düğmesine dokunur. Adresi Kurtarma sayfanızdan ona okuyabilirsiniz.\n\n**Sizin sorumluluğunuz.** Kurtarma, bir hesabı yeni bir telefona teslim eder. Başlatmadan önce kişinin kimliğini yüz yüze, büyük bir nakit ödemedeki kadar dikkatle kontrol edin. Bir telefon araması veya mesaj yüzünden asla kurtarma başlatmayın. 72 saatlik bekleme gerçek sahibinin bir hatayı durdurmasını sağlar, ama yalnızca elinde başka bir cihaz varsa.\n\nKurtarma yalnızca onu sizin için kendisi açmış olan üyelerinizde çalışır. Uygulama bunu onların yerine asla yapmaz: siz onayladıktan sonra ya da daha sonra Güvenlik bölümünden kendileri seçer. Bu, 72 saat içinde iptal etmezlerse paralarının kontrolünün sizde olacağı anlamına gelir; buna göre davranın. Kayıp telefon içindir: hırsızın elinde kilidi açık telefon varsa kurtarma yardımcı olmayabilir."
       },
       "fees": {
         "title": "Komisyon: 0.9% ve nereye gittiği",
@@ -1317,7 +1321,7 @@
       "lostPhone": {
         "title": "Telefonunuzu mu kaybettiniz?",
         "summary": "Sarrafınız hesabınızı yeni bir telefona taşıyabilir.",
-        "body": "Aynı bakiye ve aynı @kullanıcı adı sizde kalır.\n\n1. Yeni telefonda uygulamayı açın, **Güvenlik** bölümüne gidin ve **Bu telefonda anahtar oluştur** düğmesine dokunun.\n2. Yeni telefonu sarrafınıza götürün. Sarraf kimliğinizi kontrol eder ve anahtarınızla bir kurtarma başlatır.\n3. Kurtarma **72 saat** sonra tamamlanır. Bu bekleme sizi korur: başka biri hesabınızı almaya çalışırsa diğer cihazlarınızda bir uyarı görünür ve **İptal et — bu ben değildim** düğmesine dokunabilirsiniz.\n4. İşlem bitince yeni telefonda Güvenlik bölümüne hesap adresinizi girin ve **Hesabımı bu telefonda kullan** düğmesine dokunun. Adresi sarrafınız size söyleyebilir.\n\n**Daha iyisi: şimdi ikinci bir cihaz ekleyin.** Güvenlik bölümündeki Cihaz ekle ile diğer telefonunuz veya tabletiniz aynı hesabı kullanabilir. O zaman bir telefonu kaybetmek sorun olmaz.\n\nKurtarma uyarısı görürseniz ve siz istemediyseniz hemen iptal edin ve sarrafınızı arayın."
+        "body": "Aynı bakiye ve aynı @kullanıcı adı sizde kalır.\n\n1. Yeni telefonda uygulamayı açın, **Güvenlik** bölümüne gidin ve **Bu telefonda anahtar oluştur** düğmesine dokunun.\n2. Yeni telefonu sarrafınıza götürün. Sarraf kimliğinizi kontrol eder ve anahtarınızla bir kurtarma başlatır.\n3. Kurtarma **72 saat** sonra tamamlanır. Bu bekleme sizi korur: başka biri hesabınızı almaya çalışırsa diğer cihazlarınızda bir uyarı görünür ve **İptal et — bu ben değildim** düğmesine dokunabilirsiniz.\n4. İşlem bitince yeni telefonda Güvenlik bölümüne hesap adresinizi girin ve **Hesabımı bu telefonda kullan** düğmesine dokunun. Adresi sarrafınız size söyleyebilir.\n\n**Daha iyisi: şimdi ikinci bir cihaz ekleyin.** Güvenlik bölümündeki Cihaz ekle ile diğer telefonunuz veya tabletiniz aynı hesabı kullanabilir. O zaman bir telefonu kaybetmek sorun olmaz.\n\nKurtarma uyarısı görürseniz ve siz istemediyseniz hemen iptal edin ve sarrafınızı arayın.\n\n**Bu yalnızca kurtarmayı açtıysanız çalışır.** Uygulama sarrafınız sizi onayladıktan sonra bir kez sorar; Güvenlik bölümünden değiştirebilirsiniz. Açıksa sarrafınız 72 saat sonra hesabınızı yeni bir cihaza taşıyabilir; zamanında iptal etmezseniz paranızın kontrolü onda olur. Uyarıyı görmek için bildirimleri açın."
       },
       "safety": {
         "title": "Güvenlik ve dolandırıcılık",
@@ -1382,5 +1386,61 @@
     "leaving": "Ayrılıyor…",
     "left": "Sarrafınızdan ayrıldınız. Yeni sarrafınızdan sizi eklemesini isteyin.",
     "failed": "Ayrılamadı. Bu hesabın kurtarması zaten sürüyorsa bitmesini bekleyip yeniden deneyin."
+  },
+  "v1h": {
+    "devicesTitle": "Paranızı kim harcayabilir",
+    "devicesBody": "Aşağıdaki her cihaz bu hesap üzerinde tam yetkiye sahip. Tanımadığınızı kaldırın.",
+    "thisDevice": "Bu cihaz",
+    "otherDevice": "Başka bir cihaz",
+    "deviceCode": "Cihaz kodu",
+    "recoveryOwner": "Sarrafınızla kurtarma",
+    "recoveryOwnerHint": "Kurtarmanın çalışması için gerekir. Yalnızca kurtarmayı siz açarsanız kullanılır.",
+    "unknownOwner": "Bilinmeyen anahtar: kaldırın",
+    "lastDevice": "Tek cihazınız. Kaldırılamaz.",
+    "removeFromOther": "Bu cihazı kaldırmak için diğer cihazınızı kullanın.",
+    "remove": "Kaldır",
+    "removeTitle": "Bu cihaz kaldırılsın mı?",
+    "removeBody": "O cihaz artık bu hesabı kullanamaz.",
+    "removed": "Cihaz kaldırıldı.",
+    "addStart": "Cihaz ekle",
+    "addContinue": "Devam",
+    "warnTitle": "Durun: hesabın kontrolünü veriyorsunuz",
+    "warnMoney": "O cihazı elinde tutan TÜM paranızı alabilir ve sizi hesaptan atabilir. Bunu geri alamayız.",
+    "warnScam": "Bu kodu veya anahtarı size mesajla ya da telefonla biri mi gönderdi, bunu yapmanızı mı istedi? Dolandırıcılıktır. İptal edin. Sarrafınız ve Dovizir bunu asla istemez.",
+    "warnOwn": "Yalnızca diğer cihaz sizinse ve şu an önünüzdeyse devam edin.",
+    "typeCode": "Yeni cihazda görünen 4 haneli kodu yazın",
+    "warnConfirm": "Cihaz benim: tam yetki ver",
+    "added": "Cihaz eklendi ve artık bu hesaptan harcama yapabilir. Hataysa yukarıdaki listeden hemen kaldırın.",
+    "newPhoneCode": "Bu telefonu eklerken diğer telefonunuza bu kodu yazın:",
+    "consentTitle": "Sarrafınız hesabınızı kurtarabilsin mi?",
+    "consentOnTitle": "Açarsanız",
+    "consentOnBody": "72 saat sonra sarrafınız hesabınızı yeni bir cihaza taşıyabilir. Zamanında iptal etmezseniz paranızın kontrolü onda olur.",
+    "consentOffTitle": "Kapalı bırakırsanız",
+    "consentOffBody": "Kimse hesabınızı taşıyamaz. Ama bu telefonu kaybeder ve ikinci cihazınız yoksa paranız kalıcı olarak gider.",
+    "consentLater": "Bunu istediğiniz zaman Güvenlik bölümünden değiştirebilirsiniz.",
+    "consentTurnOn": "Kurtarmayı aç",
+    "consentKeepOff": "Kapalı kalsın",
+    "alertsTitle": "Uyarıları şimdi açın",
+    "alertsBody": "Bir kurtarmayı iptal etmek için yalnızca 72 saatiniz var. Uyarılar olmadan hiç görmeyebilirsiniz. Uygulamayı en az iki günde bir açın.",
+    "alertsDone": "Tamam",
+    "alertsSkip": "Uyarısız devam et",
+    "failed": "Olmadı. Lütfen tekrar deneyin.",
+    "payCheckTitle": "Kime ödediğinizi kontrol edin",
+    "payHandle": "Kullanıcı adı",
+    "payAddress": "Tam adres",
+    "paySarraf": "Alıcının sarrafı",
+    "payMemo": "Not",
+    "noHandle": "Kullanıcı adı yok",
+    "noSarraf": "Hiçbir sarrafa üye değil",
+    "firstTime": "Bu hesaba ilk ödemeniz. Adresi kişiyle doğrulayın.",
+    "lookalikeTitle": "Benzer görünen hesap!",
+    "lookalikeBody": "Bu, daha önce ödediğiniz hesap DEĞİL ama ona benziyor. Daha önce şuna ödediniz:",
+    "movedTitle": "Bu kullanıcı adı artık başkasına ait!",
+    "movedBody": "Bu ada daha önce ödediğinizde hesap şuydu:",
+    "payConfirm": "Ödemeyi onayla",
+    "payAnyway": "Yine de bu yeni hesaba öde",
+    "lookupFailed": "Alıcı kontrol edilemedi. İptal edip tekrar deneyin.",
+    "checkAddress": "Onaylamadan önce bu adresin müşterinin telefonundakiyle aynı olduğunu kontrol edin.",
+    "unverified": "İmza doğrulanamadı: bu isteği bu hesap imzalamamış. Eklemeyin."
   }
 }

@@ -680,7 +680,7 @@
     "linkNotYet": "This key has not been added to that account yet.",
     "haveAccount": "Already have an account? Add this phone",
     "recoveryChoiceTitle": "Recovery by your sarraf",
-    "recoveryChoiceOn": "On. If you lose this phone, your sarraf ({sarraf}) can move your account to a new one. You always get 72 hours to cancel.",
+    "recoveryChoiceOn": "On. After 72 hours your sarraf ({sarraf}) can move your account to a new device. If you do not cancel in time, they control your money.",
     "recoveryChoiceOff": "Off. If you lose this phone, nobody can recover your account. Turn it on to let your sarraf help.",
     "recoveryTurnOff": "Turn off recovery",
     "recoveryTurnOn": "Turn on recovery by my sarraf",
@@ -1061,6 +1061,10 @@
       "generic": {
         "title": "Dovizir",
         "body": "Something changed. Open the app to see it."
+      },
+      "device": {
+        "title": "A new device was added to your account",
+        "body": "It can spend your money. If this wasn't you, remove it now."
       }
     }
   },
@@ -1270,7 +1274,7 @@
       "recovery": {
         "title": "When a customer loses their phone",
         "summary": "Move their account to a new phone, with a 72-hour safety wait.",
-        "body": "A customer's wallet lives on their phone. If they lose it, you can move their account to a new phone. They keep the same account, the same balance and the same @handle.\n\n1. On the new phone, the customer opens **Security** and taps **Create a key on this phone**. A key code appears.\n2. Open **Recovery**. Enter the customer's @handle or account address, then scan or paste the key code from the new phone.\n3. Tap **Start recovery (72-hour wait)**.\n4. For 72 hours the customer's other devices show a warning and can cancel it. You can also withdraw the request.\n5. After 72 hours, tap **Complete recovery**. On the new phone the customer enters their account address under Security and taps **Use my account on this phone**. You can read the address to them from your Recovery page.\n\n**Your responsibility.** A recovery hands an account to a new phone. Before you start one, check the person's identity face to face, as carefully as for a large cash payout. Never start a recovery because of a phone call or a message. The 72-hour wait lets the real owner stop a mistake, but only if they still have another device.\n\nRecovery works only for your own members who chose you as their recoverer. The app does this by itself the first time they use their account. It is for a lost phone: if a thief has the phone unlocked, recovery may not help."
+        "body": "A customer's wallet lives on their phone. If they lose it, you can move their account to a new phone. They keep the same account, the same balance and the same @handle.\n\n1. On the new phone, the customer opens **Security** and taps **Create a key on this phone**. A key code appears.\n2. Open **Recovery**. Enter the customer's @handle or account address, then scan or paste the key code from the new phone.\n3. Tap **Start recovery (72-hour wait)**.\n4. For 72 hours the customer's other devices show a warning and can cancel it. You can also withdraw the request.\n5. After 72 hours, tap **Complete recovery**. On the new phone the customer enters their account address under Security and taps **Use my account on this phone**. You can read the address to them from your Recovery page.\n\n**Your responsibility.** A recovery hands an account to a new phone. Before you start one, check the person's identity face to face, as carefully as for a large cash payout. Never start a recovery because of a phone call or a message. The 72-hour wait lets the real owner stop a mistake, but only if they still have another device.\n\nRecovery works only for your own members who switched it on for you themselves. The app never does this for them: they choose it after you approve them, or later under Security. It means that if they do not cancel within 72 hours, you control their money, so treat it that way. It is for a lost phone: if a thief has the phone unlocked, recovery may not help."
       },
       "fees": {
         "title": "Fees: the 0.9% and where it goes",
@@ -1317,7 +1321,7 @@
       "lostPhone": {
         "title": "Lost your phone?",
         "summary": "Your sarraf can move your account to a new phone.",
-        "body": "You keep the same balance and the same @handle.\n\n1. On the new phone, open the app, go to **Security** and tap **Create a key on this phone**.\n2. Take the new phone to your sarraf. They check your ID and start a recovery with your key.\n3. The recovery completes after **72 hours**. This wait protects you: if someone else tries to take your account, your other devices show a warning and you can tap **Cancel — this wasn't me**.\n4. When it is done, enter your account address under Security on the new phone and tap **Use my account on this phone**. Your sarraf can tell you the address.\n\n**Better: add a second device now.** Under Security, Add a device lets your other phone or tablet use the same account. Then losing one phone is not a problem.\n\nIf you see a recovery warning and did not ask for one, cancel it at once and call your sarraf."
+        "body": "You keep the same balance and the same @handle.\n\n1. On the new phone, open the app, go to **Security** and tap **Create a key on this phone**.\n2. Take the new phone to your sarraf. They check your ID and start a recovery with your key.\n3. The recovery completes after **72 hours**. This wait protects you: if someone else tries to take your account, your other devices show a warning and you can tap **Cancel — this wasn't me**.\n4. When it is done, enter your account address under Security on the new phone and tap **Use my account on this phone**. Your sarraf can tell you the address.\n\n**Better: add a second device now.** Under Security, Add a device lets your other phone or tablet use the same account. Then losing one phone is not a problem.\n\nIf you see a recovery warning and did not ask for one, cancel it at once and call your sarraf.\n\n**This works only if you switched recovery on.** The app asks you once, after your sarraf approves you, and you can change it under Security. With it on, your sarraf can move your account to a new device after 72 hours; if you do not cancel in time, they control your money. Turn on alerts so you see the warning."
       },
       "safety": {
         "title": "Safety and scams",
@@ -1382,5 +1386,61 @@
     "leaving": "Leaving…",
     "left": "You have left your sarraf. Ask your new sarraf to add you.",
     "failed": "Could not leave. If a recovery of this account is already running, wait for it to finish, then try again."
+  },
+  "v1h": {
+    "devicesTitle": "Who can spend your money",
+    "devicesBody": "Each device below has full control of this account. Remove any you do not recognise.",
+    "thisDevice": "This device",
+    "otherDevice": "Another device",
+    "deviceCode": "Device code",
+    "recoveryOwner": "Recovery by your sarraf",
+    "recoveryOwnerHint": "This lets recovery work. It can only be used if you turn recovery on.",
+    "unknownOwner": "Unknown key: remove it",
+    "lastDevice": "Your only device. It cannot be removed.",
+    "removeFromOther": "To remove this device, do it from your other one.",
+    "remove": "Remove",
+    "removeTitle": "Remove this device?",
+    "removeBody": "That device will no longer be able to use this account.",
+    "removed": "Device removed.",
+    "addStart": "Add a device",
+    "addContinue": "Continue",
+    "warnTitle": "Stop: you are giving away control",
+    "warnMoney": "Whoever holds that device can take ALL your money, and can lock you out. It cannot be undone by us.",
+    "warnScam": "Did someone send you this code or key, by message or phone, or ask you to do this? It is a scam. Cancel. Your sarraf and Dovizir never ask for this.",
+    "warnOwn": "Only continue if the other device is your own and it is in front of you now.",
+    "typeCode": "Type the 4-digit code shown on the new device",
+    "warnConfirm": "It is my device: give it full control",
+    "added": "Device added. It can now spend from this account. If this was a mistake, remove it now in the list above.",
+    "newPhoneCode": "When you add this phone, type this code on your other phone:",
+    "consentTitle": "Should your sarraf be able to recover your account?",
+    "consentOnTitle": "If you turn it on",
+    "consentOnBody": "After 72 hours your sarraf can move your account to a new device. If you do not cancel in time, they control your money.",
+    "consentOffTitle": "If you keep it off",
+    "consentOffBody": "Nobody can move your account. But if you lose this phone and have no second device, your money is lost for good.",
+    "consentLater": "You can change this at any time under Security.",
+    "consentTurnOn": "Turn on recovery",
+    "consentKeepOff": "Keep it off",
+    "alertsTitle": "Turn on alerts now",
+    "alertsBody": "A recovery gives you only 72 hours to cancel. Without alerts you may never see it. Open the app at least every two days.",
+    "alertsDone": "Done",
+    "alertsSkip": "Continue without alerts",
+    "failed": "That did not work. Please try again.",
+    "payCheckTitle": "Check who you are paying",
+    "payHandle": "Handle",
+    "payAddress": "Full address",
+    "paySarraf": "Their sarraf",
+    "payMemo": "Note",
+    "noHandle": "No handle",
+    "noSarraf": "Not a member of any sarraf",
+    "firstTime": "First payment to this account. Check the address with the person.",
+    "lookalikeTitle": "Look-alike account!",
+    "lookalikeBody": "This is NOT the account you paid before, but it looks like it. You paid before:",
+    "movedTitle": "This handle now belongs to someone else!",
+    "movedBody": "When you paid this handle before, it was this account:",
+    "payConfirm": "Confirm payment",
+    "payAnyway": "Pay this new account anyway",
+    "lookupFailed": "Could not check the recipient. Cancel and try again.",
+    "checkAddress": "Before you approve, check that this address matches the one on the customer's phone.",
+    "unverified": "Signature check failed: this request was not signed by this account. Do not add it."
   }
 }
