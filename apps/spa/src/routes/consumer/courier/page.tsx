@@ -3,9 +3,10 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useAccount, useWriteContract } from "wagmi";
+import { useAccount, usePublicClient, useWriteContract } from "wagmi";
+import type { PublicClient } from "viem";
 import { iouTokenAbi } from "@dovizir/sdk";
-import { relayAbi } from "@/lib/courier/relay";
+import { readNoteOnchain, relayAbi } from "@/lib/courier/relay";
 import { useAddresses } from "@/lib/hooks/use-addresses";
 import { useCourierConfig, useCourierSettlement, useCourierStore, useOfflineSync } from "@/lib/courier/hooks";
 import { offlineSigner } from "@/lib/courier/offline";
@@ -147,13 +148,21 @@ function EnableCard({ online }: { online: boolean }) {
 function CancelButton({ noteText, noteKey }: { noteText: string; noteKey: string }) {
   const t = useTranslations("v11courier");
   const { writeContractAsync } = useWriteContract();
+  const client = usePublicClient() as PublicClient | undefined;
   const [busy, setBusy] = useState(false);
   async function cancel() {
     setBusy(true);
     try {
       const n = parseNoteInput(noteText);
-      await writeContractAsync({ address: n.relay, abi: relayAbi, functionName: "cancelAuthorization", args: [n.auth.nonce] });
-      await updateOutbox(noteKey, { status: "canceled" });
+      const tx = await writeContractAsync({ address: n.relay, abi: relayAbi, functionName: "cancelAuthorization", args: [n.auth.nonce] });
+      // The payee may have relayed first (the cancel then reverts inside an
+      // included userop): only the chain says who won. "settled" or
+      // "canceled", never "canceled" on a hash alone.
+      if (!client) return;
+      await client.waitForTransactionReceipt({ hash: tx });
+      const after = await readNoteOnchain(client, n);
+      if (after.state === "canceled") await updateOutbox(noteKey, { status: "canceled" });
+      else if (after.state === "relayed") await updateOutbox(noteKey, { status: "settled" });
     } catch {
       /* stays pending; the settlement loop re-reads the chain */
     } finally {

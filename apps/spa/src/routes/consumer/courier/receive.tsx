@@ -64,10 +64,17 @@ export default function CourierReceivePage() {
   );
 
   // Shared link landing: the note rides in the fragment (never sent to a server).
+  // Read once, then drop it from the address bar and history (synced history,
+  // a later share of "this page"); `open` re-runs with it when the account loads.
+  const [landing] = useState(() => (typeof window === "undefined" ? "" : window.location.hash));
   useEffect(() => {
-    const h = window.location.hash;
-    if (h.length > 1) open(h);
-  }, [open]);
+    if (landing.length > 1 && window.location.hash) {
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+    }
+  }, [landing]);
+  useEffect(() => {
+    if (landing.length > 1) open(landing);
+  }, [open, landing]);
 
   const stored = note ? inbox.find((i) => i.key === noteKey(note)) : undefined;
   const forMe = !!note && !!me && note.auth.to.toLowerCase() === me.toLowerCase();
