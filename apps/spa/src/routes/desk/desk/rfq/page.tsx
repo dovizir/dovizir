@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { HelpLink } from "@/components/help/help-link";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
@@ -12,6 +13,7 @@ import { deskSuggestedFiat, formatFiat, ramp, type RfqRecord } from "@/lib/ramp"
 /** Sarraf desk: incoming RFQs → sign & send a firm quote (indicative pre-fills). */
 export default function DeskRfqPage() {
   const t = useTranslations("deskRamp.rfq");
+  const tDir = useTranslations("ramp.direction");
   const { address } = useAccount();
   const session = useRampSession();
 
@@ -29,7 +31,10 @@ export default function DeskRfqPage() {
   return (
     <div className="flex max-w-[48rem] flex-col gap-xl">
       <header>
-        <h1 className="font-heading text-lg font-semibold text-foreground">{t("title")}</h1>
+        <div className="flex items-center justify-between gap-md">
+          <h1 className="font-heading text-lg font-semibold text-foreground">{t("title")}</h1>
+          <HelpLink audience="desk" article="remote" />
+        </div>
         <p className="mt-xs text-sm text-muted">{t("subtitle")}</p>
       </header>
 
@@ -54,7 +59,7 @@ export default function DeskRfqPage() {
                     <span dir="ltr" className="font-mono text-xs text-muted">
                       {r.customer.slice(0, 10)}…
                     </span>
-                    <span className="text-muted">{r.direction}</span>
+                    <span className="text-muted">{r.direction === "on-ramp" ? tDir("onRamp") : tDir("offRamp")}</span>
                     <span dir="ltr" className="font-medium text-foreground">
                       {r.usdtAmount ? formatIou(BigInt(r.usdtAmount)) : "—"}
                     </span>
@@ -140,7 +145,7 @@ function RfqRow({ rfq, onQuoted }: { rfq: RfqRecord; onQuoted: () => void }) {
       </div>
 
       {rate.data === null ? (
-        <p className="text-xs text-warning">{t("noRate")}</p>
+        <p className="text-xs text-warning-ink">{t("noRate")}</p>
       ) : (
         suggested !== null && (
           <p className="mb-sm text-xs text-muted">

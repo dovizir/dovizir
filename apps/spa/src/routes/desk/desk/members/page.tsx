@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useAccount, usePublicClient } from "wagmi";
 import type { Hex } from "viem";
 import { Card, TxStatus, Msg, inputCls, btnCls, btn2Cls } from "@/components/v1d-ui";
@@ -13,11 +13,14 @@ import { useShopMark } from "@/lib/ramp-auth";
 import { short, useDeskQueue, useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { useAccountInput } from "@/lib/v1d/use-account-input";
 import { MemberKycPanel } from "@/components/desk/member-kyc";
+import { InviteCard } from "@/components/desk/invite-card";
+import { HelpLink } from "@/components/help/help-link";
 
 type Req = { account: Hex; name: string; createdAt: number };
 
 function RequestRow({ r, onDone, dismiss }: { r: Req; onDone: () => void; dismiss: (a: string) => Promise<unknown> }) {
   const t = useTranslations("v1d");
+  const locale = useLocale();
   const a = useV1();
   const tx = useTx();
   const markShop = useShopMark();
@@ -40,7 +43,7 @@ function RequestRow({ r, onDone, dismiss }: { r: Req; onDone: () => void; dismis
         <div>
           <p className="text-sm font-medium text-foreground" dir="auto">{r.name}</p>
           <p className="text-xs text-muted">
-            <span dir="ltr" className="font-mono">{short(r.account)}</span> · {new Date(r.createdAt * (r.createdAt < 1e12 ? 1000 : 1)).toLocaleString()}
+            <span dir="ltr" className="font-mono">{short(r.account)}</span> · {new Date(r.createdAt * (r.createdAt < 1e12 ? 1000 : 1)).toLocaleString(locale)}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-md text-xs text-foreground">
@@ -119,7 +122,8 @@ export default function MembersPage() {
 
   return (
     <div className="flex flex-col gap-xl">
-      <Card title={t("membersTitle")} hint={t("membersHint")}>
+      <InviteCard />
+      <Card title={t("membersTitle")} hint={t("membersHint")} help={<HelpLink audience="desk" article="invite" />}>
         {memberCount.data !== undefined ? <p className="mb-md text-xs text-muted">{t("memberCount")}: <span dir="ltr">{memberCount.data}</span></p> : null}
         {!loaded ? (
           <button className={btnCls} onClick={() => setLoaded(true)}>{t("showRequests")}</button>
@@ -139,19 +143,25 @@ export default function MembersPage() {
       </Card>
 
       <Card title={t("scanTitle")} hint={t("scanHint")}>
-        <div className="flex flex-wrap items-start gap-sm">
-          <input dir="ltr" className={`${inputCls} flex-1`} placeholder={tu("handleOrAddress")} value={paste} onChange={(e) => setPaste(e.target.value)} />
-          <ScanButton onText={setPaste} />
-          <label className="flex items-center gap-xs self-center text-xs text-foreground">
-            <input type="checkbox" checked={manualIdChecked} onChange={(e) => setManualIdChecked(e.target.checked)} data-testid="manual-id-checked" /> {tg("manualKyc")}
-          </label>
-          <button
-            className={btnCls}
-            disabled={!account || manual.state.status === "pending"}
-            onClick={approveManual}
-          >
-            {t("approve")}
-          </button>
+        {/* The input gets its own row (with Scan): sharing a flex-wrap row with
+            the checkbox and Approve, flex-1's 0 basis let them crush it to ~30px. */}
+        <div className="flex flex-col gap-sm">
+          <div className="flex flex-wrap gap-sm">
+            <input dir="ltr" className={`${inputCls} min-w-0 flex-1`} placeholder={tu("handleOrAddress")} value={paste} onChange={(e) => setPaste(e.target.value)} />
+            <ScanButton onText={setPaste} />
+          </div>
+          <div className="flex flex-wrap items-center gap-md">
+            <label className="flex items-center gap-xs text-xs text-foreground">
+              <input type="checkbox" checked={manualIdChecked} onChange={(e) => setManualIdChecked(e.target.checked)} data-testid="manual-id-checked" /> {tg("manualKyc")}
+            </label>
+            <button
+              className={btnCls}
+              disabled={!account || manual.state.status === "pending"}
+              onClick={approveManual}
+            >
+              {t("approve")}
+            </button>
+          </div>
         </div>
         {target.state === "invalid" ? <p className="mt-sm text-xs text-danger">{t("badAddress")}</p> : null}
         {target.state === "notFound" ? <p className="mt-sm text-xs text-danger">{tg("handleNotFound")}</p> : null}

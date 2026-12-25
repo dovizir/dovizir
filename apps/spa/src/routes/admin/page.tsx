@@ -12,6 +12,8 @@ import { indexer, indexerAdmin, logoUrl, saveSarrafProfile } from "@/lib/indexer
 import { fileToBase64 } from "@/lib/ramp";
 import { sha256Base64 } from "@/lib/ramp-auth";
 import { buildSarrafProfileUpdateTypedData, getChain, getChainId } from "@dovizir/sdk";
+import { useSearchParams } from "react-router-dom";
+import { OpsDashboard } from "./ops";
 
 /** The chain's gas coin (CELO in production). */
 const COIN = getChain().nativeCurrency.symbol;
@@ -179,7 +181,7 @@ function AllSarrafs({ onEdit }: { onEdit: (e: Editing) => void }) {
               <td className="px-xs py-xs">{usdt(r.fees)}</td>
               <td className="px-xs py-xs">{r.profile ? (r.profile.listed ? t("yes") : t("no")) : "—"}</td>
               <td className="px-xs py-xs">
-                <button type="button" className="text-primary underline"
+                <button type="button" className="min-w-[44px] text-primary underline"
                   onClick={() => onEdit({ sarraf: r.sarraf, name: r.profile?.name ?? "", logo: r.profile?.logo, listed: r.profile?.listed ?? true })}>
                   {t("edit")}
                 </button>
@@ -297,7 +299,10 @@ export default function AdminPage() {
   const qc = useQueryClient();
   const pauseTx = useTx();
   const tg = useTranslations("v1g3");
+  const to = useTranslations("v1ops");
   const [editing, setEditing] = useState<Editing | null>(null);
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") === "ops" ? "ops" : "console";
 
   const data = useQuery({
     queryKey: ["v1d-admin", address],
@@ -339,8 +344,29 @@ export default function AdminPage() {
   const cooldownEnds = d.until ? d.until + 7 * 86400 : 0;
   const canPause = !d.paused && now >= cooldownEnds;
 
+  const tabs = (
+    <div role="tablist" className="flex gap-xs border-b border-border">
+      {(["console", "ops"] as const).map((k) => (
+        <button key={k} type="button" role="tab" aria-selected={tab === k} data-testid={`admin-tab-${k}`}
+          className={`-mb-px border-b-2 px-md py-sm text-sm font-medium ${tab === k ? "border-primary text-primary" : "border-transparent text-muted"}`}
+          onClick={() => setParams(k === "ops" ? { tab: "ops" } : {}, { replace: true })}>
+          {to(k === "ops" ? "tabOps" : "tabConsole")}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (tab === "ops")
+    return (
+      <div className="flex flex-col gap-lg">
+        {tabs}
+        <OpsDashboard />
+      </div>
+    );
+
   return (
     <div className="flex flex-col gap-xl">
+      {tabs}
       <Card title={t("dashboard")}>
         <Row label={t("paymasterDeposit")} value={`${Number(formatEther(d.deposit)).toFixed(5)} ${COIN}`} />
         <Row label={t("yourEth", { coin: COIN })} value={`${Number(formatEther(d.eth)).toFixed(5)} ${COIN}`} />
@@ -399,7 +425,7 @@ function BrowserWalletConnect() {
   const injected = connectors.find((c) => c.type === "injected");
   if (!injected) return null;
   return (
-    <button type="button" className={btn2Cls} disabled={isPending}
+    <button type="button" className={btn2Cls} disabled={isPending} data-testid="admin-browser-wallet"
       onClick={() => { disconnect(); connect({ connector: injected }); }}>
       {t("connectBrowserWallet")}
     </button>

@@ -55,7 +55,7 @@ export function ScanButton({ onText }: { onText: (text: string) => void }) {
       <button type="button" className={btn2Cls} onClick={() => setOpen((o) => !o)}>
         {open ? t("scanStop") : t("scan")}
       </button>
-      {open ? <video ref={video} muted playsInline className="mt-sm w-full max-w-xs rounded-md" /> : null}
+      {open ? <video ref={video} muted playsInline className="mt-sm w-full max-w-[20rem] rounded-md" /> : null}
     </>
   );
 }

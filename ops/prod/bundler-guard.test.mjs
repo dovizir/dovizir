@@ -1,0 +1,216 @@
+// Run: node --test ops/prod/bundler-guard.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import http from "node:http";
+import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+import {
+  CB_FACTORY, CB_IMPLEMENTATION, CB_PROXY_CODE, ENTRYPOINT_V06, EXECUTE_WITHOUT_CHAIN_ID, checkSendStatic, cswUserOpHash,
+  decodeWrapper, guardBody, guardCall, initCodeOwners, laneNeeds, laneOf, scrubResponse, upstreamUrl,
+} from "./bundler-guard.mjs";
+import { makeBook } from "./bundler-book.mjs";
+const require = createRequire(new URL("../../services/indexer/package.json", import.meta.url));
+const { encodeAbiParameters, encodeFunctionData, encodeFunctionResult, parseAbi } = require("viem");
+const { privateKeyToAccount } = require("viem/accounts");
+
+const PM = "0xa4E00CB342B36eC9fDc4B50b3d527c3643D4C49e";
+const SENDER = "0x23d5e665fc27825e71c011dc584d007c8d13a754";
+const CHAIN = 42220n;
+// anvil's public dev key #6
+const EOA = privateKeyToAccount("0x92db14e403b83dfe3df233f83dfa3a0d7096f21ca9b0d6d6b8d88b2b4ec1564e");
+const WRAP = [{ type: "tuple", components: [{ name: "ownerIndex", type: "uint256" }, { name: "signatureData", type: "bytes" }] }];
+const wrap = (ownerIndex, signatureData) => encodeAbiParameters(WRAP, [{ ownerIndex: BigInt(ownerIndex), signatureData }]);
+const addrOwner = (a) => encodeAbiParameters([{ type: "address" }], [a]);
+const PASSKEY = "0x" + "ab".repeat(32) + "cd".repeat(32);
+const CSW = parseAbi(["function ownerAtIndex(uint256) view returns (bytes)"]);
+const FACTORY = parseAbi(["function createAccount(bytes[] owners, uint256 nonce) payable returns (address)"]);
+
+const base = (o = {}) => ({
+  sender: SENDER, nonce: "0x0", initCode: "0x", callData: "0xb61d27f6", callGasLimit: "0x1", verificationGasLimit: "0x1",
+  preVerificationGas: "0x1", maxFeePerGas: "0x1", maxPriorityFeePerGas: "0x1", paymasterAndData: PM, signature: wrap(0, "0x" + "11".repeat(200)), ...o,
+});
+/** An op signed by EOA (owner index 0), with the guard's own hash. */
+const signed = async (o = {}) => {
+  const op = base(o);
+  op.signature = wrap(0, await EOA.sign({ hash: cswUserOpHash(op, CHAIN) }));
+  return op;
+};
+const send = (op, ep = ENTRYPOINT_V06) => ({ jsonrpc: "2.0", id: 7, method: "eth_sendUserOperation", params: [op, ep] });
+const implSlot = "0x000000000000000000000000" + CB_IMPLEMENTATION.slice(2);
+/** A fake chain: the deployed sender's code, impl slot and owner at the asked index. */
+const chain = (code, slot = implSlot, owner = PASSKEY) => async (_url, method) =>
+  method === "eth_getCode" ? code : method === "eth_getStorageAt" ? slot
+    : encodeFunctionResult({ abi: CSW, functionName: "ownerAtIndex", result: owner });
+const ctx = (read = chain(CB_PROXY_CODE)) => ({ paymaster: PM, rpcUrl: "http://x", chainId: CHAIN, read });
+const initFor = (owners) => CB_FACTORY + encodeFunctionData({ abi: FACTORY, functionName: "createAccount", args: [owners, 0n] }).slice(2);
+const msg = async (call, c) => (await guardCall(call, c))?.error?.message ?? null;
+
+test("methods: app + health pass, debug and send-now are refused", async () => {
+  for (const m of ["eth_chainId", "eth_supportedEntryPoints", "eth_estimateUserOperationGas", "eth_getUserOperationReceipt", "pimlico_getUserOperationGasPrice"])
+    assert.equal(await guardCall({ id: 1, method: m, params: [] }, ctx()), null, m);
+  for (const m of ["debug_bundler_dumpReputation", "debug_bundler_clearState", "pimlico_sendUserOperationNow", "boost_sendUserOperation", "eth_call", "ETH_SENDUSEROPERATION", " eth_sendUserOperation", undefined])
+    assert.match((await guardCall({ id: 1, method: m, params: [] }, ctx())).error.message, /not available/, String(m));
+});
+
+test("sponsored by DovizirPaymaster, deployed CB account, passkey owner: forwarded", async () => {
+  assert.equal(await guardCall(send(base()), ctx()), null);
+  assert.equal(await guardCall(send(base({ paymasterAndData: PM.toLowerCase() })), ctx()), null);
+});
+
+test("self-paid CB account (the app's fallback) is allowed", async () => {
+  assert.equal(await guardCall(send(base({ paymasterAndData: "0x" })), ctx()), null);
+});
+
+test("another paymaster, or paymaster data appended, is refused", async () => {
+  assert.match(await msg(send(base({ paymasterAndData: "0x" + "11".repeat(20) })), ctx()), /paymaster not allowed/);
+  assert.match(await msg(send(base({ paymasterAndData: PM + "00" })), ctx()), /paymaster not allowed/);
+});
+
+test("first op: only a canonical createAccount through the CB factory (no chain read needed)", async () => {
+  const boom = async () => { throw new Error("must not read"); };
+  assert.equal(await guardCall(send(base({ initCode: initFor([PASSKEY]) })), ctx(boom)), null);
+  assert.match(await msg(send(base({ initCode: "0x" + "22".repeat(20) + "abcd" })), ctx(boom)), /factory not allowed/);
+  assert.match(await msg(send(base({ initCode: CB_FACTORY + "abcd" })), ctx(boom)), /factory call not allowed/);
+  assert.match(await msg(send(base({ initCode: initFor([PASSKEY]) + "00" })), ctx(boom)), /factory call not allowed/);
+  assert.match(await msg(send(base({ initCode: initFor([PASSKEY]), signature: wrap(1, "0x") })), ctx(boom)), /names no owner/);
+});
+
+test("deployed sender must be the CB proxy with the CB implementation", async () => {
+  assert.match(await msg(send(base()), ctx(chain("0x6080"))), /account type/);
+  assert.match(await msg(send(base()), ctx(chain(CB_PROXY_CODE, "0x" + "00".repeat(12) + "33".repeat(20)))), /implementation/);
+  assert.match(await msg(send(base()), ctx(async () => { throw new Error("down"); })), /chain read failed/);
+});
+
+// The rc2 hole: a CSW whose owner is a CONTRACT is validated through ERC-1271,
+// i.e. arbitrary code (reproduced: timestamp parity reverted 6/6 bundles).
+test("ERC-1271 / contract owners are refused, counterfactual and deployed", async () => {
+  const boom = async () => { throw new Error("must not read"); };
+  const contractOwner = "0x" + "fc".repeat(20);
+  // counterfactual: owner = contract, empty signatureData (the repro's op)
+  assert.match(await msg(send(base({ paymasterAndData: "0x", initCode: initFor([addrOwner(contractOwner)]), signature: wrap(0, "0x") })), ctx(boom)),
+    /passkey or a plain ECDSA/);
+  // a 65-byte signature that does not recover to the owner falls through to ERC-1271 on-chain
+  const op = await signed({ initCode: initFor([addrOwner(contractOwner)]), paymasterAndData: "0x" });
+  assert.match(await msg(send(op), ctx(boom)), /does not recover/);
+  // deployed: owner read through ownerAtIndex
+  assert.match(await msg(send(base({ signature: wrap(0, "0x") })), ctx(chain(CB_PROXY_CODE, implSlot, addrOwner(contractOwner)))), /passkey or a plain ECDSA/);
+  // removed owner slot (empty bytes) / malformed owner bytes
+  assert.match(await msg(send(base()), ctx(chain(CB_PROXY_CODE, implSlot, "0x"))), /owner not allowed/);
+  assert.match(await msg(send(base()), ctx(chain(CB_PROXY_CODE, implSlot, "0x" + "ff".repeat(32)))), /owner not allowed/);
+});
+
+test("an EOA owner with a recovering ECDSA signature passes; v 0/1, tampering and other chains do not", async () => {
+  const c = ctx(chain(CB_PROXY_CODE, implSlot, addrOwner(EOA.address)));
+  const op = await signed();
+  assert.equal(await guardCall(send(op), c), null);
+  assert.equal(await guardCall(send(await signed({ initCode: initFor([addrOwner(EOA.address)]) })), ctx(async () => { throw new Error("no read"); })), null);
+  // v 0/1: Solady's ecrecover branch rejects it and falls through to ERC-1271
+  const w = decodeWrapper(op.signature);
+  const v01 = w.signatureData.slice(0, -2) + (w.signatureData.endsWith("1b") ? "00" : "01");
+  assert.match(await msg(send({ ...op, signature: wrap(0, v01) }), c), /plain ECDSA/);
+  assert.match(await msg(send({ ...op, callGasLimit: "0x2" }), c), /does not recover/);
+  assert.match(await msg(send(op), { ...c, chainId: 1n }), /does not recover/);
+  // executeWithoutChainIdValidation is signed without the chain id
+  const xc = await signed({ callData: EXECUTE_WITHOUT_CHAIN_ID + "00".repeat(64) });
+  assert.equal(await guardCall(send(xc), { ...c, chainId: 1n }), null);
+});
+
+test("the signature must be a canonical SignatureWrapper", async () => {
+  assert.match(await msg(send(base({ signature: "0x1234" })), ctx()), /not a Coinbase Smart Wallet signature/);
+  assert.match(await msg(send(base({ signature: base().signature + "00" })), ctx()), /not a Coinbase Smart Wallet signature/);
+  assert.match(await msg(send(base({ signature: 5 })), ctx()), /not a Coinbase Smart Wallet signature/);
+});
+
+test("EIP-7702 ops, extra params and other entry points are refused", async () => {
+  assert.match(await msg(send(base({ eip7702Auth: { address: SENDER, chainId: "0x1", nonce: "0x0", r: "0x1", s: "0x1", yParity: "0x0" } })), ctx()), /7702/);
+  assert.equal(await guardCall(send(base({ eip7702Auth: null })), ctx()), null);
+  assert.match(await msg({ id: 1, method: "eth_sendUserOperation", params: [base(), ENTRYPOINT_V06, {}] }, ctx()), /bad params/);
+  assert.match(checkSendStatic([base(), "0x0000000071727De22E5E9d8BAf0edAc6f37da032"], PM).refusal, /v0.6/);
+});
+
+test("initCodeOwners decodes only canonical createAccount calls", () => {
+  assert.deepEqual(initCodeOwners(initFor([PASSKEY])), [PASSKEY]);
+  assert.equal(initCodeOwners(CB_FACTORY + "deadbeef"), null);
+});
+
+test("upstream path: Alto's rpc routes only, never another host", () => {
+  const u = "http://127.0.0.1:4438";
+  assert.equal(upstreamUrl(u, "/rpc"), u + "/rpc");
+  assert.equal(upstreamUrl(u, "/v2/rpc?x=1"), u + "/v2/rpc");
+  assert.equal(upstreamUrl(u, "/"), u + "/");
+  assert.equal(upstreamUrl(u, "@evil.example/"), u + "/");
+  assert.equal(upstreamUrl(u, "/metrics"), u + "/");
+});
+
+test("a batch is forwarded only if every call passes", async () => {
+  assert.deepEqual(await guardBody([{ id: 1, method: "eth_chainId" }, send(base())], ctx()), { forward: true });
+  const g = await guardBody([{ id: 1, method: "eth_chainId" }, { id: 2, method: "debug_bundler_clearState" }], ctx());
+  assert.equal(g.forward, false);
+  assert.equal(g.response.length, 2);
+  assert.match(g.response[1].error.message, /not available/);
+  assert.equal((await guardBody([], ctx())).forward, false);
+});
+
+test("rc4 lanes: known = sponsored send of a known sender; other sends; everything else is a read", () => {
+  let t = 1_000_000_000;
+  const book = makeBook({ paymaster: PM, now: () => t });
+  const c = { paymaster: PM, book };
+  assert.equal(laneOf(send(base()), c), "send"); // sponsored, but the sender has no included op yet
+  book.included(SENDER);
+  assert.equal(laneOf(send(base()), c), "known");
+  assert.equal(laneOf(send(base({ sender: SENDER.toUpperCase().replace("0X", "0x") })), c), "known");
+  assert.equal(laneOf(send(base({ paymasterAndData: "0x" })), c), "send"); // self-paid: not the known lane
+  assert.equal(laneOf(send(base({ paymasterAndData: PM + "00" })), c), "send");
+  for (const m of ["eth_estimateUserOperationGas", "eth_getUserOperationReceipt", "eth_getUserOperationByHash", "eth_chainId",
+    "eth_supportedEntryPoints", "pimlico_getUserOperationGasPrice", "pimlico_getUserOperationStatus", "debug_bundler_clearState"]) {
+    assert.equal(laneOf({ method: m, params: [] }, c), "read", m);
+  }
+  assert.equal(laneOf({ method: "eth_sendUserOperation", params: "junk" }, c), "send");
+  assert.equal(laneOf(null, c), "read");
+  // a strike takes the sender out of the known lane until it has an op included again
+  book.strike(SENDER + "#0", "test");
+  assert.equal(laneOf(send(base()), c), "send");
+  book.included(SENDER);
+  assert.equal(laneOf(send(base()), c), "known");
+  // known for 7 days
+  t += 8 * 24 * 3600_000;
+  assert.equal(laneOf(send(base()), c), "send");
+  assert.deepEqual(laneNeeds([send(base()), { method: "eth_chainId" }, { method: "eth_getUserOperationReceipt" }], c), { send: 1, read: 2 });
+});
+
+test("the keyed RPC URL never reaches a caller through Alto's reply (verify/v1-rc4-limits)", async () => {
+  const rpcUrl = "http://127.0.0.1:26210/v2/SECRETKEY123";
+  // Alto 0.0.21's own reply to eth_getUserOperationByHash while the RPC answers 429.
+  const alto = JSON.stringify({ jsonrpc: "2.0", id: 1, error: { message:
+    `HTTP request failed.\n\nStatus: 429\nURL: ${rpcUrl}\nRequest body: {"method":"eth_getLogs"}\n\nDetails: "${rpcUrl}"` } });
+  assert.ok(!scrubResponse(alto, rpcUrl).includes("SECRETKEY123"));
+  assert.match(JSON.parse(scrubResponse(alto, "http://other/")).error.message, /URL: http:\/\/127\.0\.0\.1:26210\/…/);
+  assert.equal(scrubResponse("oops " + rpcUrl, rpcUrl).includes("SECRETKEY123"), false, "non-JSON is replaced");
+  const clean = '{"jsonrpc":"2.0","id":1, "result":"0xa4ec"}';
+  assert.equal(scrubResponse(clean, rpcUrl), clean, "untouched");
+
+  // And through the running guard, in front of a stub that is both the RPC and Alto.
+  const stub = http.createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      const isRpc = req.url.startsWith("/v2/");
+      res.writeHead(isRpc ? 200 : 500, { "content-type": "application/json" });
+      res.end(isRpc ? '{"jsonrpc":"2.0","id":1,"result":"0xa4ec"}' : alto);
+    });
+  });
+  await new Promise((r) => stub.listen(26210, "127.0.0.1", r));
+  const guard = spawn(process.execPath, [fileURLToPath(new URL("./bundler-guard.mjs", import.meta.url))],
+    { env: { PATH: process.env.PATH, GUARD_PORT: "26211", UPSTREAM: "http://127.0.0.1:26210", RPC_URL: rpcUrl, PAYMASTER: PM } });
+  try {
+    await new Promise((resolve, reject) => { guard.stdout.once("data", resolve); guard.once("exit", reject); });
+    const r = await fetch("http://127.0.0.1:26211/rpc", { method: "POST",
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getUserOperationByHash", params: ["0x" + "11".repeat(32)] }) });
+    const text = await r.text();
+    assert.equal(r.status, 500);
+    assert.ok(text.includes("HTTP request failed") && !text.includes("SECRETKEY123"), text);
+  } finally {
+    guard.kill();
+    stub.close();
+  }
+});

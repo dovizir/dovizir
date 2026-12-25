@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { formatUsdt, headroomAfterRedeem, parseAccountInput, parseUsdt, redeemQuote } from "./desk-math";
+import {
+  formatNative,
+  formatUsdt,
+  gasShortfall,
+  headroomAfterRedeem,
+  parseAccountInput,
+  parseUsdt,
+  redeemQuote,
+  selfPayMinimum,
+  withdrawExcessQuote,
+} from "./desk-math";
 
 const A = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 
@@ -22,6 +32,26 @@ describe("redeemQuote — mirrors ReservePool.redeem", () => {
   });
   it("treats non-positive amounts as zero", () => {
     expect(redeemQuote(-5n)).toEqual({ amount: 0n, fee: 0n, net: 0n, maintenance: 0n, overseeing: 0n });
+  });
+});
+
+describe("withdrawExcessQuote — mirrors ReservePool.withdrawExcess", () => {
+  it("charges 90 bps on round amounts, like a redeem", () => {
+    const q = withdrawExcessQuote(50_000_000_000n); // 50,000 USDT
+    expect(q.fee).toBe(450_000_000n);
+    expect(q.net).toBe(49_550_000_000n);
+    expect(q.fee + q.net).toBe(q.amount);
+  });
+  it("rounds the fee UP, so dust always pays and it is never below a redeem", () => {
+    expect(withdrawExcessQuote(1n).fee).toBe(1n);
+    expect(withdrawExcessQuote(111n).fee).toBe(1n);
+    expect(withdrawExcessQuote(10_000_000_001n).fee).toBe(90_000_001n);
+    for (const a of [1n, 111n, 112n, 999_999n, 1_234_567n]) {
+      expect(withdrawExcessQuote(a).fee).toBeGreaterThanOrEqual(redeemQuote(a).fee);
+    }
+  });
+  it("treats non-positive amounts as zero", () => {
+    expect(withdrawExcessQuote(0n).fee).toBe(0n);
   });
 });
 
@@ -73,5 +103,40 @@ describe("headroomAfterRedeem", () => {
   it("clamps at zero both ways", () => {
     expect(headroomAfterRedeem(1_000n, 1_500n, 100n)).toBe(0n);
     expect(headroomAfterRedeem(1_000n, 50n, 100n)).toBe(1_000n);
+  });
+});
+
+describe("desk gas minimum before certification (unsponsored deposit)", () => {
+  const CELO = 10n ** 18n;
+  it("Celo mainnet needs 1.5 CELO, Celo Sepolia less, unknown chains no figure", () => {
+    expect(selfPayMinimum(42220)).toBe((15n * CELO) / 10n);
+    expect(selfPayMinimum(11142220)! < selfPayMinimum(42220)!).toBe(true);
+    expect(selfPayMinimum(8453)).toBeUndefined();
+  });
+  it("flags a balance below the minimum, not one at or above it", () => {
+    expect(gasShortfall(CELO / 2n, 42220)).toEqual({ short: true, min: (15n * CELO) / 10n });
+    expect(gasShortfall((15n * CELO) / 10n, 42220).short).toBe(false);
+    expect(gasShortfall(2n * CELO, 42220).short).toBe(false);
+    expect(gasShortfall(CELO / 2n, 11142220).short).toBe(false); // enough on Sepolia
+  });
+  it("never warns without a balance or a known chain", () => {
+    expect(gasShortfall(undefined, 42220).short).toBe(false);
+    expect(gasShortfall(0n, 8453)).toEqual({ short: false, min: undefined });
+  });
+  it("formats wei for the message", () => {
+    expect(formatNative((15n * CELO) / 10n)).toBe("1.5");
+    expect(formatNative(0n)).toBe("0");
+    expect(formatNative(123_456_789_000_000_000n)).toBe("0.1234");
+    expect(formatNative(2n * CELO)).toBe("2");
+  });
+});
+
+describe("entryThreshold (audit A1, #78)", () => {
+  it("is the floor, but never below MIN_ENTRY_TWAB", async () => {
+    const { entryThreshold } = await import("./desk-math");
+    expect(entryThreshold(0n, 1_000_000_000n)).toBe(1_000_000_000n);
+    expect(entryThreshold(4n, 1_000_000_000n)).toBe(1_000_000_000n);
+    expect(entryThreshold(5_000_000_000n, 1_000_000_000n)).toBe(5_000_000_000n);
+    expect(entryThreshold(7n, 0n)).toBe(7n); // a registry without the constant
   });
 });

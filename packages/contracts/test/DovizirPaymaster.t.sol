@@ -265,11 +265,10 @@ contract DovizirPaymasterTest is ArmBase {
 
         bytes memory cancel = abi.encodeWithSelector(bytes4(0xb61d27f6), address(rec), 0,
             abi.encodeCall(RecoveryModule.cancel, (acct)));
-        // its own small veto budget: 3 now, 3 deferred to tomorrow, then refused
-        for (uint256 i; i < 3; ++i) assertEq(_validate(_op(acct, cancel)), 0, "veto sponsored");
-        for (uint256 i; i < 3; ++i) assertGt(_validate(_op(acct, cancel)) >> 208, 0, "deferred");
+        // its own small veto budget, per request (audit A1), then refused
+        for (uint256 i; i < pm.CANCELS_PER_REQUEST(); ++i) assertEq(_validate(_op(acct, cancel)), 0, "veto sponsored");
         vm.prank(ep);
-        vm.expectRevert(bytes("Paymaster: daily quota"));
+        vm.expectRevert(bytes("Paymaster: veto budget"));
         pm.validatePaymasterUserOp(_op(acct, cancel), bytes32(0), MAXCOST);
     }
 
@@ -284,7 +283,7 @@ contract DovizirPaymasterTest is ArmBase {
         rec.initiate(acct, bytes32(uint256(7)), bytes32(uint256(8)));
         UserOperation memory op = _op(acct, abi.encodeWithSelector(bytes4(0xb61d27f6), address(rec), 0,
             abi.encodeCall(RecoveryModule.cancel, (acct))));
-        op.callGasLimit = 100_001;
+        op.callGasLimit = pm.CANCEL_CALL_GAS() + 1;
         vm.prank(ep);
         vm.expectRevert(bytes("Paymaster: gas over cap"));
         pm.validatePaymasterUserOp(op, bytes32(0), MAXCOST);

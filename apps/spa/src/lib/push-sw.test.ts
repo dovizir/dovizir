@@ -1,0 +1,161 @@
+// The service worker's push routing map and rendering (public/push-sw.js is a
+// classic script; it is evaluated here exactly as shipped).
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import vm from "node:vm";
+import { describe, expect, it, vi } from "vitest";
+import { PUSH_STRING_KEYS, b64urlToBytes } from "./push";
+
+const SRC = readFileSync(join(__dirname, "../../public/push-sw.js"), "utf8");
+const en = JSON.parse(readFileSync(join(__dirname, "../messages/en.json"), "utf8"));
+const fa = JSON.parse(readFileSync(join(__dirname, "../messages/fa.json"), "utf8"));
+
+type Api = {
+  routeFor: (d: unknown) => string;
+  render: (d: unknown, s: unknown) => { title: string; body: string; dir: string; lang: string; tag: string; url: string; urgent: boolean };
+  KEYS: Record<string, string>;
+};
+
+function load(extra: Record<string, unknown> = {}) {
+  const self: Record<string, unknown> = { location: { origin: "https://app.dovizir.com" }, ...extra };
+  vm.runInNewContext(SRC, { self, URL, Promise });
+  return { api: self.DovizirPush as Api, self };
+}
+
+const stored = (locale: "en" | "fa", cat: typeof en) => ({ locale, dir: locale === "fa" ? "rtl" : "ltr", n: cat.v1push.n });
+const ID = "6f1c2a9e-1b2c-4d5e-8f90-123456789abc";
+
+describe("push routing map", () => {
+  const { api } = load();
+  it.each([
+    [{ t: "desk-rfq", id: ID }, "/desk/rfq"],
+    [{ t: "desk-accepted", id: ID }, "/desk/orders"],
+    [{ t: "desk-receipt", id: ID }, "/desk/orders"],
+    [{ t: "desk-iou", id: ID }, "/desk/orders"],
+    [{ t: "desk-rejected", id: ID }, "/desk/orders"],
+    [{ t: "desk-join" }, "/desk/members"],
+    [{ t: "quote", id: ID }, `/orders/rfq/${ID}`],
+    [{ t: "quote" }, "/orders"],
+    [{ t: "bank", id: ID }, `/orders/${ID}`],
+    [{ t: "settled", id: ID }, `/orders/${ID}`],
+    [{ t: "rejected", id: ID }, `/orders/${ID}`],
+    [{ t: "settled" }, "/orders"],
+    [{ t: "joined" }, "/"],
+    [{ t: "recovery" }, "/security#cancel-recovery"],
+    [{ t: "something-new" }, "/"],
+    [null, "/"],
+  ])("%j → %s", (data, route) => {
+    expect(api.routeFor(data)).toBe(route);
+  });
+
+  it("never lets an id escape the route", () => {
+    for (const id of ["../admin", "//evil.com", "x?y=1", "a/b", "https://evil.com", "x".repeat(81), 42])
+      expect(api.routeFor({ t: "settled", id })).toBe("/orders");
+  });
+
+  it("covers every type the indexer sends, with a catalogue entry for each", () => {
+    const indexerSrc = readFileSync(join(__dirname, "../../../../services/indexer/src/push.ts"), "utf8");
+    const block = indexerSrc.match(/PUSH_TYPES = \[([\s\S]*?)\] as const/)![1];
+    const types = [...block.matchAll(/"([a-z-]+)"/g)].map((m) => m[1]);
+    expect(types.length).toBeGreaterThan(10);
+    expect(Object.keys(api.KEYS).sort()).toEqual([...types].sort());
+    const catalogue = Object.keys(en.v1push.n).sort();
+    expect([...PUSH_STRING_KEYS].sort()).toEqual(catalogue);
+    for (const k of Object.values(api.KEYS)) expect(catalogue).toContain(k);
+  });
+});
+
+describe("push rendering", () => {
+  const { api } = load();
+  it("uses the stored locale's strings and direction", () => {
+    const n = api.render({ t: "settled", id: ID }, stored("fa", fa));
+    expect(n.title).toBe(fa.v1push.n.settled.title);
+    expect(n.body).toBe(fa.v1push.n.settled.body);
+    expect([n.dir, n.lang, n.tag, n.url]).toEqual(["rtl", "fa", `settled:${ID}`, `/orders/${ID}`]);
+    const e = api.render({ t: "desk-iou", id: ID }, stored("en", en));
+    expect([e.title, e.dir]).toEqual([en.v1push.n.deskSent.title, "ltr"]);
+  });
+
+  it("recovery is urgent and says to cancel, even with no stored strings (fa fallback)", () => {
+    const n = api.render({ t: "recovery" }, null);
+    expect(n.urgent).toBe(true);
+    expect(n.title).toBe(fa.v1push.n.recovery.title);
+    expect(n.body).toBe(fa.v1push.n.recovery.body);
+    expect(api.render({ t: "recovery" }, stored("en", en)).body).toMatch(/cancel now/);
+  });
+
+  it("an unknown type shows the generic text", () => {
+    expect(api.render({ t: "nope" }, stored("en", en)).body).toBe(en.v1push.n.generic.body);
+    expect(api.render({}, null).title).toBe(fa.v1push.n.generic.title);
+  });
+});
+
+describe("service worker events", () => {
+  function sw(cache: unknown = null) {
+    const handlers: Record<string, (e: unknown) => void> = {};
+    const showNotification = vi.fn(async () => {});
+    const openWindow = vi.fn(async () => null);
+    const { self } = load({
+      addEventListener: (n: string, f: (e: unknown) => void) => (handlers[n] = f),
+      registration: { showNotification },
+      caches: { open: async () => ({ match: async () => (cache ? { json: async () => cache } : undefined) }) },
+      clients: { matchAll: async () => [], openWindow },
+    });
+    return { handlers, showNotification, openWindow, self };
+  }
+
+  it("push → a localized notification carrying only the route", async () => {
+    const { handlers, showNotification } = sw(stored("en", en));
+    let wait: Promise<unknown> = Promise.resolve();
+    handlers.push({ data: { json: () => ({ t: "quote", id: ID }) }, waitUntil: (p: Promise<unknown>) => (wait = p) });
+    await wait;
+    expect(showNotification).toHaveBeenCalledWith(en.v1push.n.quote.title, expect.objectContaining({
+      body: en.v1push.n.quote.body, dir: "ltr", lang: "en", data: { url: `/orders/rfq/${ID}` },
+    }));
+  });
+
+  it("recovery: stays until acted on, re-alerts on reminders, opens the cancel action", async () => {
+    const { handlers, showNotification } = sw(stored("en", en));
+    let wait: Promise<unknown> = Promise.resolve();
+    handlers.push({ data: { json: () => ({ t: "recovery" }) }, waitUntil: (p: Promise<unknown>) => (wait = p) });
+    await wait;
+    expect(showNotification).toHaveBeenCalledWith(en.v1push.n.recovery.title, expect.objectContaining({
+      requireInteraction: true, renotify: true, tag: "recovery", data: { url: "/security#cancel-recovery" },
+    }));
+  });
+
+  it("a garbled payload still shows something (generic)", async () => {
+    const { handlers, showNotification } = sw();
+    let wait: Promise<unknown> = Promise.resolve();
+    handlers.push({ data: { json: () => { throw new Error("x"); } }, waitUntil: (p: Promise<unknown>) => (wait = p) });
+    await wait;
+    expect(showNotification).toHaveBeenCalledWith(fa.v1push.n.generic.title, expect.anything());
+  });
+
+  it("notificationclick opens the same-origin route (never a foreign URL)", async () => {
+    const { handlers, openWindow } = sw();
+    for (const [url, expected] of [
+      [`/orders/${ID}`, `https://app.dovizir.com/orders/${ID}`],
+      ["//evil.com/x", "https://app.dovizir.com/"],
+      ["https://evil.com", "https://app.dovizir.com/"],
+      ["/\\evil.com", "https://app.dovizir.com/"],
+      ["/\t/evil.com", "https://app.dovizir.com/"],
+    ]) {
+      let wait: Promise<unknown> = Promise.resolve();
+      handlers.notificationclick({
+        notification: { close: () => {}, data: { url } },
+        waitUntil: (p: Promise<unknown>) => (wait = p),
+      });
+      await wait;
+      expect(openWindow).toHaveBeenLastCalledWith(expected);
+    }
+  });
+});
+
+describe("b64urlToBytes", () => {
+  it("decodes an unpadded base64url VAPID key", () => {
+    const bytes = new Uint8Array(65).map((_, i) => (i * 37) % 256);
+    const s = Buffer.from(bytes).toString("base64url");
+    expect([...b64urlToBytes(s)]).toEqual([...bytes]);
+  });
+});

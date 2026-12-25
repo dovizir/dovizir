@@ -16,7 +16,7 @@ export function KpiTile({
     tone === "success"
       ? "text-success"
       : tone === "warning"
-        ? "text-warning"
+        ? "text-warning-ink"
         : tone === "danger"
           ? "text-danger"
           : "text-foreground";

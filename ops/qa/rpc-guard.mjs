@@ -74,6 +74,81 @@ export function makeLimiter({ perMin, burst, maxKeys = 50_000, now = () => Date.
   };
 }
 
+/**
+ * The fairness key of a client IP (rc4): its /24 for IPv4 (also IPv4-mapped
+ * IPv6), its /48 for IPv6. An attacker's addresses cluster (one VPS range,
+ * one cloud /24, one IPv6 allocation: a /64 alone holds 2^64 addresses), so
+ * the fair limiter counts a whole subnet as ONE client.
+ */
+export function subnetOf(ip) {
+  const s = String(ip ?? "").trim().toLowerCase();
+  const v4 = /^(?:::ffff:)?(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.\d{1,3}$/.exec(s);
+  if (v4) return `${v4[1]}.${v4[2]}.${v4[3]}.0/24`;
+  if (!s.includes(":") || !/^[0-9a-f:]+$/.test(s)) return s || "?";
+  const [head, tail] = s.split("::");
+  const h = head ? head.split(":") : [];
+  const t = tail !== undefined && tail ? tail.split(":") : [];
+  const groups = tail === undefined ? h : [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t];
+  if (groups.length !== 8 || groups.some((g) => g.length > 4)) return s;
+  return `${groups.slice(0, 3).map((g) => parseInt(g || "0", 16).toString(16)).join(":")}::/48`;
+}
+
+/**
+ * Fair-share limiter for ONE lane of `perMin` calls/minute shared by many
+ * clients (keys: subnets). rc4: a single global bucket let ~5 IPs at the per-IP
+ * limit drain it and refuse every member; here a heavy client cannot.
+ *
+ *   - the lane's bucket G: refills at perMin, holds `burst` (20 s of capacity);
+ *   - while G is at least half full (UNCONTENDED) any call is admitted;
+ *   - below half (CONTENDED) a call is admitted only from a client within its
+ *     fair share: each client has its own bucket refilling at
+ *     headroom * perMin / active (active = clients seen in the last minute),
+ *     holding 10 s of that share (at least 1 call). A client also spends its
+ *     own bucket while uncontended, so the heavy hitters are the ones empty
+ *     when contention starts.
+ * Why honest clients keep passing: while contended, all clients together
+ * refill at most headroom (80%) of perMin, less than G's refill, so G climbs
+ * back to half instead of emptying; the half kept in reserve (10 s of
+ * capacity) absorbs the clients' stored 10 s of share (at most 8 s of
+ * capacity, plus 1 call per client). A client using less than its share
+ * always has a token, so it is only refused if G itself is empty, which
+ * takes more than about perMin/30 subnets (fresh ones starting full, or ones
+ * returning after a minute's pause) bursting together. Past that, every
+ * client still gets ~1/active of the lane: degraded, not starved by one.
+ * take(key, n) → true if admitted. Memory: the clients of the last minute (≤ maxKeys).
+ */
+export function makeFairLimiter({ perMin, burst = Math.max(30, perMin / 3), headroom = 0.8, maxKeys = 50_000, now = () => Date.now() }) {
+  const rate = perMin / 60_000; // tokens per ms
+  const g = { tokens: burst, at: now() };
+  const keys = new Map(); // key → { tokens, at, seen }; Map order = last seen
+  return {
+    take(key, n = 1) {
+      const t = now();
+      g.tokens = Math.min(burst, g.tokens + (t - g.at) * rate);
+      g.at = t;
+      let e = keys.get(key);
+      if (e) keys.delete(key); // re-inserted below: Map order = recency
+      for (const [k, x] of keys) { // the stalest first: forget clients idle for a minute (or over maxKeys)
+        if (x.seen > t - 60_000 && keys.size < maxKeys) break;
+        keys.delete(k);
+      }
+      const share = (headroom * rate) / (keys.size + 1);
+      const cap = Math.max(1, share * 10_000);
+      if (!e) e = { tokens: cap, at: t };
+      e.tokens = Math.min(cap, e.tokens + (t - e.at) * share);
+      e.at = t;
+      e.seen = t;
+      keys.set(key, e);
+      if (g.tokens < n) return false;
+      if (g.tokens < burst / 2 && e.tokens < n) return false; // contended: only within the fair share
+      g.tokens -= n;
+      e.tokens = Math.max(0, e.tokens - n);
+      return true;
+    },
+    stats() { return { active: keys.size, tokens: Math.floor(g.tokens), burst }; },
+  };
+}
+
 /** Client IP: the proxy header only when the TCP peer is the local Caddy. */
 export function clientIp(req) {
   const peer = req.socket?.remoteAddress ?? "";
@@ -83,6 +158,26 @@ export function clientIp(req) {
   return peer;
 }
 
+/** An upstream URL for the log: its origin only (a paid RPC URL carries its key in the path or query). */
+export function safeOrigin(url) {
+  try { return new URL(url).origin; } catch { return "<upstream>"; }
+}
+
+/**
+ * Some providers quote the request URL in an error body: blank it, and the key
+ * on its own, before the reply leaves. Literal matches only, so results that
+ * merely contain links are relayed byte for byte.
+ */
+export function hideUpstream(text, upstream) {
+  let u;
+  try { u = new URL(upstream); } catch { return text; }
+  const keys = [...u.pathname.split("/"), ...u.searchParams.values(), u.password].filter((x) => x.length >= 8);
+  const whole = u.pathname.length > 1 || u.search ? [upstream, u.pathname + u.search] : [];
+  let out = text;
+  for (const x of [...whole, ...keys]) out = out.split(x).join("<redacted>").split(x.replaceAll("/", "\\/")).join("<redacted>");
+  return out;
+}
+
 function serve() {
   const port = Number(process.env.GUARD_PORT ?? 8545);
   const upstream = process.env.UPSTREAM ?? "http://127.0.0.1:8645";
@@ -90,12 +185,15 @@ function serve() {
   // Rate limits (off unless set; production sets them in ops/prod/env.sh).
   // Calls in a batch count individually. Per-IP limits are generous because
   // Iranian mobile carriers put many users behind one CGNAT address; the
-  // global limit is what protects the paid RPC plan.
+  // global limit is what protects the paid RPC plan. rc4: the global budget
+  // is FAIR-SHARED by client subnet (makeFairLimiter): a single bucket let
+  // RPC_RATE_PER_MIN_GLOBAL / RPC_RATE_PER_MIN_IP IPs (17 at the defaults)
+  // drain it and refuse every user.
   const perIp = Number(process.env.RPC_RATE_PER_MIN_IP ?? 0);
   const global = Number(process.env.RPC_RATE_PER_MIN_GLOBAL ?? 0);
   const maxBatch = Number(process.env.RPC_MAX_BATCH ?? 100);
   const ipLim = perIp > 0 ? makeLimiter({ perMin: perIp, burst: Math.max(50, perIp / 4) }) : null;
-  const allLim = global > 0 ? makeLimiter({ perMin: global, burst: Math.max(200, global / 10), maxKeys: 1 }) : null;
+  const allLim = global > 0 ? makeFairLimiter({ perMin: global }) : null;
   http
     .createServer((req, res) => {
       const reply = (code, obj) => {
@@ -115,7 +213,8 @@ function serve() {
         if (!verdict.forward) return reply(200, verdict.response);
         const calls = Array.isArray(body) ? body.length : 1;
         if (calls > maxBatch) return reply(413, refusal(null, "(batch too large)"));
-        if ((ipLim && !ipLim.take(clientIp(req), calls)) || (allLim && !allLim.take("*", calls))) {
+        const ip = clientIp(req);
+        if ((ipLim && !ipLim.take(ip, calls)) || (allLim && !allLim.take(subnetOf(ip), calls))) {
           res.setHeader("retry-after", "5");
           return reply(429, { jsonrpc: "2.0", id: Array.isArray(body) ? null : body?.id ?? null, error: { code: -32005, message: "rate limited" } });
         }
@@ -126,13 +225,14 @@ function serve() {
             body: raw,
           });
           res.writeHead(r.status, { "content-type": "application/json" });
-          res.end(await r.text());
+          res.end(hideUpstream(await r.text(), upstream));
         } catch (e) {
           reply(502, { jsonrpc: "2.0", id: body?.id ?? null, error: { code: -32603, message: "upstream down" } });
         }
       });
     })
-    .listen(port, "127.0.0.1", () => console.log(`rpc-guard :${port} → ${upstream}`));
+    .listen(port, "127.0.0.1", () => console.log(`rpc-guard :${port} → ${safeOrigin(upstream)}` +
+      `${global > 0 ? ` (${global}/min fair-shared by /24 and /48` : " (no global limit"}, ${perIp > 0 ? `${perIp}/min/IP)` : "no per-IP limit)"}`));
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) serve();

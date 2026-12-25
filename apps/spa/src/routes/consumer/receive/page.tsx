@@ -12,6 +12,11 @@ import { getJoinedSarraf } from "@/lib/embedded/account";
 import { useMyHandle, useMySarraf } from "@/lib/v1c/hooks";
 import { buildPayLink } from "@/lib/v1c/pay-link";
 
+/** Shown to people, so "%40shop" reads "@shop" (the QR and the copy keep the encoded link). */
+function safeDecode(u: string): string {
+  try { return decodeURI(u).replace(/%40/gi, "@"); } catch { return u; }
+}
+
 type Mode = "link" | "invoice" | "sticker";
 
 export default function ReceivePage() {
@@ -96,7 +101,7 @@ export default function ReceivePage() {
         <section className="flex flex-col items-center gap-md rounded-lg bg-surface p-xl text-center shadow-card">
           {handle && <p className="text-lg font-bold text-primary" dir="ltr">@{handle}</p>}
           <QrCode value={link} size={240} />
-          <p className="break-all text-xs text-muted" dir="ltr">{link}</p>
+          <p className="break-all text-xs text-muted" dir="ltr">{safeDecode(link)}</p>
           <button type="button" onClick={() => navigator.clipboard?.writeText(link)} className="rounded-pill border border-primary px-xl py-sm text-sm font-medium text-primary">
             {t("copyLink")}
           </button>

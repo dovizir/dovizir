@@ -31,7 +31,7 @@ export function AmountField({
             const next = e.target.value;
             if (next === "" || /^\d*\.?\d{0,6}$/.test(next)) onChange(next);
           }}
-          className="w-full bg-transparent text-2xl font-medium text-foreground outline-none placeholder:text-muted"
+          className="w-full min-w-0 bg-transparent text-2xl font-medium text-foreground outline-none placeholder:text-muted rtl:text-right"
         />
         <span className="text-sm font-medium text-muted"><UnitMark /></span>
       </div>

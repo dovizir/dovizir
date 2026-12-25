@@ -7,7 +7,13 @@
 import * as d from "./derive.js";
 import type { IndexedEvent } from "./types.js";
 
-export type ActivityKind = "deposit" | "issue" | "redeem" | "migrate-in" | "migrate-out";
+export type ActivityKind =
+  | "deposit"
+  | "issue"
+  | "redeem"
+  | "migrate-in"
+  | "migrate-out"
+  | "withdraw-excess";
 
 export interface ActivityRow {
   kind: ActivityKind;
@@ -17,7 +23,7 @@ export interface ActivityRow {
   /** Member issued to, holder who redeemed, or the migrating holder. */
   counterparty?: string;
   amount: string;
-  /** Redeem only: the 90 bps sent to the InsuranceFund. */
+  /** Redeem / withdraw-excess: the 90 bps sent to the InsuranceFund. */
   fee?: string;
 }
 
@@ -58,6 +64,8 @@ export function sarrafActivity(events: IndexedEvent[], sarraf: string, limit = 2
         history.push({ kind: "issue", ...base, counterparty: lc(e.args.to) });
       else if (e.event === "Redeemed" && lc(e.args.sarraf) === s)
         history.push({ kind: "redeem", ...base, counterparty: lc(e.args.holder), fee: e.args.fee });
+      else if (e.event === "ExcessWithdrawn" && lc(e.args.sarraf) === s)
+        history.push({ kind: "withdraw-excess", ...base, fee: e.args.fee });
       else if (e.event === "Migrated" && lc(e.args.toSarraf) === s)
         history.push({ kind: "migrate-in", ...base, counterparty: lc(e.args.holder) });
       else if (e.event === "Migrated" && lc(e.args.fromSarraf) === s)
@@ -91,4 +99,45 @@ export function sarrafActivity(events: IndexedEvent[], sarraf: string, limit = 2
       redemptionCount: pnl.redemptionCount,
     },
   };
+}
+
+export interface HolderTransfer {
+  direction: "in" | "out";
+  /** The other side; the zero address for a mint (issue) or burn (redeem). */
+  counterparty: string;
+  amount: string;
+  /** IOU tranche id (= the issuing sarraf as a uint). */
+  id: string;
+  txHash: string;
+  blockNumber: number;
+  blockTime: number;
+}
+
+/**
+ * A holder's IOU transfers (mints count as "in", burns as "out"), newest first.
+ * Served as GET /member/:addr/activity for the consumer home's "Recent activity".
+ * It replaces a client-side eth_getLogs scan, which on Celo (1 s blocks) reached
+ * back only a few hours and failed on RPC block-range caps (forno: 5,000 blocks).
+ */
+export function holderActivity(events: IndexedEvent[], holder: string, limit = 20): HolderTransfer[] {
+  const h = holder.toLowerCase();
+  const rows: HolderTransfer[] = [];
+  for (const e of events) {
+    if (e.contract !== "iouToken" || e.event !== "TransferSingle") continue;
+    const from = e.args.from?.toLowerCase();
+    const to = e.args.to?.toLowerCase();
+    if ((from !== h && to !== h) || from === to || BigInt(e.args.value ?? "0") === 0n) continue;
+    const incoming = to === h;
+    rows.push({
+      direction: incoming ? "in" : "out",
+      counterparty: (incoming ? from : to) ?? "0x0000000000000000000000000000000000000000",
+      amount: e.args.value,
+      id: e.args.id,
+      txHash: e.txHash,
+      blockNumber: e.blockNumber,
+      blockTime: e.blockTime,
+    });
+  }
+  rows.sort((a, b) => b.blockNumber - a.blockNumber || 0);
+  return rows.slice(0, Math.max(1, Math.min(limit, 100)));
 }

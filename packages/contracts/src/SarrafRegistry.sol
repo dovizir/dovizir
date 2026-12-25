@@ -5,6 +5,11 @@ import {ISarrafRegistry} from "dovizir-acceptance/interfaces/IDovizir.sol";
 
 interface IPoolTotals {
     function totalDeposits() external view returns (uint256);
+    function guard() external view returns (address);
+}
+
+interface IGuardMaintainer {
+    function maintainer() external view returns (address);
 }
 
 /// @title SarrafRegistry — TWAB-based Sarraf certification with hysteresis
@@ -17,7 +22,13 @@ interface IPoolTotals {
 ///    < 90% of floor on 3 CONSECUTIVE evaluations (a recovered evaluation
 ///    resets the streak);
 ///  - evaluate() evaluates msg.sender and is rate-limited to once per 24h per
-///    sarraf (referee interpretation).
+///    sarraf (referee interpretation);
+///  - v1 (audit D-B): evaluateFor(sarraf) lets the MAINTAINER (the
+///    ProtocolGuard's) run the same evaluation for a CERTIFIED sarraf. It can
+///    only keep or drop certification, never grant it, and it shares the
+///    sarraf's 24h cooldown;
+///  - v1 (audit D-B): the exit band is 90% of the ENTRY threshold
+///    max(floor, MIN_ENTRY_TWAB), so it is never below $900.
 ///
 /// TWAB design: per-sarraf checkpoint array of
 /// (timestamp, balance, cumulative ∫balance·dt). The average over the trailing
@@ -35,6 +46,18 @@ contract SarrafRegistry is ISarrafRegistry {
     uint256 public constant EVALUATE_COOLDOWN = 24 hours;
     uint256 public constant EXIT_BPS = 90_00; // exit threshold: 90% of floor
     uint8 public constant LOW_STREAK_TO_DROP = 3;
+    /// @dev Audit A1 (verify): entry also needs an ABSOLUTE minimum backing
+    /// average. `twab > 0` alone let 1 micro-USDT certify whenever TVL < 25
+    /// micro-USDT (floor() rounds to 0): a quiet bootstrap week, or TVL redeemed
+    /// back to zero later, certified Sybils for dust (41 sticky Sybils for under
+    /// 10 USDT by staging). Audit D-B: the exit band is 90% of
+    /// max(floor, MIN_ENTRY_TWAB) too (see exitThreshold), so a sarraf that
+    /// drains the pool down to floor() == 0 still decertifies.
+    uint256 public constant MIN_ENTRY_TWAB = 1_000e6; // $1k
+
+    /// v1 (audit D-B): emitted by evaluateFor, whatever the outcome, so a desk
+    /// (and monitoring) sees the maintainer driving its low streak.
+    event EvaluatedFor(address indexed sarraf, address indexed caller, uint8 lowStreak);
 
     // --------------------------------------------------------------- storage
     struct Checkpoint {
@@ -122,34 +145,74 @@ contract SarrafRegistry is ISarrafRegistry {
 
     /// @inheritdoc ISarrafRegistry
     function evaluate() external {
-        uint64 last = lastEvaluatedAt[msg.sender];
+        _evaluate(msg.sender);
+    }
+
+    /// @notice Audit D-B: the maintainer may evaluate a CERTIFIED sarraf, so a
+    /// sarraf that has drained its backing (issue-to-self + redeem cycles at
+    /// 0.9%, or plain redemptions) cannot stay certified just by never
+    /// evaluating itself. Runs the exact check evaluate() runs, against the
+    /// sarraf's own 24h cooldown (this call uses up the sarraf's slot, and vice
+    /// versa), so it can never speed up the 3-evaluation exit. It can never
+    /// certify: an uncertified target reverts.
+    /// Maintainer only: floor() reads SPOT deposits, so an open call let anyone
+    /// with capital raise the floor for three evaluations and decertify honest,
+    /// fully backed sarrafs. The maintainer is the ProtocolGuard's, reached
+    /// through the pool; an unguarded pool has none, so the call reverts.
+    function evaluateFor(address sarraf) external {
+        require(msg.sender == _maintainer(), "SarrafRegistry: not maintainer");
+        require(_certified[sarraf], "SarrafRegistry: not certified");
+        _evaluate(sarraf);
+        emit EvaluatedFor(sarraf, msg.sender, lowStreak[sarraf]);
+    }
+
+    function _maintainer() internal view returns (address) {
+        address g = IPoolTotals(reservePool).guard();
+        return g == address(0) ? address(0) : IGuardMaintainer(g).maintainer();
+    }
+
+    /// @notice 90% of the entry threshold max(floor, MIN_ENTRY_TWAB): a
+    /// certified sarraf's TWAB strictly below this counts as a low evaluation.
+    function exitThreshold() public view returns (uint256) {
+        uint256 f = floor();
+        uint256 entry = f > MIN_ENTRY_TWAB ? f : MIN_ENTRY_TWAB;
+        return (entry * EXIT_BPS) / 100_00;
+    }
+
+    function _evaluate(address sarraf) internal {
+        uint64 last = lastEvaluatedAt[sarraf];
         require(last == 0 || block.timestamp >= uint256(last) + EVALUATE_COOLDOWN, "SarrafRegistry: cooldown");
-        lastEvaluatedAt[msg.sender] = uint64(block.timestamp);
+        lastEvaluatedAt[sarraf] = uint64(block.timestamp);
 
-        uint256 twab = twabOf(msg.sender);
-        uint256 floorNow = floor();
+        uint256 twab = twabOf(sarraf);
 
-        if (!_certified[msg.sender]) {
-            if (twab >= floorNow) {
-                _certified[msg.sender] = true;
-                lowStreak[msg.sender] = 0;
-                emit Certified(msg.sender);
+        if (!_certified[sarraf]) {
+            // Audit A1: before the first deposit floor() == 0, and `0 >= 0`
+            // certified any caller with no backing at all (sticky, so for
+            // good). Entry also needs at least MIN_ENTRY_TWAB of backing
+            // average, so a tiny floor cannot be met with dust either.
+            if (twab >= MIN_ENTRY_TWAB && twab >= floor()) {
+                _certified[sarraf] = true;
+                lowStreak[sarraf] = 0;
+                emit Certified(sarraf);
             }
             return;
         }
 
-        // Hysteresis exit: STRICTLY below 90% of floor counts as low.
-        if (twab < (floorNow * EXIT_BPS) / 100_00) {
-            uint8 streak = lowStreak[msg.sender] + 1;
+        // Hysteresis exit: STRICTLY below 90% of the entry threshold counts as
+        // low. Audit D-B: the threshold has the same $1k minimum as entry, so a
+        // sarraf that drained the pool (floor() -> 0) still exits.
+        if (twab < exitThreshold()) {
+            uint8 streak = lowStreak[sarraf] + 1;
             if (streak >= LOW_STREAK_TO_DROP) {
-                _certified[msg.sender] = false;
-                lowStreak[msg.sender] = 0;
-                emit Decertified(msg.sender);
+                _certified[sarraf] = false;
+                lowStreak[sarraf] = 0;
+                emit Decertified(sarraf);
             } else {
-                lowStreak[msg.sender] = streak;
+                lowStreak[sarraf] = streak;
             }
         } else {
-            lowStreak[msg.sender] = 0; // recovered evaluation resets the streak
+            lowStreak[sarraf] = 0; // recovered evaluation resets the streak
         }
     }
 

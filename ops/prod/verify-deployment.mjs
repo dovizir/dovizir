@@ -5,6 +5,7 @@
 // failure. Run it on qa after deploy-v1.sh and on Celo before announcing.
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
+import { redact } from "./health-lib.mjs";
 const require = createRequire(new URL("../../services/indexer/package.json", import.meta.url));
 const { createPublicClient, http, parseAbi, getAddress } = require("viem");
 
@@ -12,6 +13,8 @@ const [file, rpcArg] = process.argv.slice(2);
 if (!file) { console.error("usage: verify-deployment.mjs <deployments/<chainId>.json> [rpcUrl]"); process.exit(2); }
 const d = JSON.parse(readFileSync(file, "utf8"));
 const rpc = rpcArg ?? process.env.RPC_URL ?? "http://127.0.0.1:8645";
+// viem errors quote the RPC URL, API key included: not into a terminal log.
+process.on("uncaughtException", (e) => { console.error(redact(e?.stack ?? String(e), [rpc])); process.exit(1); });
 const pub = createPublicClient({ transport: http(rpc) });
 const DEAD = "0x000000000000000000000000000000000000dEaD";
 const CAPS = { wallet: BigInt(process.env.EXPECT_WALLET_CAP ?? 2_000e6), sarraf: BigInt(process.env.EXPECT_SARRAF_CAP ?? 100_000e6) };
@@ -61,10 +64,26 @@ ok(eq(await r(d.protocolGuard, "maintainer() view returns (address)"), d.maintai
 ok((await r(d.protocolGuard, "defaultWalletCap() view returns (uint256)")) === CAPS.wallet, `wallet cap = ${CAPS.wallet / 1_000_000n} USDT`);
 ok((await r(d.protocolGuard, "defaultSarrafCap() view returns (uint256)")) === CAPS.sarraf, `sarraf cap = ${CAPS.sarraf / 1_000_000n} USDT`);
 ok((await r(d.protocolGuard, "paused() view returns (bool)")) === false, "not paused");
+// The backing-average window is immutable (audit A2). A mainnet deploy must use
+// the 7-day production window (a leaked TWAB_WINDOW=900 from a testnet shell
+// would not). Mainnets = DeployV1._requireProductionParams' list.
+const twab = await r(d.sarrafRegistry, "TWAB_WINDOW() view returns (uint256)");
+if ([42220, 8453, 42161].includes(chainId) || TETHER[chainId] || process.env.EXPECT_TWAB_WINDOW)
+  ok(twab === BigInt(process.env.EXPECT_TWAB_WINDOW ?? 7 * 86400), `sarraf backing average window ${twab}s (production: 7 days)`);
+else console.log(`  · sarraf backing average window ${twab}s (testnet)`);
+
+// evaluateFor is maintainer-only (read through pool → guard). eth_call it on a
+// never-certified target, so both callers revert, for different reasons.
+const refusal = (account) => pub.simulateContract({ account, address: d.sarrafRegistry, abi: parseAbi(["function evaluateFor(address)"]), functionName: "evaluateFor", args: [DEAD] })
+  .then(() => "no revert", (e) => e.shortMessage ?? String(e));
+ok((await refusal(DEAD)).includes("SarrafRegistry: not maintainer"), "evaluateFor refuses a third party");
+ok((await refusal(d.maintainer)).includes("SarrafRegistry: not certified"), "evaluateFor is the maintainer's");
 
 console.log("accounts");
 ok(eq(await r(d.handleRegistry, "memberRegistry() view returns (address)"), d.memberRegistry), "HandleRegistry.memberRegistry");
 ok(eq(await r(d.recoveryModule, "memberRegistry() view returns (address)"), d.memberRegistry), "RecoveryModule.memberRegistry");
+// Unset, leave() reverts and the deployer could still wire any module (one-time slot).
+ok(eq(await r(d.memberRegistry, "recovery() view returns (address)"), d.recoveryModule), "MemberRegistry.recovery = RecoveryModule");
 ok(!eq(d.maintainer, await r(d.iouToken, "deployer() view returns (address)")), "maintainer ≠ deployer (IouToken.deployer)");
 
 console.log("paymaster");

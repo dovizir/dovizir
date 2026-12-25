@@ -2,9 +2,14 @@
 
 import { useAccount, useReadContract } from "wagmi";
 import { zeroAddress } from "viem";
+import { useEffect } from "react";
+import { setSponsoredPin } from "@/lib/embedded/account";
 import { useAddresses } from "@/lib/hooks/use-addresses";
 import { handleRegistryAbi, memberReadAbi, recoveryModuleAbi } from "./abis";
 import { isAddr } from "./pay-link";
+import { useDovizirWallet } from "@/lib/embedded/use-wallet";
+// @ts-expect-error — plain-JS module, tested standalone (sponsor-check.test.mjs)
+import { checkSponsor } from "@/lib/onboarding/sponsor-check.mjs";
 
 /** Is the connected account an approved member? Polls every 5s until true. */
 export function useIsMember() {
@@ -22,6 +27,18 @@ export function useIsMember() {
   return { isMember: enabled ? q.data === true : true, loading: enabled && q.isLoading, enabled };
 }
 
+/**
+ * The on-chain sponsor against the sarraf whose invite this device accepted.
+ * "mismatch" = another sarraf added this account first (joining needs no
+ * consent on chain): warn, and never opt that sarraf in to recovery.
+ */
+export function useSponsorCheck() {
+  const sponsor = useMySarraf();
+  const { joinedSarraf } = useDovizirWallet();
+  const status = checkSponsor({ sponsor, invited: joinedSarraf }) as "pending" | "match" | "mismatch" | "unknown";
+  return { status, sponsor, invited: joinedSarraf };
+}
+
 export function useMySarraf() {
   const { address } = useAccount();
   const { addresses } = useAddresses();
@@ -32,6 +49,10 @@ export function useMySarraf() {
     args: address ? [address] : undefined,
     query: { enabled: !!address && addresses.memberRegistry !== zeroAddress },
   });
+  // Pin/unpin the device's invite (captureJoinSarraf) on a real chain answer only.
+  useEffect(() => {
+    if (q.data) setSponsoredPin(q.data !== zeroAddress);
+  }, [q.data]);
   return q.data && q.data !== zeroAddress ? q.data : undefined;
 }
 

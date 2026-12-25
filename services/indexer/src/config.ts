@@ -34,6 +34,9 @@ export interface IndexerConfig {
   pollIntervalMs: number;
   dbPath: string;
   port: number;
+  /** Bundler hot wallets whose gas balance /admin/ops watches (zero = unset). */
+  bundlerExecutor: `0x${string}`;
+  bundlerUtility: `0x${string}`;
 }
 
 const ENV_KEYS: Record<ContractName | "usdt", string> = {
@@ -45,6 +48,12 @@ const ENV_KEYS: Record<ContractName | "usdt", string> = {
   noteVault: "NOTE_VAULT_ADDRESS",
   purchaseInsurance: "PURCHASE_INSURANCE_ADDRESS",
   escrow: "ESCROW_ADDRESS",
+  recoveryModule: "RECOVERY_MODULE_ADDRESS",
+  feeTreasury: "FEE_TREASURY_ADDRESS",
+  protocolGuard: "PROTOCOL_GUARD_ADDRESS",
+  handleRegistry: "HANDLE_REGISTRY_ADDRESS",
+  paymaster: "PAYMASTER_ADDRESS",
+  entryPoint: "ENTRYPOINT_ADDRESS",
   usdt: "USDT_ADDRESS",
 };
 
@@ -115,6 +124,8 @@ export async function loadConfig(): Promise<IndexerConfig> {
     pollIntervalMs: Number(process.env.POLL_INTERVAL_MS ?? "2000"),
     dbPath: process.env.DB_PATH ?? resolve(HERE, "..", "indexer.db"),
     port: Number(process.env.PORT ?? "4000"),
+    bundlerExecutor: pickAddress("BUNDLER_EXECUTOR_ADDRESS", fileEnv),
+    bundlerUtility: pickAddress("BUNDLER_UTILITY_ADDRESS", fileEnv),
   };
 }
 

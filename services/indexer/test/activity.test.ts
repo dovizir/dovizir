@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sarrafActivity } from "../src/activity.js";
+import { holderActivity, sarrafActivity } from "../src/activity.js";
 import { sarrafBacking } from "../src/derive.js";
 import type { IndexedEvent } from "../src/types.js";
 import { demoLoopEvents, MEMBER_A, MEMBER_B, SARRAF, SARRAF_2 } from "./fixtures.js";
@@ -69,5 +69,19 @@ describe("sarrafActivity", () => {
     const a = sarrafActivity(demoLoopEvents(), SARRAF.toUpperCase().replace("0X", "0x"), 1);
     expect(a.history).toHaveLength(1);
     expect(a.sarraf).toBe(SARRAF);
+  });
+});
+
+describe("holderActivity", () => {
+  it("lists a holder's issues and payments newest first, mints as in from zero", () => {
+    const rows = holderActivity(deskRedeemEvents(), MEMBER_A);
+    expect(rows[0]).toMatchObject({ direction: "out", counterparty: SARRAF.toLowerCase(), amount: "100000000" });
+    expect(rows.at(-1)).toMatchObject({ direction: "in", counterparty: ZERO });
+    for (let i = 1; i < rows.length; i++) expect(rows[i - 1].blockNumber).toBeGreaterThanOrEqual(rows[i].blockNumber);
+  });
+
+  it("is case-insensitive, honours the limit, and is empty for strangers", () => {
+    expect(holderActivity(deskRedeemEvents(), MEMBER_A.toUpperCase().replace("0X", "0x"), 1)).toHaveLength(1);
+    expect(holderActivity(deskRedeemEvents(), "0x00000000000000000000000000000000000000aa")).toEqual([]);
   });
 });

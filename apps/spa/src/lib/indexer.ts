@@ -2,6 +2,7 @@
  * Client for the @dovizir/indexer REST API (the Sarraf desk's data source).
  * Base URL from NEXT_PUBLIC_INDEXER_URL, default http://127.0.0.1:4000.
  */
+import { clearRampSession, rampSessionHeaders } from "./ramp-session";
 export const INDEXER_URL =
   process.env.NEXT_PUBLIC_INDEXER_URL?.replace(/\/$/, "") ?? "http://127.0.0.1:4000";
 
@@ -57,6 +58,19 @@ export interface IndexerHealth {
   events: number;
 }
 
+/**
+ * A per-person history read (/member/:addr, /member/:addr/activity,
+ * /sarraf/:addr/activity): the indexer serves them only to a read session of
+ * the account itself, its home sarraf, or the maintainer. Call it inside
+ * useRampSession().wrap(...) so a session exists; a 401 drops the token.
+ */
+export async function privateGet<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(`${INDEXER_URL}${path}`, { signal, headers: rampSessionHeaders() });
+  if (res.status === 401) clearRampSession();
+  if (!res.ok) throw new Error(`indexer ${path}: ${res.status}`);
+  return (await res.json()) as T;
+}
+
 async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   const res = await fetch(`${INDEXER_URL}${path}`, { signal });
   if (!res.ok) throw new Error(`indexer ${path}: ${res.status}`);
@@ -101,9 +115,13 @@ export const indexer = {
   stats: (signal?: AbortSignal) => get<NetworkStats>("/stats", signal),
   sarraf: (addr: string, signal?: AbortSignal) =>
     get<SarrafView>(`/sarraf/${addr}`, signal),
-  member: (addr: string, signal?: AbortSignal) => get(`/member/${addr}`, signal),
+  /** Read session required (privateGet): wrap the call in useRampSession().wrap. */
+  member: (addr: string, signal?: AbortSignal) => privateGet(`/member/${addr}`, signal),
   insurance: (addr: string, signal?: AbortSignal) =>
     get<SarrafInsuranceView>(`/sarraf/${addr}/insurance`, signal),
+  /** Audit D-B: certified desks (migrate targets; isAccepting is read live). */
+  certifiedSarrafs: (signal?: AbortSignal) =>
+    get<{ sarrafs: { address: string; name: string | null }[] }>("/sarrafs/certified", signal),
 };
 
 // ------------------------------------------------------------ admin (G3)

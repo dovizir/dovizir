@@ -63,7 +63,13 @@ real chain accepts from a stranger: reads and already-signed raw transactions
 ## State and secrets (`~/dovizir-qa`, never committed)
 
 - `deployments/31337.{json,env}`: addresses, read by the indexer and the SPA build
-- `secrets.env`: directory pepper and admin token, generated once
+- `secrets.env`: directory pepper and admin token, generated once; the
+  indexer appends the web-push VAPID key pair (`VAPID_PUBLIC_KEY`,
+  `VAPID_PRIVATE_KEY`) on its first start with push (`PUSH_SECRETS_FILE`, set
+  by `stack.sh`). Keep a copy with the rest of `~/dovizir-qa`; losing it only
+  means testers turn "Notify me" on again. Push is best effort: the qa phones
+  need a reachable push service (FCM for Android Chrome), and the app works
+  the same without it
 - `sarraf-profiles.json`: sponsor branding, served only while the sarraf is certified
 - `logs/`: one log per component, plus `deploy.log`, `spa-build.log` and `boot.log`
 

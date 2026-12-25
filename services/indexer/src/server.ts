@@ -8,14 +8,16 @@
  *   GET  /snapshot               desk payload (stats + every sarraf book)
  *   GET  /sarraf/:addr           coverage + cert + members + computed credit + pnl
  *   GET  /sarraf/:addr/pnl       act-2 yardstick P&L only
- *   GET  /sarraf/:addr/activity  desk ledger: issue/redeem history, holders, fees
- *   GET  /member/:addr           balance, sponsor, tx history
- *   GET  /serials/pending        offline-notes pending feed
- *   GET  /serials/:serial        spent | pending | unknown
- *   POST /serials                submit a spend transcript { serial, payload }
+ *   GET  /sarraf/:addr/activity  desk ledger (read session: the sarraf / maintainer)
+ *   GET  /member/:addr           balance, sponsor, tx history (read session: self / home sarraf / maintainer)
+ *   GET  /member/:addr/activity  recent IOU transfers (same rule; private-reads.ts)
+ *   GET|POST /serials...         offline notes; off unless INDEXER_ENABLE_NOTES=1
+ *   GET  /recovery/history/:addr did the account ever set/clear a recoverer
  *   GET  /admin/sarrafs          maintainer console: every sarraf + stored profile
  *   POST /admin/sarraf-profile   maintainer-signed name / logo / listed
+ *   GET  /admin/ops              maintainer read session: recoveries, gas, payouts, protocol
  *   POST /members/shop           desk-signed shop mark;  GET /members/:addr/shop
+ *   GET  /push/key, POST|DELETE /push/subscribe   web push (push.ts; best effort)
  */
 import Fastify from "fastify";
 import cors from "@fastify/cors";
@@ -24,15 +26,14 @@ import { addressesConfigured, loadConfig, makeClient } from "./config.js";
 import {
   eventCount,
   getLastBlock,
-  getPendingSerials,
-  getSerial,
-  insertPendingSerial,
   openDb,
 } from "./db.js";
 import { allEvents } from "./db.js";
 import { insuranceView } from "./insurance.js";
-import { sarrafActivity } from "./activity.js";
-import { certStatus } from "./derive.js";
+import { registerSerialRoutes } from "./serials-routes.js";
+import { registerRecoveryHistory } from "./recovery-history.js";
+import { registerPrivateReads } from "./private-reads.js";
+import { certStatus, certifiedSarrafs } from "./derive.js";
 import { loadProfiles, profileFor } from "./profiles.js";
 import {
   initDirectorySchema,
@@ -40,14 +41,27 @@ import {
   resolveContact,
 } from "./directory.js";
 import { buildSources, runSyncLoop } from "./sync.js";
-import { memberView, sarrafView, snapshot } from "./store.js";
+import { sarrafView, snapshot } from "./store.js";
 import { networkStats, sarrafPnl } from "./derive.js";
 import { initRampSchema } from "./ramp-store.js";
 import { initP2pSchema } from "./p2p-store.js";
 import { registerTradeRoutes } from "./trade-routes.js";
 import { initMembersSchema, registerMembersRoutes } from "./members.js";
 import { registerAdminRoutes } from "./admin-routes.js";
+import { registerOpsRoutes } from "./ops.js";
+import { redactErrorReplies, redactProcessOutput } from "./redact.js";
+import { entryPointViews, insuranceFundViews } from "./ops-abi.js";
 import { parseAbi, parseEventLogs } from "viem";
+import {
+  createPushService,
+  initPushSchema,
+  loadOrCreateVapid,
+  parseHostList,
+  registerPushRoutes,
+  webPushSender,
+  type Notifier,
+} from "./push.js";
+import { createRecoveryAlerter, initRecoveryAlertSchema } from "./recovery-alerts.js";
 
 const guardAbi = parseAbi(["function maintainer() view returns (address)"]);
 const memberRegistryAbi = parseAbi(["function sarrafOf(address member) view returns (address)"]);
@@ -58,10 +72,6 @@ const iouTransferAbi = parseAbi([
 ]);
 
 const addr = z.string().regex(/^0x[0-9a-fA-F]{40}$/, "expected a 20-byte hex address");
-const serialSubmit = z.object({
-  serial: z.string().regex(/^0x[0-9a-fA-F]{64}$/, "serial must be bytes32 hex"),
-  payload: z.string().min(1),
-});
 
 async function main() {
   const cfg = await loadConfig();
@@ -69,6 +79,37 @@ async function main() {
   initRampSchema(db);
   initP2pSchema(db);
   initMembersSchema(db);
+  initPushSchema(db);
+  initRecoveryAlertSchema(db);
+
+  // Web push. Keys live in the indexer's secrets file (PUSH_SECRETS_FILE, the
+  // stack scripts point it at indexer-secrets.env / qa secrets.env) and are
+  // generated there on first start. Unset = push off; the app works without it.
+  let notify: Notifier | undefined;
+  let recoveryTick: (() => void) | undefined;
+  let vapidPublic: string | null = null;
+  const vapidFile = process.env.PUSH_SECRETS_FILE;
+  if (vapidFile) {
+    try {
+      const vapid = loadOrCreateVapid(vapidFile);
+      vapidPublic = vapid.publicKey;
+      const push = createPushService({
+        db,
+        sender: webPushSender(vapid, process.env.VAPID_SUBJECT ?? "https://dovizir.com"),
+        log: (m) => console.log(`[push] ${m}`),
+      });
+      notify = push.notify;
+      // Recovery alerts: durable schedule in sqlite, ticked after each sync pass
+      // and every minute (so reminders still go out while the RPC is down).
+      const alerter = createRecoveryAlerter({ db, push, log: (m) => console.log(`[push] ${m}`) });
+      recoveryTick = () => void alerter.tick();
+      setInterval(recoveryTick, 60_000).unref();
+    } catch (e) {
+      console.warn(`[push] disabled: ${(e as Error).message}`);
+    }
+  } else {
+    console.log("[push] off: set PUSH_SECRETS_FILE to enable web push");
+  }
   // req.ip feeds the per-IP limits (session minting, directory lookups).
   // Default: believe X-Forwarded-For only from a loopback peer (the local
   // Caddy in front of us); a direct caller cannot spoof it. Override with
@@ -76,6 +117,7 @@ async function main() {
   const trustEnv = process.env.INDEXER_TRUST_PROXY;
   const trustProxy = trustEnv === undefined ? "loopback" : /^\d+$/.test(trustEnv) ? Number(trustEnv) : trustEnv;
   const app = Fastify({ logger: false, bodyLimit: 12 * 1024 * 1024, trustProxy });
+  redactErrorReplies(app);
   await app.register(cors, { origin: true });
 
   const configured = addressesConfigured(cfg);
@@ -83,7 +125,7 @@ async function main() {
   if (configured) {
     const client = makeClient(cfg.rpcUrl);
     const sources = buildSources(cfg);
-    void runSyncLoop({ db, cfg, client, sources, log: (m) => console.log(`[sync] ${m}`) }, stop);
+    void runSyncLoop({ db, cfg, client, sources, notify, afterSync: recoveryTick, log: (m) => console.log(`[sync] ${m}`) }, stop);
   } else {
     console.warn(
       "[indexer] contract addresses unset — API serving empty state. " +
@@ -119,13 +161,6 @@ async function main() {
     return sarrafPnl(allEvents(db), parsed.data);
   });
 
-  // Desk ledger. Public chain data only (the same events anyone can read).
-  app.get("/sarraf/:addr/activity", async (req, reply) => {
-    const parsed = addr.safeParse((req.params as { addr: string }).addr);
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    return sarrafActivity(allEvents(db), parsed.data);
-  });
-
   app.get("/sarraf/:addr/insurance", async (req, reply) => {
     const parsed = addr.safeParse((req.params as { addr: string }).addr);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
@@ -142,10 +177,16 @@ async function main() {
     return { profile: profileFor(profiles, parsed.data, certStatus(allEvents(db), parsed.data)) };
   });
 
-  app.get("/member/:addr", async (req, reply) => {
-    const parsed = addr.safeParse((req.params as { addr: string }).addr);
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    return memberView(allEvents(db), parsed.data);
+  // Audit D-B: certified desks (public chain data + listed name), for the
+  // member migrate picker when the member's own sarraf is decertified.
+  app.get("/sarrafs/certified", async () => {
+    const profiles = loadProfiles(profilesPath);
+    return {
+      sarrafs: certifiedSarrafs(allEvents(db)).map((address) => ({
+        address,
+        name: profiles[address]?.name ?? null,
+      })),
+    };
   });
 
   // ---- contact directory (Phase 3 / G6) --------------------------------
@@ -190,18 +231,6 @@ async function main() {
     }
   });
 
-  app.get("/serials/pending", async () => ({ pending: getPendingSerials(db) }));
-
-  app.get("/serials/:serial", async (req, reply) => {
-    const serial = (req.params as { serial: string }).serial.toLowerCase();
-    if (!/^0x[0-9a-fA-F]{64}$/.test(serial)) {
-      return reply.code(400).send({ error: "serial must be bytes32 hex" });
-    }
-    const row = getSerial(db, serial);
-    if (!row) return { serial, status: "unknown" as const };
-    return row;
-  });
-
   // Fiat-ramp product layer: rates, RFQ, on/off-ramp orders + receipt evidence.
   // The chain client lets smart-account (passkey) sarrafs sign rates/quotes.
   // P2P escrow (fiat-ramp §4) is cut from v1: its routes are not served
@@ -238,7 +267,7 @@ async function main() {
   // Every signed domain is pinned to this deployment's ProtocolGuard.
   if (cfg.protocolGuard === ZERO)
     console.warn("[indexer] PROTOCOL_GUARD_ADDRESS unset: signed writes only verify against the zero guard");
-  registerTradeRoutes(app, {
+  const { reader } = registerTradeRoutes(app, {
     db,
     chainId: cfg.chainId,
     guard: cfg.protocolGuard,
@@ -246,9 +275,17 @@ async function main() {
     isCertified,
     verifyIouTransfer,
     p2p: process.env.INDEXER_ENABLE_P2P === "1",
+    notify,
+  });
+  registerPushRoutes(app, {
+    db,
+    reader,
+    publicKey: vapidPublic,
+    hosts: parseHostList(process.env.PUSH_ENDPOINT_HOSTS),
   });
   registerMembersRoutes(app, {
     db,
+    notify,
     chainId: cfg.chainId,
     guard: cfg.protocolGuard,
     chain: chainClient,
@@ -266,32 +303,73 @@ async function main() {
   // Maintainer console. maintainer() is immutable on ProtocolGuard, so the
   // first successful read is cached; failures are retried on the next call.
   let maintainerCache: string | null = null;
+  const maintainer = async () => {
+    if (maintainerCache) return maintainerCache;
+    if (cfg.protocolGuard === ZERO) return null;
+    const m = await chainClient.readContract({ address: cfg.protocolGuard, abi: guardAbi, functionName: "maintainer" });
+    if (m.toLowerCase() === ZERO) return null;
+    maintainerCache = m;
+    return m;
+  };
   registerAdminRoutes(app, {
     db,
     chainId: cfg.chainId,
     chain: chainClient,
     profilesPath,
     guard: cfg.protocolGuard,
-    maintainer: async () => {
-      if (maintainerCache) return maintainerCache;
-      if (cfg.protocolGuard === ZERO) return null;
-      const m = await chainClient.readContract({ address: cfg.protocolGuard, abi: guardAbi, functionName: "maintainer" });
-      if (m.toLowerCase() === ZERO) return null;
-      maintainerCache = m;
-      return m;
+    maintainer,
+  });
+
+  // Per-person history (/member/:addr[/activity], /sarraf/:addr/activity):
+  // read session; self, the member's home sarraf, or the maintainer.
+  registerPrivateReads(app, { db, reader, maintainer });
+
+  // Operations dashboard: maintainer read session only (ops.ts).
+  const A = cfg.addresses;
+  registerOpsRoutes(app, {
+    db,
+    chainId: cfg.chainId,
+    startBlock: cfg.startBlock,
+    profilesPath,
+    reader,
+    maintainer,
+    addresses: {
+      paymaster: A.paymaster,
+      entryPoint: A.entryPoint,
+      feeTreasury: A.feeTreasury,
+      insuranceFund: A.insuranceFund,
+      recoveryModule: A.recoveryModule,
+      executor: cfg.bundlerExecutor,
+      utility: cfg.bundlerUtility,
+    },
+    chain: {
+      head: () => chainClient.getBlockNumber(),
+      headTime: async () => Number((await chainClient.getBlock({ blockTag: "latest" })).timestamp),
+      paymasterInfo: async () => {
+        const i = await chainClient.readContract({ address: A.entryPoint, abi: entryPointViews, functionName: "getDepositInfo", args: [A.paymaster] });
+        return { deposit: i.deposit, staked: i.staked, stake: i.stake, unstakeDelaySec: Number(i.unstakeDelaySec), withdrawTime: Number(i.withdrawTime) };
+      },
+      balance: (a) => chainClient.getBalance({ address: a as `0x${string}` }),
+      fund: async () => {
+        const [total, overseeing, maintenance] = await Promise.all(
+          (["totalReserves", "overseeingShare", "maintenanceShare"] as const).map((fn) =>
+            chainClient.readContract({ address: A.insuranceFund, abi: insuranceFundViews, functionName: fn }),
+          ),
+        );
+        return { total, overseeing, maintenance };
+      },
     },
   });
 
-  app.post("/serials", async (req, reply) => {
-    const parsed = serialSubmit.safeParse(req.body);
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    const serial = parsed.data.serial.toLowerCase();
-    const existing = getSerial(db, serial);
-    if (existing && existing.status === "spent") {
-      return reply.code(409).send({ error: "serial already settled on-chain", serial, status: existing });
-    }
-    insertPendingSerial(db, serial, parsed.data.payload, now());
-    return reply.code(201).send({ serial, status: "pending" });
+  // Offline notes are out of v1: off unless explicitly enabled.
+  registerSerialRoutes(app, { db, now, enabled: process.env.INDEXER_ENABLE_NOTES === "1" });
+
+  // Has an account ever set or cleared a recoverer? (the app's auto opt-in gate)
+  registerRecoveryHistory(app, {
+    db,
+    module: cfg.addresses.recoveryModule,
+    startBlock: cfg.startBlock,
+    reorgDepth: cfg.reorgDepth,
   });
 
   await app.listen({ port: cfg.port, host: "0.0.0.0" });
@@ -300,6 +378,7 @@ async function main() {
   );
 }
 
+redactProcessOutput();
 main().catch((err) => {
   console.error(err);
   process.exit(1);

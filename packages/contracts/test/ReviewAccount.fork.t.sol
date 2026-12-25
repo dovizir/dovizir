@@ -98,7 +98,7 @@ contract ReviewAccountForkTest is Test {
     }
 
     /// F1 (fixed): the veto exemption is reserved per account in validation:
-    /// one pending request sponsors at most 2 × CANCELS_PER_DAY ops in a bundle.
+    /// one pending request sponsors at most CANCELS_PER_REQUEST ops (audit A1).
     function test_F1_cancelExemption_boundedInOneBundle() public {
         if (!forked) { vm.skip(true); return; }
         (address eoa, uint256 pk) = makeAddrAndKey("attacker-account-owner");
@@ -112,11 +112,11 @@ contract ReviewAccountForkTest is Test {
         bytes memory cd = abi.encodeWithSelector(
             EXECUTE, address(v.recoveryModule), 0, abi.encodeCall(RecoveryModule.cancel, (acct))
         );
-        uint256 cap = 2 * v.paymaster.CANCELS_PER_DAY();
+        uint256 cap = v.paymaster.CANCELS_PER_REQUEST();
         UserOperation[] memory ops = new UserOperation[](cap + 1);
         for (uint256 i; i < cap + 1; ++i) ops[i] = _op(acct, pk, uint256(i) << 64, cd);
         vm.prank(eoa, eoa);
-        vm.expectRevert(); // AA33 Paymaster: daily quota
+        vm.expectRevert(); // AA33 Paymaster: veto budget
         EP.handleOps(ops, payable(makeAddr("attacker-beneficiary")));
     }
 

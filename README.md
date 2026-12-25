@@ -4,28 +4,28 @@
 
 > ⚠️ Security: unaudited code. Mainnet is a guarded launch with hard caps; see `SECURITY.md`.
 
-## Packages
-- `contracts/` — Solidity (Foundry). Reserve Pool, IOU, Fees, Stabilization guard.
-- `indexer/` — TypeScript (viem). Computes ICM v3 (age-weighted), coverage, writes CreditOracle.
-- `sdk/` — TypeScript client (ABIs, helpers).
-- `apps/web/` — Next.js + wagmi demo (convert→send IOU, redeem, issuer console).
+## Layout
+- `packages/contracts/`: Solidity (Foundry), the v1 contracts and `DeployV1`.
+- `packages/acceptance/`: the acceptance suite the contracts must pass.
+- `packages/sdk/`: TypeScript client (ABIs, typed data, helpers).
+- `packages/notes/`: offline-note library (not part of v1).
+- `services/indexer/`: event sync and REST API (Fastify, SQLite).
+- `apps/spa/`: the app (Vite, React, PWA): customer, sarraf desk and maintainer console.
+- `ops/prod/`: production runbook and scripts; `ops/qa/`: staging stack.
 
 ## Quick start
 ```bash
-# contracts
-cd contracts
-forge install
-forge test
+git submodule update --init          # forge-std
+pnpm install --frozen-lockfile
+(cd packages/notes && npm run build)
 
-# indexer
-cd ../indexer
-pnpm i
-pnpm test
+(cd packages/contracts && forge test)
+(cd services/indexer && npx vitest run)
+(cd apps/spa && npx vitest run && npm run check && npx vite)
+```
 
-# web
-cd ../apps/web
-pnpm i
-pnpm dev
+## Going live
+`ops/prod/README.md` is the runbook. Its launch checklist (section 5) is the go/no-go list.
 
 # Chain
 **Celo** mainnet (chainId 42220) in production. The backing token is Tether's own USDT on Celo; Celo has a direct route to Tron through Tether's USDT0 Legacy Mesh. Rehearsals use a local Celo fork (`ops/qa/celo-fork-rehearsal.sh`) or Celo Sepolia (11142220). Staging runs on the qa anvil (31337). Customers never need gas: every write is sponsored. See `ops/prod/README.md`.

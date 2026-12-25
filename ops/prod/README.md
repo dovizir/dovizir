@@ -6,28 +6,49 @@ Production is **Celo mainnet (chain 42220)**:
 
 The ERC-4337 EntryPoint v0.6 and Coinbase Smart Wallet v1.1 are deployed on Celo at the same addresses as everywhere else, with byte-identical code.
 
-Staging is the qa stack (`ops/qa/`, chain 31337 carrying that same bytecode). The whole production deploy is rehearsed against a local fork of Celo with `ops/qa/celo-fork-rehearsal.sh`, which uses real USDT, the real 200 gwei fee market and our bundler, and ends with a sponsored first op from a zero-balance account. These steps need the maintainer: keys, CELO and root access are not
-available to automation.
+Staging is the qa stack (`ops/qa/`). The whole go-live below (§1 and §2, in this order, with these very
+scripts) is rehearsed by **`ops/prod/dress-rehearsal.sh`** on a local anvil fork of Celo mainnet: real Tether
+USDT, Celo's 200 gwei base fee, throwaway prod dirs, private ports, anvil's public dev keys only. It ends with
+the full browser e2e of every user flow and a backup/restore drill, and must print **DRESS REHEARSAL OK**
+(about 15 minutes; `--quick` skips the browser e2e). The real steps need the maintainer: keys, CELO and root
+access are not available to automation.
 
 ## 0. What you need
 | Item | Notes |
 |---|---|
-| Deployer wallet (Ledger or `cast wallet import deployer`) | ≥ 5 CELO; used once (the deploy is about 11M gas, about 2.2 CELO at 200 gwei) |
+| Deployer wallet (Ledger or `cast wallet import deployer`) | > 5 CELO; used once (the deploy is about 11M gas, about 2.2 CELO at 200 gwei) |
 | Maintainer wallet (Ledger / Safe) | owns caps, pause, paymaster funds, treasury payouts; ≠ deployer |
-| Paid Celo RPC with `debug_traceCall` | for Alto safe mode + the indexer (forno.celo.org works for reads, not tracing) |
+| Paid Celo RPC | for Alto + the indexer (forno.celo.org works for reads; Alto runs unsafe mode, so `debug_traceCall` is not needed) |
 | Bundler executor key (hot, on the server) | about 50 CELO; refilled when monitoring alerts |
 | CELO for the paymaster | 100 stake + about 2,000 deposit to start. An op costs about 0.05 CELO (0.1 for a first op that creates the account), so this covers about 40k ops, about $90 at CELO $0.045 |
 
 ## 1. Deploy contracts
+Check out the release commit and prepare it (also on the server, before section 2):
 ```bash
+git submodule update --init          # forge-std; the deploy does not compile without it
+pnpm install --frozen-lockfile       # builds better-sqlite3 for the indexer and backup.sh
+(cd packages/notes && npm run build)
+ops/prod/dress-rehearsal.sh          # on this exact commit: must print DRESS REHEARSAL OK
+```
+Then deploy:
+```bash
+# a FRESH shell: never one that sourced ops/qa/env.sh (it exports TWAB_WINDOW for Celo Sepolia)
 RPC_URL=https://<celo-rpc> MAINTAINER=0x<maintainer> DEPLOYER="--ledger" \
 ETHERSCAN_API_KEY=<celoscan> ops/prod/deploy-mainnet.sh
 ```
-The script runs preflight checks (EntryPoint, factory, Tether: 6 decimals; maintainer ≠ deployer; balance), a simulation against live state and a typed confirmation. It then broadcasts and runs `verify-deployment.mjs`. Afterwards, sign the two maintainer commands it prints (stake + deposit), re-run the verifier until **ALL CHECKS PASSED**, and commit `packages/contracts/deployments/42220.{json,env}`.
+The script runs preflight checks (EntryPoint, factory, Tether: 6 decimals; maintainer ≠ deployer; balance), a simulation against live state and a typed confirmation (`DEPLOY 42220`). On mainnet it **refuses** to run while `PRIVATE_KEY` or any `DeployV1` parameter override (`TWAB_WINDOW`, `WALLET_CAP`, `SARRAF_CAP`, `MAX_FEE_PER_GAS`, …) is set in the environment: those are immutable once deployed. It then broadcasts, writes `deployments/42220.startblock` (the deploy block, where the indexer starts) and runs `verify-deployment.mjs` with the paymaster still unfunded.
+
+Then, with the **maintainer** wallet, run the two commands it prints, verbatim (stake 100 CELO with a 1-day unstake delay, deposit 2,000 CELO), re-run
+`RPC_URL=… node ops/prod/verify-deployment.mjs packages/contracts/deployments/42220.json` until it prints **ALL CHECKS PASSED**
+(it also checks the 7-day backing window and the paymaster's fee caps against the live base fee), and commit
+the public addresses (the directory is gitignored, hence `-f`):
+```bash
+git add -f packages/contracts/deployments/42220.{json,env,startblock}
+```
 
 The paymaster's fee caps are **immutable** and chosen per chain by `DeployV1`. On Celo: max fee 1,000 gwei (5× today's 200 gwei base fee), tip 1 gwei, at most 3 CELO prefund per op. If Celo governance ever raised the base fee above 1,000 gwei, a new paymaster would have to be deployed. The verifier checks the caps against the live base fee.
 
-Rehearse first. Run `ops/qa/celo-fork-rehearsal.sh`, a local fork that takes no keys. Then, optionally, rehearse on Celo Sepolia (`RPC_URL` on 11142220; set `USDT` to a 6-dp test token).
+Rehearse first: `ops/prod/dress-rehearsal.sh` runs this very script on a fork (with a throwaway keystore as `DEPLOYER` and the confirmation piped in). Optionally rehearse on Celo Sepolia too (`RPC_URL` on 11142220; set `USDT` to a 6-dp test token).
 
 ## 2. Go live: the hosting stack (after `deploy-mainnet.sh`)
 
@@ -36,10 +57,32 @@ Rehearse first. Run `ops/qa/celo-fork-rehearsal.sh`, a local fork that takes no 
 > The host is baked into the SPA bundle, so a change means setting `PROD_ORIGIN` in
 > `~/.dovizir-prod/env` **before** step 4 and using the same host in step 6.
 
-The whole sequence below is rehearsed by **`ops/prod/rehearse-fork.sh`** (an anvil fork of
-Celo mainnet, throwaway dirs, private ports; it ends with a sponsored first op through the
-prod bundler route and curls through the very `Caddyfile.example`). Run it first; it must
-end with `REHEARSAL OK`.
+The whole sequence below is rehearsed by **`ops/prod/dress-rehearsal.sh`** (see the top). It serves
+`Caddyfile.example` as `https://localhost:<port>` with `tls internal`, runs `health.mjs`, the full browser e2e
+under the **default** rate limits below, and the §4 backup + restore. (`ops/prod/rehearse-fork.sh` is the older,
+shorter smoke test: shortcut deploy, one sponsored first op.)
+
+**The bundler in the rehearsal is production's, exactly.** `stack.sh` starts it, so the topology is the same:
+`bundler-guard.mjs` on the public bundler port, Alto (patched by `alto-patch.mjs`) on the private one, and the flags
+`stack.sh` passes with `env.sh`'s values (`ALTO_SAFE_MODE` included). The rehearsal sets no bundler flag of its own,
+and it clears every `ALTO_*` variable it inherits, since Alto reads them as flags. Step 5b then checks the running Alto:
+its argv must equal `stack.sh`'s flags literally, its `ALTO_*` env must be exactly the ones that `stack.sh` and `env.sh`
+set, `alto-patch.mjs --check` must pass, the public port must be the guard, Alto must listen on loopback only, and
+`/_bundler` must refuse `debug_*`. Until rc2, rehearsals forced `ALTO_SAFE_MODE=false` while production defaulted to
+`true`, so they never tested the real config. A caller's `ALTO_HOME` is only copied, never patched in place.
+
+What the rehearsal cannot reproduce. These are **not** bundler flags, and step 5b prints them with `!` on every run:
+- the chain is an anvil fork of Celo mainnet. Its base fee is pinned to Celo's 200 gwei (anvil would decay it on empty
+  blocks), and the 7-day and 72-hour waits are warped;
+- the executor, utility, deployer and maintainer are anvil's public dev keys;
+- the RPC is the local fork, so the paid RPC's rate limits and `eth_getLogs` range limit are not exercised. `health.mjs`
+  pages logs at 5,000 blocks, which is forno's limit.
+
+`ops/prod/reputation-repro.sh` with `PROD_TOPOLOGY=1` is the bundler release gate. It runs the same guard → private Alto
+layout with `env.sh`'s safe mode and the patch, sends every attack through the guard, and exits 1 unless an honest op is
+still sponsored and included afterwards. Its one difference from production is that Alto runs with
+`--enable-debug-endpoints true --log-level info`, because the harness needs manual bundling and the reputation dump.
+The harness reaches those endpoints on the private port only, and the guard refuses them on the public side.
 
 Layout (separate from qa, so both run on one box; no sudo except step 6):
 
@@ -47,13 +90,13 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
 |---|---|
 | secrets (mode 700, never in the repo) | `~/.dovizir-prod/{env,executor.key,utility.key,indexer-secrets.env}` |
 | state, logs, static root, deployments | `~/dovizir-prod/{state,logs,www,deployments}` |
-| ports (127.0.0.1 only) | rpc proxy 8555 · indexer 4100 · web 3100 · bundler 4437 (qa: 8545/4000/3000/4337) |
+| ports (127.0.0.1 only) | rpc proxy 8555 · indexer 4100 · web 3100 · bundler-guard 4437 → Alto 4438 (qa: 8545/4000/3000/4337) |
 
 1. **Secrets.**
    ```bash
    install -d -m 700 ~/.dovizir-prod
    cat > ~/.dovizir-prod/env <<'ENV'      # chmod 600
-   RPC_URL=https://<paid celo rpc, with key, debug_traceCall enabled>
+   RPC_URL=https://<paid celo rpc, with key>     # Alto runs unsafe mode: debug_traceCall not needed
    PROD_ORIGIN=https://app.dovizir.com
    SARRAF_ADDRESSES=                       # comma-separated, may be empty
    ENV
@@ -66,23 +109,136 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
    `ALTO_*` environment variables, never on the command line (argv is visible to every user through `ps`).
    `env.sh` generates `indexer-secrets.env` (directory pepper + admin token) on first run:
    **back it up off the box**; losing the pepper orphans the phone/email directory.
+   **Web push (VAPID) keys** go into the same file: on its first start the indexer (`PUSH_SECRETS_FILE`, set by
+   `stack.sh`) appends `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` there (mode 600) and reuses them on every later start;
+   `VAPID_SUBJECT` is `PROD_ORIGIN`. Back them up with the pepper. Losing or rotating them is not dangerous (no funds,
+   no data), but every browser's subscription stops working until the user turns "Notify me" on again. To rotate on
+   purpose, delete the two lines and restart the indexer. Push is best effort (FCM may be filtered in Iran): without
+   the file, `GET /push/key` answers 503, the toggle says notifications are unavailable, and nothing else changes. Sends go out from the indexer to the browser
+   push services (`fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.notify.windows.com`, `*.push.apple.com`;
+   override with `PUSH_ENDPOINT_HOSTS`), so the box needs outbound HTTPS to them; payloads are a type and an order id only.
+   The "recovery started" alert has its own durable schedule in the indexer DB (`recovery_alerts`): an alert at once,
+   then reminders at about 24h and 60h while the request is pending, retried after a push-service outage or a restart.
+   It is best effort, **not** a full fix for the 72h recovery window: the out-of-band alert channel is still undecided.
 2. **Deployment files.**
    ```bash
    mkdir -p ~/dovizir-prod/deployments
-   cp packages/contracts/deployments/42220.{json,env} ~/dovizir-prod/deployments/
-   echo <deploy block number> > ~/dovizir-prod/deployments/42220.startblock   # from the deploy receipt
+   cp packages/contracts/deployments/42220.{json,env,startblock} ~/dovizir-prod/deployments/   # startblock: written by deploy-mainnet.sh
    ```
-3. **Alto.** `npm i --prefix ~/dovizir-prod/alto @pimlico/alto@<the version qa runs>` (or set `ALTO_HOME`).
-   Safe mode is on in production (`ALTO_SAFE_MODE=true`); it needs `debug_traceCall` from the RPC.
+3. **Alto.** `npm i --prefix ~/dovizir-prod/alto @pimlico/alto@0.0.21` (the version qa runs; or set `ALTO_HOME`).
+   On real Celo, Alto deploys its simulation contracts itself with the utility key at first start (the fork rehearsal proves this at the real 200 gwei base fee).
+   - `stack.sh start bundler` patches the install first (`ops/prod/alto-patch.mjs`, idempotent, 0.0.21 only) and refuses
+     to start an unpatched Alto. As shipped, 0.0.21 puts every op that fails its second validation back in the mempool, and
+     pops the cheapest first: in safe mode (the only mode that runs that validation, `mempool.js` `shouldSkip`) ten
+     flipped ops starve the bundler for everyone. The patch is a guard for the day safe mode comes back.
+     The patch also makes Alto **listen on 127.0.0.1**. 0.0.21 hard-codes `0.0.0.0` (`rpc/server.js`) and has no flag
+     for it, so the "private" `:4438` was reachable from the network and anyone could go around `bundler-guard`. The rc2
+     dress rehearsal found this: its step 5b checks that Alto is on loopback only.
+     Each file it touches is pinned by sha256, as npm ships it and as patched: an edited, half-patched or tampered install
+     is refused before anything is written (`node --test ops/prod/alto-patch.test.mjs`, with `ALTO_HOME=` for the real files).
+   - Safe mode is **off** (`ALTO_SAFE_MODE=false`). 0.0.21's safe mode rejects every EntryPoint v0.6 op, and unsafe mode has
+     no reputation manager, so nothing can get the paymaster throttled or banned. `ops/prod/bundler-guard.mjs` (the `guard`
+     component, the public `:4437`; Alto itself listens on the private `:4438`) admits only Coinbase Smart Wallet senders,
+     only DovizirPaymaster or self-paid ops, and only the app's methods. It replaces what safe mode did against strangers'
+     entities. `node --test ops/prod/bundler-guard.test.mjs` covers it.
+     - The CSW's code is fixed but its **owners** are not: an owner that is a contract is asked through ERC-1271, which is
+       arbitrary code. So the signing owner must be a passkey (64 bytes) or an address whose plain 65-byte ECDSA signature
+       recovers over the op's hash, checked by the guard (Solady tries ecrecover before ERC-1271, so that is final
+       on-chain). Without this, a stranger's self-paid CSW with a timestamp-dependent ERC-1271 owner reverted 6 of 6 and
+       11 of 11 of our bundles on a fork (about 0.056 CELO of executor gas each, nothing for the attacker).
+     - `eip7702Auth` is refused, and the guard rate-limits every call before any upstream call: every bundler call costs
+       Alto several paid-RPC calls, and `/_bundler` is outside `RPC_RATE_PER_MIN_GLOBAL`. rc4 replaced rc3's single
+       global bucket (`BUNDLER_RATE_PER_MIN_GLOBAL`, which ~5 IPs could drain for every member; it is now ignored, with a
+       warning) by three fair-shared lanes: see **Bundler and RPC rate limits** below, and size them to the plan. The
+       per-IP limit is `BUNDLER_RATE_PER_MIN_IP` (1200/min, generous for CGNAT). The SPA Caddy
+       re-sets `X-Forwarded-For` to 127.0.0.1, so the root Caddy passes the real peer as `X-Real-IP`
+       (`header_up X-Real-IP {client_ip}` in `Caddyfile.example`, overwriting any client value), and the guard trusts
+       that header only from a loopback peer. `/_rpc` did not have the problem (root Caddy → rpc-guard directly; Caddy
+       replaces an untrusted client's `X-Forwarded-For`). If the host is proxied by Cloudflare, configure its ranges as
+       `trusted_proxies`, or every client is a Cloudflare IP.
+     - What no guard can stop: a THIRD tx that flips state between Alto's last simulation and the bundle, in the same block
+       (an owner removing the signing key or draining a self-paid account, the op front-run straight to the EntryPoint, a
+       sarraf removing a member). Each costs the attacker one tx and reverts one bundle; `health.mjs` alerts on it.
+     - **rc3, what the guard does about it** (`ops/prod/bundler-book.mjs`, state in `$PROD_STATE/bundler-guard.json`,
+       mode 0600, kept across restarts):
+       - **per-sender penalty.** The guard follows every op it forwarded through Alto's in-memory status
+         (`pimlico_getUserOperationStatus`, free). When one ends `failed` (its bundle reverted and Alto's re-check on the
+         post-revert state dropped it; innocent ops of that bundle are resubmitted, so they are never looked at) or
+         `rejected` (dropped by the bundle simulation), the guard re-validates it once with
+         `EntryPoint.simulateValidation` (one paid `eth_call`, at most `BUNDLER_ATTRIBUTION_PER_MIN`, 60). Only a failure
+         of the sender's OWN validation is penalised: `AA2x` (nonce used, prefund gone, account validation reverts) or a
+         signature that no longer verifies. `AA10` (anyone can deploy a counterfactual account first), `AA3x`
+         (DovizirPaymaster's verdict: a removed member, the sarraf's budget, a low deposit), an op that validates again
+         (an Alto fault, executor out of gas, shutdown) and a failed check are never penalised. The sender's sends are
+         then refused for `BUNDLER_PENALTY_LADDER_MIN` (10, 60, 1440 minutes; strikes are remembered 7 days, failures
+         within a minute count once).
+       - **in-flight cap:** at most `BUNDLER_MAX_INFLIGHT_PER_SENDER` (4) ops of one sender forwarded and not settled.
+       - **executor circuit breaker:** `BUNDLER_BREAKER_REVERTS` (5) reverted bundles in `BUNDLER_BREAKER_WINDOW_MIN`
+         (30) minutes, counted from the guard's own `failed` ops (their bundle tx's receipt, one read per tx) and from
+         `health.mjs`'s state (`HEALTH_STATE`: the executor's own txs, read every 5 min). While open, only ops sponsored
+         by DovizirPaymaster and ops from senders with an op included in the last 7 days are admitted; a first-time
+         self-paid stranger is told to retry later. Pausing ALL sends was rejected: it would be a one-lever outage for
+         every member, triggered by the same five reverts.
+   - `ops/prod/reputation-repro.sh` reproduces all of this on a Celo fork with a real Alto (flipped validations, same-block
+     flips, quota collisions, starvation, and since rc4 a `flood` of the guard from many client IPs). Re-run it
+     (`PROD_TOPOLOGY=1`, the release gate) before changing the Alto version, the rate limits or turning safe mode on.
+
+   #### Bundler and RPC rate limits (rc4)
+   All limits run in memory, before any upstream call, so a refused flood costs no paid RPC (HTTP 429, `retry-after: 5`).
+   The client is the real peer address (`X-Real-IP` from the root Caddy, trusted only from loopback; rpc-guard: Caddy's
+   `X-Forwarded-For`). **Fairness key:** the client's /24 (IPv4) or /48 (IPv6), because an attacker's addresses cluster
+   (one VPS range; one IPv6 /64 alone is 2^64 addresses).
+
+   | Limit | Default | Protects against |
+   |---|---|---|
+   | `BUNDLER_RATE_PER_MIN_IP` (plain bucket per IP) | 1200/min | one host eating the guard's CPU; it is not what protects members |
+   | `BUNDLER_RATE_PER_MIN_KNOWN`, the **known** lane: sponsored sends of senders with an op included in the last 7 days | 1200/min | first-time and junk sends crowding out members' payments |
+   | `BUNDLER_RATE_PER_MIN_SEND`, the **send** lane: every other `eth_sendUserOperation` | 1200/min | free-to-make counterfactual senders spending the budget |
+   | `BUNDLER_RATE_PER_MIN_READ`, the **read** lane: estimate, receipt, `getUserOperationByHash`, status, gas price, `supportedEntryPoints`, `chainId` | 3600/min | a receipt / estimate flood starving sends, and sends starving receipt polls |
+   | `RPC_RATE_PER_MIN_IP` / `RPC_RATE_PER_MIN_GLOBAL` (rpc-guard `/_rpc`, the global one fair-shared the same way) | 1200 / 20000 per min | the same, for the paid RPC behind `/_rpc` |
+
+   **How a lane shares its budget** (`makeFairLimiter`, `ops/qa/rpc-guard.mjs`). While the lane's bucket is at least half
+   full, anyone is admitted (a lone client may use the whole lane). Below half, a subnet is admitted only within its fair
+   share, `0.8 × lane / active subnets` (active = seen in the last minute), with 10 s of that share as its burst. All
+   subnets together then refill at most 80% of the lane, so the bucket climbs back instead of emptying: **a subnet that
+   uses less than its share is never refused**, however hard the others push. A member's payment is one estimate, one
+   send and a few receipt polls, far under any share at these sizes. The lanes are separate budgets, so no kind of flood
+   spends another lane's. rc3's failure (5 IPs at 1200/min drained the one 6000/min bucket and refused every member) is
+   reproduced and fixed in `node --test ops/qa/rpc-guard.test.mjs` and, against a real Alto, in the repro's `flood`
+   scenario (64 IPs of one /24, then 32 IPs spread over 32 /24s, all lanes flooded: the member is never refused).
+   The same single-bucket starvation existed on `/_rpc` (17 IPs at the per-IP limit drained 20000/min); it is fair-shared
+   the same way since rc4.
+
+   **Still possible (residual):**
+   - **Many subnets.** The guarantee holds while a client stays under `0.8 × lane / active subnets`. A botnet with more
+     distinct /24s than that pushes every client, members included, down to about 1/active of the lane: degraded for
+     everyone equally, never captured by a few. At the defaults a 1 Hz receipt poller is safe up to ~45 flooding /24s on
+     the read lane, and a member paying every 10 s up to ~150 on the known lane. Fresh subnets each start with a full burst,
+     so very large numbers of them (about lane/30 bursting at once) can also empty the bucket briefly.
+   - **Sharing a subnet with the attacker** (the same /24, a carrier CGNAT, or a Cloudflare front without
+     `trusted_proxies`): that subnet's share is split with the attacker.
+   - **The known lane is not authenticated.** The guard does not verify passkey signatures (Alto does), so anyone can name
+     a known member's address and land a junk op in the known lane. That costs the attacker nothing but buys only its own
+     subnet's share of the lane. A lane keyed on a verified signature would close this; it is not built.
+   - **Volumetric floods** (more requests than the box can parse) are below this layer: Caddy and the host, or a CDN.
+
+   **Sizing to the RPC plan.** Rough paid-RPC cost per admitted call: estimate ~3–5, send ~3 (guard reads) + ~3 (Alto's
+   simulation) + its share of the bundle, receipt / byHash ~1 (`eth_getLogs`), chainId / entry points / status ~0. So the
+   worst sustained load on the plan is about `5 × READ + 6 × (KNOWN + SEND)` paid calls/minute through `/_bundler`, plus
+   `RPC_RATE_PER_MIN_GLOBAL` through `/_rpc`, plus the indexer and health. Pick the lane sizes so that sum fits the
+   plan's per-minute limit with headroom, then check the guarantee: a member needs ~1 send per payment (known lane) and
+   ~1 estimate + ~5 receipt polls (read lane) within ~10 s. Raising a lane raises both the protected client count and the
+   worst-case bill; it is the fairness, not the size, that keeps a few IPs from refusing everyone.
 4. **Build + publish the SPA:** `ops/prod/publish-spa.sh`. It sets chain 42220, `NEXT_PUBLIC_DEV_CHAIN=0`,
    and the RPC, indexer and bundler as same-origin URLs under `PROD_ORIGIN` (`/_rpc`, `/_indexer`, `/_bundler/rpc`).
    It refuses to publish if the paid RPC's host appears in the bundle. The publish is additive.
-5. **Start:** `ops/prod/stack.sh start` then `ops/prod/stack.sh status` (components `rpc bundler indexer web`;
+5. **Start:** `ops/prod/stack.sh start` then `ops/prod/stack.sh status` (components `rpc bundler guard indexer web`;
    also `stop|restart [component]`, `rotate`).
    - **RPC proxy decision:** the app reads through `PROD_ORIGIN/_rpc`, i.e. `ops/qa/rpc-guard.mjs` (reads + signed raw
      transactions only) in front of the paid RPC, so the API key never ships in the bundle. The cost: anyone can spend the
      paid plan's quota through it, so (decided 2026-12-19) the proxy is rate-limited: `RPC_RATE_PER_MIN_IP`
-     (default 1200, generous for carrier CGNAT), `RPC_RATE_PER_MIN_GLOBAL` (default 20000; **size it to the plan**) and
+     (default 1200, generous for carrier CGNAT), `RPC_RATE_PER_MIN_GLOBAL` (default 20000, fair-shared by client subnet
+     since rc4; **size it to the plan**, see "Bundler and RPC rate limits") and
      `RPC_MAX_BATCH` (100), set in `ops/prod/env.sh` and overridable in `~/.dovizir-prod/env`. Over the limit → HTTP 429.
 6. **Root Caddy (sudo):** install `ops/prod/Caddyfile.example` as described at its top, then
    `sudo caddy validate … && sudo systemctl reload caddy`, and point DNS for the host at the box. The block sets a CSP
@@ -90,6 +246,10 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
    `nosniff`, `Referrer-Policy no-referrer`, and a `Permissions-Policy` allowing only camera (QR scan) and passkeys.
    The bundle mentions many third-party hosts (library dead code: wagmi/WalletConnect chain metadata); none is called at runtime
    while `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` is unset. Setting it, or adding any third-party host, needs a CSP change.
+   Web push needs **no CSP change** (checked): the service worker pulls `/push-sw.js` with `importScripts` (same origin,
+   `script-src`/`worker-src 'self'`), the toggle calls `/_indexer/push/*` (`connect-src 'self'`), and the push messages
+   arrive through the browser's own push channel and are sent server-side, which CSP does not govern. Notifications
+   are not a `Permissions-Policy` feature, so that header stays as is.
    HSTS is sent with `includeSubDomains` (decided 2026-12-19): every `*.app.dovizir.com` must be HTTPS (no preload is requested).
 7. **Check from outside:** open `PROD_ORIGIN`, then run `health.mjs` once by hand (command below); all lines must say `ok`.
 8. **Cron** (`crontab -e` as the service user; not installed by any script):
@@ -97,8 +257,8 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
    SHELL=/bin/bash
    R=/home/dovizir/dovizir
    @reboot   $R/ops/prod/stack.sh start >> $HOME/dovizir-prod/logs/cron.log 2>&1
-   */5 * * * * cd $R && . ops/prod/env.sh && APP_URL=$PROD_ORIGIN/ INDEXER_URL=$PROD_ORIGIN/_indexer BUNDLER_URL=$PROD_ORIGIN/_bundler/rpc DEPLOYMENT=$PROD_DEPLOYMENTS/42220.json EXECUTOR=$(prod_key_address executor) node ops/prod/health.mjs >> $PROD_LOGS/health.log 2>&1
-   17 3 * * * $R/ops/prod/backup.sh $HOME/dovizir-prod/state/indexer-42220.db $HOME/dovizir-prod/backups 30 >> $HOME/dovizir-prod/logs/backup.log 2>&1
+   */5 * * * * cd $R && . ops/prod/env.sh && APP_URL=$PROD_ORIGIN/ INDEXER_URL=$PROD_ORIGIN/_indexer BUNDLER_URL=$PROD_ORIGIN/_bundler/rpc DEPLOYMENT=$PROD_DEPLOYMENTS/42220.json EXECUTOR=$(prod_key_address executor) UTILITY=$(prod_key_address utility) node ops/prod/health.mjs >> $PROD_LOGS/health.log 2>&1
+   17 3 * * * $R/ops/prod/backup.sh $HOME/dovizir-prod/state/indexer-42220.db $HOME/dovizir-prod/backups 30 $HOME/dovizir-prod/sarraf-profiles.json $HOME/dovizir-prod/sarraf-logos >> $HOME/dovizir-prod/logs/backup.log 2>&1
    7 * * * * $R/ops/prod/stack.sh rotate >> $HOME/dovizir-prod/logs/cron.log 2>&1
    ```
    (`ALERT_WEBHOOK_URL` and `RPC_URL` come from `~/.dovizir-prod/env` via `env.sh`.) `stack.sh` rotates any log over
@@ -109,19 +269,83 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
 - the app is down;
 - the indexer lags by more than 50 blocks;
 - the bundler isn't serving the EntryPoint;
-- the paymaster deposit drops below 200 CELO (about 4k ops of headroom);
-- the executor drops below 20 CELO;
+- the paymaster deposit drops below 200 CELO (about 4k ops of headroom), or below `MIN_PAYMASTER_DAYS` (7) days of
+  burn at the current rate (the faster of the 7-day average and the last 24h);
+- the executor drops below 20 CELO, or the utility wallet below 5 CELO;
+- **reverted bundles:** more than `MAX_REVERTED_BUNDLES` (2) of the executor's `handleOps` txs reverted in the last
+  `REVERT_WINDOW_BLOCKS` (3600, about 1h). A reverted bundle leaves no EntryPoint log, so `health.mjs` compares the
+  executor's nonce with its landed bundles (`BeforeExecution` logs in 5,000-block pages). Only when the two disagree
+  does it read the blocks since the last run, at most `REVERT_SCAN_MAX_BLOCKS` (1200), to find and price the reverted
+  txs. A longer gap counts as "unverified" and alerts too. This is the same-block validation-flip grief from
+  `reputation-repro.sh`: unsafe mode cannot get the paymaster banned for it, but every round costs the executor gas;
+- **executor burn:** the executor balance covers fewer than `MIN_EXECUTOR_DAYS` (3) days at its own burn rate. Burn
+  counts only balance drops between runs, so top-ups and refills are ignored, and it is the faster of the 7-day average
+  and the last 24h. Alto pays each landed bundle back to the executor, so a steady burn means reverted bundles or
+  underpriced gas;
+- **executor fast burn** (rc3): the executor balance dropped by more than `EXECUTOR_FAST_BURN` (2 CELO) within
+  `EXECUTOR_FAST_BURN_WINDOW_MIN` (60) minutes (both in `env.sh`). The days-of-burn rule above only fires after about
+  25% of the balance is gone in 24h; a reverted bundle costs about 0.056 CELO at 200 gwei, so 2 CELO/h is about 35;
+- the indexer lags by more than `MAX_LAG` (50) blocks;
 - the protocol is paused.
 
+rc3: the reverted-bundle scan no longer reads every bundler's `handleOps` one by one. Only non-empty bundles
+(`BeforeExecution` plus a `UserOperationEvent` in the same tx, from one `getLogs`) are candidates, so anyone's empty
+`handleOps([])` costs nothing; lookups run 8 at a time, stop once the executor's nonce is explained and stop after 200 a
+run, after which the bounded block scan reads only the executor's own txs.
+
+It also sends a **one-shot notice** (once each; the alerted keys live in `$PROD_LOGS/health-state.json`, next to
+`health.log`) for: every new pending passkey recovery (`RecoveryInitiated`: the member has 72h to veto, and may not
+notice a malicious sarraf), every FeeTreasury payout proposed (7-day delay), every pause, and every certified desk
+whose backing drops below the exit line (see "Decertifying a drained desk"). The maintainer's
+`/admin` → **Operations** tab shows the same things live (indexer `GET /admin/ops`, maintainer read session).
+`node --test ops/prod/health.test.mjs` covers the notice, burn-rate, reverted-bundle and executor-burn rules.
+
+### Decertifying a drained desk (maintainer)
+`SarrafRegistry.evaluateFor(desk)` is **maintainer-only** (the `ProtocolGuard` maintainer). A desk's own
+`evaluate()` is unchanged. Call it when a **certified** desk no longer holds its backing and is not evaluating
+itself: it redeemed or self-issued its backing away (and with it keeps the wallet-cap exemption and paymaster
+budget of a certified desk), or it is abandoned. It applies only the on-chain rule (7-day average below
+`exitThreshold()`), so it is not a fraud lever; for that, lower the desk's cap or pause. Check first: if the floor
+is high only because of one new large deposit, wait. Three low evaluations, at least 24h apart, decertify:
+
+```bash
+REG=$(jq -r .sarrafRegistry packages/contracts/deployments/42220.json); DESK=0x<desk>
+cast call $REG "isCertified(address)(bool)" $DESK --rpc-url $RPC_URL
+cast call $REG "twabOf(address)(uint256)" $DESK --rpc-url $RPC_URL        # USDT, 6 decimals
+cast call $REG "exitThreshold()(uint256)" --rpc-url $RPC_URL              # low if the average is below this
+cast send $REG "evaluateFor(address)" $DESK --rpc-url $RPC_URL --ledger   # or --account maintainer (keystore)
+cast call $REG "lowStreak(address)(uint8)" $DESK --rpc-url $RPC_URL       # 1, 2; the third call decertifies (0)
+```
+Never pass a raw private key. If the maintainer is a Safe, send the same call from the Safe.
+
+`health.mjs` watches this: a certified desk whose average is below `exitThreshold()` sends a `LOW BACKING` notice
+to the webhook, **once** per episode (again only after the desk recovered and fell again). Nothing repeats it, so
+plan the second and third call yourself, 24h apart. The `desk backing` line in `health.log` shows the current count.
+
 ## 4. Backups
-`backup.sh` (cron above) takes a consistent online copy of the indexer DB daily. Copy `~/dovizir-prod/backups` **and**
-`~/.dovizir-prod/indexer-secrets.env` off the box. The chain is the source of truth for balances; the DB holds join
-requests, rates and ramp orders.
+`backup.sh` (cron above) takes a consistent online copy of the indexer DB daily (`indexer-<ts>.db.gz`), plus the
+sarraf branding, which is **not** in the DB: the profile store `sarraf-profiles.json` and the `sarraf-logos/` dir
+(`files-<ts>.tar.gz`). Copy `~/dovizir-prod/backups` **and** `~/.dovizir-prod/indexer-secrets.env` (pepper, admin token, VAPID keys) off the box. The
+chain is the source of truth for balances; the DB holds join requests, rates, ramp orders and their receipts.
+
+Restore (rehearsed by the dress rehearsal: a second indexer on the restored copy serves identical state):
+```bash
+ops/prod/stack.sh stop indexer
+gunzip -c ~/dovizir-prod/backups/indexer-<ts>.db.gz > ~/dovizir-prod/state/indexer-42220.db
+tar -xzf ~/dovizir-prod/backups/files-<ts>.tar.gz -C ~/dovizir-prod
+ops/prod/stack.sh start indexer        # needs the SAME indexer-secrets.env (the pepper)
+```
 
 ## 5. Launch checklist
-- [ ] `ops/qa/celo-fork-rehearsal.sh` ends with **E2E OK** and `ops/prod/rehearse-fork.sh` ends with **REHEARSAL OK**.
+- [ ] `ops/prod/dress-rehearsal.sh` ends with **DRESS REHEARSAL OK** on the exact commit being deployed.
+- [ ] The contracts were deployed from a **fresh shell** (section 1).
+- [ ] `packages/contracts/deployments/42220.{json,env,startblock}` are committed (`git add -f`) and copied to `~/dovizir-prod/deployments/`.
+- [ ] Any RPC key that was ever exposed is **rotated**: pasted anywhere, or used behind a bundler guard older than this release (its replies and `bundler.log` could carry the full URL). Old logs holding it are deleted.
+- [ ] The root Caddy sets `X-Real-IP {client_ip}` as in `Caddyfile.example`; without it every client shares one per-IP limit. Behind a CDN, set `trusted_proxies`.
+- [ ] The cron lines of section 2 step 8 are installed, the daily **backup** included, and `~/dovizir-prod/backups` gets a first file.
 - [ ] DNS for `app.dovizir.com` points at the box.
-- [ ] `RPC_RATE_PER_MIN_GLOBAL` is sized to the paid RPC plan.
+- [ ] `RPC_RATE_PER_MIN_GLOBAL` and `BUNDLER_RATE_PER_MIN_KNOWN` / `_SEND` / `_READ` are sized to the paid RPC plan
+      ("Bundler and RPC rate limits"), and no stale `BUNDLER_RATE_PER_MIN_GLOBAL` is left in `~/.dovizir-prod/env`.
 - [ ] `verify-deployment.mjs` passes on 42220 with the paymaster staked and funded.
 - [ ] A test sarraf goes through the product's own sign-up: deposit, then the 7-day average, then certified.
 - [ ] A test customer gets through: join link → passkey → desk approval → cash-in at the counter → pay a shop by @handle → cash-out.
@@ -143,6 +367,7 @@ Tether freezes Iran-linked Tron addresses, so keep the float small.
 
 ## Known v1 limits (accepted)
 - Recovery protects a **lost** device, not a stolen unlocked one.
-- A sarraf topping up backing before certification pays its own gas (keep about 1 CELO, roughly $0.05, in the desk account).
+- A sarraf topping up backing before certification pays its own gas. **Put at least 1.5 CELO in the desk account before its first deposit**: the bundler wants the whole gas prefund up front (gas limits × twice the 200 gwei base fee), and 0.5 CELO is refused ("Smart Account does not have sufficient funds"). The first deposit (account creation + approve + deposit) actually spends about 0.53 CELO (about $0.025); the rest stays in the account. The desk app states this minimum on Celo and holds the deposit button, with a warning showing the balance, until the account has it.
+- **Each desk keeps a little CELO (about 1.5) after certification too.** A decertified desk is neither certified nor a member, so the paymaster refuses even its `evaluate()` and `withdrawExcess`; with CELO in the account the app pays the fee itself. Tell every sarraf at onboarding.
 - An idle account's first bundle of the day may use up to 2× its daily op quota.
 - A sybil can claim and release a handle, which retires it permanently.

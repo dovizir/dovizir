@@ -23,18 +23,25 @@ export PATH="$PATH:$HOME/.foundry/bin"
 FORK_URL="${FORK_URL:-https://forno.celo.org}"
 APORT="${APORT:-8756}" ROOT_PORT="${ROOT_PORT:-3120}"
 export RPC_PROXY_PORT="${RPC_PROXY_PORT:-8565}" INDEXER_PORT="${INDEXER_PORT:-4110}"
-export WEB_PORT="${WEB_PORT:-3110}" BUNDLER_PORT="${BUNDLER_PORT:-4447}"
-export ALTO_HOME="${ALTO_HOME:-$HOME/dovizir-qa/alto}" ALTO_SAFE_MODE=false   # anvil has no tracer
-for p in $APORT $ROOT_PORT $RPC_PROXY_PORT $INDEXER_PORT $WEB_PORT $BUNDLER_PORT; do
+export WEB_PORT="${WEB_PORT:-3110}" BUNDLER_PORT="${BUNDLER_PORT:-4447}" BUNDLER_ALTO_PORT="${BUNDLER_ALTO_PORT:-4448}"
+# Production's setting (env.sh); stack.sh patches Alto, so it runs a COPY in $T.
+ALTO_SRC="${ALTO_HOME:-$HOME/dovizir-qa/alto}"
+# No bundler flag of its own: env.sh decides (as in prod); inherited ALTO_* vars are cleared (Alto reads them as flags).
+for v in $(compgen -e | grep "^ALTO_" || true); do unset "$v"; done
+for p in $APORT $ROOT_PORT $RPC_PROXY_PORT $INDEXER_PORT $WEB_PORT $BUNDLER_PORT $BUNDLER_ALTO_PORT; do
   case $p in 3000|4000|4337|8545|8645) echo "refusing qa port $p"; exit 1;; esac
   ! ss -ltn "( sport = :$p )" | grep -q LISTEN || { echo "port $p busy"; exit 1; }
 done
 [ ! -e "$C/deployments/42220.json" ] || { echo "refusing: $C/deployments/42220.json exists (a REAL deployment?)"; exit 1; }
+# this script deletes the 42220 broadcast dir: it is gitignored, so after a real
+# deploy it is the only copy of the deploy receipts. Never touch one we did not write.
+[ ! -e "$C/broadcast/DeployV1.s.sol/42220" ] || { echo "refusing: $C/broadcast/DeployV1.s.sol/42220 exists (a REAL deploy's receipts?); move it away first"; exit 1; }
 
 T="${REHEARSAL_DIR:-$(mktemp -d -t dovizir-prod-rehearsal.XXXX)}"
 export PROD_HOME="$T/prod" PROD_SECRETS="$T/secrets" PROD_ORIGIN="http://127.0.0.1:$ROOT_PORT"
 RPC="http://127.0.0.1:$APORT"; ROOT="$PROD_ORIGIN"
 mkdir -p "$PROD_HOME/deployments"; ( umask 077; mkdir -p "$PROD_SECRETS" )
+cp -a "$ALTO_SRC" "$T/alto"; export ALTO_HOME="$T/alto"
 
 # anvil's PUBLIC dev keys — fork-only identities (#0 deployer, #1 sarraf, #2 maintainer, #8/#9 Alto).
 DEPLOYER_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80

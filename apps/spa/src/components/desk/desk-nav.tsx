@@ -13,12 +13,14 @@ const items = [
   { href: "/desk/members", key: "members", v1d: true },
   { href: "/desk/recovery", key: "recovery", v1d: true },
   { href: "/desk/ledger", key: "ledger", v1d: true },
+  { href: "/desk/help", key: "help", help: true },
 ] as const;
 
 /** Sarraf desk section nav (book / rates / RFQ inbox / orders). */
 export function DeskNav({ variant = "rail" }: { variant?: "rail" | "strip" } = {}) {
   const t = useTranslations("deskRamp.nav");
   const tv = useTranslations("v1d.nav");
+  const th = useTranslations("v1help.center");
   const pathname = usePathname();
 
   return (
@@ -30,17 +32,18 @@ export function DeskNav({ variant = "rail" }: { variant?: "rail" | "strip" } = {
       }
     >
       {items.map((item) => {
-        const active = pathname === item.href;
+        const active = pathname === item.href || ("help" in item && pathname.startsWith(`${item.href}/`));
         return (
           <Link
             key={item.href}
             href={item.href}
             aria-current={active ? "page" : undefined}
-            className={`whitespace-nowrap rounded-md px-md py-sm text-sm font-medium ${
+            ref={active && variant === "strip" ? (el) => el?.scrollIntoView({ block: "nearest", inline: "nearest" }) : undefined}
+            className={`inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-md px-md text-sm font-medium ${
               active ? "bg-primary/10 text-primary" : "text-muted hover:text-foreground"
             }`}
           >
-            {"v1d" in item ? tv(item.key) : t(item.key)}
+            {"help" in item ? th("helpLink") : "v1d" in item ? tv(item.key) : t(item.key)}
           </Link>
         );
       })}

@@ -5,6 +5,7 @@ import { ConnectButton } from "@/components/connect-button";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { PersonaSwitcher } from "@/components/persona-switcher";
 import { JoinCapture } from "@/components/join-capture";
+import { HelpIndexLink } from "@/components/help/help-link";
 
 /** Consumer shell: wordmark header, content column, bottom navigation. */
 export default function ConsumerLayout() {
@@ -17,10 +18,13 @@ export default function ConsumerLayout() {
         <div className="mx-auto flex max-w-[28rem] flex-wrap items-center justify-between gap-md px-lg py-md">
           <span className="flex items-center gap-xs font-heading text-base font-extrabold text-primary">
             <img src="/logo.svg" alt="" width="24" height="24" className="block" />
-            {t("appName")}
+            {/* Below 380px the logo alone keeps the header on ONE row (help,
+                language and wallet controls need the width). */}
+            <span className="max-[379px]:sr-only">{t("appName")}</span>
           </span>
-          <div className="flex min-w-0 flex-wrap items-center justify-end gap-sm">
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-xs">
             <PersonaSwitcher />
+            <HelpIndexLink />
             <LocaleSwitcher />
             <ConnectButton />
           </div>

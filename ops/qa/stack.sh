@@ -53,6 +53,7 @@ start_one() {
         START_BLOCK="$(cat "$QA_DEPLOYMENTS/$CHAIN_ID.startblock" 2>/dev/null || echo 0)" \
         RPC_URL="$ANVIL_RPC" CHAIN_ID="$CHAIN_ID" PORT="$INDEXER_PORT" \
         DEPLOYMENTS_DIR="$QA_DEPLOYMENTS" DB_PATH="$QA_STATE/indexer$([ "$CHAIN_ID" = 31337 ] || echo "-$CHAIN_ID").db" \
+        PUSH_SECRETS_FILE="$QA_HOME/secrets.env" VAPID_SUBJECT="$PUBLIC_ORIGIN" \
         SARRAF_PROFILES_PATH="$QA_HOME/sarraf-profiles.json" \
           exec setsid node_modules/.bin/tsx src/server.ts >>"$QA_LOGS/indexer.log" 2>&1 < /dev/null
       ) &

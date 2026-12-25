@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { HelpLink } from "@/components/help/help-link";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
@@ -34,7 +35,10 @@ export default function DeskOrdersPage() {
   return (
     <div className="flex max-w-[48rem] flex-col gap-xl">
       <header>
-        <h1 className="font-heading text-lg font-semibold text-foreground">{t("title")}</h1>
+        <div className="flex items-center justify-between gap-md">
+          <h1 className="font-heading text-lg font-semibold text-foreground">{t("title")}</h1>
+          <HelpLink audience="desk" article="remote" />
+        </div>
         <p className="mt-xs text-sm text-muted">{t("subtitle")}</p>
       </header>
 
@@ -263,7 +267,7 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
           {/* on-ramp: confirm + issue on-chain */}
           {o.direction === "on-ramp" && o.status === "FIAT_CLAIMED" && (
             <>
-              <p className="text-xs text-warning">{t("verifyManual")}</p>
+              <p className="text-xs text-warning-ink">{t("verifyManual")}</p>
               <button
                 type="button"
                 disabled={busy}
@@ -281,7 +285,7 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
           )}
           {o.direction === "off-ramp" && o.status === "IOU_SENT" && (
             <>
-              <p className="text-xs text-warning">{t("verifyManual")}</p>
+              <p className="text-xs text-warning-ink">{t("verifyManual")}</p>
               <input
                 ref={fileInput}
                 type="file"

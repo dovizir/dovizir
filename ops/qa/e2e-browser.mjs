@@ -2,45 +2,118 @@
 // e2e-browser.mjs — the v1 launch flow in a real browser with VIRTUAL PASSKEYS,
 // against the live qa site. Every step goes through the app's UI; the only
 // tooling is fund.sh (test ETH/USDT for the new desk) and warp.sh (the 7-day
-// backing average). Screenshots → $OUT (default scratchpad/e2e).
+// backing average, the 72-hour recovery delay). Screenshots → $OUT.
+// Beyond the money flows it covers: the desk first-run checklist at each state
+// and the invite card's link; the courier/notes flag being off; the push toggle
+// (degraded, and with a stubbed PushManager); the recovery lifecycle: desk
+// withdraw, the member's own SPONSORED veto twice (one budget per request), the
+// /admin?tab=ops dashboard checked against the chain, the opt-out re-arm guard
+// (#79) and the 72 h execution removing the old key. Any uncaught page error or
+// unexpected same-origin 4xx/5xx fails the run (EXPECTED_HTTP allow-list).
 //   node ops/qa/e2e-browser.mjs [baseUrl]
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 const pwReq = createRequire("/home/dovizir/tools/pw/package.json");
 const { chromium } = pwReq("playwright-core");
 const vreq = createRequire(new URL("../../services/indexer/package.json", import.meta.url));
-const { createPublicClient, http } = vreq("viem");
+const { createPublicClient, http, parseAbiItem, zeroAddress } = vreq("viem");
 const { toCoinbaseSmartAccount, toWebAuthnAccount } = vreq("viem/account-abstraction");
 const { defineChain } = vreq("viem");
 
 const BASE = process.argv[2] ?? "https://qa.dovizir.com";
 const OUT = process.env.OUT ?? "/tmp/claude-1002/-home-dovizir-dovizir/bd4a486f-5bf2-4215-af1d-1b96f330b640/scratchpad/e2e";
 const QA = new URL(".", import.meta.url).pathname;
-// The qa target (local anvil or Celo Sepolia) comes from env.sh, like every qa script.
-const [QA_TARGET, CHAIN_ID, RPC, DEPLOYMENTS] = execFileSync("bash", ["-c", `source ${QA}env.sh >/dev/null && echo "$QA_TARGET $CHAIN_ID $ANVIL_RPC $QA_DEPLOYMENTS"`], { encoding: "utf8" }).trim().split(" ");
-const PUBLIC_CHAIN = QA_TARGET !== "anvil";
-const chain = defineChain({ id: Number(CHAIN_ID), name: QA_TARGET, nativeCurrency: { name: "native", symbol: PUBLIC_CHAIN ? "CELO" : "ETH", decimals: 18 }, rpcUrls: { default: { http: [RPC] } } });
-const DEP_FILE = `${DEPLOYMENTS}/${CHAIN_ID}.json`;
+// Target. Default: the qa target (local anvil or Celo Sepolia) from env.sh, like
+// every qa script. E2E_TARGET=celo-fork: an anvil FORK of Celo mainnet (chain
+// 42220, real Tether), driven by ops/prod/dress-rehearsal.sh, which sets
+//   E2E_RPC (the fork, operator side), E2E_DEPLOYMENT (deployments/42220.json),
+//   E2E_MAINTAINER_KEYS (a file with MAINTAINER_KEY=<anvil dev key>);
+// funding and time travel then go through the fork-only ops/qa/fork/*.sh.
+const FORK = process.env.E2E_TARGET === "celo-fork";
+const [QA_TARGET, CHAIN_ID, RPC, DEPLOYMENTS] = FORK
+  ? ["celo-fork", "42220", process.env.E2E_RPC, null]
+  : execFileSync("bash", ["-c", `source ${QA}env.sh >/dev/null && echo "$QA_TARGET $CHAIN_ID $ANVIL_RPC $QA_DEPLOYMENTS"`], { encoding: "utf8" }).trim().split(" ");
+if (FORK && (!RPC || !process.env.E2E_DEPLOYMENT)) throw new Error("E2E_TARGET=celo-fork needs E2E_RPC and E2E_DEPLOYMENT");
+const PUBLIC_CHAIN = !FORK && QA_TARGET !== "anvil"; // real time: no warp, real gas from a faucet
+const CELO = FORK || PUBLIC_CHAIN;
+const chain = defineChain({ id: Number(CHAIN_ID), name: QA_TARGET, nativeCurrency: { name: "native", symbol: CELO ? "CELO" : "ETH", decimals: 18 }, rpcUrls: { default: { http: [RPC] } } });
+const DEP_FILE = FORK ? process.env.E2E_DEPLOYMENT : `${DEPLOYMENTS}/${CHAIN_ID}.json`;
+if (FORK) process.env.FORK_RPC ??= RPC; // for ops/qa/fork/*.sh
+const TOOLS = FORK ? `${QA}fork/` : QA; // fund.sh / warp.sh
+const MAINTAINER_KEYS = process.env.E2E_MAINTAINER_KEYS ?? `${process.env.HOME}/dovizir-qa/${QA_TARGET}/keys.env`;
+// Extra chromium flags, e.g. --ignore-certificate-errors-spki-list for a local `tls internal` site.
+const CHROMIUM_ARGS = (process.env.E2E_CHROMIUM_ARGS ?? "").split(" ").filter(Boolean);
 mkdirSync(OUT, { recursive: true });
 const LOCALE = process.env.E2E_LOCALE ?? "en";
 const pub = createPublicClient({ chain, transport: http(RPC) });
-const sh = (script, ...args) => execFileSync(`${QA}${script}`, args, { encoding: "utf8" }).trim();
+const sh = (script, ...args) => execFileSync(`${TOOLS}${script}`, args, { encoding: "utf8" }).trim();
 let n = 0;
 const shot = async (page, name) => { const f = `${OUT}/${String(++n).padStart(2, "0")}-${name}.png`; await page.screenshot({ path: f, fullPage: true }); console.log(`  📸 ${f}`); };
 const step = (s) => console.log(`\n== ${s}`);
 
-async function persona(browser, name) {
+// Console hygiene: ANY uncaught page error, and any same-origin 4xx/5xx that is
+// not on this explicit allow-list, fails the run at the end (after every step
+// had its say). Each entry: [method, path regexp, status regexp, why].
+// Empty on purpose: on the rc1 build the whole flow makes no failing
+// same-origin request. Add an entry only with the reason it is expected, e.g.
+//   ["GET", /^\/_indexer\/rates\//, /^404$/, "no rate posted yet"],
+const EXPECTED_HTTP = [];
+const problems = [];
+const origin = new URL(BASE).origin;
+function watch(page, name) {
+  page.on("console", (m) => { if (m.type() === "error") console.log(`  [${name} console] ${m.text().slice(0, 200)}`); });
+  page.on("pageerror", (e) => { console.log(`  [${name} pageerror] ${e.message.slice(0, 160)}`); problems.push(`${name} pageerror: ${e.message.slice(0, 200)}`); });
+  page.on("response", (r) => {
+    const st = r.status();
+    // JSON-RPC errors from the bundler arrive as HTTP 200: log them (a refused
+    // sponsorship with a self-pay fallback is legitimate, so they don't fail the run).
+    if (st === 200 && r.url().includes("/_bundler/")) {
+      r.json().then((j) => {
+        const sent = [].concat(r.request().postDataJSON() ?? []);
+        [].concat(j).forEach((x, i) => { if (x?.error) console.log(`  [${name} bundler ${sent[i]?.method ?? "?"}] ${String(x.error.message).slice(0, 400)}`); });
+      }).catch(() => {});
+    }
+    if (st < 400) return;
+    const u = new URL(r.url());
+    const what = `${r.request().method()} ${u.pathname} → ${st}`;
+    if (u.origin !== origin) return console.log(`  [${name} ${st} (cross-origin)] ${r.url().slice(0, 160)}`);
+    const ok = EXPECTED_HTTP.find(([m, path, code]) => m === r.request().method() && path.test(u.pathname) && code.test(String(st)));
+    if (!ok) problems.push(`${name}: ${what}`);
+    r.text().catch(() => "").then((b) => console.log(`  [${name} ${ok ? "expected " : ""}${st}] ${what}${ok ? ` (${ok[3]})` : ""} ${b.slice(0, 200)}`));
+  });
+}
+
+const personas = new Map(); // name -> { page, cdp, authenticatorId }
+/**
+ * E2E_PERSONA_DUMP=<file>: at the end of a good run, write each passkey
+ * persona's virtual-authenticator credentials and storage state (mode 600), so
+ * ops/qa/ui-sweep.mjs can sign back in as them on a HOLD=1 rehearsal stack.
+ * Fork/qa throwaway accounts only; never set it against a real deployment.
+ */
+async function dumpPersonas(extra) {
+  const file = process.env.E2E_PERSONA_DUMP;
+  if (!file) return;
+  const out = { base: BASE, deployment: DEP_FILE, ...extra, personas: {} };
+  for (const [name, { page, cdp, authenticatorId }] of personas) {
+    const { credentials } = await cdp.send("WebAuthn.getCredentials", { authenticatorId });
+    out.personas[name] = { credentials, storage: await page.context().storageState({ indexedDB: true }) };
+  }
+  writeFileSync(file, JSON.stringify(out), { mode: 0o600 });
+  console.log(`  ✓ personas dumped for the UI sweep (${[...personas.keys()].join(", ")})`);
+}
+async function persona(browser, name, opts = {}) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
   await context.addInitScript((loc) => { try { localStorage.setItem("dovizir.locale", loc); } catch {} }, LOCALE);
+  if (opts.clipboard) await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin });
   const page = await context.newPage();
-  page.on("console", (m) => { if (m.type() === "error") console.log(`  [${name} console] ${m.text().slice(0, 200)}`); });
-  page.on("pageerror", (e) => console.log(`  [${name} pageerror] ${e.message.slice(0, 160)}`));
-  page.on("response", (r) => { if (r.status() === 404) console.log(`  [${name} 404] ${r.url().slice(0, 160)}`); });
+  watch(page, name);
   const cdp = await context.newCDPSession(page);
   await cdp.send("WebAuthn.enable");
-  await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal",
+  const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal",
     hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
+  personas.set(name, { page, cdp, authenticatorId });
   page.setDefaultTimeout(60_000);
   return page;
 }
@@ -64,13 +137,12 @@ async function createWallet(page, url, joinLabel) {
 // (never printed). Signing happens in Node; reads go straight to the RPC.
 async function maintainerPage(browser) {
   const { privateKeyToAccount } = vreq("viem/accounts");
-  const keysFile = `${process.env.HOME}/dovizir-qa/${QA_TARGET}/keys.env`;
-  const key = execFileSync("bash", ["-c", `source "${keysFile}" && printf %s "$MAINTAINER_KEY"`], { encoding: "utf8" });
+  const key = execFileSync("bash", ["-c", `source "${MAINTAINER_KEYS}" && printf %s "$MAINTAINER_KEY"`], { encoding: "utf8" });
   const acct = privateKeyToAccount(key);
   const context = await browser.newContext({ viewport: { width: 1100, height: 900 }, deviceScaleFactor: 1 });
   await context.addInitScript((loc) => { try { localStorage.setItem("dovizir.locale", loc); } catch {} }, LOCALE);
   const page = await context.newPage();
-  page.on("console", (m) => { if (m.type() === "error") console.log(`  [maintainer console] ${m.text().slice(0, 200)}`); });
+  watch(page, "maintainer");
   await page.exposeFunction("__dvzEth", async (method, params) => {
     if (method === "eth_requestAccounts" || method === "eth_accounts") return [acct.address];
     if (method === "eth_chainId") return "0x" + Number(CHAIN_ID).toString(16);
@@ -96,21 +168,64 @@ async function maintainerPage(browser) {
   return page;
 }
 
+// The desk's first-run checklist (data-step / data-status on each row). Its
+// reads refetch every 30-60 s, so poll, reloading now and then.
+async function expectChecklist(page, want, label, timeoutMs = 120_000) {
+  if (!/^\/desk\/?$/.test(new URL(page.url()).pathname)) await page.goto(`${BASE}/desk`);
+  const t0 = Date.now();
+  let got = {};
+  for (let i = 1; ; i++) {
+    got = await page.$$eval("[data-testid=desk-checklist] li[data-step]",
+      (els) => Object.fromEntries(els.map((e) => [e.dataset.step, e.dataset.status]))).catch(() => ({}));
+    if (Object.entries(want).every(([k, v]) => got[k] === v)) break;
+    if (Date.now() - t0 > timeoutMs) throw new Error(`checklist ${label}: want ${JSON.stringify(want)}, got ${JSON.stringify(got)}`);
+    await page.waitForTimeout(2000);
+    if (i % 8 === 0) await page.reload();
+  }
+  console.log(`  ✓ checklist ${label}: ${Object.entries(got).map(([k, v]) => `${k}=${v}`).join(" ")}`);
+  return got;
+}
+
+/** Load the home, wait for the app to ask the recovery history, and expect no prompt. */
+async function homeWithoutRecoveryPrompt(page) {
+  const asked = page.waitForResponse((res) => res.url().includes("/recovery/history/"));
+  await page.goto(`${BASE}/`);
+  await asked;
+  await page.waitForTimeout(2000);
+  if (await page.getByTestId("recovery-prompt").count()) throw new Error("recovery prompt shown where it must not be");
+}
+
+// Gas for the desk's pre-certification (unsponsored) deposit. Mainnet Celo's
+// 200 gwei base fee needs far more than Celo Sepolia; see E2E_DESK_NATIVE.
+const NATIVE_FOR_DESK = process.env.E2E_DESK_NATIVE ?? (FORK ? "1.5" : PUBLIC_CHAIN ? "0.5" : "0.01");
 const DONE = Symbol("done"); // a public chain ends the run early, successfully
-const browser = await chromium.launch();
+/** The verdict: a run with any unexpected page error / HTTP error fails. */
+function finish(ok, note = "") {
+  if (problems.length) {
+    console.log(`\nCONSOLE HYGIENE: ${problems.length} unexpected problem(s):`);
+    for (const p of problems) console.log(`  ✗ ${p}`);
+    ok = false;
+  } else console.log(`\n  ✓ console hygiene: no uncaught page error, no unexpected same-origin 4xx/5xx (${EXPECTED_HTTP.length} allow-listed patterns)`);
+  console.log(ok ? `\nBROWSER E2E OK${note ? ` (${note})` : ""}` : "\nBROWSER E2E FAILED");
+  process.exitCode = ok ? 0 : 1;
+}
+const browser = await chromium.launch({ args: CHROMIUM_ARGS });
 try {
   step("1. a new sarraf signs up THROUGH THE DESK (passkey account)");
-  const desk = await persona(browser, "desk");
+  const desk = await persona(browser, "desk", { clipboard: true });
   const deskAddr = await createWallet(desk, "/welcome", "Continue without an invite");
   console.log(`  desk account ${deskAddr}`);
+  await expectChecklist(desk, { account: "done", gas: "todo", backing: "todo", certified: "locked", rates: "todo", invite: "todo", member: "locked" }, "new desk, no CELO");
   // The floor is min(TVL/5, $1M) and includes our own deposit: d ≥ TVL/4 ≈ 1.25 × floor.
   const DEP = JSON.parse(execFileSync("cat", [DEP_FILE], { encoding: "utf8" }));
   const floor0 = await pub.readContract({ address: DEP.sarrafRegistry, abi: [{ type: "function", name: "floor", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] }], functionName: "floor" });
   const depositUsdt = Math.max(50_000, Math.ceil((Number(floor0) / 1e6) * 1.5 / 1000) * 1000 + 1000);
   console.log(`  floor now ${Number(floor0) / 1e6} → depositing ${depositUsdt}`);
-  console.log("  " + sh("fund.sh", deskAddr, PUBLIC_CHAIN ? "0.5" : "0.01", String(depositUsdt + 10_000)));
+  console.log("  " + sh("fund.sh", deskAddr, NATIVE_FOR_DESK, String(depositUsdt + 10_000)));
+  const native0 = await pub.getBalance({ address: deskAddr });
   await desk.goto(`${BASE}/desk`);
   await desk.getByText("Become a sarraf").waitFor();
+  await expectChecklist(desk, { account: "done", gas: "done", backing: "todo", certified: "locked" }, "funded with CELO");
   await desk.getByPlaceholder("0.00").first().fill(String(depositUsdt));
   await shot(desk, "desk-become-sarraf");
   await desk.getByRole("button", { name: "Deposit backing" }).click();
@@ -118,19 +233,40 @@ try {
   for (let i = 0; i < 60; i++) {
     const backing = await pub.readContract({ address: JSON.parse(execFileSync("cat", [DEP_FILE], { encoding: "utf8" })).reservePool,
       abi: [{ type: "function", name: "backingOf", stateMutability: "view", inputs: [{ type: "address" }], outputs: [{ type: "uint256" }] }], functionName: "backingOf", args: [deskAddr] });
-    if (backing >= BigInt(depositUsdt) * 1_000_000n) { console.log(`  ✓ backing on-chain: ${backing / 1_000_000n} USDT`); break; }
+    if (backing >= BigInt(depositUsdt) * 1_000_000n) {
+      const spent = native0 - (await pub.getBalance({ address: deskAddr }));
+      console.log(`  ✓ backing on-chain: ${backing / 1_000_000n} USDT (the desk paid ${Number(spent) / 1e18} ${chain.nativeCurrency.symbol} gas, unsponsored)`);
+      break;
+    }
     if (i === 59) throw new Error("deposit never landed");
     await desk.waitForTimeout(2000);
   }
-  console.log("  " + sh("warp.sh", "twab")); // 7 days warped on anvil; Celo Sepolia's 15-min window is waited out
+  await expectChecklist(desk, { backing: "done", certified: "waiting", member: "locked" }, "backing deposited, average climbing");
+  console.log("  " + sh("warp.sh", "twab")); // 7 days warped on anvil and the Celo fork; Celo Sepolia's 15-min window is waited out
   await desk.reload();
+  await expectChecklist(desk, { backing: "done", certified: "todo" }, "average reached: tap Evaluate");
   await desk.getByRole("button", { name: "Evaluate" }).click();
   await desk.getByText("Certified", { exact: true }).first().waitFor({ timeout: 120_000 });
   await shot(desk, "desk-certified");
+  await expectChecklist(desk, { account: "done", gas: "done", backing: "done", certified: "done", rates: "todo", invite: "todo", member: "todo" }, "certified (gas now sponsored)");
 
-  step("2. a customer opens the desk's invite link and creates a passkey wallet");
+  step("1b. the desk's invite card: copy the link (ticks the checklist)");
+  await desk.goto(`${BASE}/desk/members`);
+  const inviteCard = desk.getByTestId("desk-invite");
+  await inviteCard.waitFor();
+  const inviteUrl = (await inviteCard.locator("p.font-mono").textContent()).trim();
+  if (inviteUrl !== `${origin}/welcome?sarraf=${deskAddr}`) throw new Error(`invite link ${inviteUrl}`);
+  await inviteCard.getByRole("button", { name: "Copy link" }).click();
+  await inviteCard.getByRole("button", { name: "Copied" }).waitFor();
+  const clip = await desk.evaluate(() => navigator.clipboard.readText()).catch((e) => `(unreadable: ${e.message})`);
+  if (clip !== inviteUrl) throw new Error(`clipboard holds ${clip}, not the invite link`);
+  console.log(`  ✓ invite link copied: ${inviteUrl}`);
+  await expectChecklist(desk, { invite: "done", member: "todo" }, "invite shared");
+
+  step("2. a customer opens the invite card's link and creates a passkey wallet");
   const cust = await persona(browser, "customer");
-  const custAddr = await createWallet(cust, `/welcome?sarraf=${deskAddr}`, "Join with this sarraf");
+  const inv = new URL(inviteUrl); // the link exactly as the desk's invite card gave it
+  const custAddr = await createWallet(cust, inv.pathname + inv.search, "Join with this sarraf");
   console.log(`  customer account ${custAddr}`);
   await cust.getByText("Ask your sarraf to approve you").waitFor();
   await cust.getByLabel(/Your name/).fill("Sara Karimi");
@@ -147,6 +283,7 @@ try {
   await desk.getByRole("button", { name: "Approve" }).first().click();
   await desk.getByText("Sara Karimi").waitFor({ state: "detached", timeout: 120_000 });
   console.log("  ✓ approved");
+  await expectChecklist(desk, { member: "done", rates: "todo" }, "first member approved");
 
   step("4. the customer (a shop) claims a handle — first sponsored op also opts into recovery");
   await cust.goto(`${BASE}/`);
@@ -199,9 +336,17 @@ try {
   await desk.getByLabel(/^Max /).fill("2000").catch(() => {});
   await desk.getByRole("button", { name: "Sign & publish" }).click();
   await desk.getByText(/Published/).first().waitFor({ timeout: 60_000 });
+  await expectChecklist(desk, { account: "done", gas: "done", backing: "done", certified: "done", rates: "done", invite: "done", member: "done" }, "rates posted: COMPLETE");
+  await desk.getByTestId("desk-checklist").getByText("All done. Your desk is ready for customers.").waitFor();
+  await desk.getByTestId("desk-checklist").getByText("7 of 7 done").waitFor();
+  await shot(desk, "desk-checklist-complete");
   await cust.goto(`${BASE}/`);
   await cust.getByTestId("balance-irr").waitFor({ timeout: 60_000 });
   console.log(`  ✓ rial balance: ${(await cust.getByTestId("balance-irr").textContent()).trim()}`);
+  // Recent activity lists the cash-in and the payment (served by the indexer).
+  await cust.getByText("Received", { exact: true }).first().waitFor({ timeout: 60_000 });
+  await cust.getByText("Sent", { exact: true }).first().waitFor({ timeout: 60_000 });
+  console.log("  ✓ recent activity lists the cash-in (Received) and the payment (Sent)");
   await shot(cust, "customer-balance-irr");
   await cust.goto(`${BASE}/cash-in`);
   await cust.locator("[data-testid=ramp-sarraf][data-source=own]").waitFor();
@@ -340,48 +485,329 @@ try {
   console.log(`  ✓ /admin lists ${await table.locator("tbody tr").count()} sarrafs; desk branded "${brand}" with a logo (indexer agrees)`);
   await shot(adm, "admin-desk-branded");
 
-  step("8. lost phone: a NEW phone gets the SAME account through the desk (72 h)");
+  step("7h. courier flag off: no courier / offline-notes route or UI is reachable on this build");
+  const COURIER_UI = /courier|sign & relay|offline cash|pay offline|offline note|carve/i;
+  async function noCourier(page, where) {
+    await page.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => {});
+    const txt = await page.locator("body").innerText();
+    const hit = txt.match(COURIER_UI);
+    if (hit) throw new Error(`courier/offline UI visible on ${where}: "${hit[0]}"`);
+    const links = await page.locator('a[href^="/notes"], a[href^="/market"], a[href*="courier"]').count();
+    if (links) throw new Error(`${links} link(s) to notes/market/courier on ${where}`);
+  }
+  for (const [path, lands] of [["/notes", "/"], ["/notes/carve", "/"], ["/notes/redeem", "/"], ["/market", "/"], ["/market/offer/1", "/"],
+    [`/send?to=${deskAddr}&method=courier`, "/pay"]]) {
+    await cust.goto(`${BASE}${path}`);
+    await cust.waitForURL((u) => u.pathname === lands, { timeout: 30_000 });
+    await noCourier(cust, path);
+  }
+  for (const path of ["/", `/pay?to=${deskAddr}&amount=1`, "/receive", "/security", "/cash-out", "/help"]) {
+    await cust.goto(`${BASE}${path}`);
+    await noCourier(cust, path);
+  }
+  await desk.goto(`${BASE}/desk/disputes`);
+  await desk.waitForURL((u) => u.pathname === "/desk", { timeout: 30_000 });
+  for (const path of ["/desk", "/desk/counter", "/desk/help"]) {
+    await desk.goto(`${BASE}${path}`);
+    await noCourier(desk, path);
+  }
+  console.log("  ✓ /notes*, /market*, /send?method=courier and /desk/disputes redirect; no courier/offline UI or link on 9 pages");
+
+  step("7i. push: the toggle degrades quietly in headless Chromium; with a stubbed PushManager it subscribes WITH the session");
+  await cust.goto(`${BASE}/security`);
+  const pushBox = cust.getByTestId("push-toggle");
+  await pushBox.getByText(/never contain amounts/).waitFor({ timeout: 30_000 }); // state resolved (not "loading")
+  const realSwitch = pushBox.getByRole("switch");
+  if (await realSwitch.count()) {
+    await realSwitch.click();
+    await pushBox.getByText("Turning on…").waitFor({ state: "detached", timeout: 60_000 });
+  }
+  const QUIET = /can't show notifications|blocked for Dovizir|not available right now|Couldn't turn notifications on/;
+  const quiet = (await pushBox.innerText()).match(QUIET);
+  if (!quiet) throw new Error(`push toggle did not degrade to a quiet line: ${await pushBox.innerText()}`);
+  console.log(`  ✓ real headless push degrades to: "${quiet[0]}…"`);
+  await shot(cust, "push-degraded");
+  // Now with permission granted and a stubbed PushManager (headless has no
+  // push service): the app must POST /push/subscribe carrying the read session.
+  const stub = {
+    endpoint: `https://fcm.googleapis.com/fcm/send/e2e-stub-${Date.now()}`,
+    p256dh: Buffer.concat([Buffer.from([4]), randomBytes(64)]).toString("base64url"),
+    auth: randomBytes(16).toString("base64url"),
+  };
+  await cust.context().grantPermissions(["notifications"], { origin });
+  await cust.context().addInitScript((st) => {
+    if (!("PushManager" in window) || !("Notification" in window)) return;
+    // Headless Chromium reports "denied" even after grantPermissions.
+    Object.defineProperty(Notification, "permission", { configurable: true, get: () => "granted" });
+    Notification.requestPermission = async () => "granted";
+    let sub = null;
+    const make = (key) => ({
+      endpoint: st.endpoint, expirationTime: null, options: { userVisibleOnly: true, applicationServerKey: key },
+      toJSON: () => ({ endpoint: st.endpoint, expirationTime: null, keys: { p256dh: st.p256dh, auth: st.auth } }),
+      unsubscribe: async () => { sub = null; return true; },
+    });
+    PushManager.prototype.subscribe = async function (o) {
+      const k = o.applicationServerKey;
+      sub = make(k instanceof ArrayBuffer ? k : k.buffer.slice(k.byteOffset, k.byteOffset + k.byteLength));
+      return sub;
+    };
+    PushManager.prototype.getSubscription = async function () { return sub; };
+    PushManager.prototype.permissionState = async function () { return "granted"; };
+  }, stub);
+  await cust.goto(`${BASE}/security`);
+  const sw = cust.getByTestId("push-toggle").getByRole("switch");
+  await sw.waitFor({ timeout: 30_000 });
+  const subReq = cust.waitForRequest((q) => q.url().endsWith("/push/subscribe") && q.method() === "POST", { timeout: 90_000 });
+  await sw.click();
+  const pq = await subReq;
+  const ps = await pq.response();
+  const pbody = pq.postDataJSON();
+  if (!/^Bearer \S+/.test(pq.headers().authorization ?? "")) throw new Error("POST /push/subscribe went out without the read session");
+  if (pbody.endpoint !== stub.endpoint || pbody.keys?.p256dh !== stub.p256dh || pbody.keys?.auth !== stub.auth) throw new Error(`subscribe body ${JSON.stringify(pbody)}`);
+  if (ps.status() !== 201) throw new Error(`POST /push/subscribe → ${ps.status()} ${await ps.text()}`);
+  await cust.getByText("Notifications are on for this device.").waitFor();
+  await shot(cust, "push-on-stubbed");
+  console.log(`  ✓ POST /push/subscribe with the session (Bearer) → 201 ${JSON.stringify(await ps.json())}`);
+  // ...and off again (DELETE, same session), so nothing is ever pushed to the stub endpoint.
+  const delReq = cust.waitForRequest((q) => q.url().endsWith("/push/subscribe") && q.method() === "DELETE", { timeout: 60_000 });
+  await sw.click();
+  const dq = await delReq;
+  const ds = await dq.response();
+  if (ds.status() !== 200 || !/^Bearer \S+/.test(dq.headers().authorization ?? "")) throw new Error(`DELETE /push/subscribe → ${ds.status()}`);
+  await cust.locator("[data-testid=push-toggle] [role=switch][aria-checked=false]").waitFor();
+  console.log("  ✓ turned off again: DELETE /push/subscribe with the session → 200");
+
+  step("8. lost phone: the new phone makes a key; the desk starts a recovery and withdraws it");
+  const RQ = [{ type: "function", name: "requestOf", stateMutability: "view", inputs: [{ type: "address" }],
+    outputs: [{ type: "tuple", components: [{ name: "x", type: "bytes32" }, { name: "y", type: "bytes32" }, { name: "readyAt", type: "uint64" }, { name: "initiatedBy", type: "address" }, { name: "cursor", type: "uint64" }, { name: "started", type: "bool" }] }] },
+    { type: "function", name: "execute", stateMutability: "nonpayable", inputs: [{ type: "address" }], outputs: [{ type: "bool" }] }];
+  const reqOf = (a) => pub.readContract({ address: dep.recoveryModule, abi: RQ, functionName: "requestOf", args: [a] });
+  const recovererOf = (a) => r(dep.recoveryModule, ["recovererOf", ["address"], "address"], [a]);
+  const until = async (what, fn, tries = 60) => {
+    for (let i = 0; ; i++) {
+      const v = await fn();
+      if (v) return v;
+      if (i >= tries) throw new Error(`${what}: timed out`);
+      await new Promise((res) => setTimeout(res, 2000));
+    }
+  };
   const phone2 = await persona(browser, "new-phone");
   await phone2.goto(`${BASE}/security`);
   await phone2.getByRole("button", { name: "Create a key on this phone" }).click();
   const keyText = (await phone2.getByText(/^dvzkey:0x[0-9a-f]{64}:0x[0-9a-f]{64}$/).first().textContent()).trim();
+  const [, newX, newY] = keyText.split(":");
   await shot(phone2, "new-phone-key");
-  await desk.goto(`${BASE}/desk/recovery`);
-  await desk.getByPlaceholder("0x…").first().fill(`@${handle}`); // the owner knows their handle, not their address
-  await desk.getByTestId("recovery-resolved").waitFor();
-  await desk.getByPlaceholder("dvzkey:0x…:0x…").fill(keyText);
-  await desk.getByRole("button", { name: /Start recovery/ }).click();
-  await desk.getByRole("button", { name: "Withdraw request" }).waitFor({ timeout: 120_000 });
+  async function deskStartRecovery(label) {
+    await desk.goto(`${BASE}/desk/recovery`);
+    await desk.getByPlaceholder("0x…").first().fill(`@${handle}`); // the owner knows their handle, not their address
+    await desk.getByTestId("recovery-resolved").waitFor();
+    await desk.getByPlaceholder("dvzkey:0x…:0x…").fill(keyText);
+    await desk.getByRole("button", { name: /Start recovery/ }).click();
+    await desk.getByRole("button", { name: "Withdraw request" }).waitFor({ timeout: 120_000 });
+    const q = await until(`${label}: request on-chain`, async () => { const x = await reqOf(custAddr); return x.readyAt !== 0n && x; });
+    console.log(`  ${label}: started, readyAt ${new Date(Number(q.readyAt) * 1000).toISOString()}`);
+    return q;
+  }
+  await deskStartRecovery("request 1");
   await shot(desk, "desk-recovery-started");
   await cust.goto(`${BASE}/`);
   await cust.getByText(/Someone started a recovery/).waitFor();
   await shot(cust, "old-phone-recovery-banner");
+  await desk.getByRole("button", { name: "Withdraw request" }).click();
+  await until("request 1 withdrawn", async () => (await reqOf(custAddr)).readyAt === 0n);
+  console.log("  ✓ request 1 seen by the old phone and withdrawn by the desk");
+
+  step("8a. member veto: the old phone cancels the desk's request FROM THE APP, sponsored (member holds 0 CELO); twice, a fresh veto budget per request");
+  const SPONSORED = parseAbiItem("event Sponsored(address indexed sender, address indexed sarraf, uint256 actualGasCost)");
+  const VETO = [{ type: "function", name: "vetoUsageOf", stateMutability: "view", inputs: [{ type: "address" }], outputs: [{ name: "readyAt", type: "uint64" }, { name: "count", type: "uint64" }] },
+    { type: "function", name: "CANCELS_PER_REQUEST", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] }];
+  const perRequest = await pub.readContract({ address: dep.paymaster, abi: VETO, functionName: "CANCELS_PER_REQUEST" });
+  for (const n of [1, 2]) {
+    const req = await deskStartRecovery(`request ${n + 1}`);
+    if ((await pub.getBalance({ address: custAddr })) !== 0n) throw new Error("the member holds CELO: a veto could self-pay");
+    const from = await pub.getBlockNumber();
+    await cust.goto(`${BASE}/security`);
+    const banner = cust.locator("#cancel-recovery");
+    await banner.getByText(/Someone started a recovery/).waitFor({ timeout: 60_000 });
+    if (n === 1) await shot(cust, "member-veto-banner");
+    await banner.getByRole("button", { name: "Cancel — this wasn't me" }).click();
+    await until(`veto ${n}: request cancelled on-chain`, async () => (await reqOf(custAddr)).readyAt === 0n);
+    await banner.waitFor({ state: "detached", timeout: 60_000 });
+    if (await cust.getByText("That did not work. Please try again.").count()) throw new Error(`veto ${n}: the app shows an error`);
+    const logs = await pub.getLogs({ address: dep.paymaster, event: SPONSORED, args: { sender: custAddr }, fromBlock: from });
+    const veto = logs.find((l) => l.args.sarraf === zeroAddress);
+    if (!veto) throw new Error(`veto ${n}: no Sponsored(sender=member, sarraf=0) — not sponsored through the veto path (${logs.length} other sponsored ops)`);
+    const [vReady, vCount] = await pub.readContract({ address: dep.paymaster, abi: VETO, functionName: "vetoUsageOf", args: [custAddr] });
+    if (vReady !== req.readyAt || vCount !== 1n) throw new Error(`veto ${n}: budget ${vCount} for readyAt ${vReady}, want 1 for ${req.readyAt}`);
+    const celo = await pub.getBalance({ address: custAddr });
+    if (celo !== 0n) throw new Error(`veto ${n}: the member now holds ${celo} wei`);
+    await shot(cust, `member-veto-${n}-cancelled`);
+    console.log(`  ✓ veto ${n}: cancelled on-chain by the member's own op, SPONSORED on the veto path (${Number(veto.args.actualGasCost) / 1e18} ${chain.nativeCurrency.symbol}), member still 0 ${chain.nativeCurrency.symbol}; veto budget for THIS request ${vCount}/${perRequest}`);
+  }
+  await desk.goto(`${BASE}/desk/recovery`);
+  await desk.getByPlaceholder("0x…").first().fill(custAddr);
+  await desk.getByRole("button", { name: /Start recovery/ }).waitFor();
+  await desk.waitForTimeout(1500);
+  if (await desk.getByRole("button", { name: "Complete recovery" }).count()) throw new Error("the desk still shows a pending request after the veto");
+  await shot(desk, "desk-recovery-after-veto");
+
+  step("8b. ops dashboard: the maintainer sees the pending recovery with time left, the paymaster burn and the indexer lag");
+  const req4 = await deskStartRecovery("request 4");
+  const req4Block = await pub.getBlockNumber();
+  await until("indexer synced past request 4", async () =>
+    BigInt((await (await fetch(`${BASE}/_indexer/health`)).json()).lastSyncedBlock ?? 0) >= req4Block);
+  const opsResp = adm.waitForResponse((x) => new URL(x.url()).pathname.endsWith("/admin/ops") && x.status() === 200, { timeout: 120_000 });
+  await adm.goto(`${BASE}/admin?tab=ops`);
+  const useWallet = adm.getByRole("button", { name: "Use a browser / hardware wallet" });
+  const signIn = adm.getByTestId("ops-signin").getByRole("button", { name: "Sign in" });
+  await useWallet.or(signIn).or(adm.getByTestId("ops-dashboard")).first().waitFor({ timeout: 60_000 });
+  if (await useWallet.isVisible()) await useWallet.click();
+  await signIn.or(adm.getByTestId("ops-dashboard")).first().waitFor({ timeout: 60_000 });
+  if (await signIn.isVisible()) await signIn.click();
+  const opsRes = await opsResp;
+  const ops = await opsRes.json();
+  const [head, epDeposit] = await Promise.all([
+    pub.getBlock({ blockTag: "latest" }),
+    pub.readContract({ address: "0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789", abi: [{ type: "function", name: "balanceOf", stateMutability: "view", inputs: [{ type: "address" }], outputs: [{ type: "uint256" }] }], functionName: "balanceOf", args: [dep.paymaster] }),
+  ]);
+  await adm.getByTestId("ops-dashboard").waitFor();
+  const rrow = ops.recoveries.find((x) => x.account === custAddr.toLowerCase());
+  if (!rrow) throw new Error(`/admin/ops lists no recovery for the member (${ops.recoveries.length} rows)`);
+  const chainLeft = Number(req4.readyAt) - Number(head.timestamp);
+  const bad = [];
+  if (rrow.status !== "pending") bad.push(`status ${rrow.status}`);
+  if (rrow.executesAt !== Number(req4.readyAt)) bad.push(`executesAt ${rrow.executesAt} ≠ readyAt ${req4.readyAt}`);
+  if (rrow.sarraf !== deskAddr.toLowerCase()) bad.push(`sarraf ${rrow.sarraf}`);
+  if (rrow.handle !== handle) bad.push(`handle ${rrow.handle}`);
+  if (Math.abs(rrow.secondsLeft - chainLeft) > 120) bad.push(`secondsLeft ${rrow.secondsLeft} but the chain says ${chainLeft} (readyAt − head block time)`);
+  // Paymaster: the deposit is the EntryPoint's balance; the 24h/7d windows are
+  // recomputed from the chain's UserOperationEvents (indexed blocks only).
+  if (BigInt(ops.paymaster.deposit) !== epDeposit) bad.push(`deposit ${ops.paymaster.deposit} ≠ EntryPoint.balanceOf ${epDeposit}`);
+  const UOE = parseAbiItem("event UserOperationEvent(bytes32 indexed userOpHash, address indexed sender, address indexed paymaster, uint256 nonce, bool success, uint256 actualGasCost, uint256 actualGasUsed)");
+  const startBlock = BigInt(execFileSync("cat", [DEP_FILE.replace(/\.json$/, ".startblock")], { encoding: "utf8" }).trim() || "0");
+  const uoe = await pub.getLogs({ address: "0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789", event: UOE, args: { paymaster: dep.paymaster }, fromBlock: startBlock, toBlock: BigInt(ops.indexer.lastSyncedBlock) });
+  const times = new Map();
+  for (const l of uoe) if (!times.has(l.blockNumber)) times.set(l.blockNumber, Number((await pub.getBlock({ blockNumber: l.blockNumber })).timestamp));
+  const win = (secs) => uoe.filter((l) => times.get(l.blockNumber) > ops.generatedAt - secs);
+  const sum = (ls) => ls.reduce((a, l) => a + l.args.actualGasCost, 0n);
+  const d1 = win(86400), d7 = win(7 * 86400);
+  const burn = sum(d1) > sum(d7) / 7n ? sum(d1) : sum(d7) / 7n;
+  if (ops.paymaster.d7.ops !== d7.length || BigInt(ops.paymaster.d7.gas) !== sum(d7)) bad.push(`d7 ${ops.paymaster.d7.ops} ops/${ops.paymaster.d7.gas} ≠ chain ${d7.length}/${sum(d7)}`);
+  if (ops.paymaster.d1.ops !== d1.length || BigInt(ops.paymaster.d1.gas) !== sum(d1)) bad.push(`d1 ${ops.paymaster.d1.ops} ops/${ops.paymaster.d1.gas} ≠ chain ${d1.length}/${sum(d1)}`);
+  if (BigInt(ops.paymaster.burnPerDay) !== burn) bad.push(`burnPerDay ${ops.paymaster.burnPerDay} ≠ chain ${burn}`);
+  if (burn === 0n) bad.push("burn 0 after a run full of sponsored ops");
+  const vetoRow = ops.paymaster.perSarraf.find((x) => x.sarraf === zeroAddress);
+  if (!vetoRow || vetoRow.d7.ops < 2) bad.push(`veto path row ${JSON.stringify(vetoRow)} (want ≥ 2 ops: the two vetoes)`);
+  // Indexer lag against the chain head.
+  const idx = ops.indexer;
+  if (idx.head === null || Math.abs(Number(idx.head) - Number(head.number)) > 5) bad.push(`indexer head ${idx.head} vs chain ${head.number}`);
+  if (idx.lag !== Number(idx.head) - Number(idx.lastSyncedBlock) || idx.lag > 30) bad.push(`lag ${idx.lag} (head ${idx.head}, synced ${idx.lastSyncedBlock})`);
+  if (Math.abs(ops.generatedAt - Number(head.timestamp)) > 120) bad.push(`generatedAt ${ops.generatedAt} is not chain time ${head.timestamp}`);
+  if (bad.length) throw new Error(`/admin/ops disagrees with the chain: ${bad.join("; ")}`);
+  // ...and the UI shows it.
+  const urow = adm.getByTestId("ops-recoveries-table").locator("tbody tr", { hasText: `@${handle}` });
+  await urow.waitFor();
+  const utext = await urow.innerText();
+  const m = utext.match(/(\d+)d (\d+)h/);
+  if (!/Veto window open/.test(utext) || !m || Math.abs(Number(m[1]) * 86400 + Number(m[2]) * 3600 - chainLeft) > 3600 + 120)
+    throw new Error(`ops recovery row shows "${utext.replace(/\s+/g, " ")}", chain says ${chainLeft}s left`);
+  const pmText = await adm.getByTestId("ops-paymaster").innerText();
+  const depShown = (Number(epDeposit) / 1e18).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  if (!pmText.includes(`${depShown} ${chain.nativeCurrency.symbol}`) || !/Burn rate/.test(pmText)) throw new Error(`paymaster card: ${pmText.replace(/\s+/g, " ")}`);
+  const ixText = await adm.getByTestId("ops-indexer").innerText();
+  if (!/\d+ blocks/.test(ixText) || !ixText.includes(String(idx.head).slice(0, -2))) throw new Error(`indexer card: ${ixText.replace(/\s+/g, " ")}`);
+  await urow.scrollIntoViewIfNeeded();
+  await shot(adm, "ops-recovery-row");
+  console.log(`  ✓ ops: @${handle} pending, ${m[0]} left (chain: ${(chainLeft / 3600).toFixed(1)} h), executes at readyAt`);
+  console.log(`  ✓ ops: deposit ${depShown} ${chain.nativeCurrency.symbol} = EntryPoint.balanceOf; burn ${Number(burn) / 1e18}/day; 7d ${d7.length} ops = chain; veto path ${vetoRow.d7.ops} ops`);
+  console.log(`  ✓ ops: indexer lag ${idx.lag} blocks (synced ${idx.lastSyncedBlock}, head ${idx.head}; chain ${head.number})`);
+
+  step("8c. opt-out re-arm guard (#79): the member turns recovery off, then on again, while the request is pending; it must never execute");
+  if (!PUBLIC_CHAIN) {
+    console.log("  " + sh("warp.sh", "73h")); // let it mature first: the dangerous case is a request already past its delay
+    await pub.simulateContract({ address: dep.recoveryModule, abi: RQ, functionName: "execute", args: [custAddr], account: deskAddr }); // executable now
+    console.log("  request 4 is past its 72 h: executable");
+  }
+  await cust.goto(`${BASE}/security`);
+  const choice = cust.getByTestId("recovery-choice");
+  await cust.locator("[data-testid=recovery-choice][data-on=true]").waitFor({ timeout: 60_000 });
+  // OFF asks first; Cancel is the focused default and changes nothing.
+  const confirmOff = cust.getByTestId("recovery-off-confirm");
+  await choice.getByRole("button", { name: "Turn off recovery" }).click();
+  await confirmOff.waitFor();
+  if (!(await confirmOff.getByRole("button", { name: "Cancel" }).evaluate((b) => b === document.activeElement)))
+    throw new Error("the turn-off confirmation does not default to Cancel");
+  await shot(cust, "member-recovery-off-confirm");
+  await confirmOff.getByRole("button", { name: "Cancel" }).click();
+  await confirmOff.waitFor({ state: "hidden" });
+  if ((await recovererOf(custAddr)) === zeroAddress) throw new Error("Cancel turned recovery off");
+  await choice.getByRole("button", { name: "Turn off recovery" }).click();
+  await confirmOff.getByRole("button", { name: "Turn off", exact: true }).click();
+  await cust.locator("[data-testid=recovery-choice][data-on=false]").waitFor({ timeout: 120_000 });
+  if ((await recovererOf(custAddr)) !== zeroAddress) throw new Error("opt-out did not reach the chain");
+  if ((await reqOf(custAddr)).readyAt !== 0n) throw new Error("opt-out left the request pending");
+  await cust.locator("#cancel-recovery").waitFor({ state: "detached", timeout: 60_000 });
+  await shot(cust, "member-recovery-off");
+  console.log("  ✓ off: recovererOf = 0 and the pending request is cancelled");
+  // The opt-out sticks: after a reload, a sponsored write must not batch an automatic re-opt-in.
+  await cust.goto(`${BASE}/pay?to=${deskAddr}&amount=1`);
+  await cust.getByRole("button", { name: "Pay now" }).click();
+  await cust.getByText("Paid").first().waitFor({ timeout: 120_000 });
+  if ((await recovererOf(custAddr)) !== zeroAddress) throw new Error("a later write silently re-opted the member into recovery");
+  console.log("  ✓ a later sponsored payment (1 USDT) leaves recovery off");
+  // ...and the home never nags about it: the member turned it off.
+  await homeWithoutRecoveryPrompt(cust);
+  console.log("  ✓ no recovery prompt after the member's own opt-out");
+  await cust.goto(`${BASE}/security`);
+  await cust.locator("[data-testid=recovery-choice][data-on=false]").waitFor({ timeout: 60_000 });
+  await choice.getByRole("button", { name: "Turn on recovery by my sarraf" }).click();
+  await cust.locator("[data-testid=recovery-choice][data-on=true]").waitFor({ timeout: 120_000 });
+  if ((await recovererOf(custAddr)).toLowerCase() !== deskAddr.toLowerCase()) throw new Error("opt-in did not reach the chain");
+  const after = await reqOf(custAddr);
+  if (after.readyAt !== 0n) throw new Error(`re-opting in RE-ARMED the old request (readyAt ${after.readyAt})`);
+  const revert = await pub.simulateContract({ address: dep.recoveryModule, abi: RQ, functionName: "execute", args: [custAddr], account: deskAddr }).then(() => null, (e) => e.shortMessage ?? e.message);
+  if (!revert || !/no request/.test(revert)) throw new Error(`execute(old request) after re-opt-in: ${revert ?? "SUCCEEDS"}`);
+  await desk.goto(`${BASE}/desk/recovery`);
+  await desk.getByPlaceholder("0x…").first().fill(custAddr);
+  await desk.getByRole("button", { name: /Start recovery/ }).waitFor();
+  await desk.waitForTimeout(1500);
+  if (await desk.getByRole("button", { name: "Complete recovery" }).count()) throw new Error("the desk can still complete the old request");
+  await shot(cust, "member-recovery-on-again");
+  console.log(`  ✓ on again: recovererOf = desk, the old request is gone and execute() reverts ("${revert.match(/Recovery: [a-z ]+/)?.[0] ?? revert}")`);
+
   if (PUBLIC_CHAIN) {
-    // A public chain's 72-hour delay can't be skipped: prove the request is
-    // live and that the desk can withdraw it, then stop here.
-    await desk.getByRole("button", { name: "Withdraw request" }).click();
-    for (let i = 0; ; i++) {
-      const req = await pub.readContract({ address: dep.recoveryModule, abi: [{ type: "function", name: "requestOf", stateMutability: "view", inputs: [{ type: "address" }],
-        outputs: [{ type: "tuple", components: [{ name: "x", type: "bytes32" }, { name: "y", type: "bytes32" }, { name: "readyAt", type: "uint64" }, { name: "initiatedBy", type: "address" }, { name: "cursor", type: "uint64" }, { name: "started", type: "bool" }] }] }], functionName: "requestOf", args: [custAddr] });
-      if (req.readyAt === 0n) break;
-      if (i > 60) throw new Error("recovery request never withdrawn");
-      await desk.waitForTimeout(2000);
-    }
-    console.log(`  ✓ recovery started, seen by the old phone, withdrawn by the desk (72 h execution: anvil only)\n\nBROWSER E2E OK (${QA_TARGET})`);
+    // A public chain's 72-hour delay can't be skipped: stop here.
+    finish(true, `recovery execution: anvil and the Celo fork only (${QA_TARGET})`);
     throw DONE;
   }
+
+  step("8d. recovery executes after 72 h on the fork: the new phone takes over and the old key is removed");
+  const OWN = [{ type: "function", name: "nextOwnerIndex", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+    { type: "function", name: "ownerAtIndex", stateMutability: "view", inputs: [{ type: "uint256" }], outputs: [{ type: "bytes" }] },
+    { type: "function", name: "isOwnerPublicKey", stateMutability: "view", inputs: [{ type: "bytes32" }, { type: "bytes32" }], outputs: [{ type: "bool" }] },
+    { type: "function", name: "isOwnerAddress", stateMutability: "view", inputs: [{ type: "address" }], outputs: [{ type: "bool" }] }];
+  const own = (fn, args = []) => pub.readContract({ address: custAddr, abi: OWN, functionName: fn, args });
+  async function owners() {
+    const n = Number(await own("nextOwnerIndex"));
+    const out = [];
+    for (let i = 0; i < n; i++) { const b = await own("ownerAtIndex", [BigInt(i)]); if (b !== "0x") out.push(b); }
+    return out;
+  }
+  const ownersBefore = await owners();
+  const oldKeys = ownersBefore.filter((b) => b.length === 2 + 128).map((b) => [`0x${b.slice(2, 66)}`, `0x${b.slice(66)}`]);
+  if (!oldKeys.length) throw new Error(`no passkey owner on the account before recovery: ${ownersBefore.join(",")}`);
+  await deskStartRecovery("request 5");
   console.log("  " + sh("warp.sh", "73h"));
   await desk.reload();
   await desk.getByPlaceholder("0x…").first().fill(custAddr);
   await desk.getByRole("button", { name: "Complete recovery" }).click();
-  for (let i = 0; ; i++) {
-    const req = await pub.readContract({ address: dep.recoveryModule, abi: [{ type: "function", name: "requestOf", stateMutability: "view", inputs: [{ type: "address" }],
-      outputs: [{ type: "tuple", components: [{ name: "x", type: "bytes32" }, { name: "y", type: "bytes32" }, { name: "readyAt", type: "uint64" }, { name: "initiatedBy", type: "address" }, { name: "cursor", type: "uint64" }, { name: "started", type: "bool" }] }] }], functionName: "requestOf", args: [custAddr] });
-    if (req.readyAt === 0n) break;
-    if (i > 60) throw new Error("recovery never completed");
-    await desk.waitForTimeout(2000);
-  }
-  console.log("  ✓ recovery executed on-chain");
+  await until("recovery completed", async () => (await reqOf(custAddr)).readyAt === 0n);
+  const afterOwners = await owners();
+  for (const [x, y] of oldKeys) if (await own("isOwnerPublicKey", [x, y])) throw new Error(`old passkey ${x.slice(0, 10)}… is still an owner`);
+  if (!(await own("isOwnerPublicKey", [newX, newY]))) throw new Error("the new phone's key is not an owner");
+  if (!(await own("isOwnerAddress", [dep.recoveryModule]))) throw new Error("the RecoveryModule was removed");
+  if (afterOwners.length !== 2) throw new Error(`owners after recovery: ${afterOwners.length} (want 2: the new key + the module)`);
+  console.log(`  ✓ recovery executed on-chain: owners ${ownersBefore.length} → ${afterOwners.length} (new phone key + RecoveryModule); the ${oldKeys.length} old passkey(s) removed`);
   await phone2.goto(`${BASE}/security`);
   await phone2.getByPlaceholder("0x…").last().fill(custAddr);
   await phone2.getByRole("button", { name: "Use my account on this phone" }).click();
@@ -391,12 +817,61 @@ try {
   await phone2.getByRole("button", { name: "Pay now" }).click();
   await phone2.getByText("Paid").first().waitFor({ timeout: 120_000 });
   const bal2 = await r(dep.iouToken, ["totalBalanceOf", ["address"], "uint256"], [custAddr]);
-  console.log(`  new phone paid 5 from the recovered account → balance ${Number(bal2) / 1e6} USDT (expect 145)`);
-  const ok2 = bal2 === 145_000_000n;
-  console.log(ok2 ? "\nBROWSER E2E OK" : "\nBROWSER E2E FAILED");
-  process.exitCode = ok2 ? 0 : 1;
+  console.log(`  new phone paid 5 from the recovered account → balance ${Number(bal2) / 1e6} USDT (expect 144: 150 − 1 − 5)`);
+  step("9. leave and rejoin: leaving cleared recovery, so the member is asked (once, dismissible) to switch it on again");
+  const sarrafOf = () => r(dep.memberRegistry, ["sarrafOf", ["address"], "address"], [custAddr]);
+  await phone2.goto(`${BASE}/security`);
+  await phone2.locator("[data-testid=recovery-choice][data-on=true]").waitFor({ timeout: 60_000 }).catch(async () => {
+    await phone2.getByTestId("recovery-choice").getByRole("button", { name: "Turn on recovery by my sarraf" }).click();
+    await phone2.locator("[data-testid=recovery-choice][data-on=true]").waitFor({ timeout: 120_000 });
+  });
+  await phone2.getByRole("button", { name: "Leave this sarraf" }).click();
+  await phone2.locator("#leave-confirm").fill("LEAVE");
+  await phone2.locator("#leave [role=alertdialog]").getByRole("button", { name: /^Leave / }).click();
+  await until("left the sarraf", async () => (await sarrafOf()) === zeroAddress);
+  if ((await recovererOf(custAddr)) !== zeroAddress) throw new Error("leaving did not clear the recoverer");
+  console.log("  " + sh("warp.sh", "73h")); // leave(0): nobody may add the account for 72 h
+  await desk.goto(`${BASE}/desk/members`);
+  await desk.getByRole("textbox", { name: "@handle / 0x…", exact: true }).fill(custAddr); // the scan card's input
+  await desk.getByRole("button", { name: "Approve", exact: true }).click();
+  await until("rejoined", async () => (await sarrafOf()).toLowerCase() === deskAddr.toLowerCase());
+  const prompt = phone2.getByTestId("recovery-prompt");
+  await phone2.setViewportSize({ width: 360, height: 780 });
+  for (const loc of ["fa", "en"].filter((l) => l !== LOCALE).concat(LOCALE)) {
+    await phone2.addInitScript((l) => { try { localStorage.setItem("dovizir.locale", l); } catch {} }, loc);
+    await phone2.goto(`${BASE}/`);
+    await prompt.waitFor();
+    const wide = await phone2.evaluate(() => document.documentElement.scrollWidth);
+    if (wide > 360) throw new Error(`recovery prompt (${loc}): horizontal scroll, ${wide}px`);
+    await phone2.waitForTimeout(1000); // fonts and the sarraf profile
+    await shot(phone2, `recovery-prompt-360-${loc}`);
+  }
+  await prompt.getByRole("button", { name: "Not now" }).click();
+  await prompt.waitFor({ state: "detached" });
+  await homeWithoutRecoveryPrompt(phone2);
+  console.log("  ✓ prompt shown after leave + rejoin; \"Not now\" holds across a reload");
+  await phone2.evaluate((a) => localStorage.removeItem(`dovizir.recovery.prompt.dismissed.${a.toLowerCase()}`), custAddr);
+  await phone2.goto(`${BASE}/`);
+  await prompt.getByRole("link", { name: "Set up recovery" }).click();
+  await phone2.locator("[data-testid=recovery-choice][data-on=false]").waitFor({ timeout: 60_000 });
+  await shot(phone2, "recovery-prompt-target-360");
+  if ((await recovererOf(custAddr)) !== zeroAddress) throw new Error("the prompt switched recovery on by itself");
+  await phone2.getByTestId("recovery-choice").getByRole("button", { name: "Turn on recovery by my sarraf" }).click();
+  await phone2.locator("[data-testid=recovery-choice][data-on=true]").waitFor({ timeout: 120_000 });
+  await phone2.goto(`${BASE}/`);
+  await phone2.getByText(`@${handle}`).first().waitFor({ timeout: 60_000 });
+  if (await prompt.count()) throw new Error("the prompt is still shown with recovery on");
+  await phone2.goto(`${BASE}/security`);
+  await phone2.getByTestId("recovery-choice").getByRole("button", { name: "Turn off recovery" }).click();
+  await phone2.getByTestId("recovery-off-confirm").getByRole("button", { name: "Turn off", exact: true }).click();
+  await phone2.locator("[data-testid=recovery-choice][data-on=false]").waitFor({ timeout: 120_000 });
+  await homeWithoutRecoveryPrompt(phone2);
+  console.log("  ✓ the link leads to the opt-in; after the member's own \"off\" the prompt does not come back");
+
+  await dumpPersonas({ deskAddr, custAddr, handle, maintainerKeys: MAINTAINER_KEYS });
+  finish(bal2 === 144_000_000n);
 } catch (e) {
-  if (e === DONE) { process.exitCode = 0; } else {
+  if (e === DONE) { /* finish() already set the exit code */ } else {
   console.log(`\nFAILED: ${e.message.split("\n").slice(0, 4).join(" / ")}`);
   for (const p of browser.contexts().flatMap((c) => c.pages())) await shot(p, "failure").catch(() => {});
   process.exitCode = 1;

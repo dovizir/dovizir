@@ -2,3 +2,6 @@ packages:
   - apps/*
   - services/*
   - packages/*
+# pnpm 10 skips install scripts unless listed here; without its native build the indexer cannot start.
+onlyBuiltDependencies:
+  - better-sqlite3

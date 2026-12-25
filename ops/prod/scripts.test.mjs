@@ -1,0 +1,74 @@
+// Run: node --test ops/prod/scripts.test.mjs
+// Safety properties of the production shell scripts that a reviewer found
+// missing (verify/v1-rc1-offchain): backup file modes, no secret in argv, and
+// the rehearsals never deleting a real deploy's gitignored receipts.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const REPO = join(HERE, "..", "..");
+const mode = (p) => statSync(p).mode & 0o777;
+
+test("backup.sh writes owner-only copies even under cron's umask 022", () => {
+  const require = createRequire(join(REPO, "services/indexer/package.json"));
+  const Database = require("better-sqlite3");
+  const home = mkdtempSync(join(tmpdir(), "backup-"));
+  mkdirSync(join(home, "state"));
+  const dbPath = join(home, "state", "indexer.db");
+  const db = new Database(dbPath);
+  db.exec("CREATE TABLE t (x TEXT); INSERT INTO t VALUES ('IR12 0570 bank details')");
+  db.close();
+  writeFileSync(join(home, "sarraf-profiles.json"), "{}");
+  const out = join(home, "backups");
+  execFileSync("bash", ["-c", 'umask 022; exec "$0" "$@"', join(HERE, "backup.sh"), dbPath, out, "14", join(home, "sarraf-profiles.json")], { stdio: "pipe" });
+  assert.equal(mode(out), 0o700, "backup dir");
+  const files = readdirSync(out);
+  assert.ok(files.some((f) => f.endsWith(".db.gz")) && files.some((f) => f.startsWith("files-")), files.join(","));
+  for (const f of files) assert.equal(mode(join(out, f)), 0o600, f);
+});
+
+test("deploy-mainnet.sh never puts the explorer API key in argv (ps-visible)", () => {
+  const src = readFileSync(join(HERE, "deploy-mainnet.sh"), "utf8");
+  assert.doesNotMatch(src, /--etherscan-api-key\s+"?\$/);
+});
+
+for (const script of ["dress-rehearsal.sh", "rehearse-fork.sh"]) {
+  test(`${script} refuses to run (and so to clean up) over a real 42220 broadcast dir`, () => {
+    // A scratch copy of the repo layout: the script resolves REPO from its own path.
+    const root = mkdtempSync(join(tmpdir(), "rehearse-"));
+    mkdirSync(join(root, "ops/prod"), { recursive: true });
+    mkdirSync(join(root, "packages/contracts/broadcast/DeployV1.s.sol/42220"), { recursive: true });
+    const receipts = join(root, "packages/contracts/broadcast/DeployV1.s.sol/42220/run-latest.json");
+    writeFileSync(receipts, '{"receipts":[{"blockNumber":"0x1"}]}');
+    const copy = join(root, "ops/prod", script);
+    writeFileSync(copy, readFileSync(join(HERE, script)), { mode: 0o755 });
+    // Free, non-qa ports so the port checks pass and the guard is what stops it.
+    const env = { ...process.env, APORT: "18756", ROOT_PORT: "13120", RESTORE_PORT: "14111", RPC_PROXY_PORT: "18565",
+      INDEXER_PORT: "14110", WEB_PORT: "13110", BUNDLER_PORT: "14447", REHEARSAL_DIR: join(root, "t"), FORK_URL: "http://127.0.0.1:9" };
+    const r = spawnSync("bash", [copy, "--quick"], { env, encoding: "utf8", timeout: 20_000 });
+    assert.notEqual(r.status, 0);
+    assert.match(r.stdout + r.stderr, /refusing: .*broadcast/);
+    assert.ok(statSync(receipts).isFile(), "the receipts must survive");
+  });
+}
+
+test("stack.sh keeps the paid RPC key out of bundler.log (Alto logs viem errors with the full URL)", () => {
+  const sh = readFileSync(join(HERE, "stack.sh"), "utf8");
+  const fn = sh.split("\n").find((l) => l.startsWith("redact_urls()"));
+  assert.match(sh, /redact_urls >>"\$PROD_LOGS\/bundler\.log"/);
+  const log = [
+    '        "URL: https://celo.example-rpc.com/v2/SECRETKEY123",',
+    'URL: https://user:SECRETKEY123@rpc.example.com',
+    'wss://rpc.example.com?apikey=SECRETKEY123 failed',
+    '{"message":"HTTP request failed.\\nURL: http://127.0.0.1:26100/SECRETKEY123\\nRequest body: {}"}',
+  ].join("\n");
+  const out = execFileSync("bash", ["-c", `${fn}\nredact_urls`], { input: log, encoding: "utf8" });
+  assert.ok(!out.includes("SECRETKEY123"), out);
+  assert.ok(out.includes("https://celo.example-rpc.com/…") && out.includes("Request body"), out);
+});

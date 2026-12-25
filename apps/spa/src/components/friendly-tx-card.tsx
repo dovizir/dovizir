@@ -21,7 +21,7 @@ export function FriendlyTxCard() {
           className={`rounded-pill px-md py-xs text-xs font-bold ${
             !hydrated || remainingToday > 0
               ? "bg-success/15 text-success"
-              : "bg-warning/15 text-warning"
+              : "bg-warning/15 text-warning-ink"
           }`}
         >
           {!hydrated || remainingToday > 0 ? t("badge") : t("usedBadge")}

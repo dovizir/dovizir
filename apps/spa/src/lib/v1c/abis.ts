@@ -28,6 +28,8 @@ export const recoveryModuleAbi = [
     ],
   },
   { type: "function", name: "cancel", stateMutability: "nonpayable", inputs: [{ name: "account", type: "address" }], outputs: [] },
+  { type: "function", name: "recovererOf", stateMutability: "view", inputs: [{ name: "account", type: "address" }], outputs: [{ name: "", type: "address" }] },
+  { type: "function", name: "setRecoverer", stateMutability: "nonpayable", inputs: [{ name: "sarraf", type: "address" }], outputs: [] },
 ] as const;
 
 export const smartWalletOwnerAbi = parseAbi(["function addOwnerPublicKey(bytes32 x, bytes32 y)"]);
@@ -35,6 +37,12 @@ export const smartWalletOwnerAbi = parseAbi(["function addOwnerPublicKey(bytes32
 export const memberReadAbi = parseAbi([
   "function isMember(address) view returns (bool)",
   "function sarrafOf(address) view returns (address)",
+]);
+
+/** MemberRegistry.leave (extension; not in the frozen interface). */
+export const memberLeaveAbi = parseAbi([
+  "function leave(address nextSarraf)",
+  "function REJOIN_COOLDOWN() view returns (uint256)",
 ]);
 
 /** Mirrors HandleRegistry.isValid: 3-32 of [a-z0-9-], no leading/trailing/double hyphen. */

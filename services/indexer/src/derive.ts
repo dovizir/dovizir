@@ -16,6 +16,9 @@ export const BPS_DENOMINATOR = 10_000n;
 export const FLOOR_CAP = 1_000_000_000_000n; // 1_000_000e6 (SarrafRegistry.FLOOR_CAP)
 export const EXIT_BPS = 9_000n; // 90% of floor — decertification band (hysteresis)
 export const TWAB_WINDOW = 7 * 24 * 3600; // 7 days, seconds
+/** SarrafRegistry.MIN_ENTRY_TWAB ($1k): the entry minimum, and (audit D-B) the
+ *  base of the exit band too: exit = 90% of max(floor, MIN_ENTRY_TWAB). */
+export const MIN_ENTRY_TWAB = 1_000_000_000n;
 
 function lc(a: string | undefined): string {
   return (a ?? "").toLowerCase();
@@ -43,7 +46,8 @@ export interface SarrafBacking {
 /**
  * Net backing + outstanding for one sarraf, reduced from its events.
  * Mirrors ReservePool: deposit/issue add, redeem subtracts from both, migrate
- * moves both between tranches.
+ * moves both between tranches, withdrawExcess (ExcessWithdrawn) subtracts
+ * from backing only.
  */
 export function sarrafBacking(events: IndexedEvent[], sarraf: string): SarrafBacking {
   const s = lc(sarraf);
@@ -63,6 +67,9 @@ export function sarrafBacking(events: IndexedEvent[], sarraf: string): SarrafBac
           backing -= BigInt(e.args.amount);
           outstanding -= BigInt(e.args.amount);
         }
+        break;
+      case "ExcessWithdrawn":
+        if (lc(e.args.sarraf) === s) backing -= BigInt(e.args.amount);
         break;
       case "Migrated": {
         const amt = BigInt(e.args.amount);
@@ -192,7 +199,8 @@ export function sarrafPnl(events: IndexedEvent[], sarraf: string): SarrafPnl {
 
 // ---------------------------------------------------------------- members
 
-/** Set of member addresses homed at a sarraf (MemberAdded/MemberRehomed aware). */
+/** Set of member addresses homed at a sarraf (MemberAdded/MemberRehomed aware;
+ *  MemberRemoved by the sarraf and MemberLeft by the member both end it). */
 export function membersOf(events: IndexedEvent[], sarraf: string): string[] {
   const s = lc(sarraf);
   const home = new Map<string, string>();
@@ -202,7 +210,7 @@ export function membersOf(events: IndexedEvent[], sarraf: string): string[] {
       home.set(lc(e.args.member), lc(e.args.sarraf));
     } else if (e.event === "MemberRehomed") {
       home.set(lc(e.args.member), lc(e.args.toSarraf));
-    } else if (e.event === "MemberRemoved") {
+    } else if (e.event === "MemberRemoved" || e.event === "MemberLeft") {
       home.delete(lc(e.args.member));
     }
   }
@@ -217,7 +225,7 @@ export function sponsorOf(events: IndexedEvent[], member: string): string | unde
     if (e.contract !== "memberRegistry") continue;
     if (e.event === "MemberAdded" && lc(e.args.member) === m) sponsor = lc(e.args.sarraf);
     else if (e.event === "MemberRehomed" && lc(e.args.member) === m) sponsor = lc(e.args.toSarraf);
-    else if (e.event === "MemberRemoved" && lc(e.args.member) === m) sponsor = undefined;
+    else if ((e.event === "MemberRemoved" || e.event === "MemberLeft") && lc(e.args.member) === m) sponsor = undefined;
   }
   return sponsor;
 }
@@ -298,6 +306,9 @@ export function backingCheckpoints(events: IndexedEvent[], sarraf: string): Chec
     } else if (e.event === "Redeemed" && lc(e.args.sarraf) === s) {
       bal -= BigInt(e.args.amount);
       changed = true;
+    } else if (e.event === "ExcessWithdrawn" && lc(e.args.sarraf) === s) {
+      bal -= BigInt(e.args.amount);
+      changed = true;
     } else if (e.event === "Migrated") {
       if (lc(e.args.fromSarraf) === s) {
         bal -= BigInt(e.args.amount);
@@ -319,7 +330,7 @@ export function totalDeposits(events: IndexedEvent[]): bigint {
   for (const e of events) {
     if (e.contract !== "reservePool") continue;
     if (e.event === "Deposited") total += BigInt(e.args.amount);
-    else if (e.event === "Redeemed") total -= BigInt(e.args.amount);
+    else if (e.event === "Redeemed" || e.event === "ExcessWithdrawn") total -= BigInt(e.args.amount);
   }
   return total;
 }
@@ -328,6 +339,12 @@ export function totalDeposits(events: IndexedEvent[]): bigint {
 export function certificationFloor(events: IndexedEvent[]): bigint {
   const fifth = totalDeposits(events) / 5n;
   return fifth < FLOOR_CAP ? fifth : FLOOR_CAP;
+}
+
+/** The entry threshold the chain applies: max(floor, MIN_ENTRY_TWAB). Feed
+ *  this (not the raw floor) to exitFloor/certBand to mirror SarrafRegistry. */
+export function effectiveFloor(floor: bigint): bigint {
+  return floor > MIN_ENTRY_TWAB ? floor : MIN_ENTRY_TWAB;
 }
 
 /** 90%-of-floor decertification band (hysteresis lower edge). */
@@ -347,6 +364,22 @@ export function certBand(twabValue: bigint, floor: bigint): CertBand {
   if (twabValue >= floor) return "certified";
   if (twabValue >= exitFloor(floor)) return "at-risk";
   return "below-floor";
+}
+
+/**
+ * Every sarraf currently certified per Certified/Decertified events (whoever
+ * triggered them: evaluate() or, since audit D-B, the maintainer's evaluateFor()).
+ * The migrate picker reads isAccepting live on top of this list; the
+ * accepting flag emits no event.
+ */
+export function certifiedSarrafs(events: IndexedEvent[]): string[] {
+  const state = new Map<string, boolean>();
+  for (const e of events) {
+    if (e.contract !== "sarrafRegistry") continue;
+    if (e.event === "Certified") state.set(lc(e.args.sarraf), true);
+    else if (e.event === "Decertified") state.set(lc(e.args.sarraf), false);
+  }
+  return [...state.entries()].filter(([, c]) => c).map(([s]) => s);
 }
 
 /** Latest on-chain cert status from Certified/Decertified events. */
@@ -396,7 +429,7 @@ export function networkStats(events: IndexedEvent[]): NetworkStats {
       else if (e.event === "Redeemed") {
         totalBacking -= BigInt(e.args.amount);
         totalOutstanding -= BigInt(e.args.amount);
-      }
+      } else if (e.event === "ExcessWithdrawn") totalBacking -= BigInt(e.args.amount);
     } else if (e.contract === "insuranceFund" && e.event === "FeeReceived") {
       totalFees += BigInt(e.args.amount);
     } else if (e.contract === "insuranceFund" && e.event === "ClaimPaid") {
@@ -430,7 +463,7 @@ export function allMembers(events: IndexedEvent[]): string[] {
     if (e.contract !== "memberRegistry") continue;
     if (e.event === "MemberAdded") home.set(lc(e.args.member), lc(e.args.sarraf));
     else if (e.event === "MemberRehomed") home.set(lc(e.args.member), lc(e.args.toSarraf));
-    else if (e.event === "MemberRemoved") home.set(lc(e.args.member), undefined);
+    else if (e.event === "MemberRemoved" || e.event === "MemberLeft") home.set(lc(e.args.member), undefined);
   }
   return [...home.entries()].filter(([, h]) => h !== undefined).map(([m]) => m);
 }

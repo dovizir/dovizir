@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { useRouteError } from "react-router-dom";
+import { isRouteErrorResponse, useRouteError } from "react-router-dom";
 import { useTranslations } from "next-intl";
 // @ts-expect-error — plain-JS policy module, tested standalone (chunk-error.test.mjs)
 import { isChunkLoadError, shouldAutoReload } from "@/lib/chunk-error.mjs";
@@ -33,8 +33,25 @@ export function RouteError() {
 
   if (autoReload) return null; // reloading — don't flash an error
 
+  // An unknown URL is not a crash: say so and offer the way home, not a reload.
+  if (isRouteErrorResponse(error) && error.status === 404) {
+    return (
+      <div className="mx-auto flex min-h-[60vh] max-w-[28rem] flex-col items-center justify-center gap-lg p-xl text-center" data-testid="not-found">
+        <img src="/logo.svg" alt="" width="40" height="40" />
+        <h1 className="text-lg font-medium text-foreground">{t("notFoundTitle")}</h1>
+        <p className="text-sm text-muted">{t("notFoundBody")}</p>
+        <a
+          href="/"
+          className="inline-flex min-h-[44px] items-center rounded-pill bg-primary px-xl text-sm font-medium text-primary-foreground"
+        >
+          {t("goHome")}
+        </a>
+      </div>
+    );
+  }
+
   return (
-    <div className="mx-auto flex min-h-[60vh] max-w-md flex-col items-center justify-center gap-lg p-xl text-center">
+    <div className="mx-auto flex min-h-[60vh] max-w-[28rem] flex-col items-center justify-center gap-lg p-xl text-center">
       <p className="text-lg font-medium text-foreground">
         {chunk ? t("updatedTitle") : t("title")}
       </p>

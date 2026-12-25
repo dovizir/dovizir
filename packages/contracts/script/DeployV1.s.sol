@@ -77,11 +77,46 @@ contract DeployV1 is Script {
             maxFeePerGas = 1_000 gwei;
             maxPriorityFeePerGas = 1 gwei;
             maxCostPerOp = 3 ether; // 3 CELO (~$0.13); the actual charge is gasUsed * price
+            // MEASURED (decision 2026-12, ops/prod/measure-gas-fork.sh: Celo
+            // fork, Alto 0.0.21, real EntryPoint + CB factory, passkey owner).
+            // Largest op the app sends (sponsor.ts: Alto estimate +15%, VGL
+            // +90k paymaster overhead): PVG 87k, VGL 690k (first op, deploys
+            // the account), CGL 188k. Margins:
+            //  - PVG is charged IN FULL whatever is used, so it is the cap a
+            //    self-bundling sarraf profits from: tight, 1.37x (~2 KB more
+            //    calldata than the largest batch measured);
+            //  - VGL 1.3x the deploying first op (non-deploy ops send ~233k);
+            //  - CGL ~2x the largest member call (188k), room for desk batches
+            //    (USDT approve + deposit) and longer member batches.
+            maxPreVerificationGas = 120_000;
+            maxVerificationGasLimit = 900_000;
+            maxCallGasLimit = 400_000;
+            // Launch quota: a wash op at the caps charges <= ~1.5M gas, a veto
+            // ~1.25M; 300 ops + 60 vetoes is ~105 CELO/day per malicious sarraf
+            // at 200 gwei (~26 at 50 gwei) against a 2,000 CELO deposit, vs
+            // ~920/day with the old caps and 1,500 ops.
+            sarrafOpsPerDay = 300;
         }
     }
 
     function _isPublic(uint256 id) internal pure returns (bool) {
         return id == CELO || id == CELO_SEPOLIA || id == 8453 || id == 84532 || id == 42161;
+    }
+
+    /// Audit A2: run() reads every parameter from the shell env, and the qa env
+    /// (ops/qa/env.sh) exports a 15-minute TWAB_WINDOW. The window is
+    /// IMMUTABLE, so on a mainnet it must be the 7-day default, and on Celo the
+    /// backing token must be Tether's USDT.
+    function _requireProductionParams(address usdt) internal view {
+        if (block.chainid == CELO || block.chainid == 8453 || block.chainid == 42161) {
+            require(
+                twabWindow == 0 || twabWindow == 7 days,
+                "DeployV1: TWAB_WINDOW must be the 7-day default on mainnet"
+            );
+        }
+        if (block.chainid == CELO) {
+            require(usdt == TETHER_CELO, "DeployV1: USDT must be Tether's USDT on Celo");
+        }
     }
 
     struct V1 {
@@ -169,6 +204,7 @@ contract DeployV1 is Script {
         v.iou.init(address(v.pool), DEAD);
         v.sarrafRegistry.init(address(v.pool));
         v.memberRegistry.init(address(v.pool));
+        v.memberRegistry.initRecovery(address(v.recoveryModule));
         v.fund.init(address(v.pool), address(v.treasury));
         v.treasury.setFund(address(v.fund));
         v.iou.initGuard(address(v.guard));
@@ -217,6 +253,7 @@ contract DeployV1 is Script {
             else revert("DeployV1: set USDT for this chain (testnets: a 6-dp test token)");
         }
 
+        _requireProductionParams(usdt);
         v = deploy(deployer, maintainer, usdt);
 
         vm.stopBroadcast();

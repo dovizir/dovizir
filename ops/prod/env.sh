@@ -39,14 +39,54 @@ export PROD_ORIGIN="${PROD_ORIGIN:-https://app.dovizir.com}"   # decided 2026-12
 # paid plan: size it to the plan's requests/minute, minus headroom for the
 # bundler and indexer, which use RPC_URL directly and are not limited.
 export RPC_RATE_PER_MIN_IP="${RPC_RATE_PER_MIN_IP:-1200}"
-export RPC_RATE_PER_MIN_GLOBAL="${RPC_RATE_PER_MIN_GLOBAL:-20000}"
+export RPC_RATE_PER_MIN_GLOBAL="${RPC_RATE_PER_MIN_GLOBAL:-20000}"  # rc4: fair-shared by client /24 (/48)
 export RPC_MAX_BATCH="${RPC_MAX_BATCH:-100}"
 export RPC_PROXY_PORT="${RPC_PROXY_PORT:-8555}"        # public via root Caddy /_rpc
 export INDEXER_PORT="${INDEXER_PORT:-4100}"            # public via root Caddy /_indexer/*
 export WEB_PORT="${WEB_PORT:-3100}"                    # root Caddy → here for everything else
-export BUNDLER_PORT="${BUNDLER_PORT:-4437}"            # public via the SPA caddy /_bundler
-export ALTO_HOME="${ALTO_HOME:-$PROD_HOME/alto}"       # npm i @pimlico/alto there (same version as qa)
-export ALTO_SAFE_MODE="${ALTO_SAFE_MODE:-true}"        # needs debug_traceCall on the paid RPC
+export BUNDLER_PORT="${BUNDLER_PORT:-4437}"            # public via the SPA caddy /_bundler (bundler-guard.mjs)
+export BUNDLER_ALTO_PORT="${BUNDLER_ALTO_PORT:-4438}"  # Alto itself; private, only the guard calls it
+# bundler-guard's budgets, calls/minute (every bundler call costs Alto several
+# paid-RPC calls, and /_bundler is outside RPC_RATE_PER_MIN_GLOBAL). rc4: one
+# budget per LANE, each fair-shared by client /24 (/48), replacing rc3's single
+# BUNDLER_RATE_PER_MIN_GLOBAL bucket that ~5 IPs could drain for everyone:
+#   KNOWN  sponsored sends from senders with an op included in the last 7 days
+#   SEND   every other send (first-time / self-paid)
+#   READ   estimates, receipt polls, status, gas price, chainId, entry points
+# Size the SUM to the paid RPC plan (README.md "Bundler and RPC rate limits").
+export BUNDLER_RATE_PER_MIN_KNOWN="${BUNDLER_RATE_PER_MIN_KNOWN:-1200}"
+export BUNDLER_RATE_PER_MIN_SEND="${BUNDLER_RATE_PER_MIN_SEND:-1200}"
+export BUNDLER_RATE_PER_MIN_READ="${BUNDLER_RATE_PER_MIN_READ:-3600}"
+# rc3: per client IP (X-Real-IP from the root Caddy; generous for CGNAT, like RPC_RATE_PER_MIN_IP).
+export BUNDLER_RATE_PER_MIN_IP="${BUNDLER_RATE_PER_MIN_IP:-1200}"
+# rc3 bundler-guard book (ops/prod/bundler-book.mjs), state in $PROD_STATE/bundler-guard.json (0600):
+#  - a sender whose op failed at bundling, by its OWN validation (AA2x / bad signature
+#    on re-check), is refused for 10 min, then 1 h, then 24 h (strikes remembered 7 days);
+#  - at most BUNDLER_MAX_INFLIGHT_PER_SENDER ops of one sender in flight;
+#  - breaker: >= BUNDLER_BREAKER_REVERTS reverted bundles in BUNDLER_BREAKER_WINDOW_MIN
+#    minutes → only DovizirPaymaster-sponsored ops and senders with an op included in
+#    the last 7 days are admitted until the window clears.
+export BUNDLER_MAX_INFLIGHT_PER_SENDER="${BUNDLER_MAX_INFLIGHT_PER_SENDER:-4}"
+export BUNDLER_PENALTY_LADDER_MIN="${BUNDLER_PENALTY_LADDER_MIN:-10,60,1440}"
+export BUNDLER_BREAKER_REVERTS="${BUNDLER_BREAKER_REVERTS:-5}"
+export BUNDLER_BREAKER_WINDOW_MIN="${BUNDLER_BREAKER_WINDOW_MIN:-30}"
+# health.mjs's state file (the cron line's default); the guard reads its reverted bundles.
+export HEALTH_STATE="${HEALTH_STATE:-$PROD_LOGS/health-state.json}"
+# health.mjs fast-burn rule (rc3): alert when the executor's balance DROPS by more
+# than EXECUTOR_FAST_BURN CELO within EXECUTOR_FAST_BURN_WINDOW_MIN minutes (the
+# days-of-burn rule only fires after ~25% of the balance is gone in 24h). A
+# reverted bundle costs ~0.056 CELO at 200 gwei, so 2 CELO/h is ~35 of them.
+export EXECUTOR_FAST_BURN="${EXECUTOR_FAST_BURN:-2}"
+export EXECUTOR_FAST_BURN_WINDOW_MIN="${EXECUTOR_FAST_BURN_WINDOW_MIN:-60}"
+export ALTO_HOME="${ALTO_HOME:-$PROD_HOME/alto}"       # npm i @pimlico/alto@0.0.21 there; stack.sh patches it (alto-patch.mjs)
+# Safe mode OFF (2026-12-25, branch fix/v1-paymaster-reputation):
+#  - Alto 0.0.21's safe mode rejects EVERY EntryPoint v0.6 op (SafeValidator.js
+#    runs the v0.7 tracer on v0.6 simulateValidation): a launch-day outage;
+#  - unsafe mode has no reputation manager (cli/setupServer.js: NullReputationManager),
+#    so no flipped validation can get DovizirPaymaster throttled or banned;
+#  - what safe mode did for strangers' entities, bundler-guard.mjs does instead.
+# Do not turn it on without re-running ops/prod/reputation-repro.sh.
+export ALTO_SAFE_MODE="${ALTO_SAFE_MODE:-false}"
 export ENTRYPOINT_V06=0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789
 export SARRAF_ADDRESSES="${SARRAF_ADDRESSES:-}"        # baked into the SPA; may be empty
 export LOG_MAX_MB="${LOG_MAX_MB:-50}" LOG_KEEP="${LOG_KEEP:-5}"

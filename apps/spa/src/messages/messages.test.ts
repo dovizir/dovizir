@@ -14,6 +14,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadLocale, placeholderMismatches } from "../../scripts/check-placeholders.mjs";
+import { parseBody } from "../lib/v1help/markup";
 
 const LOCALES = ["fa", "fa-AF", "ar", "tr", "ur", "ckb", "ps"] as const;
 
@@ -44,7 +45,7 @@ const SAME_AS_EN_KEYS = new Set([
 
 /** Per-locale exceptions: the English word is also the native word. */
 const SAME_AS_EN_BY_LOCALE: Record<string, Set<string>> = {
-  tr: new Set(["ramp.cashIn.pickSarraf", "v1g3.colName", "v1g3.logo"]), // "Sarraf" and "Logo" are Turkish words
+  tr: new Set(["ramp.cashIn.pickSarraf", "v1g3.colName", "v1g3.logo", "v1ops.colSarraf"]), // "Sarraf" and "Logo" are Turkish words
 };
 
 /** Brand/technical tokens that never translate; a value made only of these,
@@ -95,6 +96,18 @@ describe("message catalogues", () => {
           ({ key, problem }) => `${key}: ${problem}`,
         );
         expect(problems).toEqual([]);
+      });
+
+      it("help articles keep the English shape (paragraphs, lists, bold) — lib/v1help/markup.ts", () => {
+        const shape = (s: string) =>
+          parseBody(s)
+            .map((b) => (b.kind === "p" ? `p${b.parts.filter((x) => x.bold).length}` : `${b.kind}${b.items.length}`))
+            .join(" ");
+        const broken = [...en]
+          .filter(([k]) => /^v1help\.(desk|customer)\.[^.]+\.body$/.test(k))
+          .filter(([k, v]) => !msgs.has(k) || shape(msgs.get(k)!) !== shape(v))
+          .map(([k, v]) => `${k}: ${shape(v)} ≠ ${shape(msgs.get(k) ?? "")}`);
+        expect(broken).toEqual([]);
       });
 
       it("keeps every {placeholder} of the English value", () => {

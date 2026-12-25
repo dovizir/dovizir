@@ -30,7 +30,10 @@
       "body": "An unexpected error occurred. Reloading usually fixes it.",
       "updatedTitle": "The app was updated",
       "updatedBody": "A new version is available. Reload to continue.",
-      "reload": "Reload"
+      "reload": "Reload",
+      "notFoundTitle": "Page not found",
+      "notFoundBody": "The link may be old or mistyped.",
+      "goHome": "Go to home"
     }
   },
   "locale": {
@@ -51,12 +54,15 @@
     "balanceHint": "Backed 1:1 by USDT held at your sarraf",
     "activityTitle": "Recent activity",
     "activityEmpty": "No activity yet",
+    "activityShowFull": "Show full history",
     "activityReceived": "Received",
     "activitySent": "Sent",
     "quickDeposit": "Deposit",
     "quickSend": "Send",
     "quickRedeem": "Redeem",
-    "balanceHintNamed": "Backed 1:1 by USDT held at {name}"
+    "balanceHintNamed": "Backed 1:1 by USDT held at {name}",
+    "activityIssued": "Cash in at your sarraf",
+    "activityRedeemed": "Redeemed at your sarraf"
   },
   "deposit": {
     "title": "Deposit",
@@ -290,7 +296,7 @@
       "sign": "Sign & publish",
       "publishing": "Publishing…",
       "published": "Published — this is the new guidance for {fiat}.",
-      "signHint": "Signs an IndicativeRate with your desk wallet, then posts it to the indexer."
+      "signHint": "Your rates are signed with your desk wallet and published, so customers see them."
     },
     "rfq": {
       "title": "RFQ inbox",
@@ -672,7 +678,19 @@
     "linkBody": "Once your other phone has added this key — or your sarraf has completed your recovery — enter your account address to use it on this phone.",
     "linkButton": "Use my account on this phone",
     "linkNotYet": "This key has not been added to that account yet.",
-    "haveAccount": "Already have an account? Add this phone"
+    "haveAccount": "Already have an account? Add this phone",
+    "recoveryChoiceTitle": "Recovery by your sarraf",
+    "recoveryChoiceOn": "On. If you lose this phone, your sarraf ({sarraf}) can move your account to a new one. You always get 72 hours to cancel.",
+    "recoveryChoiceOff": "Off. If you lose this phone, nobody can recover your account. Turn it on to let your sarraf help.",
+    "recoveryTurnOff": "Turn off recovery",
+    "recoveryTurnOn": "Turn on recovery by my sarraf",
+    "recoveryOffConfirmTitle": "Turn off recovery?",
+    "recoveryOffConfirmBody": "If you lose this phone, no one can recover your account or the money in it, not even your sarraf. You can turn recovery back on at any time.",
+    "recoveryOffConfirm": "Turn off",
+    "recoveryPromptTitle": "Recovery is switched off",
+    "recoveryPromptBody": "Leaving your previous sarraf switched recovery off. If you lose this phone now, nobody can recover your account. You can switch it on for your sarraf.",
+    "recoveryPromptCta": "Set up recovery",
+    "recoveryPromptDismiss": "Not now"
   },
   "v1d": {
     "nav": {
@@ -694,6 +712,8 @@
     "becomeTitle": "Become a sarraf",
     "becomeHint": "Deposit USDT as backing. Once your 7-day average backing reaches the floor, you can evaluate and become certified.",
     "noGasNote": "Before certification your transactions are NOT gas-sponsored. Keep a little {coin} in this account.",
+    "noGasNoteMin": "Before certification your transactions are NOT gas-sponsored. Keep at least {min} in this account before your first deposit.",
+    "lowGasWarning": "This account holds only {balance}. Add at least {min} before you deposit, or the deposit will fail.",
     "capSarraf": "Sarraf",
     "capWallet": "Wallet",
     "capsHint": "Amounts in USDT (6 decimals).",
@@ -721,7 +741,7 @@
     "membersHint": "People who asked to join your desk. Approving adds them on-chain.",
     "membersTitle": "Join requests",
     "newCap": "New cap (USDT)",
-    "newKeyJson": "New device key (paste the JSON, or scan its QR)",
+    "newKeyJson": "New phone's key (paste the dvzkey:… text, or scan its QR)",
     "noRequests": "No pending requests.",
     "notAuthorised": "Not authorised",
     "notChosen": "This account did not choose you as its recoverer, so you cannot recover it.",
@@ -975,5 +995,392 @@
     "actAccept": "Accept quote",
     "requestAgain": "Request a new quote",
     "overrideRejected": "This link points to a sarraf that isn't certified; we're using your own sarraf instead."
+  },
+  "v1push": {
+    "title": "Notifications",
+    "body": "Get a notification on this device when something needs you: a new quote, a payment step, a security alert.",
+    "deskBody": "Get a notification on this device for new quote requests, accepted quotes, receipts and join requests.",
+    "privacy": "Notifications never contain amounts, names or bank details. Tap one to see the details in the app.",
+    "toggle": "Notify me",
+    "on": "Notifications are on for this device.",
+    "busy": "Turning on…",
+    "unsupported": "This browser can't show notifications. On iPhone, add Dovizir to the home screen first.",
+    "denied": "Notifications are blocked for Dovizir. Allow them in the browser's site settings, then try again.",
+    "unavailable": "Notifications are not available right now. Everything still works: open the app to check your orders.",
+    "failed": "Couldn't turn notifications on. Everything still works without them.",
+    "bestEffort": "Notifications may be late or not arrive on some networks. The app always shows the latest when you open it.",
+    "n": {
+      "deskRfq": {
+        "title": "New quote request",
+        "body": "A customer is waiting for your quote."
+      },
+      "deskAccepted": {
+        "title": "Quote accepted",
+        "body": "A customer accepted your quote. Open the order."
+      },
+      "deskReceipt": {
+        "title": "Receipt uploaded",
+        "body": "A customer uploaded a bank receipt. Check it and confirm."
+      },
+      "deskSent": {
+        "title": "Hawala sent",
+        "body": "A customer sent the hawala. Pay out and upload the receipt."
+      },
+      "deskJoin": {
+        "title": "New join request",
+        "body": "Someone asked to join your desk."
+      },
+      "deskRejected": {
+        "title": "Order cancelled",
+        "body": "A customer cancelled an order."
+      },
+      "quote": {
+        "title": "Your quote is ready",
+        "body": "Your sarraf answered. Open to see the price."
+      },
+      "bank": {
+        "title": "Payment details shared",
+        "body": "Your sarraf shared where to pay."
+      },
+      "settled": {
+        "title": "Order complete",
+        "body": "Your order is settled."
+      },
+      "rejected": {
+        "title": "Order rejected",
+        "body": "Your sarraf rejected an order."
+      },
+      "joined": {
+        "title": "You're approved",
+        "body": "Your sarraf approved your account."
+      },
+      "recovery": {
+        "title": "Account recovery started",
+        "body": "Someone started recovering your account. If this wasn't you, cancel now."
+      },
+      "generic": {
+        "title": "Dovizir",
+        "body": "Something changed. Open the app to see it."
+      }
+    }
+  },
+  "v1ops": {
+    "tabConsole": "Console",
+    "tabOps": "Operations",
+    "hint": "Live chain state for the maintainer. Refreshes every 30 seconds.",
+    "updated": "Updated {time}",
+    "loading": "Loading…",
+    "loadError": "Could not load operations data.",
+    "readError": "Could not read this from the chain.",
+    "forbidden": "This session is not the maintainer's.",
+    "signIn": "Sign in to see operations",
+    "signInHint": "One signature opens a 30-minute read session. It costs no gas.",
+    "signInButton": "Sign in",
+    "level": {
+      "ok": "OK",
+      "warn": "Warning",
+      "critical": "Critical",
+      "unknown": "Unknown"
+    },
+    "recTitle": "Pending recoveries",
+    "recHint": "A sarraf can start a 72-hour passkey recovery on a member. If the member did not ask for it, contact them before it executes.",
+    "recEmpty": "No pending recoveries.",
+    "colAccount": "Account",
+    "colSarraf": "Sarraf",
+    "colStarted": "Started",
+    "colExecutes": "Executes",
+    "colLeft": "Time left",
+    "colStatus": "Status",
+    "colPush": "Push",
+    "st": {
+      "pending": "Veto window open",
+      "executable": "Ready to execute",
+      "executing": "Executing"
+    },
+    "pushOn": "On",
+    "pushOff": "Off",
+    "pushUnknown": "Not tracked",
+    "pushNotTracked": "Push notifications are not tracked on this indexer yet: reach the member another way.",
+    "pmTitle": "Paymaster gas",
+    "deposit": "EntryPoint deposit",
+    "daysLeft": "Days left",
+    "noBurn": "Not burning",
+    "burn": "Burn rate",
+    "perDay": "per day",
+    "stake": "Stake",
+    "staked": "staked",
+    "notStaked": "Not staked",
+    "ops24": "Sponsored ops (24h)",
+    "ops7": "Sponsored ops (7 days)",
+    "gas24": "Gas (24h)",
+    "gas7": "Gas (7 days)",
+    "failed": "{n} failed",
+    "topSarrafs": "Top sarrafs by gas (7 days)",
+    "colOps": "Ops",
+    "colGas": "Gas",
+    "vetoPath": "Recovery vetoes",
+    "walTitle": "Bundler wallets",
+    "executor": "Executor",
+    "utility": "Utility",
+    "notConfigured": "Not configured",
+    "lowAt": "Alert below {amount}",
+    "payTitle": "Pending FeeTreasury payouts",
+    "payHint": "A payout waits 7 days before anyone can execute it. Cancel any payout you did not schedule.",
+    "payEmpty": "No pending payouts.",
+    "payReady": "Executable now",
+    "colTo": "Recipient",
+    "colReady": "Executable at",
+    "colReason": "Reason",
+    "fund": "Insurance fund",
+    "fundTotal": "Total",
+    "fundOverseeing": "Overseeing share",
+    "fundMaintenance": "Maintenance share",
+    "pendingTotal": "Pending payouts total",
+    "protoTitle": "Protocol",
+    "pauseState": "Pause",
+    "running": "Running",
+    "pausedUntil": "Paused until {time}",
+    "pauseNext": "Next pause possible",
+    "canPause": "Now",
+    "tvl": "TVL (backing)",
+    "outstanding": "Outstanding",
+    "certified": "Certified sarrafs",
+    "floor": "Certification floor",
+    "nearFloor": "Near the floor",
+    "nearFloorNone": "None",
+    "colUse": "Use",
+    "uncertified": "not certified",
+    "unitNote": "Amounts in USDT. Use = outstanding ÷ cap.",
+    "band": {
+      "certified": "Above the floor",
+      "at-risk": "In the hysteresis band",
+      "below-floor": "Below the exit line"
+    },
+    "idxTitle": "Indexer",
+    "lag": "Lag",
+    "lagBlocks": "{n} blocks",
+    "lastBlock": "Last synced block",
+    "head": "Chain head",
+    "durDh": "{d}d {h}h",
+    "durHm": "{h}h {m}m",
+    "explorer": "Open in the explorer",
+    "unnamed": "Unnamed"
+  },
+  "v1help": {
+    "center": {
+      "title": "Help",
+      "subtitle": "Short guides for everyday tasks.",
+      "deskTitle": "Desk help",
+      "deskSubtitle": "Short guides for running your desk.",
+      "allTopics": "All help topics",
+      "notFound": "This help article does not exist.",
+      "helpLink": "Help",
+      "openArticle": "Help: {title}",
+      "deskLink": "Help for desks",
+      "customerLink": "Help for customers"
+    },
+    "checklist": {
+      "title": "Get your desk ready",
+      "subtitle": "These steps tick themselves off as you go.",
+      "progress": "{done} of {total} done",
+      "how": "How?",
+      "allDone": "All done. Your desk is ready for customers.",
+      "dismiss": "Hide checklist",
+      "stepDone": "Done",
+      "account": "Account created",
+      "accountHint": "Your desk account lives on this phone.",
+      "gas": "CELO for network fees",
+      "gasHintMin": "Until certification you pay network fees yourself. Keep at least {min} {coin} here. You have {balance}.",
+      "gasHint": "Until certification you pay network fees yourself. Keep a little {coin} here. You have {balance}.",
+      "gasSponsored": "Not needed any more: Dovizir pays your network fees now.",
+      "gasAction": "My address",
+      "backing": "Backing deposited",
+      "backingHint": "Deposit USDT below. It stands behind every digital dollar you issue.",
+      "backingAction": "Deposit",
+      "certified": "Certified",
+      "certWaiting": "Your 7-day average is growing. You can evaluate in {eta}.",
+      "certCooldown": "You evaluated recently. You can evaluate again in {eta}.",
+      "certReady": "Your 7-day average has reached the floor. Tap Evaluate below.",
+      "certShort": "Your backing is below the floor of {floor} USDT. Deposit more to become eligible.",
+      "certNoBacking": "Deposit backing first. Then the 7-day wait begins.",
+      "certAction": "Evaluate",
+      "rates": "Rates posted",
+      "ratesHint": "Set your buy and sell rates so customers see prices.",
+      "ratesAction": "Rates",
+      "invite": "First invite shared",
+      "inviteHint": "Share your invite link or QR code with a customer.",
+      "inviteAction": "Invite",
+      "member": "First member approved",
+      "memberHint": "Approve a join request after checking the person's ID.",
+      "memberHintLocked": "You can approve members once your desk is certified.",
+      "memberAction": "Members",
+      "etaDays": "about {days} d {hours} h",
+      "etaHours": "about {hours} h",
+      "etaMinutes": "under an hour"
+    },
+    "invite": {
+      "title": "Invite customers",
+      "hint": "Share this link or let a customer scan the code. They create a wallet and send you a join request.",
+      "notCertified": "You can share it now; you can approve requests once your desk is certified.",
+      "copy": "Copy link",
+      "copied": "Copied",
+      "share": "Share",
+      "shareText": "Join my desk on Dovizir"
+    },
+    "welcome": {
+      "uncertifiedTitle": "This desk is not certified",
+      "uncertifiedBody": "Dovizir could not confirm this desk. Join only if you got this link from your sarraf in person, and do not send money until it shows Certified."
+    },
+    "desk": {
+      "start": {
+        "title": "Getting started with your desk",
+        "summary": "The steps from a new account to serving your first customer.",
+        "body": "Your desk runs on your phone. There is no password and no list of secret words to write down: your phone's fingerprint, face or screen lock is your key.\n\n1. **Create your account.** Open the app, tap Continue without an invite and create your wallet. Then open the desk.\n2. **Add CELO for network fees.** Until your desk is certified, you pay the small network fees yourself, in CELO (the coin of the Celo network). On the main Celo network keep at least 1.5 CELO in your desk account. Your account address is shown on the Counter page.\n3. **Deposit USDT as backing.** This is the money that stands behind every digital dollar you give to customers.\n4. **Wait for certification.** Your backing must stay in place for 7 days. Then tap Evaluate.\n5. **Post your rates**, so customers see prices in their own currency.\n6. **Invite customers** with your invite link or QR code.\n7. **Approve your first member** in Members.\n\nThe checklist on your dashboard ticks these steps off by itself as you go."
+      },
+      "backing": {
+        "title": "Backing and the 7-day wait",
+        "summary": "Why you deposit USDT, and why certification takes a week.",
+        "body": "**Backing** is USDT that you deposit into the Dovizir contract on the Celo network. USDT is a widely used digital currency that follows the US dollar. Every digital dollar you issue to a customer must be covered by your backing, one for one. You can never issue more than your backing.\n\n**Why 7 days?** Certification looks at your average backing over the last 7 days, not at one moment. This stops someone from borrowing money for a few minutes just to look big. Keep your backing in place and the average climbs day by day.\n\n**The floor.** To be certified, your 7-day average must reach the floor. The floor is one fifth of all backing held by all desks together, and never more than 1,000,000 USDT. Your own deposit counts in that total, so the floor rises a little when you deposit. It is also never less than 1,000 USDT: while total backing is still small, you need a 7-day average of at least 1,000 USDT.\n\n**Evaluate.** When the bar on your dashboard reaches the floor, tap Evaluate. You can evaluate once every 24 hours.\n\n**Staying certified.** If your average later falls below 90% of the floor (or below 900 USDT, if that is higher) on three evaluations in a row, your desk loses certification. Then you cannot issue new digital dollars or approve new members until you are certified again. Dovizir can also run this evaluation for your desk; nobody else can. It uses up your same 24-hour wait, so it cannot make the drop happen faster.\n\n**Taking backing out.** Backing above what your issued digital dollars need (your excess) can come back to your account: tap **Withdraw excess backing** on your dashboard. It costs the same 0.9% fee as a redemption, rounded up, and the fee goes to the insurance fund. You can withdraw 24 hours after your last deposit, but not while the system is paused. While you are certified, your backing must stay at or above the floor (and at least 1,000 USDT), so only the part above it can come out.\n\n**Your cap.** How much you can issue is also limited by your sarraf cap. Headroom on your dashboard shows how much room is left under your cap."
+      },
+      "invite": {
+        "title": "Inviting your first customers",
+        "summary": "Share your link, check the person, approve.",
+        "body": "Customers join through your desk. You can share your invite at any time, but you can approve members only once your desk is certified.\n\n1. Open **Members** and share your invite link, or let the customer scan your invite QR code.\n2. The customer opens it, taps Join with this sarraf and creates a wallet on their phone. It takes a few seconds and needs no password.\n3. They type their name and send you a join request.\n4. In Members, tap **Show requests**. Your phone asks you to sign: this proves to the server that you are the desk.\n5. Check the customer's ID. Tick **ID checked** if you did, and **Shop** if they are a business. Then tap **Approve**.\n\nIf the customer is at your counter, you can skip the request: under **Approve by address**, scan the code on their phone.\n\nAfter approval the customer can choose an **@handle**, a short name such as @sara-shop that people can pay instead of a long address."
+      },
+      "counter": {
+        "title": "Cash in and cash out at the counter",
+        "summary": "Customer gives cash, you issue; customer pays you, you give cash.",
+        "body": "**Cash in: the customer gives you cash.**\n\n1. Take the cash.\n2. Open **Counter**. Enter the customer's @handle or address and the amount in USDT.\n3. Tap **Issue to customer**. The digital dollars arrive in their wallet.\n\nYou can issue only to your own members, and never more than your backing and cap allow.\n\n**Cash out: the customer wants cash.**\n\n1. Show your pay code on the Counter page. The customer scans it, or types your @handle, and pays you from their phone.\n2. Wait until the payment shows under Recent payments to the desk. Then hand over the cash.\n\n**Turning digital dollars back into USDT.** What customers pay you stays in your desk account. Under **Redeem to USDT** you can turn it back into USDT: 0.9% goes to the insurance fund and you receive the rest. Your outstanding and your backing both fall by the amount, and your headroom comes back. Deposit USDT again to issue more."
+      },
+      "remote": {
+        "title": "Remote orders by bank transfer",
+        "summary": "Quote, accept, bank details, receipt, confirm.",
+        "body": "Customers who are not at your counter can cash in or out by bank transfer. Each order goes through the same steps, and both of you see where it stands.\n\n**Remote cash in: the customer pays you by bank.**\n\n1. The customer asks for a quote. It appears in your **RFQ inbox**.\n2. The price is filled in from your posted rate; change it for the order size if you want. Tap **Sign & send quote**. The quote is valid for the time you set.\n3. When the customer accepts, open **Orders** and share your bank or card details.\n4. The customer transfers the money and uploads the bank receipt.\n5. Check in your own bank account that the agreed amount really arrived. Only then tap **Confirm & issue**. The digital dollars go to the customer.\n\n**Remote cash out: you pay the customer by bank.**\n\n1. The customer asks for a quote and gives their bank details. Send a quote from the RFQ inbox. The suggested price is worked out on the amount after the 0.9% fee, which you pay when you redeem.\n2. The customer accepts and sends you the digital dollars.\n3. Pay the agreed amount to their account, then upload your payment receipt in **Orders**. The order is settled.\n\n**Never confirm on a receipt picture alone.** Receipts can be faked. Always check your bank account."
+      },
+      "rates": {
+        "title": "Setting your rates",
+        "summary": "Post buy and sell prices that customers see.",
+        "body": "Your rates are the prices customers see on the rates board. The app also uses them to show customers their balance in their own currency.\n\n1. Open **Rates** and pick the currency: Iranian rial (IRR), Afghan afghani (AFN) or Turkish lira (TRY).\n2. Enter your **buy rate** (what you pay for 1 USDT) and your **sell rate** (what you charge for 1 USDT), and the smallest and largest order you take at these rates.\n3. Tap **Sign & publish**. Your phone signs the rates, so nobody can post prices in your name.\n\nPosted rates are guidance. They stay until you publish new ones, so update them when the market moves. For each remote order you still send a firm quote, and you can adjust it for the size."
+      },
+      "kyc": {
+        "title": "KYC levels",
+        "summary": "What each level means and who can set it.",
+        "body": "KYC means checking who your customer is. Each member has a KYC level that records what you checked. The documents themselves never go on the blockchain or to Dovizir: they stay with you.\n\n- **0 · Registration:** a member you approved, no documents checked yet.\n- **1 · Legal identity:** you checked their ID document. Ticking ID checked when you approve sets this level.\n- **2 · Shop:** you also checked their address and business.\n\nTo change a level, open **Members**, find the member under KYC level of members, choose the level and tap **Set level**. You can lower a level too, for example when a document expires.\n\nOnly you, as the member's desk, can set their level, and only while your desk is certified. Your desk stands behind every level you set, so set it only after a real check."
+      },
+      "recovery": {
+        "title": "When a customer loses their phone",
+        "summary": "Move their account to a new phone, with a 72-hour safety wait.",
+        "body": "A customer's wallet lives on their phone. If they lose it, you can move their account to a new phone. They keep the same account, the same balance and the same @handle.\n\n1. On the new phone, the customer opens **Security** and taps **Create a key on this phone**. A key code appears.\n2. Open **Recovery**. Enter the customer's @handle or account address, then scan or paste the key code from the new phone.\n3. Tap **Start recovery (72-hour wait)**.\n4. For 72 hours the customer's other devices show a warning and can cancel it. You can also withdraw the request.\n5. After 72 hours, tap **Complete recovery**. On the new phone the customer enters their account address under Security and taps **Use my account on this phone**. You can read the address to them from your Recovery page.\n\n**Your responsibility.** A recovery hands an account to a new phone. Before you start one, check the person's identity face to face, as carefully as for a large cash payout. Never start a recovery because of a phone call or a message. The 72-hour wait lets the real owner stop a mistake, but only if they still have another device.\n\nRecovery works only for your own members who chose you as their recoverer. The app does this by itself the first time they use their account. It is for a lost phone: if a thief has the phone unlocked, recovery may not help."
+      },
+      "fees": {
+        "title": "Fees: the 0.9% and where it goes",
+        "summary": "One fee, on redemption, paid into the insurance fund.",
+        "body": "Dovizir charges one fee: **0.9%** each time digital dollars are turned back into USDT (a redemption). Sending and paying between accounts is free.\n\n- The fee goes to the **insurance fund**, a contract on the Celo network, not to your desk.\n- The same 0.9% (rounded up) is charged when a desk withdraws excess backing.\n- The fund is split into two equal halves: one for **overseeing** the system and one for its **maintenance**.\n- When you redeem what customers paid you at the counter, you pay the 0.9%. You can include it in your cash-out price.\n- For a remote cash out, the suggested quote already takes the fee off the customer's amount.\n\nYou earn from the difference between your buy and sell rates, as you do today. While your desk is certified, Dovizir pays the network fees for your desk and your members, but keep a little CELO on the desk account, because a desk that loses certification pays its own fees again."
+      },
+      "security": {
+        "title": "Keeping your desk safe",
+        "summary": "Your phone is the key to your desk.",
+        "body": "Your phone is the key to your desk and your backing. Treat it like the key to your safe.\n\n- **Lock your phone** with a strong PIN, fingerprint or face. Anyone who can unlock your phone can use your desk.\n- **Never hand your unlocked phone** to a customer or a stranger.\n- **Add a second device.** Under Security, Add a device lets a second phone or tablet use your desk account. No other desk can recover your own account, so a second device is your backup if you lose your phone.\n- **Sign only what you started.** When your phone asks for your fingerprint or face, it is signing something. Do it only for an action you just started in the app.\n- **Open the app from your bookmark**, not from links in messages.\n\n**What we will never ask.** Dovizir will never ask for your PIN, your fingerprint or a code from your phone. We will never ask you to send USDT or digital dollars to \"verify\" or \"unlock\" your desk, and never ask you to approve a member or start a recovery for someone else. There is no secret word list: if anyone asks you to type one, it is a scam."
+      },
+      "disappears": {
+        "title": "What if Dovizir disappears?",
+        "summary": "Your backing is in the contract, not with us.",
+        "body": "Your backing is not held by Dovizir. It sits in a contract on the public Celo network, and no one at Dovizir can move it.\n\n- Every digital dollar is a claim on your backing. Anyone who holds one can redeem it for USDT straight from the contract, at the same 0.9% fee, without this app and without our servers.\n- Dovizir can pause the system in an emergency, but for at most 72 hours at a time, and then must wait 7 days before it can pause again. It cannot freeze money for longer.\n- Limits (caps) only limit money coming in. They never stop anyone from sending or redeeming.\n- The contract code cannot be changed after it is deployed.\n- The app and its server only make things easier: they show your book, carry quotes and receipts, and list rates. If they go away, the money and the rules stay on the blockchain.\n\nIf a desk loses certification, its members can move their balance one for one to another certified desk that accepts them."
+      }
+    },
+    "customer": {
+      "what": {
+        "title": "What are Dovizir dollars?",
+        "summary": "Digital dollars from your sarraf, backed by USDT.",
+        "body": "A Dovizir dollar is a **digital dollar issued by your sarraf**. In the app it is called hawala. It works like a hawala from a desk you trust, but it lives in your phone.\n\n- Each digital dollar is a promise from your sarraf, and it is **backed one for one by USDT**, a widely used digital currency that follows the US dollar. Your sarraf locks that USDT in the Dovizir contract.\n- Your sarraf cannot issue more digital dollars than the USDT they locked.\n- The app can also show your balance in your own currency, at your sarraf's posted rate. That figure is approximate.\n- Your balance is yours. Your sarraf cannot take it out of your wallet."
+      },
+      "join": {
+        "title": "Joining a sarraf",
+        "summary": "From an invite link to your own wallet.",
+        "body": "1. Get the invite link or QR code from your sarraf, in person or from someone you trust.\n2. Open it. Check the sarraf's name and the **Certified** badge, then tap **Join with this sarraf**.\n3. Tap **Create my wallet**. Your phone asks for your fingerprint, face or screen lock. There are no passwords and nothing to write down.\n4. Type your name and tap **Send request**. If you are at the desk, the sarraf can scan the code on your screen instead.\n5. When the sarraf approves you, the page updates by itself. Then choose an **@handle**, a short name people can use to pay you.\n\nYour sarraf may ask to see your ID before approving you.\n\n**Leaving your sarraf.** Open **Security** and tap **Leave this sarraf** under Your sarraf. Your balance stays in your wallet and can still be cashed out at that sarraf. Until another sarraf adds you, your @handle does not receive payments and free transactions stop. Your identity check no longer counts, and account recovery is switched off (a recovery in progress is cancelled). For 72 hours, only the sarraf you name can add you."
+      },
+      "pay": {
+        "title": "Paying and receiving",
+        "summary": "Send money with an @handle or a QR code.",
+        "body": "**To pay:** tap **Pay**, enter the person's @handle or scan their QR code, type the amount and tap **Pay now**. Confirm with your fingerprint or face.\n\n**To receive:** tap **Receive** and show your code, or tell the person your @handle. Shops can print a sticker with their code.\n\nSending and paying are free: you never need to buy anything to pay network fees. There is a daily limit on how many transactions one account can make; if you reach it, try again the next day.\n\n**Check the @handle before you pay.** A payment cannot be taken back."
+      },
+      "cash": {
+        "title": "Cash in and cash out",
+        "summary": "At the desk, or by bank transfer.",
+        "body": "**At the desk.** To cash in, give your sarraf the cash and they send the same amount to your wallet. To cash out, pay your sarraf from the app (scan their code or use their @handle) and they hand you the cash.\n\n**By bank transfer:**\n\n1. Tap **Cash**, choose cash in or cash out, enter the amount and tap **Request firm quote**.\n2. Your sarraf sends a firm price. It is valid for a short time. Tap **Accept quote** if you agree.\n3. Cash in: transfer the money to the bank details your sarraf shares, then upload your bank receipt. Your sarraf checks it and sends you the digital dollars.\n4. Cash out: give your card or bank details, then send the digital dollars. Your sarraf pays your account and uploads the receipt.\n\nFollow each step under **My orders**. You can compare the rates of other certified sarrafs on the rates board."
+      },
+      "fees": {
+        "title": "Fees",
+        "summary": "What is free and what costs something.",
+        "body": "- **Creating a wallet, sending and paying:** free.\n- **Cashing out:** 0.9% of the amount. It goes to the Dovizir insurance fund, which pays for overseeing and maintaining the system, not to your sarraf. On a bank cash out the screen shows the fee and what you get before you confirm. At the counter, ask your sarraf for the price.\n- **Exchange rate:** your sarraf buys and sells at their own rates, like any exchange desk. Compare rates on the rates board."
+      },
+      "lostPhone": {
+        "title": "Lost your phone?",
+        "summary": "Your sarraf can move your account to a new phone.",
+        "body": "You keep the same balance and the same @handle.\n\n1. On the new phone, open the app, go to **Security** and tap **Create a key on this phone**.\n2. Take the new phone to your sarraf. They check your ID and start a recovery with your key.\n3. The recovery completes after **72 hours**. This wait protects you: if someone else tries to take your account, your other devices show a warning and you can tap **Cancel — this wasn't me**.\n4. When it is done, enter your account address under Security on the new phone and tap **Use my account on this phone**. Your sarraf can tell you the address.\n\n**Better: add a second device now.** Under Security, Add a device lets your other phone or tablet use the same account. Then losing one phone is not a problem.\n\nIf you see a recovery warning and did not ask for one, cancel it at once and call your sarraf."
+      },
+      "safety": {
+        "title": "Safety and scams",
+        "summary": "How to spot fake desks and fake requests.",
+        "body": "- **Join only through a link or QR code you got from your sarraf in person**, or from someone you trust. Fake desk links exist.\n- **Look for Certified.** When you open an invite, the app shows whether the desk is certified, and warns you if it is not. If you see that warning, do not join and do not send money. A cash-in or cash-out link that points to an uncertified desk is ignored, and the app uses your own sarraf instead.\n- **Nobody from Dovizir will ever** ask for your PIN, your fingerprint or a code from your phone, or ask you to send money to \"unlock\", \"verify\" or \"upgrade\" your wallet.\n- **There is no secret word list to steal.** Your key stays in your phone's secure chip. If anyone asks you to type a list of words, it is a scam.\n- **Keep your phone locked**, and do not let others use it unlocked.\n- **A recovery warning you did not expect?** Tap Cancel and call your sarraf.\n- **The app says a different sarraf added you?** Recovery was not switched on for them. Leave that sarraf under **Security** and join the one you chose.\n- **Payments cannot be reversed.** Check the @handle before you pay."
+      }
+    }
+  },
+  "v1wx": {
+    "title": "Withdraw excess backing",
+    "hint": "Backing above the hawala you have issued can come back to your account. The same 0.9% fee as a redemption goes to the insurance fund.",
+    "excess": "Excess backing",
+    "available": "Withdrawable now",
+    "amount": "Amount (USDT)",
+    "max": "Max",
+    "fee": "Fee (0.9%)",
+    "net": "You receive",
+    "submit": "Withdraw excess backing",
+    "certifiedLimit": "While you are certified, your backing must stay at or above the floor, so only the part above it can be withdrawn.",
+    "locked": "Backing can be withdrawn 24 hours after your last deposit.",
+    "paused": "Withdrawals are paused for now. Try again later.",
+    "tooMuch": "That is more than you can withdraw right now.",
+    "kindWithdraw": "Excess backing withdrawn"
+  },
+  "v1ef": {
+    "lowStreak": "Low evaluations in a row",
+    "lowStreakHint": "Only your desk and Dovizir can evaluate it, once a day. Three low evaluations in a row (7-day average backing under 90% of the floor) end certification.",
+    "acceptTitle": "Take in customers from closed desks",
+    "acceptHint": "When another desk loses certification, its customers can move their hawala to you with no fee. Turn this on to accept them.",
+    "accepting": "Accepting",
+    "notAccepting": "Not accepting",
+    "acceptOn": "Start accepting",
+    "acceptOff": "Stop accepting",
+    "movedTitle": "Your sarraf is no longer certified",
+    "movedHint": "Your hawala is still fully backed. You can move it to another certified sarraf with no fee, or cash it out as usual.",
+    "pickSarraf": "Move to",
+    "noneAccepting": "No other sarraf is accepting customers right now. Your money is safe, and you can still cash it out.",
+    "move": "Move {amount} USDT with no fee"
+  },
+  "v1leave": {
+    "mismatchTitle": "A different sarraf added your account",
+    "mismatchBody": "You accepted the invite of {invited}, but {actual} added this account first.",
+    "mismatchRecoveryOff": "Account recovery was not switched on for {actual}. You can leave {actual} and join the sarraf you chose.",
+    "mismatchCta": "Review on the Security page",
+    "sectionTitle": "Your sarraf",
+    "currentSarraf": "Your account is with {sarraf}.",
+    "noSarraf": "Your account is not with any sarraf right now. Ask a sarraf to add you with their invite.",
+    "leaveCta": "Leave this sarraf",
+    "confirmTitle": "Leave {sarraf}?",
+    "consequenceBalance": "Your hawala balance stays in your wallet and can still be cashed out at {sarraf}.",
+    "consequenceHandle": "Your handle stops receiving payments until another sarraf adds you.",
+    "consequenceKyc": "Your identity check no longer counts. Your next sarraf will check you again.",
+    "consequenceRecovery": "Account recovery is switched off, and any recovery in progress is cancelled.",
+    "consequenceGas": "Free transactions stop until another sarraf adds you.",
+    "consequenceRejoin": "For 72 hours, only the sarraf you name below can add you.",
+    "nextLabel": "Your next sarraf's address (from their invite; optional)",
+    "nextInvalid": "Enter a valid address that is not your current sarraf.",
+    "typeToConfirm": "Type {word} to confirm.",
+    "confirmWord": "LEAVE",
+    "confirmButton": "Leave {sarraf}",
+    "keep": "Keep my sarraf",
+    "leaving": "Leaving…",
+    "left": "You have left your sarraf. Ask your new sarraf to add you.",
+    "failed": "Could not leave. If a recovery of this account is already running, wait for it to finish, then try again."
   }
 }
