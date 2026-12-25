@@ -30,6 +30,9 @@ for p in $APORT $ROOT_PORT $RPC_PROXY_PORT $INDEXER_PORT $WEB_PORT $BUNDLER_PORT
   ! ss -ltn "( sport = :$p )" | grep -q LISTEN || { echo "port $p busy"; exit 1; }
 done
 [ ! -e "$C/deployments/42220.json" ] || { echo "refusing: $C/deployments/42220.json exists (a REAL deployment?)"; exit 1; }
+# this script deletes the 42220 broadcast dir: it is gitignored, so after a real
+# deploy it is the only copy of the deploy receipts. Never touch one we did not write.
+[ ! -e "$C/broadcast/DeployV1.s.sol/42220" ] || { echo "refusing: $C/broadcast/DeployV1.s.sol/42220 exists (a REAL deploy's receipts?); move it away first"; exit 1; }
 
 T="${REHEARSAL_DIR:-$(mktemp -d -t dovizir-prod-rehearsal.XXXX)}"
 export PROD_HOME="$T/prod" PROD_SECRETS="$T/secrets" PROD_ORIGIN="http://127.0.0.1:$ROOT_PORT"

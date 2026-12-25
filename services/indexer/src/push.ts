@@ -27,6 +27,7 @@ import type { FastifyInstance } from "fastify";
 import webpush from "web-push";
 import { z } from "zod";
 import type { DB } from "./db.js";
+import { tokenBucket } from "./rate-limit.js";
 
 // ------------------------------------------------------------------ types
 
@@ -69,6 +70,14 @@ export type PushSender = (
 
 /** At most this many subscriptions (devices/browsers) per account. */
 export const MAX_SUBS_PER_ACCOUNT = 5;
+/**
+ * Storage bound. A read session costs one signature from ANY key (per-IP
+ * rate limited), and each key may hold MAX_SUBS_PER_ACCOUNT rows, so without
+ * these a key-spraying client could grow push_subscriptions without limit.
+ */
+export const MAX_SUBSCRIPTIONS_TOTAL = 250_000;
+/** POST /push/subscribe per client IP: a real browser subscribes once. */
+export const SUBSCRIBE_RATE = { burst: 20, perSecond: 0.1 };
 /** Chain-event pushes only for events this recent (a fresh resync stays silent). */
 export const CHAIN_PUSH_MAX_AGE_S = 3600;
 
@@ -103,11 +112,36 @@ export function parseHostList(env: string | undefined): string[] | "*" {
   return env.split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
 }
 
-/** Loopback, private, link-local, CGNAT, multicast, reserved; IPv6 ULA/link-local and v4-mapped forms. */
+/** The 8 hextets of an IPv6 address (dotted-quad tail allowed), or null. */
+function hextets(ip: string): number[] | null {
+  let s = ip.toLowerCase().replace(/%.*$/, "");
+  const v4 = s.match(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (v4) {
+    const [a, b, c, d] = v4.slice(1).map(Number);
+    s = s.slice(0, v4.index) + ((a << 8) | b).toString(16) + ":" + ((c << 8) | d).toString(16);
+  }
+  const halves = s.split("::");
+  if (halves.length > 2) return null;
+  const part = (x: string) => (x === "" ? [] : x.split(":").map((h) => parseInt(h, 16)));
+  const head = part(halves[0]);
+  const tail = halves.length === 2 ? part(halves[1]) : [];
+  const fill = 8 - head.length - tail.length;
+  if (fill < 0 || (halves.length === 1 && fill !== 0)) return null;
+  const out = [...head, ...Array(fill).fill(0), ...tail];
+  return out.length === 8 && out.every((h) => Number.isInteger(h) && h >= 0 && h <= 0xffff) ? out : null;
+}
+
+const v4Of = (hi: number, lo: number) => `${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`;
+
+/**
+ * Loopback, private, link-local, CGNAT, multicast, reserved, documentation;
+ * IPv6 ULA/link-local/site-local/multicast, and every form that embeds an
+ * IPv4 address (v4-mapped, v4-compatible, SIIT, NAT64, 6to4, Teredo).
+ */
 export function isPrivateIp(ip: string): boolean {
   const kind = net.isIP(ip);
   if (kind === 4) {
-    const [a, b] = ip.split(".").map(Number);
+    const [a, b, c] = ip.split(".").map(Number);
     return (
       a === 0 || a === 10 || a === 127 || a >= 224 ||
       (a === 100 && b >= 64 && b <= 127) ||
@@ -115,17 +149,23 @@ export function isPrivateIp(ip: string): boolean {
       (a === 172 && b >= 16 && b <= 31) ||
       (a === 192 && b === 168) ||
       (a === 192 && b === 0) ||
-      (a === 198 && (b === 18 || b === 19))
+      (a === 198 && (b === 18 || b === 19)) ||
+      (a === 198 && b === 51 && c === 100) ||
+      (a === 203 && b === 0 && c === 113)
     );
   }
   if (kind === 6) {
-    const s = ip.toLowerCase();
-    if (s === "::" || s === "::1") return true;
-    const mapped = s.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (mapped) return isPrivateIp(mapped[1]);
-    if (/^::ffff:[0-9a-f]{1,4}:[0-9a-f]{1,4}$/.test(s)) return true; // mapped, hex form
-    const first = parseInt(s.split(":")[0] || "0", 16);
-    return (first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80 || (first & 0xff00) === 0xff00 || s.startsWith("64:ff9b:");
+    const h = hextets(ip);
+    if (!h) return true;
+    const zero = (n: number) => h.slice(0, n).every((x) => x === 0);
+    if (zero(6)) return true; // ::, ::1, deprecated v4-compatible ::a.b.c.d
+    if (zero(5) && h[5] === 0xffff) return isPrivateIp(v4Of(h[6], h[7])); // v4-mapped
+    if (zero(4) && h[4] === 0xffff && h[5] === 0) return true; // SIIT ::ffff:0:a.b.c.d
+    if (h[0] === 0x64 && h[1] === 0xff9b) return true; // NAT64 (64:ff9b::/96, 64:ff9b:1::/48)
+    if (h[0] === 0x2002) return isPrivateIp(v4Of(h[1], h[2])); // 6to4
+    if (h[0] === 0x2001 && (h[1] === 0 || h[1] === 0xdb8)) return true; // Teredo, documentation
+    if (h[0] === 0x100 && h[1] === 0 && h[2] === 0 && h[3] === 0) return true; // discard 100::/64
+    return (h[0] & 0xfe00) === 0xfc00 || (h[0] & 0xffc0) === 0xfe80 || (h[0] & 0xffc0) === 0xfec0 || (h[0] & 0xff00) === 0xff00;
   }
   return true; // not an IP at all: refuse
 }
@@ -496,6 +536,9 @@ export function registerPushRoutes(
     publicKey: string | null;
     hosts?: string[] | "*";
     now?: () => number;
+    /** Test seams: per-IP subscribe bucket and the table cap. */
+    subscribeRate?: { burst: number; perSecond: number };
+    maxTotal?: number;
   },
 ): void {
   const { db, reader } = deps;
@@ -503,6 +546,8 @@ export function registerPushRoutes(
   const hosts = deps.hosts ?? DEFAULT_PUSH_HOSTS;
   const unauth = { error: "sign in first: POST /session/challenge, then /session" };
   const off = { error: "push notifications are not configured" };
+  const bucket = tokenBucket({ ...(deps.subscribeRate ?? SUBSCRIBE_RATE), now });
+  const maxTotal = deps.maxTotal ?? MAX_SUBSCRIPTIONS_TOTAL;
 
   app.get("/push/key", async (_req, reply) => {
     if (!deps.publicKey) return reply.code(503).send(off);
@@ -519,6 +564,11 @@ export function registerPushRoutes(
       return reply.code(403).send({ error: "you can only subscribe your own account" });
     const bad = checkEndpoint(b.data.endpoint, hosts);
     if (bad) return reply.code(400).send({ error: bad });
+    const rl = bucket((req as { ip?: string }).ip ?? "?");
+    if (!rl.ok) return reply.code(429).header("retry-after", String(rl.retryAfter)).send({ error: "too many subscriptions, retry later" });
+    const known = db.prepare(`SELECT 1 FROM push_subscriptions WHERE endpoint = ?`).get(b.data.endpoint);
+    if (!known && (db.prepare(`SELECT count(*) AS n FROM push_subscriptions`).get() as { n: number }).n >= maxTotal)
+      return reply.code(503).send({ error: "push is at capacity, retry later" });
     saveSubscription(db, { endpoint: b.data.endpoint, account: who, p256dh: b.data.keys.p256dh, auth: b.data.keys.auth }, now());
     return reply.code(201).send({ ok: true, devices: subscriptionsOf(db, who).length });
   });

@@ -422,3 +422,67 @@ describe("VAPID keys", () => {
     expect(loadOrCreateVapid(g, { VAPID_PUBLIC_KEY: "P", VAPID_PRIVATE_KEY: "S" })).toEqual({ publicKey: "P", privateKey: "S" });
   });
 });
+
+// ---- verify/v1-rc1-offchain review findings ----
+describe("push review: DNS-guard IPv6 forms that embed IPv4", () => {
+  it("refuses v4-compatible, SIIT, 6to4, Teredo and documentation addresses", () => {
+    for (const ip of [
+      "::127.0.0.1", "::7f00:1", "::a00:1", // deprecated IPv4-compatible
+      "::ffff:0:127.0.0.1", // SIIT
+      "2002:7f00:1::1", "2002:a9fe:a9fe::", // 6to4 around 127.0.0.1 / 169.254.169.254
+      "2001:0:4136:e378:8000:63bf:3fff:fdd2", // Teredo
+      "2001:db8::1", "fec0::1", "100::1",
+      "0:0:0:0:0:ffff:7f00:1", "198.51.100.7", "203.0.113.9",
+    ])
+      expect(isPrivateIp(ip), ip).toBe(true);
+    for (const ip of ["2002:808:808::1", "2a00:1450:4001:80b::200a", "2607:f8b0:4005:80a::200e"])
+      expect(isPrivateIp(ip), ip).toBe(false);
+  });
+});
+
+describe("push review: subscription storage is bounded", () => {
+  function routes(o: { subscribeRate?: { burst: number; perSecond: number }; maxTotal?: number }) {
+    const db = openDb(":memory:");
+    initPushSchema(db);
+    const app = Fastify();
+    // Every request is a different throwaway account (sessions are cheap).
+    let n = 0;
+    const reader = () => `0x${(++n).toString(16).padStart(40, "0")}`;
+    registerPushRoutes(app, { db, reader, publicKey: "BPUBLIC", now: () => NOW, ...o });
+    return { app, db };
+  }
+  const sub = (app: ReturnType<typeof routes>["app"], i: number, ip = "203.0.113.1") =>
+    app.inject({ method: "POST", url: "/push/subscribe", remoteAddress: ip, payload: { endpoint: fcm(`spray-${i}`), keys: keys() } });
+
+  it("rate-limits subscribe per client IP (key spraying)", async () => {
+    const { app, db } = routes({ subscribeRate: { burst: 3, perSecond: 0.0001 } });
+    for (let i = 0; i < 3; i++) expect((await sub(app, i)).statusCode).toBe(201);
+    expect((await sub(app, 3)).statusCode).toBe(429);
+    expect((await sub(app, 4, "198.18.0.9")).statusCode).toBe(201); // another IP has its own bucket
+    expect((db.prepare("SELECT count(*) AS n FROM push_subscriptions").get() as { n: number }).n).toBe(4);
+  });
+
+  it("refuses NEW endpoints past the table cap (re-subscribing a known one still works)", async () => {
+    const { app } = routes({ maxTotal: 2, subscribeRate: { burst: 100, perSecond: 1 } });
+    expect((await sub(app, 0)).statusCode).toBe(201);
+    expect((await sub(app, 1)).statusCode).toBe(201);
+    expect((await sub(app, 2)).statusCode).toBe(503);
+    expect((await sub(app, 1)).statusCode).toBe(201);
+  });
+});
+
+describe("push review: join-request push flood", () => {
+  it("a burst of join requests from throwaway keys pushes the desk once per window", async () => {
+    const { app, push, sent } = setup();
+    await subscribe(app, await login(app, sarraf), fcm("d"));
+    for (let i = 0; i < 5; i++) {
+      const k = privateKeyToAccount(`0x${(i + 1).toString(16).padStart(64, "0")}` as `0x${string}`);
+      const request = { account: k.address, sarraf: sarraf.address, name: `spam${i}`, issuedAt: BigInt(NOW) };
+      const signature = await k.signTypedData(buildJoinRequestTypedData(request, CHAIN, GUARD) as never);
+      const r = await app.inject({ method: "POST", url: "/members/join", payload: { request: { ...request, issuedAt: String(NOW) }, signature } });
+      expect(r.statusCode).toBe(201);
+    }
+    await push.idle();
+    expect(sent).toHaveLength(1);
+  });
+});
