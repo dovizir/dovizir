@@ -51,6 +51,7 @@
     "balanceHint": "مغطى بنسبة ١:١ بـ USDT محفوظ لدى صرّافك",
     "activityTitle": "النشاط الأخير",
     "activityEmpty": "لا يوجد نشاط بعد",
+    "activityShowFull": "عرض النشاط الأخير",
     "activityReceived": "مستلم",
     "activitySent": "مُرسل",
     "quickDeposit": "إيداع",
