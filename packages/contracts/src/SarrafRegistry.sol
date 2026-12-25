@@ -35,6 +35,12 @@ contract SarrafRegistry is ISarrafRegistry {
     uint256 public constant EVALUATE_COOLDOWN = 24 hours;
     uint256 public constant EXIT_BPS = 90_00; // exit threshold: 90% of floor
     uint8 public constant LOW_STREAK_TO_DROP = 3;
+    /// @dev Audit A1 (verify): entry also needs an ABSOLUTE minimum backing
+    /// average. `twab > 0` alone let 1 micro-USDT certify whenever TVL < 25
+    /// micro-USDT (floor() rounds to 0): a quiet bootstrap week, or TVL redeemed
+    /// back to zero later, certified Sybils for dust (41 sticky Sybils for under
+    /// 10 USDT by staging). Exit hysteresis is unchanged.
+    uint256 public constant MIN_ENTRY_TWAB = 1_000e6; // $1k
 
     // --------------------------------------------------------------- storage
     struct Checkpoint {
@@ -132,8 +138,9 @@ contract SarrafRegistry is ISarrafRegistry {
         if (!_certified[msg.sender]) {
             // Audit A1: before the first deposit floor() == 0, and `0 >= 0`
             // certified any caller with no backing at all (sticky, so for
-            // good). Entry needs a non-zero backing average as well.
-            if (twab > 0 && twab >= floorNow) {
+            // good). Entry also needs at least MIN_ENTRY_TWAB of backing
+            // average, so a tiny floor cannot be met with dust either.
+            if (twab >= MIN_ENTRY_TWAB && twab >= floorNow) {
                 _certified[msg.sender] = true;
                 lowStreak[msg.sender] = 0;
                 emit Certified(msg.sender);
