@@ -70,6 +70,8 @@ start_one() {
         RPC_URL="$RPC_URL" CHAIN_ID="$CHAIN_ID" PORT="$INDEXER_PORT" \
         DEPLOYMENTS_DIR="$PROD_DEPLOYMENTS" DB_PATH="$PROD_STATE/indexer-$CHAIN_ID.db" \
         SARRAF_PROFILES_PATH="$PROD_HOME/sarraf-profiles.json" \
+        BUNDLER_EXECUTOR_ADDRESS="$(prod_key_address executor 2>/dev/null)" \
+        BUNDLER_UTILITY_ADDRESS="$(prod_key_address utility 2>/dev/null)" \
           exec setsid node_modules/.bin/tsx src/server.ts >>"$PROD_LOGS/indexer.log" 2>&1 < /dev/null
       ) &
       ;;
