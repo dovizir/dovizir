@@ -23,6 +23,14 @@ access are not available to automation.
 | CELO for the paymaster | 100 stake + about 2,000 deposit to start. An op costs about 0.05 CELO (0.1 for a first op that creates the account), so this covers about 40k ops, about $90 at CELO $0.045 |
 
 ## 1. Deploy contracts
+Check out the release commit and prepare it (also on the server, before section 2):
+```bash
+git submodule update --init          # forge-std; the deploy does not compile without it
+pnpm install --frozen-lockfile       # builds better-sqlite3 for the indexer and backup.sh
+(cd packages/notes && npm run build)
+ops/prod/dress-rehearsal.sh          # on this exact commit: must print DRESS REHEARSAL OK
+```
+Then deploy:
 ```bash
 # a FRESH shell: never one that sourced ops/qa/env.sh (it exports TWAB_WINDOW for Celo Sepolia)
 RPC_URL=https://<celo-rpc> MAINTAINER=0x<maintainer> DEPLOYER="--ledger" \
@@ -33,7 +41,10 @@ The script runs preflight checks (EntryPoint, factory, Tether: 6 decimals; maint
 Then, with the **maintainer** wallet, run the two commands it prints, verbatim (stake 100 CELO with a 1-day unstake delay, deposit 2,000 CELO), re-run
 `RPC_URL=… node ops/prod/verify-deployment.mjs packages/contracts/deployments/42220.json` until it prints **ALL CHECKS PASSED**
 (it also checks the 7-day backing window and the paymaster's fee caps against the live base fee), and commit
-`packages/contracts/deployments/42220.{json,env,startblock}` (public addresses).
+the public addresses (the directory is gitignored, hence `-f`):
+```bash
+git add -f packages/contracts/deployments/42220.{json,env,startblock}
+```
 
 The paymaster's fee caps are **immutable** and chosen per chain by `DeployV1`. On Celo: max fee 1,000 gwei (5× today's 200 gwei base fee), tip 1 gwei, at most 3 CELO prefund per op. If Celo governance ever raised the base fee above 1,000 gwei, a new paymaster would have to be deployed. The verifier checks the caps against the live base fee.
 
@@ -303,7 +314,12 @@ ops/prod/stack.sh start indexer        # needs the SAME indexer-secrets.env (the
 ```
 
 ## 5. Launch checklist
-- [ ] `ops/prod/dress-rehearsal.sh` ends with **DRESS REHEARSAL OK** on the commit being deployed.
+- [ ] `ops/prod/dress-rehearsal.sh` ends with **DRESS REHEARSAL OK** on the exact commit being deployed.
+- [ ] The contracts were deployed from a **fresh shell** (section 1).
+- [ ] `packages/contracts/deployments/42220.{json,env,startblock}` are committed (`git add -f`) and copied to `~/dovizir-prod/deployments/`.
+- [ ] Any RPC key that was ever exposed is **rotated**: pasted anywhere, or used behind a bundler guard older than this release (its replies and `bundler.log` could carry the full URL). Old logs holding it are deleted.
+- [ ] The root Caddy sets `X-Real-IP {client_ip}` as in `Caddyfile.example`; without it every client shares one per-IP limit. Behind a CDN, set `trusted_proxies`.
+- [ ] The cron lines of section 2 step 8 are installed, the daily **backup** included, and `~/dovizir-prod/backups` gets a first file.
 - [ ] DNS for `app.dovizir.com` points at the box.
 - [ ] `RPC_RATE_PER_MIN_GLOBAL` and `BUNDLER_RATE_PER_MIN_KNOWN` / `_SEND` / `_READ` are sized to the paid RPC plan
       ("Bundler and RPC rate limits"), and no stale `BUNDLER_RATE_PER_MIN_GLOBAL` is left in `~/.dovizir-prod/env`.
