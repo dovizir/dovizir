@@ -81,6 +81,11 @@ abstract contract CourierBase is Test {
         usdt = new MockUsdt();
         dep = new DeployCourier();
         v = dep.deploy(address(dep), maintainer, address(usdt));
+        // v1 launches uncapped (DeployV1); the courier cap paths need the caps set.
+        vm.startPrank(maintainer);
+        v.guard.setDefaultWalletCap(2_000e6);
+        v.guard.setDefaultSarrafCap(100_000e6);
+        vm.stopPrank();
         factory = new MockFactory();
         // Relay pinned to the mock factory; paymaster with the exact v1 policy + courier.
         relay = new CourierRelay(ICourierIou(address(v.iou)), address(factory));

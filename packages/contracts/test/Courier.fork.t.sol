@@ -237,7 +237,7 @@ contract CourierForkTest is Test {
             EXECUTE, address(v.iou), 0, abi.encodeCall(IouToken.setApprovalForAll, (address(c.relay), true))
         );
         op.callGasLimit = 200_000;
-        op.verificationGasLimit = 1_200_000;
+        op.verificationGasLimit = 900_000; // the v1 Celo cap
         op.preVerificationGas = 100_000;
         _fees(op);
         op.paymasterAndData = abi.encodePacked(address(c.paymaster));
@@ -425,7 +425,7 @@ contract CourierForkTest is Test {
             EXECUTE, address(v.iou), 0, abi.encodeCall(IouToken.setApprovalForAll, (address(c.relay), true))
         );
         op.callGasLimit = 200_000;
-        op.verificationGasLimit = 1_200_000;
+        op.verificationGasLimit = 900_000; // the v1 Celo cap
         op.preVerificationGas = 100_000;
         _fees(op);
         op.paymasterAndData = abi.encodePacked(address(c.paymaster));

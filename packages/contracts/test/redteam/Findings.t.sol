@@ -57,7 +57,7 @@ contract RedTeamFindingsTest is RedTeamBase {
         address anyone = makeAddr("anyone");
         _deposit(anyone, 50_000_000e6);
         assertEq(usdt.balanceOf(address(v.pool)), 50_100_000e6);
-        assertEq(v.guard.defaultSarrafCap(), 100_000e6);
+        assertEq(v.guard.defaultSarrafCap(), type(uint256).max); // v1: no cap at all
     }
 
     /// The wallet cap is per address: transfers need no membership.
