@@ -562,20 +562,24 @@ let penaltyOk = null;
 
 // rc4 flood: attacker client IPs flood ALL THREE lanes of the guard (read: receipt and
 // byHash polls for random hashes; known: junk-signature sponsored ops NAMING the honest
-// member, which Alto then validates; send: strangers' first ops, refused by the guard)
+// member; send: strangers' first ops; the guard refuses both junk sends itself after its
+// chain reads: a passkey junk signature would reach Alto's simulation instead, which on
+// this fork's single anvil, not on a paid RPC, is the bottleneck: that is lane SIZING)
 // at ~18 calls/s each, just under BUNDLER_RATE_PER_MIN_IP, i.e. far over every lane's
 // budget. Phase 1: 64 IPs of ONE /24. Phase 2: 32 IPs, each in its own /24 (rc3's single
 // 6000/min bucket fell to ~5). Meanwhile an honest member runs whole payments from its
-// own IP exactly as the app does (estimate, send, receipt polling, no retries): not one
-// of its calls may be refused, and every op must be included.
+// own IP exactly as the app does (estimate, send, receipt polling every second, no
+// retries), one payment every PAY_EVERY_S (6) seconds, a very busy member: not one of its
+// calls may be refused, and every op must be included.
 const FLOOD_SECONDS = Number(process.env.FLOOD_SECONDS ?? 40);
+const PAY_EVERY_S = Number(process.env.PAY_EVERY_S ?? 6);
 let floodOk = null;
 async function scenarioFlood() {
   console.log(`== flood: N attacker IPs (one /24, then spread over /24s) vs an honest member's payments (fresh guard state)`);
   await restartGuard("fresh");
   const c0 = checks.length;
   const hOwner = privateKeyToAccount(keccak256(toHex(`repro-flood-${Date.now()}`)));
-  // owner #0 the member's key, owner #1 a passkey (the attackers' junk signatures name it: Alto checks them)
+  // owner #0 the member's key (the attackers' junk signatures name it), owner #1 a passkey
   const hOwners = [encodeAbiParameters([{ type: "address" }], [hOwner.address]), keccak256(toHex("fl-x")) + keccak256(toHex("fl-y")).slice(2)];
   const FA = parseAbi(["function getAddress(bytes[] owners, uint256 nonce) view returns (address)"]);
   const hAddr = await pub.readContract({ address: CB_FACTORY, abi: FA, functionName: "getAddress", args: [hOwners, 0n] });
@@ -592,7 +596,10 @@ async function scenarioFlood() {
   const pay = async () => {
     try {
       const f = await fees();
-      const draft = await bc.prepareUserOperation({ account: member.account, calls: harmlessCall(), paymasterAndData: "0x", ...f, parameters: ["factory", "fees", "nonce", "signature"] });
+      // Nonce key 0, not viem's time-based key: a fresh 2D-nonce slot makes the FORK's anvil fetch
+      // EntryPoint storage from forno, which fails under this load ("failed to get storage").
+      const nonce = await pub.readContract({ address: EP, abi: parseAbi(["function getNonce(address,uint192) view returns (uint256)"]), functionName: "getNonce", args: [hAddr, 0n] });
+      const draft = await bc.prepareUserOperation({ account: member.account, calls: harmlessCall(), paymasterAndData: "0x", nonce, ...f, parameters: ["factory", "fees", "signature"] });
       const est = await bc.estimateUserOperationGas({ ...draft, account: member.account, paymasterAndData: "0x", stateOverride: [{ address: hAddr, balance: 10n ** 18n }] });
       est.callGasLimit = est.callGasLimit < 120_000n ? 120_000n : est.callGasLimit;
       const op = { ...draft, ...est, ...sponsoredGasFields({ ...est }, f, dep.paymaster, caps) };
@@ -611,15 +618,15 @@ async function scenarioFlood() {
   check(await pay(), "flood: the member's first payment (before any flood) included: it is now a known sender");
   const knownOp = { ...formatUserOperationRequest(await signedOp(member, harmlessCall())) };
   knownOp.signature = encodeAbiParameters([{ type: "tuple", components: [{ name: "ownerIndex", type: "uint256" }, { name: "signatureData", type: "bytes" }] }],
-    [{ ownerIndex: 1n, signatureData: `0x${"00".repeat(400)}` }]);
+    [{ ownerIndex: 0n, signatureData: `0x${"22".repeat(64)}1c` }]);
   const sOwner = privateKeyToAccount(keccak256(toHex("flood-stranger")));
   const sInit = CB_FACTORY + encodeFunctionData({ abi: FACTORY, functionName: "createAccount", args: [[encodeAbiParameters([{ type: "address" }], [sOwner.address])], 0n] }).slice(2);
   const strangerOp = { ...knownOp, sender: await pub.readContract({ address: CB_FACTORY, abi: FA, functionName: "getAddress", args: [[encodeAbiParameters([{ type: "address" }], [sOwner.address])], 0n] }),
     initCode: sInit, signature: encodeAbiParameters([{ type: "tuple", components: [{ name: "ownerIndex", type: "uint256" }, { name: "signatureData", type: "bytes" }] }],
       [{ ownerIndex: 0n, signatureData: `0x${"11".repeat(64)}1b` }]) };
   const bodies = [
-    () => ({ method: "eth_getUserOperationReceipt", params: [keccak256(toHex(Math.random()))] }),
-    () => ({ method: "eth_getUserOperationByHash", params: [keccak256(toHex(Math.random()))] }),
+    () => ({ method: "eth_getUserOperationReceipt", params: [keccak256(toHex(String(Math.random())))] }),
+    () => ({ method: "eth_getUserOperationByHash", params: [keccak256(toHex(String(Math.random())))] }),
     () => ({ method: "eth_sendUserOperation", params: [knownOp, EP] }),
     () => ({ method: "eth_sendUserOperation", params: [strangerOp, EP] }),
   ];
@@ -642,7 +649,12 @@ async function scenarioFlood() {
     const before = { ...tally, errors: tally.errors.length };
     let paid = 0, tried = 0;
     const end = Date.now() + FLOOD_SECONDS * 1000;
-    while (Date.now() < end) { tried++; if (await pay()) paid++; }
+    while (Date.now() < end) {
+      const t0 = Date.now();
+      tried++;
+      if (await pay()) paid++;
+      await sleep(Math.max(0, t0 + PAY_EVERY_S * 1000 - Date.now()));
+    }
     stop = true;
     await Promise.all(workers);
     const calls = tally.calls - before.calls, refused = tally.refused - before.refused;
