@@ -54,6 +54,7 @@ const ENV_KEYS: Record<ContractName | "usdt", string> = {
   handleRegistry: "HANDLE_REGISTRY_ADDRESS",
   paymaster: "PAYMASTER_ADDRESS",
   entryPoint: "ENTRYPOINT_ADDRESS",
+  courierRelay: "COURIER_RELAY_ADDRESS",
   usdt: "USDT_ADDRESS",
 };
 

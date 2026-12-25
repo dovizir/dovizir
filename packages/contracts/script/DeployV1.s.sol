@@ -151,34 +151,9 @@ contract DeployV1 is Script {
         v.guard = new ProtocolGuard(maintainer, v.sarrafRegistry, walletCap, sarrafCap);
 
         // 4. Paymaster: the maintainer sponsors member gas for these targets only.
-        address[] memory targets = new address[](7);
-        targets[0] = address(v.iou);
-        targets[1] = address(v.pool);
-        targets[2] = address(v.memberRegistry);
-        targets[3] = address(v.sarrafRegistry);
-        targets[4] = address(v.kycRegistry);
-        targets[5] = address(v.handleRegistry);
-        targets[6] = address(v.recoveryModule);
-        v.paymaster = new DovizirPaymaster(
-            DovizirPaymaster.Config({
-                entryPoint: IEntryPointV06(entryPoint),
-                owner: maintainer,
-                accountFactory: cbFactory,
-                members: IMembership(address(v.memberRegistry)),
-                sarrafs: ICertification(address(v.sarrafRegistry)),
-                recovery: IRecoveryRequests(address(v.recoveryModule)),
-                usdt: usdt,
-                opsPerDay: opsPerDay,
-                sarrafOpsPerDay: sarrafOpsPerDay,
-                maxCostPerOp: maxCostPerOp,
-                maxPreVerificationGas: maxPreVerificationGas,
-                maxVerificationGasLimit: maxVerificationGasLimit,
-                maxCallGasLimit: maxCallGasLimit,
-                maxFeePerGas: maxFeePerGas,
-                maxPriorityFeePerGas: maxPriorityFeePerGas
-            }),
-            targets
-        );
+        //    v1 ships without courier mode (courier = 0): v1.1 deploys a
+        //    CourierRelay and a paymaster that knows it (script/DeployCourier.s.sol).
+        v.paymaster = paymasterFor(v, address(0));
 
         // 5. Wiring. v1 has no NoteVault: DEAD fills the IouToken vault slot; the
         //    fund's payer slot is the FeeTreasury.
@@ -189,6 +164,41 @@ contract DeployV1 is Script {
         v.treasury.setFund(address(v.fund));
         v.iou.initGuard(address(v.guard));
         v.pool.initGuard(address(v.guard));
+    }
+
+    /// The v1 paymaster policy for a deployed stack, optionally sponsoring a
+    /// v1.1 CourierRelay. Its parameters are this script's, so v1 and v1.1
+    /// paymasters can never drift apart in caps or quotas.
+    function paymasterFor(V1 memory v, address courier) public returns (DovizirPaymaster) {
+        address[] memory targets = new address[](7);
+        targets[0] = address(v.iou);
+        targets[1] = address(v.pool);
+        targets[2] = address(v.memberRegistry);
+        targets[3] = address(v.sarrafRegistry);
+        targets[4] = address(v.kycRegistry);
+        targets[5] = address(v.handleRegistry);
+        targets[6] = address(v.recoveryModule);
+        return new DovizirPaymaster(
+            DovizirPaymaster.Config({
+                entryPoint: IEntryPointV06(v.entryPoint),
+                owner: v.maintainer,
+                accountFactory: v.cbFactory,
+                members: IMembership(address(v.memberRegistry)),
+                sarrafs: ICertification(address(v.sarrafRegistry)),
+                recovery: IRecoveryRequests(address(v.recoveryModule)),
+                usdt: v.usdt,
+                opsPerDay: opsPerDay,
+                sarrafOpsPerDay: sarrafOpsPerDay,
+                maxCostPerOp: maxCostPerOp,
+                maxPreVerificationGas: maxPreVerificationGas,
+                maxVerificationGasLimit: maxVerificationGasLimit,
+                maxCallGasLimit: maxCallGasLimit,
+                maxFeePerGas: maxFeePerGas,
+                maxPriorityFeePerGas: maxPriorityFeePerGas,
+                courier: courier
+            }),
+            targets
+        );
     }
 
     // --------------------------------------------------------------------- run

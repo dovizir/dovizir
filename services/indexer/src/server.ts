@@ -32,6 +32,7 @@ import {
   openDb,
 } from "./db.js";
 import { allEvents } from "./db.js";
+import { courierActivity } from "./courier.js";
 import { insuranceView } from "./insurance.js";
 import { holderActivity, sarrafActivity } from "./activity.js";
 import { certStatus } from "./derive.js";
@@ -169,6 +170,13 @@ async function main() {
     const parsed = addr.safeParse((req.params as { addr: string }).addr);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
     return sarrafActivity(allEvents(db), parsed.data);
+  });
+
+  // v1.1 courier notes that reached the chain (settled / cancelled). Public data.
+  app.get("/courier/:addr", async (req, reply) => {
+    const parsed = addr.safeParse((req.params as { addr: string }).addr);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
+    return { notes: courierActivity(allEvents(db), parsed.data) };
   });
 
   app.get("/sarraf/:addr/insurance", async (req, reply) => {

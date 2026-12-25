@@ -7,3 +7,4 @@ export { noteVaultAbi } from "./NoteVault";
 export { escrowAbi } from "./Escrow";
 export { mockUsdtAbi } from "./MockUsdt";
 export { purchaseInsuranceAbi } from "./PurchaseInsurance";
+export { courierRelayAbi } from "./CourierRelay";
