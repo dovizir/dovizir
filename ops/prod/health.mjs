@@ -39,7 +39,9 @@ const MIN_UT = env.MIN_UTILITY ?? (celo ? "5" : "0.01");
 const MIN_DAYS = Number(env.MIN_PAYMASTER_DAYS ?? "7");
 const MAX_LAG = BigInt(env.MAX_LAG ?? "50");
 const STATE = env.HEALTH_STATE ?? join(env.PROD_LOGS ?? ".", "health-state.json");
-const CHUNK = BigInt(env.LOG_CHUNK ?? "10000");
+// eth_getLogs page size. forno.celo.org refuses ranges over 5,000 blocks
+// ("max block range 5000"; found by the dress rehearsal), so stay under it.
+const CHUNK = BigInt(env.LOG_CHUNK ?? "5000");
 // First run only: how far back to look for events (~8 days of 1s Celo blocks,
 // longer than the 72h recovery and 7-day payout windows).
 const LOOKBACK = BigInt(env.HEALTH_LOOKBACK_BLOCKS ?? "700000");
