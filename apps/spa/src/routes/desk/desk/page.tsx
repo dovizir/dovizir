@@ -9,6 +9,7 @@ import { CoverageMeter } from "@/components/desk/coverage-meter";
 import { InsurancePanel } from "@/components/desk/insurance-panel";
 import { useSarrafBook } from "@/lib/hooks";
 import { LedgerPanel, SignupPanel } from "@/components/v1d-ledger";
+import { WithdrawExcessPanel } from "@/components/v1wx-withdraw-excess";
 import { indexer, type NetworkStats } from "@/lib/indexer";
 import { PushToggle } from "@/components/push-toggle";
 import { FirstRunChecklist } from "@/components/desk/first-run-checklist";
@@ -28,6 +29,7 @@ export default function DeskPage() {
       <FirstRunChecklist />
       <SignupPanel />
       <LedgerPanel />
+      <WithdrawExcessPanel />
       <PushToggle variant="desk" />
       {/* v1: the legacy book (insurance, act-2 P&L, credit rate) is out of scope;
           LedgerPanel shows backing / outstanding / cap. DeskBook kept for later acts. */}

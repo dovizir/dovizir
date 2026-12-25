@@ -1307,5 +1307,21 @@
         "body": "- **Join only through a link or QR code you got from your sarraf in person**, or from someone you trust. Fake desk links exist.\n- **Look for Certified.** When you open an invite, the app shows whether the desk is certified, and warns you if it is not. If you see that warning, do not join and do not send money. A cash-in or cash-out link that points to an uncertified desk is ignored, and the app uses your own sarraf instead.\n- **Nobody from Dovizir will ever** ask for your PIN, your fingerprint or a code from your phone, or ask you to send money to \"unlock\", \"verify\" or \"upgrade\" your wallet.\n- **There is no secret word list to steal.** Your key stays in your phone's secure chip. If anyone asks you to type a list of words, it is a scam.\n- **Keep your phone locked**, and do not let others use it unlocked.\n- **A recovery warning you did not expect?** Tap Cancel and call your sarraf.\n- **Payments cannot be reversed.** Check the @handle before you pay."
       }
     }
+  },
+  "v1wx": {
+    "title": "Withdraw excess backing",
+    "hint": "Backing above the hawala you have issued can come back to your account. The same 0.9% fee as a redemption goes to the insurance fund.",
+    "excess": "Excess backing",
+    "available": "Withdrawable now",
+    "amount": "Amount (USDT)",
+    "max": "Max",
+    "fee": "Fee (0.9%)",
+    "net": "You receive",
+    "submit": "Withdraw excess backing",
+    "certifiedLimit": "While you are certified, your backing must stay at or above the floor, so only the part above it can be withdrawn.",
+    "locked": "Backing can be withdrawn 24 hours after your last deposit.",
+    "paused": "Withdrawals are paused for now. Try again later.",
+    "tooMuch": "That is more than you can withdraw right now.",
+    "kindWithdraw": "Excess backing withdrawn"
   }
 }
