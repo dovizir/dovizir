@@ -832,8 +832,8 @@ try {
   if ((await recovererOf(custAddr)) !== zeroAddress) throw new Error("leaving did not clear the recoverer");
   console.log("  " + sh("warp.sh", "73h")); // leave(0): nobody may add the account for 72 h
   await desk.goto(`${BASE}/desk/members`);
-  await desk.getByPlaceholder("@handle / 0x…").fill(custAddr);
-  await desk.getByRole("button", { name: "Approve" }).click();
+  await desk.getByRole("textbox", { name: "@handle / 0x…", exact: true }).fill(custAddr); // the scan card's input
+  await desk.getByRole("button", { name: "Approve", exact: true }).click();
   await until("rejoined", async () => (await sarrafOf()).toLowerCase() === deskAddr.toLowerCase());
   const prompt = phone2.getByTestId("recovery-prompt");
   await phone2.setViewportSize({ width: 360, height: 780 });
