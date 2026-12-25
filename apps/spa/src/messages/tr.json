@@ -975,5 +975,21 @@
     "actAccept": "Teklifi kabul et",
     "requestAgain": "Yeni teklif iste",
     "overrideRejected": "Bu bağlantı onaylı olmayan bir sarrafı gösteriyor; bunun yerine kendi sarrafınızı kullanıyoruz."
+  },
+  "v1wx": {
+    "title": "Fazla teminatı çek",
+    "hint": "Çıkardığınız havalelerin üzerindeki teminat hesabınıza geri dönebilir. Geri alımdaki aynı %0,9 komisyon sigorta fonuna gider.",
+    "excess": "Fazla teminat",
+    "available": "Şu an çekilebilir",
+    "amount": "Tutar (USDT)",
+    "max": "Tümü",
+    "fee": "Komisyon (%0,9)",
+    "net": "Size kalan",
+    "submit": "Fazla teminatı çek",
+    "certifiedLimit": "Onaylı olduğunuz sürece teminatınız tabanın altına inemez; yalnızca tabanın üzerindeki kısım çekilebilir.",
+    "locked": "Teminat, son yatırmanızdan 24 saat sonra çekilebilir.",
+    "paused": "Çekimler şu an durduruldu. Daha sonra tekrar deneyin.",
+    "tooMuch": "Bu, şu an çekebileceğinizden fazla.",
+    "kindWithdraw": "Fazla teminat çekildi"
   }
 }

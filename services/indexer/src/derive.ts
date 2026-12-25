@@ -43,7 +43,8 @@ export interface SarrafBacking {
 /**
  * Net backing + outstanding for one sarraf, reduced from its events.
  * Mirrors ReservePool: deposit/issue add, redeem subtracts from both, migrate
- * moves both between tranches.
+ * moves both between tranches, withdrawExcess (ExcessWithdrawn) subtracts
+ * from backing only.
  */
 export function sarrafBacking(events: IndexedEvent[], sarraf: string): SarrafBacking {
   const s = lc(sarraf);
@@ -63,6 +64,9 @@ export function sarrafBacking(events: IndexedEvent[], sarraf: string): SarrafBac
           backing -= BigInt(e.args.amount);
           outstanding -= BigInt(e.args.amount);
         }
+        break;
+      case "ExcessWithdrawn":
+        if (lc(e.args.sarraf) === s) backing -= BigInt(e.args.amount);
         break;
       case "Migrated": {
         const amt = BigInt(e.args.amount);
@@ -298,6 +302,9 @@ export function backingCheckpoints(events: IndexedEvent[], sarraf: string): Chec
     } else if (e.event === "Redeemed" && lc(e.args.sarraf) === s) {
       bal -= BigInt(e.args.amount);
       changed = true;
+    } else if (e.event === "ExcessWithdrawn" && lc(e.args.sarraf) === s) {
+      bal -= BigInt(e.args.amount);
+      changed = true;
     } else if (e.event === "Migrated") {
       if (lc(e.args.fromSarraf) === s) {
         bal -= BigInt(e.args.amount);
@@ -319,7 +326,7 @@ export function totalDeposits(events: IndexedEvent[]): bigint {
   for (const e of events) {
     if (e.contract !== "reservePool") continue;
     if (e.event === "Deposited") total += BigInt(e.args.amount);
-    else if (e.event === "Redeemed") total -= BigInt(e.args.amount);
+    else if (e.event === "Redeemed" || e.event === "ExcessWithdrawn") total -= BigInt(e.args.amount);
   }
   return total;
 }
@@ -396,7 +403,7 @@ export function networkStats(events: IndexedEvent[]): NetworkStats {
       else if (e.event === "Redeemed") {
         totalBacking -= BigInt(e.args.amount);
         totalOutstanding -= BigInt(e.args.amount);
-      }
+      } else if (e.event === "ExcessWithdrawn") totalBacking -= BigInt(e.args.amount);
     } else if (e.contract === "insuranceFund" && e.event === "FeeReceived") {
       totalFees += BigInt(e.args.amount);
     } else if (e.contract === "insuranceFund" && e.event === "ClaimPaid") {
