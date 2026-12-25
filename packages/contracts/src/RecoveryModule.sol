@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {MemberRegistry} from "./MemberRegistry.sol";
+import {ISarrafRegistry} from "dovizir-acceptance/interfaces/IDovizir.sol";
 
 /// Owner management surface of Coinbase Smart Wallet v1.1 (MultiOwnable).
 /// Owners are bytes: abi.encode(address) or abi.encode(x, y) for a passkey.
@@ -18,8 +19,12 @@ interface IMultiOwnable {
 /// SAME account (same address, same balance) through their sarraf:
 ///   0. the account opts in: {setRecoverer}(its sarraf) — done in the
 ///      onboarding batch. No rival sarraf can ever initiate (review F4);
-///   1. that sarraf, while still the account's MemberRegistry sponsor, calls
-///      {initiate} with the new passkey's public key;
+///   1. that sarraf, while still the account's MemberRegistry sponsor AND
+///      still certified, calls {initiate} with the new passkey's public key.
+///      A decertified sarraf cannot START a recovery (decision 2026-12); a
+///      request it started while certified may still execute — a lost-device
+///      member cannot migrate, and decertification is routine (the TWAB
+///      floor grows with TVL), so gating execute would strand them;
 ///   2. for DELAY (72h) the account (any current owner) or the initiator can
 ///      {cancel} — the RecoveryInitiated event drives the "your account is
 ///      being recovered" notification, which is the security mechanism;
@@ -53,6 +58,9 @@ contract RecoveryModule {
     }
 
     MemberRegistry public immutable memberRegistry;
+    /// Read from the MemberRegistry (its sarrafRegistry is immutable), so the
+    /// constructor and every deployment stay unchanged.
+    ISarrafRegistry public immutable sarrafRegistry;
     mapping(address => Request) internal _requests;
     /// The sarraf the account itself chose as its recoverer.
     mapping(address => address) public recovererOf;
@@ -73,6 +81,8 @@ contract RecoveryModule {
     constructor(MemberRegistry memberRegistry_) {
         require(address(memberRegistry_) != address(0), "Recovery: zero address");
         memberRegistry = memberRegistry_;
+        sarrafRegistry = memberRegistry_.sarrafRegistry();
+        require(address(sarrafRegistry) != address(0), "Recovery: zero address");
     }
 
     function requestOf(address account) external view returns (Request memory) {
@@ -101,6 +111,7 @@ contract RecoveryModule {
         address sarraf = memberRegistry.sarrafOf(account);
         require(sarraf != address(0) && sarraf == msg.sender, "Recovery: not the account's sarraf");
         require(recovererOf[account] == msg.sender, "Recovery: not chosen by the account");
+        require(sarrafRegistry.isCertified(msg.sender), "Recovery: sarraf not certified");
         require(!_requests[account].started, "Recovery: executing");
         require(x != bytes32(0) || y != bytes32(0), "Recovery: empty key");
         DailyCount storage q = initiationsOf[msg.sender];

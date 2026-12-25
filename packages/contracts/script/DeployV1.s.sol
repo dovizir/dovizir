@@ -77,6 +77,23 @@ contract DeployV1 is Script {
             maxFeePerGas = 1_000 gwei;
             maxPriorityFeePerGas = 1 gwei;
             maxCostPerOp = 3 ether; // 3 CELO (~$0.13); the actual charge is gasUsed * price
+            // MEASURED (decision 2026-12, ops/prod/measure-gas-fork.sh: Celo
+            // fork, Alto 0.0.21, real EntryPoint + CB factory, passkey owner).
+            // Largest op the app sends (sponsor.ts: Alto estimate +15%, VGL
+            // +90k paymaster overhead): PVG 87k, VGL 690k (first op, deploys
+            // the account), CGL 188k. Margins:
+            //  - PVG is charged IN FULL whatever is used, so it is the cap a
+            //    self-bundling sarraf profits from: tight, 1.37x (~2 KB more
+            //    calldata than the largest batch measured);
+            //  - VGL 1.3x the deploying first op (non-deploy ops send ~233k);
+            //  - CGL ~2x the largest member call (188k), room for desk batches
+            //    (USDT approve + deposit) and longer member batches.
+            maxPreVerificationGas = 120_000;
+            maxVerificationGasLimit = 900_000;
+            maxCallGasLimit = 400_000;
+            // Launch quota: worst case ~1.47M gas/op at the caps → 300 ops is
+            // ~88 CELO/day per malicious sarraf at 200 gwei (2,000 CELO deposit).
+            sarrafOpsPerDay = 300;
         }
     }
 
