@@ -34,7 +34,8 @@ export interface SarrafView {
   exitFloor: string;
   certBand: CertBand;
   memberCount: number;
-  members: string[];
+  /** Only for the desk itself (read session) and the maintainer. */
+  members?: string[];
   pnl: SarrafPnl;
   lastEventBlock: number;
 }
@@ -71,8 +72,8 @@ export async function privateGet<T>(path: string, signal?: AbortSignal): Promise
   return (await res.json()) as T;
 }
 
-async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const res = await fetch(`${INDEXER_URL}${path}`, { signal });
+async function get<T>(path: string, signal?: AbortSignal, headers?: Record<string, string>): Promise<T> {
+  const res = await fetch(`${INDEXER_URL}${path}`, { signal, headers });
   if (!res.ok) throw new Error(`indexer ${path}: ${res.status}`);
   return (await res.json()) as T;
 }
@@ -105,7 +106,7 @@ export async function joinRequest(body: {
     body: JSON.stringify(body),
   });
   if (!res.ok) throw new Error(`join: ${res.status}`);
-  return (await res.json()) as { ok: true };
+  return (await res.json()) as { ok: true; code?: string | null };
 }
 
 export const indexer = {
@@ -113,8 +114,9 @@ export const indexer = {
   sarrafProfile: (addr: string, signal?: AbortSignal) =>
     get<{ profile: SarrafProfile | null }>(`/sarraf/${addr}/profile`, signal),
   stats: (signal?: AbortSignal) => get<NetworkStats>("/stats", signal),
+  /** Public figures; `members` comes too when the desk's read session is live. */
   sarraf: (addr: string, signal?: AbortSignal) =>
-    get<SarrafView>(`/sarraf/${addr}`, signal),
+    get<SarrafView>(`/sarraf/${addr}`, signal, rampSessionHeaders()),
   /** Read session required (privateGet): wrap the call in useRampSession().wrap. */
   member: (addr: string, signal?: AbortSignal) => privateGet(`/member/${addr}`, signal),
   insurance: (addr: string, signal?: AbortSignal) =>
@@ -181,7 +183,7 @@ export function setShopMark(body: {
 
 export const indexerAdmin = {
   sarrafs: (signal?: AbortSignal) => get<{ sarrafs: AdminSarrafRow[] }>("/admin/sarrafs", signal),
-  /** Public: is this member marked as a shop by its (current) sarraf? */
+  /** Read session required: the member, its sarraf or the maintainer. */
   shopMark: (member: string, signal?: AbortSignal) =>
-    get<{ member: string; shop: boolean; sarraf: string | null }>(`/members/${member}/shop`, signal),
+    privateGet<{ member: string; shop: boolean; sarraf: string | null }>(`/members/${member}/shop`, signal),
 };

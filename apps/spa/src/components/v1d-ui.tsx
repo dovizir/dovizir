@@ -48,11 +48,6 @@ export function TxStatus({ state }: { state: TxState }) {
       {state.status === "pending" ? (state.hash ? t("txMining") : t("txWaiting")) : null}
       {state.status === "done" ? t("txDone") : null}
       {state.status === "error" ? `${t("txFailed")}: ${state.error}` : null}
-      {state.hash ? (
-        <span dir="ltr" className="ms-sm font-mono">
-          {state.hash.slice(0, 10)}…
-        </span>
-      ) : null}
     </p>
   );
 }

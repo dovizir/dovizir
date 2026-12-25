@@ -4,10 +4,10 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslations } from "next-intl";
 import { useQuery } from "@tanstack/react-query";
-import { useDovizirWallet } from "@/lib/embedded/use-wallet";
+import { useCaptureJoinSarraf, useDovizirWallet } from "@/lib/embedded/use-wallet";
+import { sarrafSlug } from "@dovizir/sdk";
 import { supportsPasskeys } from "@/lib/embedded/passkey";
 import { isDevChain } from "@dovizir/sdk";
-import { JoinCapture } from "@/components/join-capture";
 import { indexer } from "@/lib/indexer";
 import { SarrafAvatar } from "@/components/sarraf-avatar";
 import { V1leaveSponsorWarning } from "@/components/v1leave-sponsor-warning";
@@ -23,10 +23,6 @@ import { getWelcomed, setWelcomed, hasStoredWallet } from "@/lib/onboarding/stat
  */
 
 type LocalStep = "join" | "create" | "ready" | "unlock" | "done";
-
-function shortAddress(address: string) {
-  return `${address.slice(0, 6)}…${address.slice(-4)}`;
-}
 
 /* Small inline icons (same glyphs as the Figma frames). */
 function Icon({ d, className }: { d: string | string[]; className?: string }) {
@@ -121,15 +117,13 @@ export default function WelcomePage() {
   const tCommon = useTranslations("common");
   const tV1 = useTranslations("v1c");
   const navigate = useNavigate();
-  const { address, isReady, isPending, create, reset, joinedSarraf: storedSarraf } = useDovizirWallet();
+  const { isReady, isPending, create, reset, joinedSarraf: storedSarraf } = useDovizirWallet();
 
-  // JoinCapture persists ?sarraf= in an after-render effect, so on the very
-  // first render the stored value is stale — read the URL directly as well.
-  const [urlSarraf] = useState(() => {
-    const param = new URLSearchParams(window.location.search).get("sarraf");
-    return param && /^0x[0-9a-fA-F]{40}$/.test(param) ? param : null;
-  });
-  const joinedSarraf = storedSarraf ?? urlSarraf;
+  // The invite's sarraf is looked up (and stored) after the first render: hold
+  // the screen until then, so "continue without an invite" is never offered to
+  // someone who came with one.
+  const captured = useCaptureJoinSarraf();
+  const joinedSarraf = storedSarraf;
 
   // The derived entry step, plus the single local advance (join -> create).
   const [accepted, setAccepted] = useState(false);
@@ -177,7 +171,6 @@ export default function WelcomePage() {
 
   return (
     <div className="min-h-dvh bg-background">
-      <JoinCapture />
       <header className="mx-auto flex max-w-[28rem] items-center px-lg py-md">
         <span className="flex items-center gap-xs font-heading text-base font-extrabold text-primary">
           <img src="/logo.svg" alt="" width="24" height="24" className="block" />
@@ -186,7 +179,7 @@ export default function WelcomePage() {
       </header>
 
       <main className="mx-auto flex max-w-[28rem] flex-col gap-xl px-lg py-xl">
-        {step === "join" && (
+        {step === "join" && captured && (
           <>
             <div className="flex flex-col gap-sm">
               <h1 className="font-heading text-2xl font-extrabold text-primary">{t("join.title")}</h1>
@@ -208,7 +201,7 @@ export default function WelcomePage() {
                     <p className="text-base font-medium text-foreground">{sarrafProfile.name}</p>
                   ) : (
                     <p className="text-base font-medium text-foreground" dir="ltr">
-                      {shortAddress(joinedSarraf)}
+                      {sarrafSlug(joinedSarraf)}
                     </p>
                   )}
                   <div className="mt-xs flex flex-wrap items-center gap-sm">
@@ -280,11 +273,6 @@ export default function WelcomePage() {
               <p className="text-sm text-muted">
                 {joinedSarraf ? t("ready.subtitleWithSarraf") : t("ready.subtitle")}
               </p>
-              {address && (
-                <p className="text-xs text-muted" dir="ltr">
-                  {shortAddress(address)}
-                </p>
-              )}
             </div>
 
             {/* Another sarraf may have added this address before the invited

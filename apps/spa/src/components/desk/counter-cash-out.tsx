@@ -7,7 +7,8 @@ import { useAccount, usePublicClient } from "wagmi";
 import { QrCode } from "@/components/notes/qr-code";
 import { Card, Row, TxStatus, Msg, inputCls, btnCls, btn2Cls } from "@/components/v1d-ui";
 import { useSarrafState } from "@/components/v1d-ledger";
-import { useMyHandle } from "@/lib/v1c/hooks";
+import { useMe } from "@/lib/directory";
+import { sarrafSlug } from "@dovizir/sdk";
 import { buildPayLink } from "@/lib/v1c/pay-link";
 import { privateGet } from "@/lib/indexer";
 import { useRampSession } from "@/lib/ramp-auth";
@@ -21,9 +22,9 @@ type HistoryRow = { txHash: string; blockTime: number; direction: "in" | "out"; 
 export function DeskPayCode() {
   const t = useTranslations("v1g2");
   const { address } = useAccount();
-  const { handle } = useMyHandle();
+  const { handle } = useMe();
   if (!address) return null;
-  const to = handle ? `@${handle}` : address;
+  const to = handle ? `@${handle}` : sarrafSlug(address);
   return (
     <Card title={t("payDeskTitle")} hint={t("payDeskHint")}>
       <div className="flex flex-col items-center gap-sm text-center" data-testid="desk-pay-code">

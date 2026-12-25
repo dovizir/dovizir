@@ -1,0 +1,207 @@
+"use client";
+
+/**
+ * Client for the indexer's /directory: who people are, without addresses on
+ * screen. Members and shops name each other by @handle, phone, email or a
+ * short-lived "~token"; the account behind it is used to build the transfer
+ * and is never rendered.
+ */
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAccount, useSignTypedData } from "wagmi";
+import {
+  buildHandleActionTypedData,
+  getChainId,
+  getProtocolGuard,
+  PAY_TOKEN_RE,
+  SARRAF_SLUG_RE,
+  isValidHandle,
+  sarrafSlug,
+  type HandleActionName,
+} from "@dovizir/sdk";
+import { INDEXER_URL } from "@/lib/indexer";
+import { useRampSession } from "@/lib/ramp-auth";
+import { clearRampSession, rampSessionFor, rampSessionHeaders } from "@/lib/ramp-session";
+
+export interface Recipient {
+  account: `0x${string}`;
+  handle: string | null;
+  sarraf: { slug: string; name: string | null } | null;
+  /** Six digits both phones can compare. */
+  code: string | null;
+}
+
+export type DirectoryProblem = "notFound" | "limited" | "forbidden" | "taken" | "unavailable";
+
+export class DirectoryError extends Error {
+  constructor(public readonly problem: DirectoryProblem) {
+    super(problem);
+  }
+}
+
+const PROBLEM: Record<number, DirectoryProblem> = { 403: "forbidden", 404: "notFound", 409: "taken", 429: "limited" };
+
+async function call<T>(path: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${INDEXER_URL}${path}`, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { ...(body === undefined ? {} : { "content-type": "application/json" }), ...rampSessionHeaders() },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(20_000),
+    });
+  } catch {
+    throw new DirectoryError("unavailable");
+  }
+  if (res.status === 401) clearRampSession();
+  if (!res.ok) throw new DirectoryError(PROBLEM[res.status] ?? "unavailable");
+  return (await res.json()) as T;
+}
+
+export type PayQuery =
+  | { kind: "empty" }
+  | { kind: "invalid" }
+  | { kind: "handle" | "token" | "contact" | "slug"; q: string };
+
+/** What somebody typed or scanned as a recipient. An address is not one. */
+export function classifyRecipient(raw: string): PayQuery {
+  const s = raw.trim();
+  if (!s) return { kind: "empty" };
+  if (PAY_TOKEN_RE.test(s)) return { kind: "token", q: s };
+  if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s)) return { kind: "contact", q: s };
+  if (/^(\+|00)\d{7,15}$/.test(s.replace(/[\s\-().]/g, ""))) return { kind: "contact", q: s };
+  if (SARRAF_SLUG_RE.test(s)) return { kind: "slug", q: s };
+  const h = s.replace(/^@/, "").toLowerCase();
+  return isValidHandle(h) && !/^0x[0-9a-f]+$/.test(h) ? { kind: "handle", q: `@${h}` } : { kind: "invalid" };
+}
+
+/** Resolve a recipient. Signs in first (one prompt per 30 minutes). */
+export function useResolve() {
+  const session = useRampSession();
+  return (q: string) => session.wrap(() => call<Recipient>("/directory/resolve", { q }));
+}
+
+// ------------------------------------------------------------------ own name
+
+interface Me {
+  handle: string | null;
+  code: string | null;
+}
+
+const cacheKey = (a: string) => `dovizir.me.${a.toLowerCase()}`;
+const ME_EVENT = "dovizir:me";
+
+/** Remembered on this device so showing your own name never needs a sign-in. */
+export function cachedMe(account: string | undefined): Me | null {
+  if (!account) return null;
+  try {
+    const v = JSON.parse(localStorage.getItem(cacheKey(account)) ?? "null") as Me | null;
+    return v && typeof v === "object" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function rememberMe(account: string, me: Me) {
+  try {
+    const next = JSON.stringify(me);
+    if (localStorage.getItem(cacheKey(account)) === next) return;
+    localStorage.setItem(cacheKey(account), next);
+    window.dispatchEvent(new Event(ME_EVENT));
+  } catch {
+    /* private mode: asked again next time */
+  }
+}
+
+/**
+ * Own @handle and check code. Never starts a sign-in by itself: it reads the
+ * device's copy, refreshes it while a read session is live, and `show()` (a
+ * tap) signs in.
+ */
+export function useMe() {
+  const { address } = useAccount();
+  const session = useRampSession();
+  const qc = useQueryClient();
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const on = () => setTick((n) => n + 1);
+    window.addEventListener(ME_EVENT, on);
+    return () => window.removeEventListener(ME_EVENT, on);
+  }, []);
+  const live = !!rampSessionFor(address);
+  const q = useQuery<Me>({
+    queryKey: ["directory-me", address],
+    enabled: !!address && live,
+    retry: false,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const me = await call<Me>("/directory/me");
+      rememberMe(address!, me);
+      return me;
+    },
+  });
+  const me = q.data ?? cachedMe(address);
+  return {
+    handle: me?.handle ?? null,
+    code: me?.code ?? null,
+    /** False = this device has not been told yet. */
+    known: !!me,
+    error: q.isError,
+    show: async () => {
+      const got = await session.wrap(() => call<Me>("/directory/me"));
+      rememberMe(address!, got);
+      qc.setQueryData(["directory-me", address], got);
+      return got;
+    },
+  };
+}
+
+/** A fresh opaque pay target for an account without a handle. */
+export function usePayToken(enabled: boolean) {
+  const { address } = useAccount();
+  const session = useRampSession();
+  return useQuery({
+    queryKey: ["pay-token", address],
+    enabled: enabled && !!address,
+    retry: false,
+    // Tokens live 15 minutes; replace ours well before that.
+    staleTime: 10 * 60_000,
+    refetchInterval: 10 * 60_000,
+    queryFn: () => session.wrap(() => call<{ token: string; expiresAt: number }>("/directory/token", {})),
+  });
+}
+
+/** Claim, release (own) or revoke (a member's) a handle, signed by this wallet. */
+export function useHandleAction() {
+  const { address } = useAccount();
+  const { signTypedDataAsync } = useSignTypedData();
+  return async (action: HandleActionName, handle: string, account?: `0x${string}`) => {
+    if (!address) throw new Error("not connected");
+    const issuedAt = Math.floor(Date.now() / 1000);
+    const message = { signer: address, account: account ?? address, handle, action, issuedAt: BigInt(issuedAt) };
+    const signature = await signTypedDataAsync(buildHandleActionTypedData(message, getChainId(), getProtocolGuard()) as never);
+    const me = await call<Me>("/directory/handle", { action: { ...message, issuedAt: String(issuedAt) }, signature });
+    if (!account) rememberMe(address, me);
+    return me;
+  };
+}
+
+/** The sarraf behind an invite link's slug. */
+export function useSarrafBySlug(slug: string | null) {
+  return useQuery({
+    queryKey: ["sarraf-slug", slug],
+    enabled: !!slug,
+    retry: 1,
+    staleTime: Infinity,
+    queryFn: () => call<{ address: `0x${string}`; name: string | null }>(`/sarraf-slug/${slug}`),
+  });
+}
+
+/** What a sarraf is called: its certified name, else its slug. Never its address. */
+export const sarrafLabel = (address: string, name?: string | null) => name || sarrafSlug(address);
+
+/** "482913" → "482 913". */
+export const formatCode = (code: string) => `${code.slice(0, 3)} ${code.slice(3)}`;
+
+/** Wallet and RPC errors quote addresses, hashes and calldata: cut them out. */
+export const scrub = (text: string) => text.replace(/0x[0-9a-fA-F]{8,}/g, "…");

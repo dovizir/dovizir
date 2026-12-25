@@ -74,6 +74,8 @@ export interface CashInDeps {
   sarrafOf: (account: string) => Promise<string>;
   /** KycRegistry.tierOf on-chain. */
   tierOf: (account: string) => Promise<number>;
+  /** The account's @handle: what the other side of an order is shown. */
+  handleOf?: (account: string) => string | null;
   /** The chain head, uncached: only transfers mined after it can settle an order. */
   head: () => Promise<number>;
   notify?: Notifier;
@@ -128,6 +130,17 @@ export function registerCashInRoutes(app: FastifyInstance, deps: CashInDeps): { 
     for (const o of sweep(db, now())) notify(o.sarraf, "desk-cashin", o.id);
   };
 
+  /** Screens show the other side by @handle: the app never prints an address. */
+  const named = (x: unknown): unknown => {
+    if (!x || typeof x !== "object") return x;
+    const o = x as Record<string, unknown>;
+    const handle = (a: unknown) => (typeof a === "string" ? (deps.handleOf?.(a) ?? null) : null);
+    if (Array.isArray(o.orders)) return { ...o, orders: o.orders.map(named) };
+    if (Array.isArray(o.shops)) return { ...o, shops: o.shops.map(named) };
+    if (typeof o.shop === "string") return { ...o, shopHandle: handle(o.shop), customerHandle: handle(o.customer) };
+    return o;
+  };
+
   /** A route: session first, expiry applied, refusals as {error, code}. */
   function route(
     method: "get" | "post",
@@ -140,7 +153,8 @@ export function registerCashInRoutes(app: FastifyInstance, deps: CashInDeps): { 
       try {
         if (method === "post" && !writes(who).ok) throw refuse(429, "slow-down", "too many requests, retry later");
         expire();
-        return await handler(who, req, reply);
+        const out = await handler(who, req, reply);
+        return out === reply ? out : named(out);
       } catch (e) {
         if (e instanceof Refusal) return reply.code(e.status).send({ error: e.message, code: e.code });
         throw e;
@@ -340,7 +354,7 @@ export function registerCashInRoutes(app: FastifyInstance, deps: CashInDeps): { 
       );
     }).immediate();
     if (customer) notify(customer, "cashin", id);
-    return reply.code(201).send(getCashIn(db, id));
+    return reply.code(201).send(named(getCashIn(db, id)));
   });
 
   route("post", "/cashin/orders/:id/confirm", async (who, req) => {

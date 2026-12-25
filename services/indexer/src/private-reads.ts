@@ -1,26 +1,31 @@
 /**
- * Per-person history reads, behind the read session (DECISION NEEDED, PR
- * "private activity"):
+ * Who may read addresses and transactions. The privacy rule: only the person's
+ * sarraf (and the maintainer) see those; a member or shop reading their own
+ * history gets the other side by name (labels.ts), with no address and no
+ * transaction hash.
  *
  *   GET /member/:addr            balance, sponsor, tx history
  *   GET /member/:addr/activity   recent IOU transfers (consumer home)
  *   GET /sarraf/:addr/activity   desk ledger: history + every holder's balance
+ *   GET /sarraf/:addr            public figures; `members` only to the desk itself
+ *   GET /snapshot                public figures; `members` likewise
  *
- * Who may read:
- *   - the account itself (a member its own data; a sarraf its own ledger);
+ * Who may read the per-person ones:
+ *   - the account itself (redacted unless it is a sarraf);
  *   - for /member/*, the member's HOME sarraf (MemberRegistry, from the indexed
  *     events): the sarraf is the privacy layer and already knows its members;
  *   - the deployment's maintainer (ProtocolGuard.maintainer()), for ops.
  *
- * This removes the one-call aggregation only. Every row is derived from public
- * chain logs, which anyone can still scan with eth_getLogs.
+ * The chain itself stays public: this governs what our service hands out.
  */
+import { createHash } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { allEvents, type DB } from "./db.js";
 import { holderActivity, sarrafActivity } from "./activity.js";
 import { sponsorOf } from "./derive.js";
-import { memberView } from "./store.js";
+import type { Party } from "./labels.js";
+import { memberView, sarrafView, snapshot, type SarrafView } from "./store.js";
 
 const addr = z.string().regex(/^0x[0-9a-fA-F]{40}$/, "expected a 20-byte hex address");
 
@@ -30,10 +35,19 @@ export interface PrivateReadsDeps {
   reader: (req: { headers: Record<string, unknown> }) => string | null;
   /** ProtocolGuard.maintainer(); null/throw = unknown (no maintainer bypass). */
   maintainer: () => Promise<string | null>;
+  /** Names the other side of a transfer. */
+  partyOf: (account: string) => Party;
+  /** A desk (certified or with members): reads its own ledger in full. */
+  isSarraf: (account: string) => boolean;
+  now?: () => number; // seconds
 }
+
+/** An opaque row id, so a redacted list still has stable keys. */
+const ref = (txHash: string, i: number) => createHash("sha256").update(`${txHash}:${i}`).digest("hex").slice(0, 16);
 
 export function registerPrivateReads(app: FastifyInstance, deps: PrivateReadsDeps): void {
   const unauth = { error: "sign in to read: POST /session/challenge, then /session" };
+  const now = deps.now ?? (() => Math.floor(Date.now() / 1000));
   const isMaintainer = async (who: string) => {
     try {
       const m = await deps.maintainer();
@@ -55,30 +69,74 @@ export function registerPrivateReads(app: FastifyInstance, deps: PrivateReadsDep
     if (!who) return { done: reply.code(401).send(unauth) };
     const target = parsed.data.toLowerCase();
     const events = allEvents(deps.db);
-    const ok =
-      who === target ||
-      (homeSarrafMayRead && sponsorOf(events, target) === who) ||
-      (await isMaintainer(who));
-    if (!ok) return { done: reply.code(403).send({ error: "you can only read your own activity (or your members')" }) };
-    return { target: parsed.data, events };
+    const home = homeSarrafMayRead && sponsorOf(events, target) === who;
+    const maintainer = await isMaintainer(who);
+    if (who !== target && !home && !maintainer)
+      return { done: reply.code(403).send({ error: "you can only read your own activity (or your members')" }) };
+    return { target: parsed.data, events, full: home || maintainer || deps.isSarraf(who) };
   }
 
   app.get("/member/:addr", async (req, reply) => {
     const g = await gate(req, reply, true);
     if ("done" in g) return g.done;
-    return memberView(g.events, g.target);
+    const view = memberView(g.events, g.target);
+    if (g.full) return view;
+    return {
+      ...view,
+      history: view.history.map((h, i) => ({
+        ref: ref(h.txHash, i),
+        direction: h.direction,
+        amount: h.amount,
+        blockNumber: h.blockNumber,
+        blockTime: h.blockTime,
+        party: deps.partyOf(h.counterparty),
+      })),
+    };
   });
 
   app.get("/member/:addr/activity", async (req, reply) => {
     const g = await gate(req, reply, true);
     if ("done" in g) return g.done;
     const limit = Number((req.query as { limit?: string }).limit ?? 20) || 20;
-    return { holder: g.target, transfers: holderActivity(g.events, g.target, limit) };
+    const rows = holderActivity(g.events, g.target, limit);
+    return {
+      holder: g.target,
+      transfers: rows.map((t, i) => ({
+        ref: ref(t.txHash, i),
+        direction: t.direction,
+        amount: t.amount,
+        blockNumber: t.blockNumber,
+        party: deps.partyOf(t.counterparty),
+        ...(g.full ? { counterparty: t.counterparty, txHash: t.txHash, id: t.id, blockTime: t.blockTime } : {}),
+      })),
+    };
   });
 
   app.get("/sarraf/:addr/activity", async (req, reply) => {
     const g = await gate(req, reply, false);
     if ("done" in g) return g.done;
     return sarrafActivity(g.events, g.target);
+  });
+
+  // ------------------------------------------- books: public figures only
+
+  const strip = (v: SarrafView, who: string | null, maintainer: boolean) => {
+    if (maintainer || who === v.sarraf) return v;
+    const { members: _members, ...rest } = v;
+    return rest;
+  };
+
+  app.get("/sarraf/:addr", async (req, reply) => {
+    const parsed = addr.safeParse((req.params as { addr: string }).addr);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
+    const who = deps.reader(req);
+    return strip(sarrafView(allEvents(deps.db), parsed.data, now()), who, !!who && (await isMaintainer(who)));
+  });
+
+  app.get("/snapshot", async (req) => {
+    const who = deps.reader(req);
+    const maintainer = !!who && (await isMaintainer(who));
+    const s = snapshot(deps.db, now());
+    return { ...s, sarrafs: s.sarrafs.map((v) => strip(v, who, maintainer)) };
   });
 }

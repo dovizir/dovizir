@@ -9,7 +9,8 @@ import { QrCode } from "@/components/notes/qr-code";
 import { AmountField } from "@/components/amount-field";
 import { indexer } from "@/lib/indexer";
 import { getJoinedSarraf } from "@/lib/embedded/account";
-import { useMyHandle, useMySarraf } from "@/lib/v1c/hooks";
+import { useMySarraf } from "@/lib/v1c/hooks";
+import { formatCode, useMe, usePayToken } from "@/lib/directory";
 import { buildPayLink } from "@/lib/v1c/pay-link";
 
 /** Shown to people, so "%40shop" reads "@shop" (the QR and the copy keep the encoded link). */
@@ -23,7 +24,8 @@ export default function ReceivePage() {
   const t = useTranslations("v1c");
   const tG = useTranslations("v1g1");
   const { address } = useAccount();
-  const { handle } = useMyHandle();
+  const me = useMe();
+  const handle = me.handle;
   const mySarraf = useMySarraf();
   const sarraf = mySarraf ?? getJoinedSarraf();
   const profile = useQuery({
@@ -36,8 +38,30 @@ export default function ReceivePage() {
   const [amount, setAmount] = useState("");
   const [memo, setMemo] = useState("");
 
+  // Without a handle the code carries a short-lived token, never the address.
+  const [asked, setAsked] = useState(false);
+  const token = usePayToken(asked && me.known && !handle);
   if (!address) return <p className="rounded-md bg-surface p-lg text-sm text-muted">{t("noAccount")}</p>;
-  const to = handle ? `@${handle}` : address;
+  const to = handle ? `@${handle}` : (token.data?.token ?? "");
+  const show = async () => {
+    setAsked(true);
+    await me.show().catch(() => undefined); // declined or offline: the button stays
+  };
+  const needCode = (
+    <section className="flex flex-col items-center gap-md rounded-lg bg-surface p-xl text-center shadow-card" data-testid="receive-locked">
+      <p className="text-sm text-muted">{t("showCodeHint")}</p>
+      {(me.error || token.isError) && <p className="text-sm text-danger">{t("lookup_unavailable")}</p>}
+      <button type="button" onClick={show} className="rounded-pill bg-primary px-xl py-md text-sm font-bold text-primary-foreground">
+        {t("showCode")}
+      </button>
+    </section>
+  );
+  const checkCode = me.code && (
+    <p className="text-sm text-foreground">
+      <span className="block text-xs text-muted">{t("yourCheckCode")}</span>
+      <span dir="ltr" data-testid="my-check-code" className="font-mono text-2xl font-bold tracking-widest">{formatCode(me.code)}</span>
+    </p>
+  );
   const link =
     mode === "invoice" ? buildPayLink({ to, amount, memo: memo.trim() }) : buildPayLink({ to });
 
@@ -71,7 +95,9 @@ export default function ReceivePage() {
         </section>
       )}
 
-      {mode === "sticker" && !handle ? (
+      {!to && !(mode === "sticker" && me.known && !handle) ? (
+        needCode
+      ) : mode === "sticker" && !handle ? (
         // A printed shop sticker outlives any address change and is read by
         // people: it must carry a handle, never a raw 0x address.
         <section
@@ -101,6 +127,7 @@ export default function ReceivePage() {
         <section className="flex flex-col items-center gap-md rounded-lg bg-surface p-xl text-center shadow-card">
           {handle && <p className="text-lg font-bold text-primary" dir="ltr">@{handle}</p>}
           <QrCode value={link} size={240} />
+          {checkCode}
           <p className="break-all text-xs text-muted" dir="ltr">{safeDecode(link)}</p>
           <button type="button" onClick={() => navigator.clipboard?.writeText(link)} className="rounded-pill border border-primary px-xl py-sm text-sm font-medium text-primary">
             {t("copyLink")}

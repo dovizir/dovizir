@@ -14,13 +14,12 @@ import { QrCode } from "@/components/notes/qr-code";
 import { Card, Msg, btn2Cls, btnCls } from "@/components/v1d-ui";
 import { useAddresses } from "@/lib/hooks/use-addresses";
 import { useIouBalance } from "@/lib/hooks/use-iou-balance";
-import { useMyHandle } from "@/lib/v1c/hooks";
+import { useMe } from "@/lib/directory";
 import { useCashInApi, ACTIVE_STATUSES, type CashInOrder, type DisputeReason } from "@/lib/cashin/api";
 import { cashInLink } from "@/lib/cashin/link";
 import { Amounts, StatusChip, Usdt, useCashInErrorText } from "@/lib/cashin/ui";
 import { FiatAmount } from "@/components/fiat-amount";
 
-const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const sentKey = (id: string) => `dovizir.cashin.sent.${id}`;
 const readSent = (id: string) => localStorage.getItem(sentKey(id)) === "1";
 
@@ -97,7 +96,7 @@ export default function ShopCashInOrderPage() {
   const locale = useLocale();
   const { id = "" } = useParams();
   const { address } = useAccount();
-  const { handle } = useMyHandle();
+  const { handle } = useMe();
   const api = useCashInApi();
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
@@ -175,8 +174,10 @@ export default function ShopCashInOrderPage() {
             <StatusChip status={o.status} />
             <span className="text-xs text-muted">
               {isShop ? t("customerLabel") : t("shopLabel")}{" "}
-              <span dir="ltr" className="font-mono">
-                {isShop ? (o.customer ? short(o.customer) : "—") : short(o.shop)}
+              <span dir="auto" className="font-mono">
+                {isShop
+                  ? o.customer ? (o.customerHandle ? `@${o.customerHandle}` : t("aMember")) : "—"
+                  : o.shopHandle ? `@${o.shopHandle}` : t("aMember")}
               </span>
             </span>
           </div>

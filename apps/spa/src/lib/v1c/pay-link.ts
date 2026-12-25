@@ -1,7 +1,8 @@
 /**
  * The ONE payment link / QR format used everywhere:
- *   https://<origin>/pay?to=<0xaddress | @handle>&amount=<decimal>&memo=<text>
+ *   https://<origin>/pay?to=<@handle | ~token | sarraf slug>&amount=<decimal>&memo=<text>
  * amount and memo are optional. `to` may be bare ("alice") only on input.
+ * A link never carries an address (lib/directory.ts classifyRecipient).
  */
 export type PayTarget = { to: string; amount: string; memo: string };
 
@@ -12,7 +13,7 @@ export function buildPayLink(p: { to: string; amount?: string; memo?: string }, 
   return `${origin}/pay?${q.toString()}`;
 }
 
-/** Accepts a full link, a "/pay?..." path, a bare address, or an @handle. */
+/** Accepts a full link, a "/pay?..." path, or whatever names a person. */
 export function parsePayInput(raw: string): PayTarget {
   const s = raw.trim();
   try {
@@ -29,5 +30,3 @@ export function parsePayInput(raw: string): PayTarget {
   }
   return { to: s, amount: "", memo: "" };
 }
-
-export const isAddr = (v: string): v is `0x${string}` => /^0x[0-9a-fA-F]{40}$/.test(v);

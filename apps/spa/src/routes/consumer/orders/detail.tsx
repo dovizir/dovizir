@@ -1,5 +1,6 @@
 "use client";
 
+import { scrub } from "@/lib/directory";
 import { FiatAmount } from "@/components/fiat-amount";
 import Link from "next/link";
 import { useRef, useState, type ReactNode } from "react";
@@ -101,7 +102,6 @@ export function OrderDetailPage() {
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [txHash, setTxHash] = useState("");
   const file = useRef<HTMLInputElement>(null);
 
   const q = useQuery<{ order: OrderRecord }>({
@@ -124,7 +124,7 @@ export function OrderDetailPage() {
       await q.refetch();
       void qc.invalidateQueries({ queryKey: ["ramp", "my-orders"] });
     } catch (e) {
-      setError((e as Error).message);
+      setError(scrub((e as Error).message));
     } finally {
       setBusy(false);
     }
@@ -140,9 +140,10 @@ export function OrderDetailPage() {
   const fiat = <FiatAmount value={o.fiatAmount} fiat={o.fiat} />;
   const tone = o.status === "SETTLED" ? "done" : o.status === "REJECTED" ? "failed" : next.actor === "you" ? "you" : "open";
 
-  const report = (hash: string) =>
+  // No hash: the indexer finds the transfer itself.
+  const report = () =>
     run(async () => {
-      await ramp.reportIouSent(o.id, { as: address, txHash: hash, auth: await sign.iouSent(o.id, hash) });
+      await ramp.reportIouSent(o.id, { as: address, auth: await sign.iouSent(o.id, "") });
     });
   const reject = (key: "confirmCancel" | "confirmReject") => {
     if (!window.confirm(t(key))) return;
@@ -222,19 +223,8 @@ export function OrderDetailPage() {
               </button>
               <details className="rounded-md bg-surface p-md text-sm">
                 <summary className="cursor-pointer text-muted">{t("alreadySent")}</summary>
-                <input
-                  dir="ltr"
-                  value={txHash}
-                  onChange={(e) => setTxHash(e.target.value.trim())}
-                  placeholder="0x…"
-                  className="mt-sm w-full rounded-md border border-border bg-surface-alt p-sm font-mono text-xs text-foreground"
-                />
-                <button
-                  type="button"
-                  disabled={busy || !/^0x[0-9a-fA-F]{64}$/.test(txHash)}
-                  onClick={() => report(txHash)}
-                  className={`mt-sm ${QUIET}`}
-                >
+                <p className="mt-sm text-xs text-muted">{t("alreadySentHint")}</p>
+                <button type="button" disabled={busy} onClick={() => report()} className={`mt-sm ${QUIET}`}>
                   {t("actMarkSent")}
                 </button>
               </details>

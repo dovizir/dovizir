@@ -42,7 +42,6 @@ contract DeployV1Test is Test {
         assertTrue(v.paymaster.isTarget(address(v.memberRegistry)), "member target");
         assertTrue(v.paymaster.isTarget(address(v.sarrafRegistry)), "sarraf target");
         assertTrue(v.paymaster.isTarget(address(v.kycRegistry)), "kyc target");
-        assertTrue(v.paymaster.isTarget(address(v.handleRegistry)), "handle target");
         assertTrue(v.paymaster.isTarget(address(v.recoveryModule)), "recovery target");
         assertFalse(v.paymaster.isTarget(address(usdt)), "usdt is not a target");
     }

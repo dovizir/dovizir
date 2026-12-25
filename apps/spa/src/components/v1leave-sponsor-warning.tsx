@@ -5,12 +5,9 @@ import { useTranslations } from "next-intl";
 import { useQuery } from "@tanstack/react-query";
 import { indexer } from "@/lib/indexer";
 import { useSponsorCheck } from "@/lib/v1c/hooks";
+import { sarrafLabel } from "@/lib/directory";
 
-export function shortAddr(a: string) {
-  return `${a.slice(0, 6)}…${a.slice(-4)}`;
-}
-
-/** A sarraf's display name: its profile name while certified, else a short address. */
+/** A sarraf's display name: its profile name while certified, else its slug. */
 export function useSarrafLabel(addr: string | null | undefined) {
   const profile = useQuery({
     queryKey: ["sarraf-profile", addr],
@@ -19,7 +16,7 @@ export function useSarrafLabel(addr: string | null | undefined) {
     staleTime: 5 * 60_000,
     retry: false,
   }).data?.profile;
-  return addr ? profile?.name ?? shortAddr(addr) : "";
+  return addr ? sarrafLabel(addr, profile?.name) : "";
 }
 
 /**

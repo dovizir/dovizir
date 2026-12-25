@@ -14,7 +14,6 @@ export function useAddresses() {
     const pick = (v: string | undefined) => (/^0x[0-9a-fA-F]{40}$/.test(v ?? "") ? (v as `0x${string}`) : zero);
     const addresses = {
       ...base,
-      handleRegistry: pick(process.env.NEXT_PUBLIC_HANDLE_REGISTRY_ADDRESS),
       recoveryModule: pick(process.env.NEXT_PUBLIC_RECOVERY_MODULE_ADDRESS),
     };
     return {

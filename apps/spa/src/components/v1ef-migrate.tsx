@@ -7,7 +7,8 @@ import { useAccount, usePublicClient } from "wagmi";
 import { zeroAddress, type Hex } from "viem";
 import { Card, TxStatus, Msg, inputCls, btnCls } from "./v1d-ui";
 import { iouAbi, memberAbi, poolAbi, registryAbi, trancheIdOf } from "@/lib/v1d/abi";
-import { fmt6, short, useTx, useV1 } from "@/lib/v1d/use-v1d";
+import { fmt6, useTx, useV1 } from "@/lib/v1d/use-v1d";
+import { sarrafLabel } from "@/lib/directory";
 import { indexer } from "@/lib/indexer";
 
 /**
@@ -72,7 +73,7 @@ export function MigrateBanner() {
           <select id="v1ef-target" className={inputCls} value={target} onChange={(e) => setTo(e.target.value)}>
             {s.targets.map((x) => (
               <option key={x.address} value={x.address}>
-                {x.name ? `${x.name} · ${short(x.address)}` : short(x.address)}
+                {sarrafLabel(x.address, x.name)}
               </option>
             ))}
           </select>

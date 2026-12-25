@@ -1,5 +1,6 @@
 "use client";
 
+import { useRampSession } from "@/lib/ramp-auth";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
@@ -43,6 +44,7 @@ export function DeskBook() {
   const tCommon = useTranslations("common");
   const { isConnected } = useAccount();
   const { sarraf, book, health } = useSarrafBook();
+  const session = useRampSession();
 
   const stats = useQuery<NetworkStats>({
     queryKey: ["indexer", "stats"],
@@ -207,7 +209,11 @@ export function DeskBook() {
               {b.memberCount}
             </span>
           </div>
-          {b.members.length === 0 ? (
+          {!b.members ? (
+            <button type="button" className="text-sm font-medium text-primary underline" onClick={() => void session.ensure().then(() => book.refetch()).catch(() => undefined)}>
+              {t("showMembers")}
+            </button>
+          ) : b.members.length === 0 ? (
             <p className="text-sm text-muted">{t("noMembers")}</p>
           ) : (
             <ul className="divide-y divide-border">

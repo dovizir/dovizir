@@ -14,11 +14,13 @@ import { short, useDeskQueue, useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { useAccountInput } from "@/lib/v1d/use-account-input";
 import { MemberKycPanel } from "@/components/desk/member-kyc";
 import { InviteCard } from "@/components/desk/invite-card";
+import { RevokeHandle } from "@/components/desk/revoke-handle";
+import { formatCode } from "@/lib/directory";
 import { HelpLink } from "@/components/help/help-link";
 import { getChainId, getProtocolGuard } from "@dovizir/sdk";
 import { verifyJoinRequest, type JoinRow } from "@/lib/v1h/verify-join";
 
-type Req = JoinRow & { account: Hex; createdAt: number; verified: boolean };
+type Req = JoinRow & { account: Hex; createdAt: number; verified: boolean; code?: string | null };
 
 function RequestRow({ r, onDone, dismiss }: { r: Req; onDone: () => void; dismiss: (a: string) => Promise<unknown> }) {
   const t = useTranslations("v1d");
@@ -61,8 +63,13 @@ function RequestRow({ r, onDone, dismiss }: { r: Req; onDone: () => void; dismis
           <button className={btn2Cls} disabled={tx.state.status === "pending"} onClick={() => dismiss(r.account).then(onDone)}>{t("dismiss")}</button>
         </div>
       </div>
-      {r.verified ? (
-        <p className="mt-xs text-xs text-muted">{th("checkAddress")}</p>
+      {r.verified && r.code ? (
+        <p className="mt-xs text-xs text-muted">
+          {th("checkJoinCode")}{" "}
+          <span dir="ltr" data-testid="join-code" className="font-mono text-base font-bold text-foreground">{formatCode(r.code)}</span>
+        </p>
+      ) : r.verified ? (
+        null
       ) : (
         <p role="alert" data-testid="join-unverified" className="mt-xs rounded-md bg-danger/10 p-md text-xs font-semibold text-danger">{th("unverified")}</p>
       )}
@@ -112,7 +119,7 @@ export default function MembersPage() {
     enabled: !!address,
     retry: 0,
     queryFn: async () => {
-      const r = await fetch(`${INDEXER_URL}/sarraf/${address}`);
+      const r = await fetch(`${INDEXER_URL}/sarraf/${address}`); // the count is public
       return ((await r.json()) as { memberCount: number }).memberCount;
     },
   });
@@ -188,6 +195,8 @@ export default function MembersPage() {
       </Card>
 
       <MemberKycPanel />
+
+      <RevokeHandle />
     </div>
   );
 }

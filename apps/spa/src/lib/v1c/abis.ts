@@ -1,11 +1,5 @@
 import { parseAbi } from "viem";
 
-export const handleRegistryAbi = parseAbi([
-  "function resolve(string handle) view returns (address)",
-  "function handleOf(address account) view returns (string)",
-  "function claim(string handle)",
-]);
-
 export const recoveryModuleAbi = [
   {
     type: "function",
@@ -48,7 +42,3 @@ export const memberLeaveAbi = parseAbi([
   "function REJOIN_COOLDOWN() view returns (uint256)",
 ]);
 
-/** Mirrors HandleRegistry.isValid: 3-32 of [a-z0-9-], no leading/trailing/double hyphen. */
-export function isValidHandle(h: string): boolean {
-  return /^[a-z0-9-]{3,32}$/.test(h) && !h.startsWith("-") && !h.endsWith("-") && !h.includes("--");
-}

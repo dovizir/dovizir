@@ -51,7 +51,7 @@ function ShopCounter({ shop, perSale }: { shop: NonNullable<CashInMe["shop"]>; p
   const [scanning, setScanning] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const target = useAccountInput(who);
+  const target = useAccountInput(who, { addresses: false });
 
   let value = 0n;
   try {
@@ -119,7 +119,7 @@ function ShopCounter({ shop, perSale }: { shop: NonNullable<CashInMe["shop"]>; p
           placeholder={t("shop.handle")}
           aria-label={t("shop.handle")}
         />
-        {target.state === "notFound" || target.state === "invalid" ? (
+        {target.state === "notFound" || target.state === "invalid" || target.state === "unavailable" ? (
           <p className="text-xs text-danger">{t("shop.badCustomer")}</p>
         ) : null}
         <button

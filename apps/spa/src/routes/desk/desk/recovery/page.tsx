@@ -12,6 +12,7 @@ import { memberAbi, recoveryAbi } from "@/lib/v1d/abi";
 import { short, useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { useAccountInput } from "@/lib/v1d/use-account-input";
 import { parseDeviceKey } from "@/lib/v1c/device-key";
+import { QrCode } from "@/components/notes/qr-code";
 
 const b32 = (v: unknown): Hex | null => (typeof v === "string" && isHex(v) && v.length === 66 ? v : null);
 
@@ -21,7 +22,7 @@ function parseKey(raw: string): { x: Hex; y: Hex } | null {
     const x = b32(j.x), y = b32(j.y);
     return x && y ? { x, y } : null;
   } catch {
-    // The customer's phone shows "dvzkey:0x<x>:0x<y>" (lib/v1c/device-key) —
+    // The customer's phone shows "dvzkey:<x>:<y>" (lib/v1c/device-key) —
     // accept that and the other plain shapes too.
     return parseDeviceKey(raw);
   }
@@ -115,9 +116,19 @@ export default function RecoveryPage() {
           {account && target.handle ? (
             <p className="text-xs text-muted" data-testid="recovery-resolved">{tg("resolvesTo")}: <span dir="ltr" className="font-mono">{short(account)}</span></p>
           ) : null}
+          {account ? (
+            // The member never sees addresses elsewhere: the new phone scans this.
+            <details className="text-xs text-muted" data-testid="recovery-account-code">
+              <summary className="cursor-pointer">{t("accountCode")}</summary>
+              <div className="mt-sm flex flex-col items-center gap-sm">
+                <QrCode value={account} size={176} />
+                <span dir="ltr" className="break-all font-mono">{account}</span>
+              </div>
+            </details>
+          ) : null}
           <label className="mt-sm text-xs text-muted">{t("newKeyJson")}</label>
           <div className="flex flex-wrap gap-sm">
-            <textarea dir="ltr" rows={2} className={`${inputCls} flex-1 font-mono`} placeholder='dvzkey:0x…:0x…' value={keyRaw} onChange={(e) => setKeyRaw(e.target.value)} />
+            <textarea dir="ltr" rows={2} className={`${inputCls} flex-1 font-mono`} placeholder='dvzkey:…' value={keyRaw} onChange={(e) => setKeyRaw(e.target.value)} />
             <ScanButton onText={setKeyRaw} />
           </div>
           <p className="text-xs text-muted">{t("orTwoFields")}</p>

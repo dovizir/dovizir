@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useAccount, useConnect, useDisconnect, useConfig } from "wagmi";
 import type { Hex } from "viem";
 import {
@@ -8,6 +8,7 @@ import {
   getJoinedSarraf,
   captureJoinSarraf,
 } from "./account";
+import { INDEXER_URL } from "@/lib/indexer";
 
 /**
  * The one hook the UI uses for the embedded wallet. Wraps wagmi so the rest of
@@ -45,13 +46,21 @@ export function useDovizirWallet() {
 }
 
 /**
- * Records the Sarraf a customer arrives through (?sarraf=0x… on any entry
+ * Records the Sarraf a customer arrives through (?sarraf=<slug> on any entry
  * link/QR), so their IOU tranche + sponsored gas bind to that Sarraf. Mount
- * once near the app root.
+ * once near the app root. False while the link is still being looked up.
  */
-export function useCaptureJoinSarraf() {
+export function useCaptureJoinSarraf(): boolean {
+  const [done, setDone] = useState(false);
   useEffect(() => {
     if (typeof window === "undefined") return;
-    captureJoinSarraf(window.location.search);
+    void captureJoinSarraf(window.location.search, (slug) =>
+      fetch(`${INDEXER_URL}/sarraf-slug/${slug}`, { signal: AbortSignal.timeout(10_000) })
+        .then((r) => (r.ok ? (r.json() as Promise<{ address: Hex }>) : null))
+        .then((j) => j?.address ?? null),
+    )
+      .catch(() => undefined) // unreachable: join without the invite, or reopen the link
+      .finally(() => setDone(true));
   }, []);
+  return done;
 }

@@ -2,7 +2,6 @@
 pragma solidity ^0.8.24;
 
 import {ArmBase} from "./ArmBase.sol";
-import {HandleRegistry} from "../src/HandleRegistry.sol";
 import {DovizirPaymaster, UserOperation, IEntryPointV06, IMembership, ICertification, IRecoveryRequests} from "../src/DovizirPaymaster.sol";
 import {RecoveryModule} from "../src/RecoveryModule.sol";
 
@@ -18,14 +17,14 @@ interface ICbFactory {
 }
 
 /// End to end on a mainnet fork (Celo in production): a brand-new Coinbase Smart Wallet with
-/// ZERO ETH is deployed by its first UserOperation and claims a handle — gas
+/// ZERO ETH is deployed by its first UserOperation and switches recovery on — gas
 /// paid by DovizirPaymaster through the real EntryPoint v0.6.
 ///   FOUNDRY_PROFILE=fork FORK_RPC=https://forno.celo.org forge test --match-path 'test/*.fork.t.sol'
 contract PaymasterForkTest is ArmBase {
     IEntryPointFull constant EP = IEntryPointFull(0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789);
     ICbFactory constant FACTORY = ICbFactory(0xBA5ED110eFDBa3D005bfC882d75358ACBbB85842);
     bool internal forked;
-    HandleRegistry internal handles;
+    RecoveryModule internal rec;
     DovizirPaymaster internal pm;
     address internal maintainer = makeAddr("maintainer");
 
@@ -42,11 +41,12 @@ contract PaymasterForkTest is ArmBase {
         else vm.createSelectFork(rpc, forkBlock);
         forked = true;
         super.setUp();
-        handles = new HandleRegistry(registry);
+        rec = new RecoveryModule(registry);
+        registry.initRecovery(address(rec));
         address[] memory targets = new address[](3);
         targets[0] = address(iou);
         targets[1] = address(pool);
-        targets[2] = address(handles);
+        targets[2] = address(rec);
         pm = new DovizirPaymaster(
             DovizirPaymaster.Config({
                 entryPoint: IEntryPointV06(address(EP)),
@@ -54,7 +54,7 @@ contract PaymasterForkTest is ArmBase {
                 accountFactory: address(FACTORY),
                 members: IMembership(address(registry)),
                 sarrafs: ICertification(address(sarrafRegistry)),
-                recovery: IRecoveryRequests(address(new RecoveryModule(registry))),
+                recovery: IRecoveryRequests(address(rec)),
                 usdt: address(usdt),
                 opsPerDay: 30,
                 sarrafOpsPerDay: 1_500,
@@ -110,8 +110,8 @@ contract PaymasterForkTest is ArmBase {
 
         bytes memory initCode =
             abi.encodePacked(address(FACTORY), abi.encodeCall(ICbFactory.createAccount, (owners, 0)));
-        bytes memory inner = abi.encodeCall(HandleRegistry.claim, ("golestan-bakery"));
-        bytes memory callData = abi.encodeWithSelector(bytes4(0xb61d27f6), address(handles), 0, inner);
+        bytes memory inner = abi.encodeCall(RecoveryModule.setRecoverer, (sarrafA));
+        bytes memory callData = abi.encodeWithSelector(bytes4(0xb61d27f6), address(rec), 0, inner);
         UserOperation memory op = _userOp(acct, initCode, callData);
 
         bytes32 h = EP.getUserOpHash(op);
@@ -124,7 +124,7 @@ contract PaymasterForkTest is ArmBase {
         EP.handleOps(ops, payable(makeAddr("bundler")));
 
         assertGt(acct.code.length, 0, "account deployed by its first op");
-        assertEq(handles.resolve("golestan-bakery"), acct, "the sponsored call executed");
+        assertEq(rec.recovererOf(acct), sarrafA, "the sponsored call executed");
         assertEq(acct.balance, 0, "the customer never held or paid ETH");
         assertLt(EP.balanceOf(address(pm)), depositBefore, "maintainer's deposit paid the gas");
         (uint64 day,,) = pm.usageOf(acct);
@@ -139,7 +139,7 @@ contract PaymasterForkTest is ArmBase {
         address acct = FACTORY.getAddress(owners, 0);
         bytes memory initCode =
             abi.encodePacked(address(FACTORY), abi.encodeCall(ICbFactory.createAccount, (owners, 0)));
-        bytes memory callData = abi.encodeWithSelector(bytes4(0xb61d27f6), address(handles), 0, bytes(""));
+        bytes memory callData = abi.encodeWithSelector(bytes4(0xb61d27f6), address(rec), 0, bytes(""));
         UserOperation memory op = _userOp(acct, initCode, callData);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(ownerPk, EP.getUserOpHash(op));
         op.signature = abi.encode(SignatureWrapper(0, abi.encodePacked(r, s, v)));

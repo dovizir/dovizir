@@ -15,7 +15,7 @@ function cfg(): IndexerConfig {
     addresses: {
       iouToken: a(1), reservePool: a(2), insuranceFund: a(3), sarrafRegistry: a(4), memberRegistry: a(5),
       noteVault: Z, purchaseInsurance: Z, escrow: Z, usdt: a(6),
-      recoveryModule: a(7), feeTreasury: a(8), protocolGuard: Z, handleRegistry: a(9), paymaster: a(10), entryPoint: a(11),
+      recoveryModule: a(7), feeTreasury: a(8), protocolGuard: Z, paymaster: a(10), entryPoint: a(11),
     },
     protocolGuard: a(12),
     startBlock: 100n,
@@ -60,7 +60,7 @@ describe("ops sources", () => {
     const deps = { db, cfg: cfg(), client: c as never, sources: buildSources(cfg()) };
     await syncOnce(deps);
     const back = c.calls.filter((x) => x.from === 100n);
-    expect(new Set(back.map((x) => x.address))).toEqual(new Set([a(7), a(8), a(12), a(9), a(10), a(11)]));
+    expect(new Set(back.map((x) => x.address))).toEqual(new Set([a(7), a(8), a(12), a(10), a(11)]));
     expect(back.every((x) => x.to === 494n)).toBe(true);
     expect(c.calls.filter((x) => x.from === 495n)).toHaveLength(deps.sources.length);
 

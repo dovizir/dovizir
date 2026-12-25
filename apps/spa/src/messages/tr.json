@@ -62,7 +62,8 @@
     "quickRedeem": "Bozdur",
     "balanceHintNamed": "{name} nezdinde tutulan USDT ile 1:1 teminatlı",
     "activityIssued": "Sarrafınızda nakit yatırma",
-    "activityRedeemed": "Sarrafınızda bozduruldu"
+    "activityRedeemed": "Sarrafınızda bozduruldu",
+    "activityMember": "Bir Dovizir üyesi"
   },
   "deposit": {
     "title": "Yatır",
@@ -76,28 +77,6 @@
     "onchainTitle": "Doğrudan zincir üstü yatırma",
     "onchainHint": "Sarraflar için: USDT teminatını doğrudan rezerv havuzuna yatırın.",
     "approveAndDeposit": "Onayla ve yatır"
-  },
-  "send": {
-    "title": "Gönder",
-    "subtitle": "Dovizir havalesini herkese anında gönderin",
-    "recipient": "Alıcı",
-    "recipientPlaceholder": "0x… adres, telefon veya e-posta",
-    "invalidRecipient": "Geçerli bir adres girin",
-    "insufficient": "Yetersiz bakiye",
-    "zeroFee": "Sıfır komisyon",
-    "gasSponsored": "Ağ ücreti karşılanır — hiçbir şey ödemezsiniz",
-    "methodDirect": "Doğrudan transfer",
-    "methodDirectHint": "Şimdi cüzdanınızdan zincir üstünde gönderir",
-    "methodCourier": "Kurye (imzala ve ilet)",
-    "methodCourierHint": "Çevrimdışı bir yetki imzalayın; sizin adınıza herkes iletebilir",
-    "signAuthorization": "Yetkiyi imzala",
-    "authorizationSigned": "Yetki imzalandı. İletmesi için bir kuryeyle paylaşın ya da kendiniz iletin.",
-    "relayNow": "Şimdi ilet",
-    "sendNow": "Gönder",
-    "contactResolving": "Aranıyor…",
-    "contactNotFound": "Bu bilgiyle kayıtlı kimse yok — davet edin ya da cüzdan adresini yapıştırın",
-    "contactUnavailable": "Kişi araması kullanılamıyor — cüzdan adresini yapıştırın",
-    "contactLimited": "Çok fazla arama — biraz bekleyip yeniden deneyin"
   },
   "redeem": {
     "title": "Bozdur",
@@ -273,7 +252,8 @@
     "insuranceUnearned": "Kazanılmamış (kapsam süresinde)",
     "insuranceBonds": "Yönetilen teminatlar",
     "insuranceShops": "{count} dükkân",
-    "insuranceExposure": "Güncel kapsam riski"
+    "insuranceExposure": "Güncel kapsam riski",
+    "showMembers": "Üyeleri göster"
   },
   "deskRamp": {
     "nav": {
@@ -567,7 +547,8 @@
     "creating": "Oluşturuluyor…",
     "yourWallet": "Dovizir cüzdanınız",
     "copyAddress": "Adresi kopyala",
-    "reset": "Cüzdanı sıfırla"
+    "reset": "Cüzdanı sıfırla",
+    "myAccount": "Hesabım"
   },
   "pay": {
     "title": "Bu dükkâna ödeme yap",
@@ -644,9 +625,8 @@
     "claimHandle": "Kullanıcı adını al",
     "handleFailed": "Bu kullanıcı adı alınamadı. Başkası almış olabilir.",
     "payTitle": "Öde",
-    "payTo": "Alıcı (@kullanıcı adı veya adres)",
-    "handleNotFound": "Bu kullanıcı adıyla bir hesap yok",
-    "badRecipient": "Bir @kullanıcı adı veya 0x adresi girin",
+    "payTo": "Alıcı (@kullanıcı adı, telefon veya e-posta)",
+    "badRecipient": "Bir @kullanıcı adı, telefon veya e-posta girin",
     "scanQr": "QR tara",
     "close": "Kapat",
     "scanUnavailable": "Kamerayla tarama burada kullanılamıyor. QR kodunu telefonunuzun kamerasıyla açın veya bağlantıyı yukarıya yapıştırın.",
@@ -678,7 +658,7 @@
     "recoveryBannerTitle": "Birisi hesabınız için kurtarma başlattı",
     "recoveryBannerBody": "Bu sizseniz bir şey yapmayın: {when} sonra tamamlanır. Değilse hemen iptal edin.",
     "recoveryCancel": "İptal et — bu ben değildim",
-    "linkBody": "Diğer telefonunuz bu anahtarı ekledikten — ya da sarrafınız kurtarmayı tamamladıktan — sonra hesabınızı bu telefonda kullanmak için hesap adresinizi girin.",
+    "linkBody": "Diğer telefonunuz bu anahtarı ekledikten ya da sarrafınız kurtarmayı tamamladıktan sonra hesap adresini tarayın veya yapıştırın (eski telefon: Güvenlik, Gelişmiş; ya da sarrafınıza sorun).",
     "linkButton": "Hesabımı bu telefonda kullan",
     "linkNotYet": "Bu anahtar o hesaba henüz eklenmedi.",
     "haveAccount": "Zaten hesabınız var mı? Bu telefonu ekleyin",
@@ -693,7 +673,19 @@
     "recoveryPromptTitle": "Kurtarma kapalı",
     "recoveryPromptBody": "Önceki sarrafınızdan ayrılmanız kurtarmayı kapattı. Bu telefonu şimdi kaybederseniz hesabınızı kimse kurtaramaz. Sarrafınız için kurtarmayı açabilirsiniz.",
     "recoveryPromptCta": "Kurtarmayı ayarla",
-    "recoveryPromptDismiss": "Şimdi değil"
+    "recoveryPromptDismiss": "Şimdi değil",
+    "payToPlaceholder": "@kullanıcı",
+    "lookup_notFound": "Bununla kimse bulunamadı. Yazımı kontrol edin.",
+    "lookup_limited": "Çok fazla arama. Bir dakika sonra tekrar deneyin.",
+    "lookup_forbidden": "Yalnızca onaylı üyeler kişi arayabilir.",
+    "lookup_taken": "Zaten kullanılıyor.",
+    "lookup_unavailable": "Sunucuya ulaşılamıyor. Bağlantınızı kontrol edip tekrar deneyin.",
+    "showCode": "Kodumu göster",
+    "showCodeHint": "Alma kodunuzu göstermek için parmak izi veya yüzünüzle onaylayın.",
+    "yourCheckCode": "Kontrol kodunuz",
+    "advancedTitle": "Gelişmiş: hesap adresim",
+    "advancedBody": "Yalnızca bu hesabı başka bir telefonda kullanmak için gerekir: o telefonu ekledikten ya da sarrafınız kurtardıktan sonra. Para almak için @kullanıcı adınızı paylaşın. Bunu yayımlamayın: bakiyenizi ve geçmişinizi herkese gösterir.",
+    "advancedCopy": "Adresi kopyala"
   },
   "v1d": {
     "nav": {
@@ -773,9 +765,9 @@
     "recoveryTitle": "Müşteri hesabını kurtar",
     "running": "Çalışıyor",
     "scan": "QR tara",
-    "scanHint": "Müşterinin hesap adresini yapıştırın veya telefonundaki QR kodunu tarayın, sonra onaylayın.",
+    "scanHint": "Müşterinin telefonundaki kodu tarayın (veya hesap adresini yapıştırın), sonra onaylayın.",
     "scanStop": "Taramayı durdur",
-    "scanTitle": "Adresle onayla",
+    "scanTitle": "Kodla onayla",
     "set": "Ayarla",
     "shopTag": "Dükkân",
     "showRequests": "İstekleri göster (imza ister)",
@@ -800,7 +792,14 @@
     "counterIssue": "Müşteriye ihraç et",
     "counterOutTitle": "Gişe: para çekme",
     "counterOutHint": "Müşteri telefonundan masanıza öder (@kullanıcı adınız veya adresiniz); ödeme gelince nakdi teslim edin.",
-    "connectBrowserWallet": "Tarayıcı / donanım cüzdanı kullan"
+    "connectBrowserWallet": "Tarayıcı / donanım cüzdanı kullan",
+    "revokeTitle": "Üyenin @kullanıcı adını kaldır",
+    "revokeHint": "Yalnızca taklit veya kötüye kullanım için. Bu kullanıcı adı bir daha kullanılamaz.",
+    "revokeButton": "Kullanıcı adını kaldır",
+    "revokeConfirm": "@{handle} kalıcı olarak kaldırılsın mı?",
+    "revoked": "Kullanıcı adı kaldırıldı.",
+    "revokeFailed": "Kaldırılamadı. Yalnızca kendi üyenizin kullanıcı adı.",
+    "accountCode": "Üyenin yeni telefonu için hesap kodu"
   },
   "v1g1": {
     "balanceIrr": "≈ {amount}",
@@ -828,7 +827,7 @@
   "v1g2": {
     "payDeskTitle": "Müşteri masaya öder",
     "payDeskHint": "Bu kodu gösterin. Müşteri kodu tarar ya da @kullanıcı adınızı yazar ve telefonundan öder.",
-    "noHandle": "Bu masanın henüz @kullanıcı adı yok. Müşteriler kodu tarayabilir ya da adresi kullanabilir.",
+    "noHandle": "Bu masanın @kullanıcı adı yok. Müşteriler ödemek için kodu tarar.",
     "redeemTitle": "USDT'ye çevir",
     "redeemHint": "Müşterilerin size geri ödediği havale kendi diliminizden geri alınır. Dolaşımdaki tutarınız azalır.",
     "onHand": "Elinizdeki kendi havaleniz",
@@ -976,7 +975,7 @@
     "bankPending": "Sarrafın banka bilgileri bekleniyor…",
     "actUpload": "Dekont yükle",
     "actSendIou": "{amount} gönder",
-    "alreadySent": "Zaten gönderdiniz mi? İşlem özetini girin",
+    "alreadySent": "Gönderdiniz ama sipariş güncellenmedi mi?",
     "actMarkSent": "Gönderildi olarak işaretle",
     "actViewReceipt": "Dekontu gör",
     "actCancel": "Siparişi iptal et",
@@ -999,7 +998,8 @@
     "validFor": "{seconds} sn geçerli",
     "actAccept": "Teklifi kabul et",
     "requestAgain": "Yeni teklif iste",
-    "overrideRejected": "Bu bağlantı onaylı olmayan bir sarrafı gösteriyor; bunun yerine kendi sarrafınızı kullanıyoruz."
+    "overrideRejected": "Bu bağlantı onaylı olmayan bir sarrafı gösteriyor; bunun yerine kendi sarrafınızı kullanıyoruz.",
+    "alreadySentHint": "Gönderildi olarak işaretle düğmesine dokunun, transferinizi arayalım. Tekrar göndermeyin."
   },
   "v1push": {
     "title": "Bildirimler",
@@ -1287,7 +1287,7 @@
       "recovery": {
         "title": "Bir müşteri telefonunu kaybederse",
         "summary": "Hesabını 72 saatlik güvenlik beklemesiyle yeni bir telefona taşıyın.",
-        "body": "Müşterinin cüzdanı kendi telefonunda durur. Telefonunu kaybederse hesabını yeni bir telefona taşıyabilirsiniz. Aynı hesap, aynı bakiye ve aynı @kullanıcı adı onda kalır.\n\n1. Müşteri yeni telefonda **Güvenlik** sayfasını açar ve **Bu telefonda anahtar oluştur** düğmesine dokunur. Bir anahtar kodu görünür.\n2. **Kurtarma** sayfasını açın. Müşterinin @kullanıcı adını veya hesap adresini girin, sonra yeni telefondaki anahtar kodunu tarayın ya da yapıştırın.\n3. **Kurtarmayı başlat (72 saat bekleme)** düğmesine dokunun.\n4. 72 saat boyunca müşterinin diğer cihazlarında bir uyarı görünür ve oradan iptal edilebilir. Siz de isteği geri çekebilirsiniz.\n5. 72 saat sonra **Kurtarmayı tamamla** düğmesine dokunun. Müşteri yeni telefonda Güvenlik bölümüne hesap adresini girer ve **Hesabımı bu telefonda kullan** düğmesine dokunur. Adresi Kurtarma sayfanızdan ona okuyabilirsiniz.\n\n**Sizin sorumluluğunuz.** Kurtarma, bir hesabı yeni bir telefona teslim eder. Başlatmadan önce kişinin kimliğini yüz yüze, büyük bir nakit ödemedeki kadar dikkatle kontrol edin. Bir telefon araması veya mesaj yüzünden asla kurtarma başlatmayın. 72 saatlik bekleme gerçek sahibinin bir hatayı durdurmasını sağlar, ama yalnızca elinde başka bir cihaz varsa.\n\nKurtarma yalnızca onu sizin için kendisi açmış olan üyelerinizde çalışır. Uygulama bunu onların yerine asla yapmaz: siz onayladıktan sonra ya da daha sonra Güvenlik bölümünden kendileri seçer. Bu, 72 saat içinde iptal etmezlerse paralarının kontrolünün sizde olacağı anlamına gelir; buna göre davranın. Kayıp telefon içindir: hırsızın elinde kilidi açık telefon varsa kurtarma yardımcı olmayabilir."
+        "body": "Müşterinin cüzdanı kendi telefonunda durur. Telefonunu kaybederse hesabını yeni bir telefona taşıyabilirsiniz. Aynı hesap, aynı bakiye ve aynı @kullanıcı adı onda kalır.\n\n1. Müşteri yeni telefonda **Güvenlik** sayfasını açar ve **Bu telefonda anahtar oluştur** düğmesine dokunur. Bir anahtar kodu görünür.\n2. **Kurtarma** sayfasını açın. Müşterinin @kullanıcı adını veya hesap adresini girin, sonra yeni telefondaki anahtar kodunu tarayın ya da yapıştırın.\n3. **Kurtarmayı başlat (72 saat bekleme)** düğmesine dokunun.\n4. 72 saat boyunca müşterinin diğer cihazlarında bir uyarı görünür ve oradan iptal edilebilir. Siz de isteği geri çekebilirsiniz.\n5. 72 saat sonra **Kurtarmayı tamamla** düğmesine dokunun. Müşteri yeni telefonda Güvenlik bölümünü açar, Kurtarma sayfanızdaki hesap kodunu tarar ve **Hesabımı bu telefonda kullan** düğmesine dokunur.\n\n**Sizin sorumluluğunuz.** Kurtarma, bir hesabı yeni bir telefona teslim eder. Başlatmadan önce kişinin kimliğini yüz yüze, büyük bir nakit ödemedeki kadar dikkatle kontrol edin. Bir telefon araması veya mesaj yüzünden asla kurtarma başlatmayın. 72 saatlik bekleme gerçek sahibinin bir hatayı durdurmasını sağlar, ama yalnızca elinde başka bir cihaz varsa.\n\nKurtarma yalnızca onu sizin için kendisi açmış olan üyelerinizde çalışır. Uygulama bunu onların yerine asla yapmaz: siz onayladıktan sonra ya da daha sonra Güvenlik bölümünden kendileri seçer. Bu, 72 saat içinde iptal etmezlerse paralarının kontrolünün sizde olacağı anlamına gelir; buna göre davranın. Kayıp telefon içindir: hırsızın elinde kilidi açık telefon varsa kurtarma yardımcı olmayabilir."
       },
       "fees": {
         "title": "Komisyon: 0.9% ve nereye gittiği",
@@ -1339,7 +1339,7 @@
       "lostPhone": {
         "title": "Telefonunuzu mu kaybettiniz?",
         "summary": "Sarrafınız hesabınızı yeni bir telefona taşıyabilir.",
-        "body": "Aynı bakiye ve aynı @kullanıcı adı sizde kalır.\n\n1. Yeni telefonda uygulamayı açın, **Güvenlik** bölümüne gidin ve **Bu telefonda anahtar oluştur** düğmesine dokunun.\n2. Yeni telefonu sarrafınıza götürün. Sarraf kimliğinizi kontrol eder ve anahtarınızla bir kurtarma başlatır.\n3. Kurtarma **72 saat** sonra tamamlanır. Bu bekleme sizi korur: başka biri hesabınızı almaya çalışırsa diğer cihazlarınızda bir uyarı görünür ve **İptal et — bu ben değildim** düğmesine dokunabilirsiniz.\n4. İşlem bitince yeni telefonda Güvenlik bölümüne hesap adresinizi girin ve **Hesabımı bu telefonda kullan** düğmesine dokunun. Adresi sarrafınız size söyleyebilir.\n\n**Daha iyisi: şimdi ikinci bir cihaz ekleyin.** Güvenlik bölümündeki Cihaz ekle ile diğer telefonunuz veya tabletiniz aynı hesabı kullanabilir. O zaman bir telefonu kaybetmek sorun olmaz.\n\nKurtarma uyarısı görürseniz ve siz istemediyseniz hemen iptal edin ve sarrafınızı arayın.\n\n**Bu yalnızca kurtarmayı açtıysanız çalışır.** Uygulama sarrafınız sizi onayladıktan sonra bir kez sorar; Güvenlik bölümünden değiştirebilirsiniz. Açıksa sarrafınız 72 saat sonra hesabınızı yeni bir cihaza taşıyabilir; zamanında iptal etmezseniz paranızın kontrolü onda olur. Uyarıyı görmek için bildirimleri açın."
+        "body": "Aynı bakiye ve aynı @kullanıcı adı sizde kalır.\n\n1. Yeni telefonda uygulamayı açın, **Güvenlik** bölümüne gidin ve **Bu telefonda anahtar oluştur** düğmesine dokunun.\n2. Yeni telefonu sarrafınıza götürün. Sarraf kimliğinizi kontrol eder ve anahtarınızla bir kurtarma başlatır.\n3. Kurtarma **72 saat** sonra tamamlanır. Bu bekleme sizi korur: başka biri hesabınızı almaya çalışırsa diğer cihazlarınızda bir uyarı görünür ve **İptal et — bu ben değildim** düğmesine dokunabilirsiniz.\n4. İşlem bitince yeni telefonda Güvenlik bölümünü açın, sarrafınızın gösterdiği hesap kodunu tarayın ve **Hesabımı bu telefonda kullan** düğmesine dokunun.\n\n**Daha iyisi: şimdi ikinci bir cihaz ekleyin.** Güvenlik bölümündeki Cihaz ekle ile diğer telefonunuz veya tabletiniz aynı hesabı kullanabilir. O zaman bir telefonu kaybetmek sorun olmaz.\n\nKurtarma uyarısı görürseniz ve siz istemediyseniz hemen iptal edin ve sarrafınızı arayın.\n\n**Bu yalnızca kurtarmayı açtıysanız çalışır.** Uygulama sarrafınız sizi onayladıktan sonra bir kez sorar; Güvenlik bölümünden değiştirebilirsiniz. Açıksa sarrafınız 72 saat sonra hesabınızı yeni bir cihaza taşıyabilir; zamanında iptal etmezseniz paranızın kontrolü onda olur. Uyarıyı görmek için bildirimleri açın."
       },
       "safety": {
         "title": "Güvenlik ve dolandırıcılık",
@@ -1400,8 +1400,8 @@
     "consequenceRecovery": "Hesap kurtarma kapatılır ve devam eden kurtarma iptal edilir.",
     "consequenceGas": "Başka bir sarraf sizi ekleyene kadar ücretsiz işlemler durur.",
     "consequenceRejoin": "72 saat boyunca sizi yalnızca aşağıda belirttiğiniz sarraf ekleyebilir.",
-    "nextLabel": "Bir sonraki sarrafınızın adresi (davetinden; isteğe bağlı)",
-    "nextInvalid": "Mevcut sarrafınız olmayan geçerli bir adres girin.",
+    "nextLabel": "Bir sonraki sarrafınızın davet kodu veya bağlantısı (isteğe bağlı)",
+    "nextInvalid": "Mevcut sarrafınız olmayan bir sarrafın davetini girin.",
     "typeToConfirm": "Onaylamak için {word} yazın.",
     "confirmWord": "AYRIL",
     "confirmButton": "{sarraf} sarrafından ayrıl",
@@ -1450,12 +1450,11 @@
     "failed": "Olmadı. Lütfen tekrar deneyin.",
     "payCheckTitle": "Kime ödediğinizi kontrol edin",
     "payHandle": "Kullanıcı adı",
-    "payAddress": "Tam adres",
     "paySarraf": "Alıcının sarrafı",
     "payMemo": "Not",
     "noHandle": "Kullanıcı adı yok",
     "noSarraf": "Hiçbir sarrafa üye değil",
-    "firstTime": "Bu hesaba ilk ödemeniz. Adresi kişiyle doğrulayın.",
+    "firstTime": "Bu hesaba ilk ödemeniz. Kontrol kodunu kişiyle karşılaştırın.",
     "lookalikeTitle": "Benzer görünen hesap!",
     "lookalikeBody": "Bu, daha önce ödediğiniz hesap DEĞİL ama ona benziyor. Daha önce şuna ödediniz:",
     "movedTitle": "Bu kullanıcı adı artık başkasına ait!",
@@ -1463,8 +1462,10 @@
     "payConfirm": "Ödemeyi onayla",
     "payAnyway": "Yine de bu yeni hesaba öde",
     "lookupFailed": "Alıcı kontrol edilemedi. İptal edip tekrar deneyin.",
-    "checkAddress": "Onaylamadan önce bu adresin müşterinin telefonundakiyle aynı olduğunu kontrol edin.",
-    "unverified": "İmza doğrulanamadı: bu isteği bu hesap imzalamamış. Eklemeyin."
+    "unverified": "İmza doğrulanamadı: bu isteği bu hesap imzalamamış. Eklemeyin.",
+    "checkCode": "Kontrol kodu",
+    "checkCodeHint": "Al ekranını açmasını isteyin: telefonunda aynı sayı görünmeli.",
+    "checkJoinCode": "Kontrol kodunu okumasını isteyin. Şu olmalı:"
   },
   "cashin": {
     "title": "Dükkânda nakit",
@@ -1520,7 +1521,7 @@
       "youTake": "Alınacak nakit",
       "scanCustomer": "Müşterinin alma kodunu okutun",
       "scan": "Okut",
-      "handle": "@takma ad veya adres",
+      "handle": "Müşterinin @kullanıcı adı veya telefonu",
       "badCustomer": "Bununla bir hesap bulunamadı.",
       "create": "Talebi oluştur",
       "showCode": "Ya da müşteriye kod gösterin",
@@ -1598,7 +1599,8 @@
     },
     "cashToTake": "Alınacak nakit (Toman)",
     "hawalaToSend": "Gönderilecek havale",
-    "validUntil": "{time} saatine kadar açık. Sonrasında para alınıp verilmemeli."
+    "validUntil": "{time} saatine kadar açık. Sonrasında para alınıp verilmemeli.",
+    "aMember": "Bir üye"
   },
   "fee": {
     "title": "İhraç ücreti",

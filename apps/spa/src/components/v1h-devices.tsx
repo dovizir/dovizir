@@ -167,9 +167,7 @@ export function V1hDevices() {
                 <p className="break-all text-xs text-muted">
                   {o.kind === "passkey" ? (
                     <>{t("deviceCode")} <span dir="ltr" className="font-mono">{deviceCode(o)}</span></>
-                  ) : (
-                    <span dir="ltr" className="font-mono">{o.address}</span>
-                  )}
+                  ) : null}
                 </p>
                 {can === "recovery" && <p className="text-xs text-muted">{t("recoveryOwnerHint")}</p>}
                 {can === "lastPasskey" && <p className="text-xs text-muted">{t("lastDevice")}</p>}
@@ -206,7 +204,7 @@ export function V1hDevices() {
               rows={3}
               value={pasted}
               onChange={(e) => setPasted(e.target.value)}
-              placeholder="dvzkey:0x…:0x…"
+              placeholder="dvzkey:…"
               className="w-full rounded-md border border-border bg-surface-alt px-lg py-md text-xs text-foreground outline-none focus:border-focus"
             />
             {pasted && !parsed && <p className="text-xs text-danger">{tc("badKey")}</p>}
