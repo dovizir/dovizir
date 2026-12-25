@@ -25,6 +25,7 @@ const CONTRACTS = {
   Escrow: "escrowAbi",
   MockUsdt: "mockUsdtAbi",
   PurchaseInsurance: "purchaseInsuranceAbi",
+  CourierRelay: "courierRelayAbi",
 };
 
 mkdirSync(abiDir, { recursive: true });

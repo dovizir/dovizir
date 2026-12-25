@@ -45,6 +45,7 @@ const ENV_KEYS: Record<ContractName | "usdt", string> = {
   noteVault: "NOTE_VAULT_ADDRESS",
   purchaseInsurance: "PURCHASE_INSURANCE_ADDRESS",
   escrow: "ESCROW_ADDRESS",
+  courierRelay: "COURIER_RELAY_ADDRESS",
   usdt: "USDT_ADDRESS",
 };
 

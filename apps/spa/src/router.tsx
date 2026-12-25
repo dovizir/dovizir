@@ -4,6 +4,7 @@ import ConsumerLayout from "./routes/consumer/layout";
 import DeskLayout from "./routes/desk/layout";
 import AdminLayout from "./routes/admin/layout";
 import { RouteError } from "./components/route-error";
+import { isCourierEnabled } from "@dovizir/sdk";
 
 // Lazy route element with a null fallback (pages render their own skeletons).
 function L(loader: () => Promise<{ default: ComponentType<any> }>) {
@@ -36,6 +37,24 @@ const legacyRedirects = [
   { path: "desk/disputes", element: <Navigate to="/desk" replace /> },
 ];
 
+// v1.1 courier mode (offline-signed notes, relayed later) — OFF unless
+// NEXT_PUBLIC_FEATURE_COURIER=1, so a v1 build has no courier routes at all.
+const courierRoutes = isCourierEnabled()
+  ? [
+      { path: "courier", element: L(() => import("./routes/consumer/courier/page")) },
+      { path: "courier/pay", element: L(() => import("./routes/consumer/courier/pay")) },
+      { path: "courier/receive", element: L(() => import("./routes/consumer/courier/receive")) },
+      // Shared note links: /courier/n#<note> (the note rides in the fragment).
+      { path: "courier/n", element: L(() => import("./routes/consumer/courier/receive")) },
+    ]
+  : [];
+const courierOff = isCourierEnabled()
+  ? []
+  : [
+      { path: "courier/*", element: <Navigate to="/" replace /> },
+      { path: "courier", element: <Navigate to="/" replace /> },
+    ];
+
 export const router = createBrowserRouter([
   // Onboarding lives outside the consumer shell: no bottom nav, its own header
   // (the four screens from the Figma "Onboarding" section).
@@ -55,6 +74,7 @@ export const router = createBrowserRouter([
       { path: "orders", element: L(() => import("./routes/consumer/orders/page")) },
       { path: "orders/rfq/:id", element: L(() => import("./routes/consumer/orders/detail").then((m) => ({ default: m.RfqDetailPage }))) },
       { path: "orders/:id", element: L(() => import("./routes/consumer/orders/detail")) },
+      ...courierRoutes,
     ],
   },
   {
@@ -77,4 +97,5 @@ export const router = createBrowserRouter([
     children: [{ path: "admin", element: L(() => import("./routes/admin/page")) }],
   },
   ...legacyRedirects,
+  ...courierOff,
 ]);
