@@ -975,5 +975,20 @@
     "actAccept": "Accept quote",
     "requestAgain": "Request a new quote",
     "overrideRejected": "This link points to a sarraf that isn't certified; we're using your own sarraf instead."
+  },
+  "v1ef": {
+    "lowStreak": "Low evaluations in a row",
+    "lowStreakHint": "Anyone can evaluate a certified desk once a day. Three low evaluations in a row (7-day average backing under 90% of the floor) end certification.",
+    "acceptTitle": "Take in customers from closed desks",
+    "acceptHint": "When another desk loses certification, its customers can move their hawala to you with no fee. Turn this on to accept them.",
+    "accepting": "Accepting",
+    "notAccepting": "Not accepting",
+    "acceptOn": "Start accepting",
+    "acceptOff": "Stop accepting",
+    "movedTitle": "Your sarraf is no longer certified",
+    "movedHint": "Your hawala is still fully backed. You can move it to another certified sarraf with no fee, or cash it out as usual.",
+    "pickSarraf": "Move to",
+    "noneAccepting": "No other sarraf is accepting customers right now. Your money is safe, and you can still cash it out.",
+    "move": "Move {amount} USDT with no fee"
   }
 }
