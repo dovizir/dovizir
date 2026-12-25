@@ -677,7 +677,10 @@
     "recoveryChoiceOn": "On. If you lose this phone, your sarraf ({sarraf}) can move your account to a new one. You always get 72 hours to cancel.",
     "recoveryChoiceOff": "Off. If you lose this phone, nobody can recover your account. Turn it on to let your sarraf help.",
     "recoveryTurnOff": "Turn off recovery",
-    "recoveryTurnOn": "Turn on recovery by my sarraf"
+    "recoveryTurnOn": "Turn on recovery by my sarraf",
+    "recoveryOffConfirmTitle": "Turn off recovery?",
+    "recoveryOffConfirmBody": "If you lose this phone, no one can recover your account or the money in it, not even your sarraf. You can turn recovery back on at any time.",
+    "recoveryOffConfirm": "Turn off"
   },
   "v1d": {
     "nav": {

@@ -703,7 +703,18 @@ try {
   await cust.goto(`${BASE}/security`);
   const choice = cust.getByTestId("recovery-choice");
   await cust.locator("[data-testid=recovery-choice][data-on=true]").waitFor({ timeout: 60_000 });
+  // OFF asks first; Cancel is the focused default and changes nothing.
+  const confirmOff = cust.getByTestId("recovery-off-confirm");
   await choice.getByRole("button", { name: "Turn off recovery" }).click();
+  await confirmOff.waitFor();
+  if (!(await confirmOff.getByRole("button", { name: "Cancel" }).evaluate((b) => b === document.activeElement)))
+    throw new Error("the turn-off confirmation does not default to Cancel");
+  await shot(cust, "member-recovery-off-confirm");
+  await confirmOff.getByRole("button", { name: "Cancel" }).click();
+  await confirmOff.waitFor({ state: "hidden" });
+  if ((await recovererOf(custAddr)) === zeroAddress) throw new Error("Cancel turned recovery off");
+  await choice.getByRole("button", { name: "Turn off recovery" }).click();
+  await confirmOff.getByRole("button", { name: "Turn off", exact: true }).click();
   await cust.locator("[data-testid=recovery-choice][data-on=false]").waitFor({ timeout: 120_000 });
   if ((await recovererOf(custAddr)) !== zeroAddress) throw new Error("opt-out did not reach the chain");
   if ((await reqOf(custAddr)).readyAt !== 0n) throw new Error("opt-out left the request pending");
