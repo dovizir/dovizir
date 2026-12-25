@@ -66,6 +66,17 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
    `ALTO_*` environment variables, never on the command line (argv is visible to every user through `ps`).
    `env.sh` generates `indexer-secrets.env` (directory pepper + admin token) on first run:
    **back it up off the box**; losing the pepper orphans the phone/email directory.
+   **Web push (VAPID) keys** go into the same file: on its first start the indexer (`PUSH_SECRETS_FILE`, set by
+   `stack.sh`) appends `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` there (mode 600) and reuses them on every later start;
+   `VAPID_SUBJECT` is `PROD_ORIGIN`. Back them up with the pepper. Losing or rotating them is not dangerous (no funds,
+   no data), but every browser's subscription stops working until the user turns "Notify me" on again. To rotate on
+   purpose, delete the two lines and restart the indexer. Push is best effort (FCM may be filtered in Iran): without
+   the file, `GET /push/key` answers 503, the toggle says notifications are unavailable, and nothing else changes. Sends go out from the indexer to the browser
+   push services (`fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.notify.windows.com`, `*.push.apple.com`;
+   override with `PUSH_ENDPOINT_HOSTS`), so the box needs outbound HTTPS to them; payloads are a type and an order id only.
+   The "recovery started" alert has its own durable schedule in the indexer DB (`recovery_alerts`): an alert at once,
+   then reminders at about 24h and 60h while the request is pending, retried after a push-service outage or a restart.
+   It is best effort, **not** a full fix for the 72h recovery window: the out-of-band alert channel is still undecided.
 2. **Deployment files.**
    ```bash
    mkdir -p ~/dovizir-prod/deployments
@@ -90,6 +101,10 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
    `nosniff`, `Referrer-Policy no-referrer`, and a `Permissions-Policy` allowing only camera (QR scan) and passkeys.
    The bundle mentions many third-party hosts (library dead code: wagmi/WalletConnect chain metadata); none is called at runtime
    while `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` is unset. Setting it, or adding any third-party host, needs a CSP change.
+   Web push needs **no CSP change** (checked): the service worker pulls `/push-sw.js` with `importScripts` (same origin,
+   `script-src`/`worker-src 'self'`), the toggle calls `/_indexer/push/*` (`connect-src 'self'`), and the push messages
+   arrive through the browser's own push channel and are sent server-side, which CSP does not govern. Notifications
+   are not a `Permissions-Policy` feature, so that header stays as is.
    HSTS is sent with `includeSubDomains` (decided 2026-12-19): every `*.app.dovizir.com` must be HTTPS (no preload is requested).
 7. **Check from outside:** open `PROD_ORIGIN`, then run `health.mjs` once by hand (command below); all lines must say `ok`.
 8. **Cron** (`crontab -e` as the service user; not installed by any script):
@@ -115,7 +130,7 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
 
 ## 4. Backups
 `backup.sh` (cron above) takes a consistent online copy of the indexer DB daily. Copy `~/dovizir-prod/backups` **and**
-`~/.dovizir-prod/indexer-secrets.env` off the box. The chain is the source of truth for balances; the DB holds join
+`~/.dovizir-prod/indexer-secrets.env` (pepper, admin token, VAPID keys) off the box. The chain is the source of truth for balances; the DB holds join
 requests, rates and ramp orders.
 
 ## 5. Launch checklist

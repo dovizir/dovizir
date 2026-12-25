@@ -975,5 +975,73 @@
     "actAccept": "Teklifi kabul et",
     "requestAgain": "Yeni teklif iste",
     "overrideRejected": "Bu bağlantı onaylı olmayan bir sarrafı gösteriyor; bunun yerine kendi sarrafınızı kullanıyoruz."
+  },
+  "v1push": {
+    "title": "Bildirimler",
+    "body": "Sizi bekleyen bir şey olduğunda bu cihazda bildirim alın: yeni teklif, ödeme adımı, güvenlik uyarısı.",
+    "deskBody": "Yeni teklif istekleri, kabul edilen teklifler, dekontlar ve katılım istekleri için bu cihazda bildirim alın.",
+    "privacy": "Bildirimler asla tutar, isim veya banka bilgisi içermez. Ayrıntıları uygulamada görmek için bildirime dokunun.",
+    "toggle": "Bana haber ver",
+    "on": "Bu cihazda bildirimler açık.",
+    "busy": "Açılıyor…",
+    "unsupported": "Bu tarayıcı bildirim gösteremiyor. iPhone'da önce Dovizir'i ana ekrana ekleyin.",
+    "denied": "Dovizir bildirimleri engellenmiş. Tarayıcının site ayarlarından izin verip tekrar deneyin.",
+    "unavailable": "Bildirimler şu anda kullanılamıyor. Her şey çalışıyor: taleplerinizi görmek için uygulamayı açın.",
+    "failed": "Bildirimler açılamadı. Her şey onlarsız da çalışır.",
+    "bestEffort": "Bildirimler bazı ağlarda gecikebilir veya hiç ulaşmayabilir. Uygulama her açtığınızda en güncel durumu gösterir.",
+    "n": {
+      "deskRfq": {
+        "title": "Yeni teklif isteği",
+        "body": "Bir müşteri teklifinizi bekliyor."
+      },
+      "deskAccepted": {
+        "title": "Teklif kabul edildi",
+        "body": "Bir müşteri teklifinizi kabul etti. Talebi açın."
+      },
+      "deskReceipt": {
+        "title": "Dekont yüklendi",
+        "body": "Bir müşteri banka dekontu yükledi. Kontrol edip onaylayın."
+      },
+      "deskSent": {
+        "title": "Havale gönderildi",
+        "body": "Bir müşteri havaleyi gönderdi. Ödemeyi yapıp dekontu yükleyin."
+      },
+      "deskJoin": {
+        "title": "Yeni katılım isteği",
+        "body": "Biri sarraf masanıza katılmak istiyor."
+      },
+      "deskRejected": {
+        "title": "Talep iptal edildi",
+        "body": "Bir müşteri bir talebi iptal etti."
+      },
+      "quote": {
+        "title": "Teklifiniz hazır",
+        "body": "Sarrafınız yanıt verdi. Kuru görmek için açın."
+      },
+      "bank": {
+        "title": "Ödeme bilgileri paylaşıldı",
+        "body": "Sarrafınız nereye ödeme yapacağınızı paylaştı."
+      },
+      "settled": {
+        "title": "Talep tamamlandı",
+        "body": "Talebiniz sonuçlandı."
+      },
+      "rejected": {
+        "title": "Talep reddedildi",
+        "body": "Sarrafınız bir talebi reddetti."
+      },
+      "joined": {
+        "title": "Onaylandınız",
+        "body": "Sarrafınız hesabınızı onayladı."
+      },
+      "recovery": {
+        "title": "Hesap kurtarma başladı",
+        "body": "Biri hesabınızı kurtarmaya başladı. Bu siz değilseniz hemen iptal edin."
+      },
+      "generic": {
+        "title": "Dovizir",
+        "body": "Bir şey değişti. Görmek için uygulamayı açın."
+      }
+    }
   }
 }

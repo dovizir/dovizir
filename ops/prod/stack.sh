@@ -69,6 +69,7 @@ start_one() {
         START_BLOCK="$(cat "$PROD_DEPLOYMENTS/$CHAIN_ID.startblock" 2>/dev/null || echo 0)" \
         RPC_URL="$RPC_URL" CHAIN_ID="$CHAIN_ID" PORT="$INDEXER_PORT" \
         DEPLOYMENTS_DIR="$PROD_DEPLOYMENTS" DB_PATH="$PROD_STATE/indexer-$CHAIN_ID.db" \
+        PUSH_SECRETS_FILE="$PROD_SECRETS/indexer-secrets.env" VAPID_SUBJECT="$PROD_ORIGIN" \
         SARRAF_PROFILES_PATH="$PROD_HOME/sarraf-profiles.json" \
           exec setsid node_modules/.bin/tsx src/server.ts >>"$PROD_LOGS/indexer.log" 2>&1 < /dev/null
       ) &

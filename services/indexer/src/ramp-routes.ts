@@ -47,6 +47,7 @@ import {
   type IndicativeRate,
 } from "@dovizir/sdk";
 import type { DB } from "./db.js";
+import type { Notifier } from "./push.js";
 import { consumeOnce, initAuthSchema, verifierOf, verifySigned } from "./auth.js";
 import { tokenBucket } from "./rate-limit.js";
 import {
@@ -227,8 +228,10 @@ export function registerRampRoutes(
     verifyIouTransfer?: (q: { txHash: string; from: string; to: string; amount: bigint }) => Promise<string | null>;
     /** Test seam: map capacity for sessions / receipt links. */
     mapCap?: number;
+    /** Web push (push.ts). Fire-and-forget: payloads carry a type + id only. */
+    notify?: Notifier;
   },
-): void {
+): { reader: (req: { headers: Record<string, unknown> }) => string | null } {
   // `chain` (a viem PublicClient) verifies smart-account sarraf signatures
   // (ERC-1271/6492) as well as plain ECDSA; without it, ECDSA only.
   const { db, chainId, chain } = deps;
@@ -246,6 +249,13 @@ export function registerRampRoutes(
     }
   };
   const notCertified = { error: "not a certified sarraf" };
+  const notify: Notifier = (...a) => {
+    try {
+      deps.notify?.(...a);
+    } catch {
+      /* push is best effort: never fail a request over it */
+    }
+  };
 
   /**
    * Check a RampAction authorisation. The message is REBUILT here from the
@@ -448,6 +458,7 @@ export function registerRampRoutes(
     if (countOpenRfqs(db, who, now() - OPEN_RFQ_WINDOW_SECONDS) >= MAX_OPEN_RFQS)
       return reply.code(429).send({ error: `at most ${MAX_OPEN_RFQS} open quote requests; wait for answers` });
     const rfq = insertRfq(db, parsed.data as never, now());
+    notify(rfq.sarraf, "desk-rfq", rfq.id);
     return reply.code(201).send(rfq);
   });
 
@@ -516,6 +527,7 @@ export function registerRampRoutes(
       createdAt: now(),
     });
     markRfqQuoted(db, id, quote.quoteId);
+    notify(rfq.customer, "quote", id);
     // Optionally seed the Sarraf's bank details so an accepted on-ramp order can
     // immediately show the customer where to pay.
     return reply.code(201).send({ ok: true, quoteId: quote.quoteId, sarrafBank: sarrafBank ?? null });
@@ -562,6 +574,7 @@ export function registerRampRoutes(
       createdAt: ts,
       updatedAt: ts,
     });
+    notify(quote.sarraf, "desk-accepted", id);
     return reply.code(201).send(getOrder(db, id));
   });
 
@@ -605,7 +618,9 @@ export function registerRampRoutes(
     if (parsed.data.sarrafBank !== undefined && who === order.sarraf) patch.sarrafBank = parsed.data.sarrafBank;
     if (parsed.data.customerBank !== undefined && who === order.customer) patch.customerBank = parsed.data.customerBank;
     if (!Object.keys(patch).length) return reply.code(400).send({ error: "nothing to set for this party" });
-    return updateOrder(db, id, patch, now());
+    const updated = updateOrder(db, id, patch, now());
+    if (patch.sarrafBank) notify(order.customer, "bank", id);
+    return updated;
   });
 
   app.post("/orders/:id/receipt", async (req, reply) => {
@@ -654,6 +669,9 @@ export function registerRampRoutes(
     });
 
     const updated = updateOrder(db, id, { status: nextStatus as never, receiptId: receipt.id }, now());
+    // On-ramp: the desk has a receipt to check. Off-ramp: the payout receipt settles the order.
+    if (order.direction === "on-ramp") notify(order.sarraf, "desk-receipt", id);
+    else if (nextStatus === "SETTLED") notify(order.customer, "settled", id);
     return reply.code(201).send({ order: updated, receipt: { id: receipt.id, hash }, verification: verdict });
   });
 
@@ -689,7 +707,9 @@ export function registerRampRoutes(
     const txKey = { domain: { name: "iou-sent-tx" }, types: { Tx: [{ name: "h", type: "string" }] }, primaryType: "Tx", message: { h: txHash } };
     if (!consumeOnce(db, txKey, 4_102_444_800 /* 2100-01-01 */, now()))
       return reply.code(409).send({ error: "this transaction was already reported for an order" });
-    return updateOrder(db, id, { status: nextStatus as never, redeemTx: parsed.data.txHash }, now());
+    const sent = updateOrder(db, id, { status: nextStatus as never, redeemTx: parsed.data.txHash }, now());
+    notify(order.sarraf, "desk-iou", id);
+    return sent;
   });
 
   app.post("/orders/:id/confirm", async (req, reply) => {
@@ -722,6 +742,7 @@ export function registerRampRoutes(
       throw e;
     }
     const updated = updateOrder(db, id, { status: nextStatus as never, issueTx: parsed.data.txHash }, now());
+    if (nextStatus === "SETTLED") notify(order.customer, "settled", id);
     return { order: updated, verification: verdict };
   });
 
@@ -743,7 +764,11 @@ export function registerRampRoutes(
       if (e instanceof IllegalTransitionError) return reply.code(409).send({ error: e.message });
       throw e;
     }
-    return updateOrder(db, id, { status: nextStatus as never }, now());
+    const rejected = updateOrder(db, id, { status: nextStatus as never }, now());
+    // Tell the other side (the one who did not reject).
+    if (auth.party === order.sarraf) notify(order.customer, "rejected", id);
+    else notify(order.sarraf, "desk-rejected", id);
+    return rejected;
   });
 
   // --------------------------------------------------------- receipt blob
@@ -793,4 +818,5 @@ export function registerRampRoutes(
       .header("referrer-policy", "no-referrer")
       .send(blob.blob);
   });
+  return { reader };
 }

@@ -16,6 +16,7 @@
  *   GET  /admin/sarrafs          maintainer console: every sarraf + stored profile
  *   POST /admin/sarraf-profile   maintainer-signed name / logo / listed
  *   POST /members/shop           desk-signed shop mark;  GET /members/:addr/shop
+ *   GET  /push/key, POST|DELETE /push/subscribe   web push (push.ts; best effort)
  */
 import Fastify from "fastify";
 import cors from "@fastify/cors";
@@ -48,6 +49,16 @@ import { registerTradeRoutes } from "./trade-routes.js";
 import { initMembersSchema, registerMembersRoutes } from "./members.js";
 import { registerAdminRoutes } from "./admin-routes.js";
 import { parseAbi, parseEventLogs } from "viem";
+import {
+  createPushService,
+  initPushSchema,
+  loadOrCreateVapid,
+  parseHostList,
+  registerPushRoutes,
+  webPushSender,
+  type Notifier,
+} from "./push.js";
+import { createRecoveryAlerter, initRecoveryAlertSchema } from "./recovery-alerts.js";
 
 const guardAbi = parseAbi(["function maintainer() view returns (address)"]);
 const memberRegistryAbi = parseAbi(["function sarrafOf(address member) view returns (address)"]);
@@ -69,6 +80,37 @@ async function main() {
   initRampSchema(db);
   initP2pSchema(db);
   initMembersSchema(db);
+  initPushSchema(db);
+  initRecoveryAlertSchema(db);
+
+  // Web push. Keys live in the indexer's secrets file (PUSH_SECRETS_FILE, the
+  // stack scripts point it at indexer-secrets.env / qa secrets.env) and are
+  // generated there on first start. Unset = push off; the app works without it.
+  let notify: Notifier | undefined;
+  let recoveryTick: (() => void) | undefined;
+  let vapidPublic: string | null = null;
+  const vapidFile = process.env.PUSH_SECRETS_FILE;
+  if (vapidFile) {
+    try {
+      const vapid = loadOrCreateVapid(vapidFile);
+      vapidPublic = vapid.publicKey;
+      const push = createPushService({
+        db,
+        sender: webPushSender(vapid, process.env.VAPID_SUBJECT ?? "https://dovizir.com"),
+        log: (m) => console.log(`[push] ${m}`),
+      });
+      notify = push.notify;
+      // Recovery alerts: durable schedule in sqlite, ticked after each sync pass
+      // and every minute (so reminders still go out while the RPC is down).
+      const alerter = createRecoveryAlerter({ db, push, log: (m) => console.log(`[push] ${m}`) });
+      recoveryTick = () => void alerter.tick();
+      setInterval(recoveryTick, 60_000).unref();
+    } catch (e) {
+      console.warn(`[push] disabled: ${(e as Error).message}`);
+    }
+  } else {
+    console.log("[push] off: set PUSH_SECRETS_FILE to enable web push");
+  }
   // req.ip feeds the per-IP limits (session minting, directory lookups).
   // Default: believe X-Forwarded-For only from a loopback peer (the local
   // Caddy in front of us); a direct caller cannot spoof it. Override with
@@ -83,7 +125,7 @@ async function main() {
   if (configured) {
     const client = makeClient(cfg.rpcUrl);
     const sources = buildSources(cfg);
-    void runSyncLoop({ db, cfg, client, sources, log: (m) => console.log(`[sync] ${m}`) }, stop);
+    void runSyncLoop({ db, cfg, client, sources, notify, afterSync: recoveryTick, log: (m) => console.log(`[sync] ${m}`) }, stop);
   } else {
     console.warn(
       "[indexer] contract addresses unset — API serving empty state. " +
@@ -238,7 +280,7 @@ async function main() {
   // Every signed domain is pinned to this deployment's ProtocolGuard.
   if (cfg.protocolGuard === ZERO)
     console.warn("[indexer] PROTOCOL_GUARD_ADDRESS unset: signed writes only verify against the zero guard");
-  registerTradeRoutes(app, {
+  const { reader } = registerTradeRoutes(app, {
     db,
     chainId: cfg.chainId,
     guard: cfg.protocolGuard,
@@ -246,9 +288,17 @@ async function main() {
     isCertified,
     verifyIouTransfer,
     p2p: process.env.INDEXER_ENABLE_P2P === "1",
+    notify,
+  });
+  registerPushRoutes(app, {
+    db,
+    reader,
+    publicKey: vapidPublic,
+    hosts: parseHostList(process.env.PUSH_ENDPOINT_HOSTS),
   });
   registerMembersRoutes(app, {
     db,
+    notify,
     chainId: cfg.chainId,
     guard: cfg.protocolGuard,
     chain: chainClient,

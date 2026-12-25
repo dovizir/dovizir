@@ -9,6 +9,7 @@ import { V1cRecoveryBanner } from "@/components/v1c-recovery-banner";
 import { smartWalletOwnerAbi } from "@/lib/v1c/abis";
 import { createPendingDeviceKey, encodeDeviceKey, parseDeviceKey, peekPendingDeviceKey } from "@/lib/v1c/device-key";
 import { linkExistingAccount } from "@/lib/embedded/passkey";
+import { PushToggle } from "@/components/push-toggle";
 
 const card = "flex flex-col gap-md rounded-lg bg-surface p-xl shadow-card";
 const btn = "rounded-pill bg-primary py-md text-sm font-bold text-primary-foreground disabled:opacity-50";
@@ -66,6 +67,8 @@ export default function SecurityPage() {
     <div className="flex flex-col gap-xl">
       <V1cRecoveryBanner />
       <h1 className="text-xl font-medium text-foreground">{t("securityTitle")}</h1>
+
+      <PushToggle />
 
       <section className={card}>
         <h2 className="text-base font-medium text-foreground">{t("addDeviceTitle")}</h2>
