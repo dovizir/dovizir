@@ -10,3 +10,4 @@ export * from "./sponsor";
 export * from "./members";
 export * from "./auth";
 export * from "./domain";
+export * from "./cashin";
