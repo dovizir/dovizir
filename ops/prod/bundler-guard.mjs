@@ -78,6 +78,7 @@ import { makeFairLimiter, makeLimiter, subnetOf } from "../qa/rpc-guard.mjs";
 import {
   DEFAULTS, GET_NONCE_ABI, MIN, healthReverts, loadBook, makeBook, makeTracker, parseLadder, revertData, saveBook, simulateCalldata,
 } from "./bundler-book.mjs";
+import { redact } from "./health-lib.mjs";
 const require = createRequire(new URL("../../services/indexer/package.json", import.meta.url));
 const {
   decodeAbiParameters, decodeFunctionData, decodeFunctionResult, encodeAbiParameters, encodeFunctionData, keccak256,
@@ -322,6 +323,22 @@ export function upstreamUrl(upstream, path) {
   return upstream.replace(/\/$/, "") + (/^\/(v\d+\/)?rpc$/.test(p) ? p : "/");
 }
 
+/**
+ * Alto's response text → what the public may see. Alto 0.0.21 puts viem's error
+ * message into its reply (rpc/server.js, any non-RpcError), and that message
+ * carries "URL: <RPC_URL>", i.e. the paid API key: with the RPC answering 429,
+ * eth_getUserOperationByHash handed the key to any caller. Every URL in every
+ * string is cut to scheme://host.
+ */
+export function scrubResponse(text, rpcUrl) {
+  if (!text.includes("://") && !text.includes(":\\/\\/")) return text;
+  try {
+    return JSON.stringify(JSON.parse(text, (_k, v) => (typeof v === "string" ? redact(v, [rpcUrl]) : v)));
+  } catch {
+    return JSON.stringify(err(null, "bundler error", -32603));
+  }
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.GUARD_PORT ?? 4437);
   const upstream = process.env.UPSTREAM ?? "http://127.0.0.1:4438";
@@ -445,7 +462,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         } catch { /* not JSON: nothing to track */ }
       }
       res.writeHead(up.status, { "content-type": "application/json" });
-      res.end(text);
+      res.end(scrubResponse(text, ctx.rpcUrl));
     } catch {
       send(502, err(null, "bundler unavailable", -32603));
     } finally {

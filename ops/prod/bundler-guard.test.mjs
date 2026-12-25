@@ -1,10 +1,13 @@
 // Run: node --test ops/prod/bundler-guard.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import http from "node:http";
+import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import {
   CB_FACTORY, CB_IMPLEMENTATION, CB_PROXY_CODE, ENTRYPOINT_V06, EXECUTE_WITHOUT_CHAIN_ID, checkSendStatic, cswUserOpHash,
-  decodeWrapper, guardBody, guardCall, initCodeOwners, laneNeeds, laneOf, upstreamUrl,
+  decodeWrapper, guardBody, guardCall, initCodeOwners, laneNeeds, laneOf, scrubResponse, upstreamUrl,
 } from "./bundler-guard.mjs";
 import { makeBook } from "./bundler-book.mjs";
 const require = createRequire(new URL("../../services/indexer/package.json", import.meta.url));
@@ -174,4 +177,40 @@ test("rc4 lanes: known = sponsored send of a known sender; other sends; everythi
   t += 8 * 24 * 3600_000;
   assert.equal(laneOf(send(base()), c), "send");
   assert.deepEqual(laneNeeds([send(base()), { method: "eth_chainId" }, { method: "eth_getUserOperationReceipt" }], c), { send: 1, read: 2 });
+});
+
+test("the keyed RPC URL never reaches a caller through Alto's reply (verify/v1-rc4-limits)", async () => {
+  const rpcUrl = "http://127.0.0.1:26210/v2/SECRETKEY123";
+  // Alto 0.0.21's own reply to eth_getUserOperationByHash while the RPC answers 429.
+  const alto = JSON.stringify({ jsonrpc: "2.0", id: 1, error: { message:
+    `HTTP request failed.\n\nStatus: 429\nURL: ${rpcUrl}\nRequest body: {"method":"eth_getLogs"}\n\nDetails: "${rpcUrl}"` } });
+  assert.ok(!scrubResponse(alto, rpcUrl).includes("SECRETKEY123"));
+  assert.match(JSON.parse(scrubResponse(alto, "http://other/")).error.message, /URL: http:\/\/127\.0\.0\.1:26210\/…/);
+  assert.equal(scrubResponse("oops " + rpcUrl, rpcUrl).includes("SECRETKEY123"), false, "non-JSON is replaced");
+  const clean = '{"jsonrpc":"2.0","id":1, "result":"0xa4ec"}';
+  assert.equal(scrubResponse(clean, rpcUrl), clean, "untouched");
+
+  // And through the running guard, in front of a stub that is both the RPC and Alto.
+  const stub = http.createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      const isRpc = req.url.startsWith("/v2/");
+      res.writeHead(isRpc ? 200 : 500, { "content-type": "application/json" });
+      res.end(isRpc ? '{"jsonrpc":"2.0","id":1,"result":"0xa4ec"}' : alto);
+    });
+  });
+  await new Promise((r) => stub.listen(26210, "127.0.0.1", r));
+  const guard = spawn(process.execPath, [fileURLToPath(new URL("./bundler-guard.mjs", import.meta.url))],
+    { env: { PATH: process.env.PATH, GUARD_PORT: "26211", UPSTREAM: "http://127.0.0.1:26210", RPC_URL: rpcUrl, PAYMASTER: PM } });
+  try {
+    await new Promise((resolve, reject) => { guard.stdout.once("data", resolve); guard.once("exit", reject); });
+    const r = await fetch("http://127.0.0.1:26211/rpc", { method: "POST",
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getUserOperationByHash", params: ["0x" + "11".repeat(32)] }) });
+    const text = await r.text();
+    assert.equal(r.status, 500);
+    assert.ok(text.includes("HTTP request failed") && !text.includes("SECRETKEY123"), text);
+  } finally {
+    guard.kill();
+    stub.close();
+  }
 });
