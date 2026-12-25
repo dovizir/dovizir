@@ -40,6 +40,14 @@
  *     (Caddyfile.example `header_up X-Real-IP {client_ip}`), overwriting any
  *     value the client sent. (rc2: the SPA caddy rewrote X-Forwarded-For to
  *     127.0.0.1, so per-IP was impossible.)
+ *   - v1.1 courier: a relay of a courier note whose validBefore is within
+ *     BUNDLER_COURIER_EXPIRY_MARGIN_S (120 s) is refused. DovizirPaymaster
+ *     turns the note window into the op's validUntil, and Alto (unsafe) only
+ *     drops ops with validUntil < now + 5: one included after its note
+ *     expired reverts the whole handleOps with AA32, at our executor's cost
+ *     (verify #93, "expiry race"). Only calls to the courier relay
+ *     (COURIER_RELAY, else DovizirPaymaster.courier()) are looked at; without
+ *     a relay the check is off, and every other op is unaffected;
  *   - rc3, bundler-book.mjs: a per-sender PENALTY after an op of that sender
  *     failed at bundling and the failure is attributable to the sender's own
  *     validation (escalating 10 min / 1 h / 24 h, persisted in GUARD_STATE), a
@@ -75,6 +83,17 @@ export const CB_PROXY_CODE =
 export const ERC1967_IMPL_SLOT = "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc";
 /** CSW executeWithoutChainIdValidation(bytes[]): its ops are signed over a hash without the chain id. */
 export const EXECUTE_WITHOUT_CHAIN_ID = "0x2c2abd1e";
+/** CSW execute / executeBatch, and CourierRelay.relay (v1.1). */
+const EXEC_ABI = parseAbi([
+  "function execute(address target, uint256 value, bytes data)",
+  "function executeBatch((address target, uint256 value, bytes data)[] calls)",
+]);
+const RELAY_ABI = parseAbi([
+  "struct Authorization { address from; address to; uint256 id; uint256 amount; uint256 validAfter; uint256 validBefore; bytes32 nonce; }",
+  "function relay(Authorization a, bytes signature)",
+]);
+const COURIER_ABI = parseAbi(["function courier() view returns (address)"]);
+export const DEFAULT_COURIER_EXPIRY_MARGIN_S = 120;
 const FACTORY_ABI = parseAbi(["function createAccount(bytes[] owners, uint256 nonce) payable returns (address)"]);
 const CSW_ABI = parseAbi(["function ownerAtIndex(uint256 index) view returns (bytes)"]);
 const WRAPPER = [{ type: "tuple", components: [{ name: "ownerIndex", type: "uint256" }, { name: "signatureData", type: "bytes" }] }];
@@ -187,6 +206,45 @@ export async function checkSigner(op, wrapper, ownerBytes, chainId) {
   return "signature does not recover to the account owner (ERC-1271 owners are not allowed on this bundler)";
 }
 
+/**
+ * The validBefore of every courier relay() an op's callData makes (CSW
+ * execute / executeBatch to `relay`). [] for any other op, including one the
+ * ABI cannot decode: this check only ever refuses what it can read.
+ */
+export function courierDeadlines(callData, relay) {
+  const r = lower(relay);
+  if (!/^0x[0-9a-f]{40}$/.test(r) || r === "0x" + "0".repeat(40) || !isHex(callData)) return [];
+  let calls;
+  try {
+    const { functionName, args } = decodeFunctionData({ abi: EXEC_ABI, data: callData });
+    calls = functionName === "execute" ? [{ target: args[0], data: args[2] }] : args[0];
+  } catch {
+    return [];
+  }
+  const out = [];
+  for (const c of calls) {
+    if (lower(c.target) !== r) continue;
+    try {
+      const { functionName, args } = decodeFunctionData({ abi: RELAY_ABI, data: c.data });
+      if (functionName === "relay") out.push(BigInt(args[0].validBefore));
+    } catch {
+      /* not a relay() (cancelAuthorization, garbage): no deadline */
+    }
+  }
+  return out;
+}
+
+/** → null, or the refusal for a relay whose note expires within `marginS` of `nowS`. */
+export function checkCourierExpiry(op, { relay, marginS = DEFAULT_COURIER_EXPIRY_MARGIN_S, nowS = Math.floor(Date.now() / 1000) }) {
+  if (!relay || !(marginS > 0)) return null;
+  const soonest = courierDeadlines(op?.callData, relay).reduce((m, v) => (m === null || v < m ? v : m), null);
+  if (soonest === null) return null;
+  if (soonest < BigInt(Math.floor(nowS)) + BigInt(Math.floor(marginS))) {
+    return `courier note expires too soon to relay (less than ${marginS} s left): ask the payer for a new note`;
+  }
+  return null;
+}
+
 async function rpc(url, method, params) {
   const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(10_000) }).then((x) => x.json());
@@ -195,7 +253,7 @@ async function rpc(url, method, params) {
 }
 
 /** One JSON-RPC call → null (forward it) or a refusal response. */
-export async function guardCall(call, { paymaster, rpcUrl, chainId, read = rpc, book = null }) {
+export async function guardCall(call, { paymaster, rpcUrl, chainId, read = rpc, book = null, courierRelay = null, courierMarginS, now }) {
   if (!call || typeof call !== "object" || !ALLOWED.has(call.method)) {
     return err(call?.id, `method not available on this bundler: ${call?.method}`);
   }
@@ -203,6 +261,9 @@ export async function guardCall(call, { paymaster, rpcUrl, chainId, read = rpc, 
   const s = checkSendStatic(call.params, paymaster);
   if (s.refusal) return err(call.id, s.refusal, -32602);
   const op = call.params[0];
+  // v1.1 courier: calldata only, before the book (a refused relay holds no slot).
+  const late = checkCourierExpiry(op, { relay: courierRelay, marginS: courierMarginS, nowS: now?.() });
+  if (late) return err(call.id, late, -32602);
   // Penalty / in-flight cap / breaker: memory only, before any chain read.
   const held = book?.admit(op);
   if (held) return err(call.id, held, -32005);
@@ -293,6 +354,20 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   } catch (e) {
     console.error(`bundler-guard: cannot read the chain id: ${e.message.replace(/https?:\/\/\S+/g, "<rpc>")}`);
     process.exit(1);
+  }
+  // v1.1 courier relay: COURIER_RELAY, else the paymaster's courier() (a pre-courier
+  // paymaster has none: the expiry check is then off).
+  const margin = Number(process.env.BUNDLER_COURIER_EXPIRY_MARGIN_S ?? DEFAULT_COURIER_EXPIRY_MARGIN_S);
+  ctx.courierMarginS = Number.isFinite(margin) && margin >= 0 ? margin : DEFAULT_COURIER_EXPIRY_MARGIN_S;
+  if (/^0x[0-9a-fA-F]{40}$/.test(process.env.COURIER_RELAY ?? "")) ctx.courierRelay = process.env.COURIER_RELAY;
+  else {
+    try {
+      const r = await rpc(ctx.rpcUrl, "eth_call", [{ to: ctx.paymaster, data: encodeFunctionData({ abi: COURIER_ABI, functionName: "courier" }) }, "latest"]);
+      const a = typeof r === "string" && r.length === 66 ? "0x" + r.slice(26) : null;
+      ctx.courierRelay = a && !/^0x0{40}$/.test(a) ? a : null;
+    } catch {
+      ctx.courierRelay = null;
+    }
   }
   const perMin = Number(process.env.BUNDLER_RATE_PER_MIN_GLOBAL ?? 0);
   const perIp = Number(process.env.BUNDLER_RATE_PER_MIN_IP ?? 0);
@@ -392,5 +467,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }).listen(port, "127.0.0.1", () => console.log(`bundler-guard :${port} → ${upstream} (paymaster ${ctx.paymaster}, chain ${ctx.chainId}, ` +
     `${perMin > 0 ? `${perMin}/min` : "no global limit"}, ${perIp > 0 ? `${perIp}/min/IP` : "no per-IP limit"}, ` +
     `max ${book.cfg.maxInflight} in flight/sender, penalties ${book.cfg.ladderMin.join("/")} min, ` +
-    `breaker ${book.cfg.breakerReverts}/${book.cfg.breakerWindow / MIN} min, state ${STATE ?? "in memory only"})`));
+    `breaker ${book.cfg.breakerReverts}/${book.cfg.breakerWindow / MIN} min, state ${STATE ?? "in memory only"}, ` +
+    `courier expiry margin ${ctx.courierRelay && ctx.courierMarginS > 0 ? `${ctx.courierMarginS} s (relay ${ctx.courierRelay})` : "off (no courier relay)"})`));
 }
