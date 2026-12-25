@@ -158,8 +158,9 @@ contract AuditAccountsUnitTest is ArmBase {
         rec.initiate(address(acct), bytes32(uint256(0xB1)), bytes32(uint256(0xB2)));
         vm.prank(address(acct));
         rec.setRecoverer(address(0)); // "I no longer trust my sarraf"
+        assertEq(rec.requestOf(address(acct)).readyAt, 0, "opt-out cancels the request");
         vm.warp(block.timestamp + rec.DELAY());
-        vm.expectRevert(bytes("Recovery: opt-in withdrawn"));
+        vm.expectRevert(bytes("Recovery: no request"));
         rec.execute(address(acct));
         assertTrue(acct.isOwnerPublicKey(bytes32(uint256(0xA1)), bytes32(uint256(0xA2))), "old key kept");
     }

@@ -82,7 +82,15 @@ contract RecoveryModule {
     /// The account (msg.sender) names the sarraf allowed to recover it;
     /// address(0) opts out — which also disarms a pending request by any other
     /// sarraf (execute re-checks). Rehoming to another sarraf requires a new opt-in.
+    /// Any CHANGE of recoverer also cancels a pending (not yet executing)
+    /// request: re-opting in later must not re-arm a stale request that is
+    /// already past its delay (no fresh 72h, no fresh RecoveryInitiated).
     function setRecoverer(address sarraf) external {
+        Request storage r = _requests[msg.sender];
+        if (recovererOf[msg.sender] != sarraf && r.readyAt != 0 && !r.started) {
+            delete _requests[msg.sender];
+            emit RecoveryCancelled(msg.sender);
+        }
         recovererOf[msg.sender] = sarraf;
         emit RecovererSet(msg.sender, sarraf);
     }
