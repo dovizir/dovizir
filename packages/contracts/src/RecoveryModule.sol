@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {MemberRegistry} from "./MemberRegistry.sol";
+import {ISarrafRegistry} from "dovizir-acceptance/interfaces/IDovizir.sol";
 
 /// Owner management surface of Coinbase Smart Wallet v1.1 (MultiOwnable).
 /// Owners are bytes: abi.encode(address) or abi.encode(x, y) for a passkey.
@@ -18,8 +19,12 @@ interface IMultiOwnable {
 /// SAME account (same address, same balance) through their sarraf:
 ///   0. the account opts in: {setRecoverer}(its sarraf) — done in the
 ///      onboarding batch. No rival sarraf can ever initiate (review F4);
-///   1. that sarraf, while still the account's MemberRegistry sponsor, calls
-///      {initiate} with the new passkey's public key;
+///   1. that sarraf, while still the account's MemberRegistry sponsor AND
+///      still certified, calls {initiate} with the new passkey's public key.
+///      A decertified sarraf cannot START a recovery (decision 2026-12); a
+///      request it started while certified may still execute — a lost-device
+///      member cannot migrate, and decertification is routine (the TWAB
+///      floor grows with TVL), so gating execute would strand them;
 ///   2. for DELAY (72h) the account (any current owner) or the initiator can
 ///      {cancel} — the RecoveryInitiated event drives the "your account is
 ///      being recovered" notification, which is the security mechanism;
@@ -53,6 +58,9 @@ contract RecoveryModule {
     }
 
     MemberRegistry public immutable memberRegistry;
+    /// Read from the MemberRegistry (its sarrafRegistry is immutable), so the
+    /// constructor and every deployment stay unchanged.
+    ISarrafRegistry public immutable sarrafRegistry;
     mapping(address => Request) internal _requests;
     /// The sarraf the account itself chose as its recoverer.
     mapping(address => address) public recovererOf;
@@ -73,6 +81,8 @@ contract RecoveryModule {
     constructor(MemberRegistry memberRegistry_) {
         require(address(memberRegistry_) != address(0), "Recovery: zero address");
         memberRegistry = memberRegistry_;
+        sarrafRegistry = memberRegistry_.sarrafRegistry();
+        require(address(sarrafRegistry) != address(0), "Recovery: zero address");
     }
 
     function requestOf(address account) external view returns (Request memory) {
@@ -86,13 +96,35 @@ contract RecoveryModule {
     /// request: re-opting in later must not re-arm a stale request that is
     /// already past its delay (no fresh 72h, no fresh RecoveryInitiated).
     function setRecoverer(address sarraf) external {
-        Request storage r = _requests[msg.sender];
-        if (recovererOf[msg.sender] != sarraf && r.readyAt != 0 && !r.started) {
-            delete _requests[msg.sender];
-            emit RecoveryCancelled(msg.sender);
+        _setRecoverer(msg.sender, sarraf);
+    }
+
+    /// The one recoverer-change path ({setRecoverer} and {onLeave}).
+    function _setRecoverer(address account, address sarraf) internal {
+        Request storage r = _requests[account];
+        if (recovererOf[account] != sarraf && r.readyAt != 0 && !r.started) {
+            delete _requests[account];
+            emit RecoveryCancelled(account);
         }
-        recovererOf[msg.sender] = sarraf;
-        emit RecovererSet(msg.sender, sarraf);
+        recovererOf[account] = sarraf;
+        emit RecovererSet(account, sarraf);
+    }
+
+    /// MemberRegistry.leave: a member that leaves its sarraf loses its
+    /// recoverer and its pending request. A request already executing (past
+    /// the veto window) blocks the leave, so leaving cannot abort what a veto
+    /// no longer could.
+    function onLeave(address account) external {
+        require(msg.sender == address(memberRegistry), "Recovery: only registry");
+        require(!_requests[account].started, "Recovery: executing");
+        // Same path as an opt-out: clearing the recoverer cancels a pending request.
+        if (recovererOf[account] != address(0)) _setRecoverer(account, address(0));
+        // Defensive: a request can only exist with a recoverer set, but leaving
+        // must never leave one behind.
+        if (_requests[account].readyAt != 0) {
+            delete _requests[account];
+            emit RecoveryCancelled(account);
+        }
     }
 
     /// Only the account's own sarraf, and only if the account chose it. A new
@@ -101,6 +133,7 @@ contract RecoveryModule {
         address sarraf = memberRegistry.sarrafOf(account);
         require(sarraf != address(0) && sarraf == msg.sender, "Recovery: not the account's sarraf");
         require(recovererOf[account] == msg.sender, "Recovery: not chosen by the account");
+        require(sarrafRegistry.isCertified(msg.sender), "Recovery: sarraf not certified");
         require(!_requests[account].started, "Recovery: executing");
         require(x != bytes32(0) || y != bytes32(0), "Recovery: empty key");
         DailyCount storage q = initiationsOf[msg.sender];

@@ -1222,7 +1222,7 @@
       "backing": {
         "title": "Teminat ve 7 günlük bekleme",
         "summary": "Neden USDT yatırırsınız ve onay neden bir hafta sürer.",
-        "body": "**Teminat**, Celo ağındaki Dovizir sözleşmesine yatırdığınız USDT'dir. USDT, ABD dolarını takip eden ve yaygın kullanılan bir dijital paradır. Bir müşteriye düzenlediğiniz her dijital dolar, birebir teminatınızla karşılanmalıdır. Hiçbir zaman teminatınızdan fazlasını düzenleyemezsiniz.\n\n**Neden 7 gün?** Onay, tek bir ana değil, son 7 gündeki ortalama teminatınıza bakar. Böylece kimse büyük görünmek için birkaç dakikalığına borç para alamaz. Teminatınızı yerinde tutun, ortalama gün gün yükselir.\n\n**Taban.** Onay almak için 7 günlük ortalamanızın tabana ulaşması gerekir. Taban, tüm masaların toplam teminatının beşte biridir ve hiçbir zaman 1.000.000 USDT'yi geçmez. Kendi yatırdığınız para da bu toplama girer, yani yatırdığınızda taban biraz yükselir. Taban hiçbir zaman 1.000 USDT'nin altına da inmez: toplam teminat henüz azken, 7 günlük ortalamanızın en az 1.000 USDT olması gerekir.\n\n**Değerlendir.** Panonuzdaki çubuk tabana ulaşınca Değerlendir düğmesine dokunun. 24 saatte bir değerlendirme yapabilirsiniz.\n\n**Onaylı kalmak.** Ortalamanız daha sonra art arda üç değerlendirmede tabanın 90%'ının altına düşerse masanız onayını kaybeder. O zaman yeniden onay alana kadar yeni dijital dolar düzenleyemez ve yeni üye onaylayamazsınız.\n\n**Limitiniz.** Ne kadar düzenleyebileceğiniz sarraf limitinizle de sınırlıdır. Panonuzdaki Kalan limit, limitinizin altında ne kadar yer kaldığını gösterir."
+        "body": "**Teminat**, Celo ağındaki Dovizir sözleşmesine yatırdığınız USDT'dir. USDT, ABD dolarını takip eden ve yaygın kullanılan bir dijital paradır. Bir müşteriye düzenlediğiniz her dijital dolar, birebir teminatınızla karşılanmalıdır. Hiçbir zaman teminatınızdan fazlasını düzenleyemezsiniz.\n\n**Neden 7 gün?** Onay, tek bir ana değil, son 7 gündeki ortalama teminatınıza bakar. Böylece kimse büyük görünmek için birkaç dakikalığına borç para alamaz. Teminatınızı yerinde tutun, ortalama gün gün yükselir.\n\n**Taban.** Onay almak için 7 günlük ortalamanızın tabana ulaşması gerekir. Taban, tüm masaların toplam teminatının beşte biridir ve hiçbir zaman 1.000.000 USDT'yi geçmez. Kendi yatırdığınız para da bu toplama girer, yani yatırdığınızda taban biraz yükselir. Taban hiçbir zaman 1.000 USDT'nin altına da inmez: toplam teminat henüz azken, 7 günlük ortalamanızın en az 1.000 USDT olması gerekir.\n\n**Değerlendir.** Panonuzdaki çubuk tabana ulaşınca Değerlendir düğmesine dokunun. 24 saatte bir değerlendirme yapabilirsiniz.\n\n**Onaylı kalmak.** Ortalamanız daha sonra art arda üç değerlendirmede tabanın 90%'ının (ya da daha yüksekse 900 USDT'nin) altına düşerse masanız onayını kaybeder. O zaman yeniden onay alana kadar yeni dijital dolar düzenleyemez ve yeni üye onaylayamazsınız. Bu değerlendirmeyi masanız için herkes çalıştırabilir, ancak sizin 24 saatlik beklemenizi kullanır; bu yüzden onay kaybını hızlandıramaz.\n\n**Teminatı geri almak.** Düzenlediğiniz dijital doların gerektirdiğinin üzerindeki teminat (fazlanız) hesabınıza geri dönebilir: panonuzda **Fazla teminatı çek**'e dokunun. Geri alımdaki aynı 0.9% komisyon, yukarı yuvarlanarak alınır ve sigorta fonuna gider. Son yatırmanızdan 24 saat sonra çekebilirsiniz, ancak sistem duraklatılmışken çekemezsiniz. Onaylı olduğunuz sürece teminatınız tabanda veya üzerinde (ve en az 1.000 USDT) kalmalıdır; yalnızca üzerindeki kısım çekilebilir.\n\n**Limitiniz.** Ne kadar düzenleyebileceğiniz sarraf limitinizle de sınırlıdır. Panonuzdaki Kalan limit, limitinizin altında ne kadar yer kaldığını gösterir."
       },
       "invite": {
         "title": "İlk müşterilerinizi davet etmek",
@@ -1257,7 +1257,7 @@
       "fees": {
         "title": "Komisyon: 0.9% ve nereye gittiği",
         "summary": "Tek komisyon, USDT'ye çevirirken alınır ve sigorta fonuna gider.",
-        "body": "Dovizir tek bir komisyon alır: dijital dolar her yeniden USDT'ye çevrildiğinde **0.9%**. Hesaplar arasında para göndermek ve ödemek ücretsizdir.\n\n- Komisyon masanıza değil, Celo ağındaki bir sözleşme olan **sigorta fonuna** gider.\n- Fon iki eşit yarıya bölünür: biri sistemin **denetimi**, diğeri **bakımı** için.\n- Müşterilerin gişede size ödediği parayı USDT'ye çevirdiğinizde 0.9%'u siz ödersiniz. Bunu nakit çekme fiyatınıza katabilirsiniz.\n- Uzaktan para çekmede önerilen teklif, komisyonu müşterinin tutarından zaten düşer.\n\nKazancınız, bugün olduğu gibi alış ve satış kurlarınız arasındaki farktan gelir. Onaydan sonra masanızın ve üyelerinizin ağ ücretlerini Dovizir öder, yani artık CELO'ya ihtiyacınız kalmaz."
+        "body": "Dovizir tek bir komisyon alır: dijital dolar her yeniden USDT'ye çevrildiğinde **0.9%**. Hesaplar arasında para göndermek ve ödemek ücretsizdir.\n\n- Komisyon masanıza değil, Celo ağındaki bir sözleşme olan **sigorta fonuna** gider.\n- Bir masa fazla teminatı çektiğinde de aynı 0.9% (yukarı yuvarlanarak) alınır.\n- Fon iki eşit yarıya bölünür: biri sistemin **denetimi**, diğeri **bakımı** için.\n- Müşterilerin gişede size ödediği parayı USDT'ye çevirdiğinizde 0.9%'u siz ödersiniz. Bunu nakit çekme fiyatınıza katabilirsiniz.\n- Uzaktan para çekmede önerilen teklif, komisyonu müşterinin tutarından zaten düşer.\n\nKazancınız, bugün olduğu gibi alış ve satış kurlarınız arasındaki farktan gelir. Onaydan sonra masanızın ve üyelerinizin ağ ücretlerini Dovizir öder, yani artık CELO'ya ihtiyacınız kalmaz."
       },
       "security": {
         "title": "Masanızı güvende tutmak",
@@ -1279,7 +1279,7 @@
       "join": {
         "title": "Bir sarrafa katılmak",
         "summary": "Davet bağlantısından kendi cüzdanınıza.",
-        "body": "1. Davet bağlantısını veya QR kodunu sarrafınızdan yüz yüze ya da güvendiğiniz birinden alın.\n2. Açın. Sarrafın adını ve **Onaylı** rozetini kontrol edin, sonra **Bu sarrafla katıl** düğmesine dokunun.\n3. **Cüzdanımı oluştur** düğmesine dokunun. Telefonunuz parmak izinizi, yüzünüzü veya ekran kilidinizi ister. Şifre yok, not alınacak bir şey yok.\n4. Adınızı yazın ve **İstek gönder** düğmesine dokunun. Masadaysanız sarraf bunun yerine ekranınızdaki kodu tarayabilir.\n5. Sarraf sizi onaylayınca sayfa kendiliğinden güncellenir. Sonra bir **@kullanıcı adı** seçin: insanların size ödeme yaparken kullanabileceği kısa bir ad.\n\nSarrafınız sizi onaylamadan önce kimliğinizi görmek isteyebilir."
+        "body": "1. Davet bağlantısını veya QR kodunu sarrafınızdan yüz yüze ya da güvendiğiniz birinden alın.\n2. Açın. Sarrafın adını ve **Onaylı** rozetini kontrol edin, sonra **Bu sarrafla katıl** düğmesine dokunun.\n3. **Cüzdanımı oluştur** düğmesine dokunun. Telefonunuz parmak izinizi, yüzünüzü veya ekran kilidinizi ister. Şifre yok, not alınacak bir şey yok.\n4. Adınızı yazın ve **İstek gönder** düğmesine dokunun. Masadaysanız sarraf bunun yerine ekranınızdaki kodu tarayabilir.\n5. Sarraf sizi onaylayınca sayfa kendiliğinden güncellenir. Sonra bir **@kullanıcı adı** seçin: insanların size ödeme yaparken kullanabileceği kısa bir ad.\n\nSarrafınız sizi onaylamadan önce kimliğinizi görmek isteyebilir.\n\n**Sarrafınızdan ayrılmak.** **Güvenlik**'i açın ve Sarrafınız bölümünde **Bu sarraftan ayrıl**'a dokunun. Bakiyeniz cüzdanınızda kalır ve o sarrafta yine nakde çevrilebilir. Başka bir sarraf sizi ekleyene kadar @kullanıcı adınız ödeme almaz ve ücretsiz işlemler durur. Kimlik doğrulamanız artık geçerli sayılmaz ve hesap kurtarma kapatılır (devam eden kurtarma iptal edilir). 72 saat boyunca sizi yalnızca belirttiğiniz sarraf ekleyebilir."
       },
       "pay": {
         "title": "Ödeme yapmak ve almak",
@@ -1304,8 +1304,65 @@
       "safety": {
         "title": "Güvenlik ve dolandırıcılık",
         "summary": "Sahte masaları ve sahte istekleri nasıl fark edersiniz.",
-        "body": "- **Yalnızca sarrafınızdan yüz yüze aldığınız bir bağlantı veya QR koduyla katılın**, ya da güvendiğiniz birinden aldığınız. Sahte masa bağlantıları vardır.\n- **Onaylı ibaresine bakın.** Bir daveti açtığınızda uygulama masanın onaylı olup olmadığını gösterir, değilse sizi uyarır. Bu uyarıyı görürseniz katılmayın ve para göndermeyin. Onaysız bir masaya giden para yatırma veya çekme bağlantısı yok sayılır ve uygulama onun yerine kendi sarrafınızı kullanır.\n- **Dovizir'den hiç kimse sizden asla** PIN'inizi, parmak izinizi veya telefonunuza gelen bir kodu istemez; cüzdanınızı “kilidini açmak”, “doğrulamak” veya “yükseltmek” için para göndermenizi de istemez.\n- **Çalınacak gizli kelime listesi yoktur.** Anahtarınız telefonunuzun güvenli çipinde kalır. Biri sizden bir kelime listesi yazmanızı isterse bu bir dolandırıcılıktır.\n- **Telefonunuzu kilitli tutun** ve başkalarının onu kilidi açıkken kullanmasına izin vermeyin.\n- **Beklemediğiniz bir kurtarma uyarısı mı?** İptal'e dokunun ve sarrafınızı arayın.\n- **Ödemeler geri alınamaz.** Ödemeden önce @kullanıcı adını kontrol edin."
+        "body": "- **Yalnızca sarrafınızdan yüz yüze aldığınız bir bağlantı veya QR koduyla katılın**, ya da güvendiğiniz birinden aldığınız. Sahte masa bağlantıları vardır.\n- **Onaylı ibaresine bakın.** Bir daveti açtığınızda uygulama masanın onaylı olup olmadığını gösterir, değilse sizi uyarır. Bu uyarıyı görürseniz katılmayın ve para göndermeyin. Onaysız bir masaya giden para yatırma veya çekme bağlantısı yok sayılır ve uygulama onun yerine kendi sarrafınızı kullanır.\n- **Dovizir'den hiç kimse sizden asla** PIN'inizi, parmak izinizi veya telefonunuza gelen bir kodu istemez; cüzdanınızı “kilidini açmak”, “doğrulamak” veya “yükseltmek” için para göndermenizi de istemez.\n- **Çalınacak gizli kelime listesi yoktur.** Anahtarınız telefonunuzun güvenli çipinde kalır. Biri sizden bir kelime listesi yazmanızı isterse bu bir dolandırıcılıktır.\n- **Telefonunuzu kilitli tutun** ve başkalarının onu kilidi açıkken kullanmasına izin vermeyin.\n- **Beklemediğiniz bir kurtarma uyarısı mı?** İptal'e dokunun ve sarrafınızı arayın.\n- **Uygulama sizi başka bir sarrafın eklediğini mi söylüyor?** Onun için kurtarma açılmadı. **Güvenlik**'ten o sarraftan ayrılın ve seçtiğiniz sarrafa katılın.\n- **Ödemeler geri alınamaz.** Ödemeden önce @kullanıcı adını kontrol edin."
       }
     }
+  },
+  "v1wx": {
+    "title": "Fazla teminatı çek",
+    "hint": "Çıkardığınız havalelerin üzerindeki teminat hesabınıza geri dönebilir. Geri alımdaki aynı %0,9 komisyon sigorta fonuna gider.",
+    "excess": "Fazla teminat",
+    "available": "Şu an çekilebilir",
+    "amount": "Tutar (USDT)",
+    "max": "Tümü",
+    "fee": "Komisyon (%0,9)",
+    "net": "Size kalan",
+    "submit": "Fazla teminatı çek",
+    "certifiedLimit": "Onaylı olduğunuz sürece teminatınız tabanın altına inemez; yalnızca tabanın üzerindeki kısım çekilebilir.",
+    "locked": "Teminat, son yatırmanızdan 24 saat sonra çekilebilir.",
+    "paused": "Çekimler şu an durduruldu. Daha sonra tekrar deneyin.",
+    "tooMuch": "Bu, şu an çekebileceğinizden fazla.",
+    "kindWithdraw": "Fazla teminat çekildi"
+  },
+  "v1ef": {
+    "lowStreak": "Art arda düşük değerlendirme",
+    "lowStreakHint": "Onaylı bir sarraf masasını herkes günde bir kez değerlendirebilir. Art arda üç düşük değerlendirme (7 günlük ortalama teminat tabanın %90'ının altında) onayı sona erdirir.",
+    "acceptTitle": "Kapanan masaların müşterilerini kabul et",
+    "acceptHint": "Başka bir masa onayını kaybettiğinde, müşterileri havalelerini komisyonsuz olarak size taşıyabilir. Onları kabul etmek için bunu açın.",
+    "accepting": "Kabul ediyor",
+    "notAccepting": "Kabul etmiyor",
+    "acceptOn": "Kabul etmeye başla",
+    "acceptOff": "Kabul etmeyi durdur",
+    "movedTitle": "Sarrafınız artık onaylı değil",
+    "movedHint": "Havaleniz hâlâ tamamen teminatlı. Onu komisyonsuz olarak başka bir onaylı sarrafa taşıyabilir ya da her zamanki gibi para çekebilirsiniz.",
+    "pickSarraf": "Taşınacak sarraf",
+    "noneAccepting": "Şu an müşteri kabul eden başka bir sarraf yok. Paranız güvende ve yine de para çekebilirsiniz.",
+    "move": "{amount} USDT'yi komisyonsuz taşı"
+  },
+  "v1leave": {
+    "mismatchTitle": "Hesabınızı başka bir sarraf ekledi",
+    "mismatchBody": "{invited} davetini kabul ettiniz, ancak bu hesabı önce {actual} ekledi.",
+    "mismatchRecoveryOff": "Hesap kurtarma {actual} için açılmadı. {actual} sarrafından ayrılıp seçtiğiniz sarrafa katılabilirsiniz.",
+    "mismatchCta": "Güvenlik sayfasında incele",
+    "sectionTitle": "Sarrafınız",
+    "currentSarraf": "Hesabınız {sarraf} ile.",
+    "noSarraf": "Hesabınız şu anda hiçbir sarrafa bağlı değil. Bir sarraftan sizi davetiyle eklemesini isteyin.",
+    "leaveCta": "Bu sarraftan ayrıl",
+    "confirmTitle": "{sarraf} sarrafından ayrılıyor musunuz?",
+    "consequenceBalance": "Havale bakiyeniz cüzdanınızda kalır ve {sarraf} sarrafında yine nakde çevrilebilir.",
+    "consequenceHandle": "Başka bir sarraf sizi ekleyene kadar kullanıcı adınız ödeme almaz.",
+    "consequenceKyc": "Kimlik doğrulamanız artık geçerli sayılmaz. Bir sonraki sarrafınız sizi yeniden doğrular.",
+    "consequenceRecovery": "Hesap kurtarma kapatılır ve devam eden kurtarma iptal edilir.",
+    "consequenceGas": "Başka bir sarraf sizi ekleyene kadar ücretsiz işlemler durur.",
+    "consequenceRejoin": "72 saat boyunca sizi yalnızca aşağıda belirttiğiniz sarraf ekleyebilir.",
+    "nextLabel": "Bir sonraki sarrafınızın adresi (davetinden; isteğe bağlı)",
+    "nextInvalid": "Mevcut sarrafınız olmayan geçerli bir adres girin.",
+    "typeToConfirm": "Onaylamak için {word} yazın.",
+    "confirmWord": "AYRIL",
+    "confirmButton": "{sarraf} sarrafından ayrıl",
+    "keep": "Sarrafımda kal",
+    "leaving": "Ayrılıyor…",
+    "left": "Sarrafınızdan ayrıldınız. Yeni sarrafınızdan sizi eklemesini isteyin.",
+    "failed": "Ayrılamadı. Bu hesabın kurtarması zaten sürüyorsa bitmesini bekleyip yeniden deneyin."
   }
 }
