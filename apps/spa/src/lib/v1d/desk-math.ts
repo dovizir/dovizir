@@ -91,6 +91,15 @@ export function headroomAfterRedeem(cap: bigint, outstanding: bigint, amount: bi
 }
 
 /**
+ * The 7-day average backing a desk needs to certify: the floor, but never
+ * below the registry's MIN_ENTRY_TWAB ($1k; audit A1, #78: a dust TWAB
+ * certified while the floor rounded to 0).
+ */
+export function entryThreshold(floor: bigint, minEntry: bigint): bigint {
+  return floor > minEntry ? floor : minEntry;
+}
+
+/**
  * Native coin a desk must hold before its first, UNSPONSORED deposit (before
  * certification the paymaster does not pay). The bundler wants the op's whole
  * gas prefund up front: gas limits x twice the base fee. Measured on a Celo

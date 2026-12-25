@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { HelpLink } from "@/components/help/help-link";
 import { useTranslations } from "next-intl";
 import { parseAbi, parseUnits } from "viem";
 import { Card, TxStatus, Msg, inputCls, btnCls } from "@/components/v1d-ui";
@@ -31,7 +32,7 @@ export default function CounterPage() {
 
   return (
     <div className="flex flex-col gap-xl">
-      <Card title={t("counterTitle")} hint={t("counterHint")}>
+      <Card title={t("counterTitle")} hint={t("counterHint")} help={<HelpLink audience="desk" article="counter" />}>
         <ScanButton onText={(txt) => { const p = parsePayInput(txt); setTo(p.to); if (p.amount) setAmount(p.amount); }} />
         <input dir="ltr" className={inputCls} value={to} onChange={(e) => setTo(e.target.value)} placeholder={tu("handleOrAddress")} aria-label={t("customerAccount")} />
         {target.state === "notFound" && <Msg tone="danger">{t("badAddress")}</Msg>}

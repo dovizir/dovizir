@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { HelpLink } from "@/components/help/help-link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useAccount, usePublicClient } from "wagmi";
@@ -9,7 +10,7 @@ import { Card, Row, TxStatus, Msg, inputCls, btnCls } from "./v1d-ui";
 import { erc20Abi, guardAbi, poolAbi, registryAbi } from "@/lib/v1d/abi";
 import { fmt6, useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { getChain } from "@dovizir/sdk";
-import { formatNative, gasShortfall } from "@/lib/v1d/desk-math";
+import { entryThreshold, formatNative, gasShortfall } from "@/lib/v1d/desk-math";
 
 export function useSarrafState() {
   const { address } = useAccount();
@@ -32,7 +33,13 @@ export function useSarrafState() {
         pc!.readContract({ address: a.usdt, abi: erc20Abi, functionName: "balanceOf", args: [me] }),
         pc!.getBalance({ address: me }), // gas for the unsponsored pre-certification deposit
       ]);
-      return { certified, backing, outstanding, cap, twab, floor, last: Number(last), usdt, native };
+      // Audit A1 (#78): entry needs twab >= max(floor, MIN_ENTRY_TWAB). A
+      // registry without the constant (pre-v1-rc1 deployments) reads as 0.
+      const minEntry = await pc!
+        .readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "MIN_ENTRY_TWAB" })
+        .catch(() => 0n);
+      const entry = entryThreshold(floor, minEntry);
+      return { certified, backing, outstanding, cap, twab, floor, entry, last: Number(last), usdt, native };
     },
   });
 }
@@ -43,7 +50,7 @@ export function LedgerPanel() {
   if (!s) return null;
   const headroom = s.cap > s.outstanding ? s.cap - s.outstanding : 0n;
   return (
-    <Card title={t("ledgerTitle")} hint={t("ledgerHint")}>
+    <Card title={t("ledgerTitle")} hint={t("ledgerHint")} help={<HelpLink audience="desk" article="backing" />}>
       <Row label={t("backing")} value={`${fmt6(s.backing)} USDT`} />
       <Row label={t("outstanding")} value={`${fmt6(s.outstanding)} USDT`} />
       <Row label={t("sarrafCap")} value={`${fmt6(s.cap)} USDT`} />
@@ -70,7 +77,7 @@ export function SignupPanel() {
   } catch {
     /* invalid */
   }
-  const pct = s.floor > 0n ? Math.min(100, Number((s.twab * 10000n) / s.floor) / 100) : 0;
+  const pct = s.entry > 0n ? Math.min(100, Number((s.twab * 10000n) / s.entry) / 100) : 0;
   const cooldownLeft = s.last ? s.last + 86400 - Math.floor(Date.now() / 1000) : 0;
   const done = () => qc.invalidateQueries({ queryKey: ["v1d-sarraf"] });
   const chain = getChain();
@@ -82,7 +89,8 @@ export function SignupPanel() {
   const native = (wei: bigint) => `\u2066${formatNative(wei)} ${coin}\u2069`;
 
   return (
-    <Card title={t("becomeTitle")} hint={t("becomeHint")}>
+    <div id="become">
+    <Card title={t("becomeTitle")} hint={t("becomeHint")} help={<HelpLink audience="desk" article="backing" />}>
       <Msg>{gas.min !== undefined ? t("noGasNoteMin", { min: native(gas.min) }) : t("noGasNote", { coin })}</Msg>
       {gas.short && gas.min !== undefined ? (
         <div className="mt-sm" data-testid="desk-low-gas">
@@ -109,7 +117,7 @@ export function SignupPanel() {
       <TxStatus state={dep.state} />
 
       <div className="mt-lg">
-        <Row label={t("twabNow")} value={`${fmt6(s.twab)} / ${fmt6(s.floor)} USDT`} />
+        <Row label={t("twabNow")} value={`${fmt6(s.twab)} / ${fmt6(s.entry)} USDT`} />
         <div className="mt-xs h-2 w-full overflow-hidden rounded-pill bg-surface-alt">
           <div className="h-full bg-primary" style={{ width: `${pct}%` }} />
         </div>
@@ -117,7 +125,7 @@ export function SignupPanel() {
         <div className="mt-md">
           <button
             className={btnCls}
-            disabled={s.twab < s.floor || cooldownLeft > 0 || ev.state.status === "pending"}
+            disabled={s.twab < s.entry || cooldownLeft > 0 || ev.state.status === "pending"}
             onClick={async () => {
               await ev.send({ address: a.sarrafRegistry, abi: registryAbi, functionName: "evaluate" });
               done();
@@ -125,11 +133,12 @@ export function SignupPanel() {
           >
             {t("evaluate")}
           </button>
-          {s.twab < s.floor ? <p className="mt-xs text-xs text-muted">{t("notYetEligible")}</p> : null}
+          {s.twab < s.entry ? <p className="mt-xs text-xs text-muted">{t("notYetEligible")}</p> : null}
           {cooldownLeft > 0 ? <p className="mt-xs text-xs text-muted">{t("evalCooldown")}</p> : null}
           <TxStatus state={ev.state} />
         </div>
       </div>
     </Card>
+    </div>
   );
 }

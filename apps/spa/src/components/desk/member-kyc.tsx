@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { HelpLink } from "@/components/help/help-link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useAccount, usePublicClient } from "wagmi";
@@ -114,7 +115,7 @@ export function MemberKycPanel() {
 
   if (!address) return null;
   return (
-    <Card title={t("kycTitle")} hint={t("kycHint")}>
+    <Card title={t("kycTitle")} hint={t("kycHint")} help={<HelpLink audience="desk" article="kyc" />}>
       <div className="flex flex-wrap items-start gap-sm">
         <input dir="ltr" className={`${inputCls} flex-1`} placeholder={tu("handleOrAddress")} aria-label={t("findMember")} value={raw} onChange={(e) => setRaw(e.target.value)} />
         <ScanButton onText={setRaw} />

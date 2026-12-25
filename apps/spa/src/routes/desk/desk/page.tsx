@@ -11,6 +11,7 @@ import { useSarrafBook } from "@/lib/hooks";
 import { LedgerPanel, SignupPanel } from "@/components/v1d-ledger";
 import { indexer, type NetworkStats } from "@/lib/indexer";
 import { PushToggle } from "@/components/push-toggle";
+import { FirstRunChecklist } from "@/components/desk/first-run-checklist";
 
 const fmt = (v: string) => formatIou(BigInt(v));
 
@@ -24,6 +25,7 @@ function coverageLabel(ratio: number | null): string {
 export default function DeskPage() {
   return (
     <div className="flex flex-col gap-xl">
+      <FirstRunChecklist />
       <SignupPanel />
       <LedgerPanel />
       <PushToggle variant="desk" />

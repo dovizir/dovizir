@@ -13,6 +13,8 @@ import { useShopMark } from "@/lib/ramp-auth";
 import { short, useDeskQueue, useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { useAccountInput } from "@/lib/v1d/use-account-input";
 import { MemberKycPanel } from "@/components/desk/member-kyc";
+import { InviteCard } from "@/components/desk/invite-card";
+import { HelpLink } from "@/components/help/help-link";
 
 type Req = { account: Hex; name: string; createdAt: number };
 
@@ -119,7 +121,8 @@ export default function MembersPage() {
 
   return (
     <div className="flex flex-col gap-xl">
-      <Card title={t("membersTitle")} hint={t("membersHint")}>
+      <InviteCard />
+      <Card title={t("membersTitle")} hint={t("membersHint")} help={<HelpLink audience="desk" article="invite" />}>
         {memberCount.data !== undefined ? <p className="mb-md text-xs text-muted">{t("memberCount")}: <span dir="ltr">{memberCount.data}</span></p> : null}
         {!loaded ? (
           <button className={btnCls} onClick={() => setLoaded(true)}>{t("showRequests")}</button>

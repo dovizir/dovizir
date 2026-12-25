@@ -50,6 +50,8 @@ export const registryAbi = parseAbi([
   "function twabOf(address sarraf) view returns (uint256)",
   "function floor() view returns (uint256)",
   "function lastEvaluatedAt(address sarraf) view returns (uint64)",
+  "function TWAB_WINDOW() view returns (uint256)",
+  "function MIN_ENTRY_TWAB() view returns (uint256)",
   "function evaluate()",
 ]);
 export const erc20Abi = parseAbi([

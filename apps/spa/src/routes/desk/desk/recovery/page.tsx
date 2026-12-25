@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { HelpLink } from "@/components/help/help-link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useAccount, usePublicClient } from "wagmi";
@@ -101,7 +102,7 @@ export default function RecoveryPage() {
 
   return (
     <div className="flex flex-col gap-xl">
-      <Card title={t("recoveryTitle")} hint={t("recoveryExplain")}>
+      <Card title={t("recoveryTitle")} hint={t("recoveryExplain")} help={<HelpLink audience="desk" article="recovery" />}>
         <div className="flex flex-col gap-sm">
           <label className="text-xs text-muted">{t("customerAccount")}</label>
           <div className="flex flex-wrap gap-sm">

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { HelpLink } from "@/components/help/help-link";
 import { useTranslations } from "next-intl";
 import { useAccount, useWriteContract } from "wagmi";
 import { QrCode } from "@/components/notes/qr-code";
@@ -137,7 +138,10 @@ export default function SecurityPage() {
       </section>
 
       <section className={card}>
-        <h2 className="text-base font-medium text-foreground">{t("lostTitle")}</h2>
+        <div className="flex items-center justify-between gap-md">
+          <h2 className="text-base font-medium text-foreground">{t("lostTitle")}</h2>
+          <HelpLink audience="customer" article="lostPhone" />
+        </div>
         <p className="text-sm text-muted">{t("lostBody")}</p>
       </section>
     </div>

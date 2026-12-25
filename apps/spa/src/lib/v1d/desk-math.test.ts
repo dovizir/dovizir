@@ -109,3 +109,13 @@ describe("desk gas minimum before certification (unsponsored deposit)", () => {
     expect(formatNative(2n * CELO)).toBe("2");
   });
 });
+
+describe("entryThreshold (audit A1, #78)", () => {
+  it("is the floor, but never below MIN_ENTRY_TWAB", async () => {
+    const { entryThreshold } = await import("./desk-math");
+    expect(entryThreshold(0n, 1_000_000_000n)).toBe(1_000_000_000n);
+    expect(entryThreshold(4n, 1_000_000_000n)).toBe(1_000_000_000n);
+    expect(entryThreshold(5_000_000_000n, 1_000_000_000n)).toBe(5_000_000_000n);
+    expect(entryThreshold(7n, 0n)).toBe(7n); // a registry without the constant
+  });
+});
