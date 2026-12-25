@@ -12,7 +12,7 @@ import { buildPayLink } from "@/lib/v1c/pay-link";
 import { privateGet } from "@/lib/indexer";
 import { useRampSession } from "@/lib/ramp-auth";
 import { iouAbi, poolAbi, trancheIdOf } from "@/lib/v1d/abi";
-import { formatUsdt, headroomAfterRedeem, parseUsdt, redeemQuote } from "@/lib/v1d/desk-math";
+import { formatUsdt, hasCap, headroomAfterRedeem, parseUsdt, redeemQuote } from "@/lib/v1d/desk-math";
 import { short, useTx, useV1 } from "@/lib/v1d/use-v1d";
 
 type HistoryRow = { txHash: string; blockTime: number; direction: "in" | "out"; counterparty: string; trancheId: string; amount: string };
@@ -44,7 +44,8 @@ export function DeskPayCode() {
  * counter is redeemed through ReservePool.redeem(desk, amount). The pool burns
  * it straight from the desk's balance (no approval needed), lowers outstanding
  * AND backing by `amount`, sends 0.9% (rounded down) to the InsuranceFund and
- * pays the desk the rest in USDT. Cap headroom (cap − outstanding) comes back.
+ * pays the desk the rest in USDT. With a sarraf cap set, its headroom
+ * (cap − outstanding) comes back.
  */
 export function CounterCashOut() {
   const t = useTranslations("v1g2");
@@ -143,7 +144,7 @@ export function CounterCashOut() {
             {s && outstandingAfter !== undefined ? (
               <>
                 <Row label={t("outstandingAfter")} value={`${formatUsdt(outstandingAfter)} USDT`} />
-                <Row label={t("headroomAfter")} value={`${formatUsdt(headroomAfterRedeem(s.cap, s.outstanding, amount))} USDT`} />
+                {hasCap(s.cap) ? <Row label={t("headroomAfter")} value={`${formatUsdt(headroomAfterRedeem(s.cap, s.outstanding, amount))} USDT`} /> : null}
               </>
             ) : null}
             <p className="mt-xs text-[11px] text-muted">{t("backingNote")}</p>

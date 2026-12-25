@@ -17,7 +17,9 @@ const rpc = rpcArg ?? process.env.RPC_URL ?? "http://127.0.0.1:8645";
 process.on("uncaughtException", (e) => { console.error(redact(e?.stack ?? String(e), [rpc])); process.exit(1); });
 const pub = createPublicClient({ transport: http(rpc) });
 const DEAD = "0x000000000000000000000000000000000000dEaD";
-const CAPS = { wallet: BigInt(process.env.EXPECT_WALLET_CAP ?? 2_000e6), sarraf: BigInt(process.env.EXPECT_SARRAF_CAP ?? 100_000e6) };
+const UNLIMITED = 2n ** 256n - 1n; // DeployV1's caps: no limit
+const CAPS = { wallet: BigInt(process.env.EXPECT_WALLET_CAP ?? UNLIMITED), sarraf: BigInt(process.env.EXPECT_SARRAF_CAP ?? UNLIMITED) };
+const capLine = (name, cap) => (cap === UNLIMITED ? `no ${name} cap (unlimited)` : `${name} cap = ${cap / 1_000_000n} USDT`);
 
 // Production backing token per chain (Tether's own USDT; Celo = production).
 const TETHER = { 42220: "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e", 8453: "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2" };
@@ -61,8 +63,8 @@ if (d.feeTreasury) {
 
 console.log("guard rails");
 ok(eq(await r(d.protocolGuard, "maintainer() view returns (address)"), d.maintainer), "ProtocolGuard.maintainer");
-ok((await r(d.protocolGuard, "defaultWalletCap() view returns (uint256)")) === CAPS.wallet, `wallet cap = ${CAPS.wallet / 1_000_000n} USDT`);
-ok((await r(d.protocolGuard, "defaultSarrafCap() view returns (uint256)")) === CAPS.sarraf, `sarraf cap = ${CAPS.sarraf / 1_000_000n} USDT`);
+ok((await r(d.protocolGuard, "defaultWalletCap() view returns (uint256)")) === CAPS.wallet, capLine("wallet", CAPS.wallet));
+ok((await r(d.protocolGuard, "defaultSarrafCap() view returns (uint256)")) === CAPS.sarraf, capLine("sarraf", CAPS.sarraf));
 ok((await r(d.protocolGuard, "paused() view returns (bool)")) === false, "not paused");
 // The backing-average window is immutable (audit A2). A mainnet deploy must use
 // the 7-day production window (a leaked TWAB_WINDOW=900 from a testnet shell

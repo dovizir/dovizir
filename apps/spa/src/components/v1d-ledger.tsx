@@ -10,7 +10,7 @@ import { Card, Row, TxStatus, Msg, inputCls, btnCls } from "./v1d-ui";
 import { erc20Abi, guardAbi, poolAbi, registryAbi } from "@/lib/v1d/abi";
 import { fmt6, useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { getChain } from "@dovizir/sdk";
-import { entryThreshold, formatNative, gasShortfall } from "@/lib/v1d/desk-math";
+import { entryThreshold, formatNative, gasShortfall, hasCap } from "@/lib/v1d/desk-math";
 
 export function useSarrafState() {
   const { address } = useAccount();
@@ -56,8 +56,12 @@ export function LedgerPanel() {
     <Card title={t("ledgerTitle")} hint={t("ledgerHint")} help={<HelpLink audience="desk" article="backing" />}>
       <Row label={t("backing")} value={`${fmt6(s.backing)} USDT`} />
       <Row label={t("outstanding")} value={`${fmt6(s.outstanding)} USDT`} />
-      <Row label={t("sarrafCap")} value={`${fmt6(s.cap)} USDT`} />
-      <Row label={t("headroom")} value={`${fmt6(headroom)} USDT`} />
+      {hasCap(s.cap) ? (
+        <>
+          <Row label={t("sarrafCap")} value={`${fmt6(s.cap)} USDT`} />
+          <Row label={t("headroom")} value={`${fmt6(headroom)} USDT`} />
+        </>
+      ) : null}
       <Row label={t("certStatus")} value={s.certified ? t("certified") : t("notCertified")} />
       {s.certified ? (
         <>

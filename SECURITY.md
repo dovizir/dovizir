@@ -1,7 +1,7 @@
 # Security Policy
 
 ## Status
-Dovizir v1 is **unaudited**. Mainnet launches as a **guarded launch** with hard caps that limit what any bug can cost: at most $2,000 per wallet and $100,000 per sarraf, set in `ProtocolGuard`, and a bounded pause the maintainer controls. Please treat it as early software.
+Dovizir v1 is **unaudited**. Mainnet launches as a **guarded launch** with a bounded pause the maintainer controls. **There is no per-wallet and no per-sarraf limit:** wallet balances and a sarraf's issuance (bounded only by its backing) are unlimited unless the maintainer sets a cap in `ProtocolGuard`. Account-takeover protections (outflow limits, a delay for new recipients, stronger recovery) are not built yet. Please treat it as early software.
 
 ## Reporting a vulnerability
 - **Email:** security@dovizir.com. Include what you found, how to reproduce it, and the impact you expect.

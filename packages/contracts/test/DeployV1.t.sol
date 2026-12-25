@@ -31,8 +31,8 @@ contract DeployV1Test is Test {
 
     function test_guardParams() public view {
         assertEq(v.guard.maintainer(), maintainer, "guard maintainer");
-        assertEq(v.guard.defaultWalletCap(), 2_000e6, "wallet cap");
-        assertEq(v.guard.defaultSarrafCap(), 100_000e6, "sarraf cap");
+        assertEq(v.guard.defaultWalletCap(), type(uint256).max, "no wallet cap");
+        assertEq(v.guard.defaultSarrafCap(), type(uint256).max, "no sarraf cap");
     }
 
     function test_paymasterOwnerAndTargets() public view {
@@ -70,22 +70,169 @@ contract DeployV1Test is Test {
         v.sarrafRegistry.evaluate();
         assertTrue(v.sarrafRegistry.isCertified(sarraf), "sarraf certified");
 
-        // Sponsor a member and issue up to the wallet cap.
+        // Sponsor a member and issue to them.
         vm.prank(sarraf);
         v.memberRegistry.addMember(member);
         vm.prank(sarraf);
         v.pool.issue(member, 2_000e6);
         assertEq(v.iou.balanceOf(member, v.pool.trancheId(sarraf)), 2_000e6, "member holds 2000");
 
-        // One unit over the wallet cap is refused.
-        vm.prank(sarraf);
-        vm.expectRevert(bytes("Guard: wallet cap"));
-        v.pool.issue(member, 1);
-
         // Redeem 1000 USDT: 0.9% fee, member gets 991.
         vm.prank(member);
         v.pool.redeem(sarraf, 1_000e6);
         assertEq(usdt.balanceOf(member), 991e6, "member receives 991");
         assertEq(usdt.balanceOf(address(v.fund)), 9e6, "fund receives 9 fee");
+    }
+
+    // ------------------------------------------------- no wallet cap at launch
+
+    function _back(address sarraf, uint256 amount) internal {
+        usdt.mint(sarraf, amount);
+        vm.startPrank(sarraf);
+        usdt.approve(address(v.pool), amount);
+        v.pool.deposit(amount);
+        vm.stopPrank();
+    }
+
+    function _certifiedSarraf() internal returns (address sarraf) {
+        sarraf = makeAddr("sarraf");
+        _back(sarraf, 200_000e6);
+        vm.warp(vm.getBlockTimestamp() + 7 days + 1);
+        vm.prank(sarraf);
+        v.sarrafRegistry.evaluate();
+    }
+
+    /// A member and a shop both receive far above the old $2,000, by issue and
+    /// by transfer.
+    function test_walletAndShop_receiveWellAbove2000() public {
+        address sarraf = _certifiedSarraf();
+        address member = makeAddr("member");
+        address shop = makeAddr("shop");
+        uint256 id = v.pool.trancheId(sarraf);
+
+        vm.startPrank(sarraf);
+        v.memberRegistry.addMember(member);
+        v.memberRegistry.addMember(shop);
+        v.pool.issue(member, 100_000e6);
+        vm.stopPrank();
+
+        vm.prank(member);
+        v.iou.safeTransferFrom(member, shop, id, 60_000e6, "");
+        assertEq(v.iou.balanceOf(member, id), 40_000e6, "member");
+        assertEq(v.iou.balanceOf(shop, id), 60_000e6, "shop");
+    }
+
+    /// The mechanism stays: a cap set later (default or per wallet) limits
+    /// inflow only. Sending and redeeming from above the cap still work.
+    function test_walletCapSetLater_limitsInflowOnly() public {
+        address sarraf = _certifiedSarraf();
+        address member = makeAddr("member");
+        address shop = makeAddr("shop");
+        uint256 id = v.pool.trancheId(sarraf);
+
+        vm.startPrank(sarraf);
+        v.memberRegistry.addMember(member);
+        v.memberRegistry.addMember(shop);
+        v.pool.issue(member, 10_000e6);
+        vm.stopPrank();
+
+        vm.prank(maintainer);
+        v.guard.setDefaultWalletCap(500e6);
+        vm.prank(sarraf);
+        vm.expectRevert(bytes("Guard: wallet cap"));
+        v.pool.issue(member, 1);
+
+        // member holds far more than the cap: sending and redeeming still work
+        vm.startPrank(member);
+        v.iou.safeTransferFrom(member, shop, id, 500e6, "");
+        v.pool.redeem(sarraf, 1_000e6);
+        vm.expectRevert(bytes("Guard: wallet cap"));
+        v.iou.safeTransferFrom(member, shop, id, 1, "");
+        vm.stopPrank();
+
+        // A per-wallet override lifts one wallet; 0 goes back to the default.
+        vm.prank(maintainer);
+        v.guard.setWalletCap(shop, type(uint256).max);
+        vm.prank(member);
+        v.iou.safeTransferFrom(member, shop, id, 5_000e6, "");
+        vm.prank(maintainer);
+        v.guard.setWalletCap(shop, 0);
+        assertEq(v.guard.walletCapOf(shop), 500e6, "back to default");
+        vm.prank(shop);
+        v.pool.redeem(sarraf, 5_500e6);
+    }
+
+    // ------------------------------------------------- no sarraf cap at launch
+
+    /// Far above the old $100k, when backed: issue, then receive a migration
+    /// from a decertified sarraf. Only the backing bounds issuance.
+    function test_sarraf_issuesAndReceivesMigrationFarAbove100k() public {
+        address a = makeAddr("sarrafA");
+        address b = makeAddr("sarrafB");
+        address member = makeAddr("member");
+        _back(a, 500_000e6);
+        _back(b, 2_000_000e6);
+        vm.warp(vm.getBlockTimestamp() + 7 days + 1);
+        vm.prank(a);
+        v.sarrafRegistry.evaluate();
+        vm.prank(b);
+        v.sarrafRegistry.evaluate();
+
+        vm.startPrank(a);
+        v.memberRegistry.addMember(member);
+        v.pool.issue(member, 250_000e6);
+        v.memberRegistry.addMember(a);
+        v.pool.issue(a, 250_000e6); // the rest, cycled out below
+        v.pool.redeem(a, 250_000e6);
+        vm.stopPrank();
+
+        // a's 250k is below 90% of the floor (1/5 of 2.25M = 450k): decertify it.
+        uint256 t = vm.getBlockTimestamp() + 7 days;
+        for (uint256 i; i < 3; ++i) {
+            vm.warp(t + i * 1 days);
+            vm.prank(maintainer);
+            v.sarrafRegistry.evaluateFor(a);
+        }
+        assertFalse(v.sarrafRegistry.isCertified(a), "a decertified");
+
+        vm.prank(b);
+        v.sarrafRegistry.setAccepting(true);
+        vm.prank(member);
+        v.pool.migrate(a, b, 250_000e6);
+        assertEq(v.pool.outstandingOf(b), 250_000e6, "b received the migration");
+
+        vm.prank(b);
+        v.pool.issue(member, 2_000_000e6); // the rest of b's backing
+        assertEq(v.pool.outstandingOf(b), 2_250_000e6);
+        assertEq(v.iou.balanceOf(member, v.pool.trancheId(b)), 2_250_000e6);
+    }
+
+    /// A sarraf cap set later stops issuing above it, never redeeming.
+    function test_sarrafCapSetLater_blocksIssueNotRedeem() public {
+        address sarraf = _certifiedSarraf();
+        address member = makeAddr("member");
+        vm.startPrank(sarraf);
+        v.memberRegistry.addMember(member);
+        v.pool.issue(member, 150_000e6);
+        vm.stopPrank();
+
+        vm.prank(maintainer);
+        v.guard.setDefaultSarrafCap(10_000e6);
+        vm.prank(sarraf);
+        vm.expectRevert(bytes("Guard: sarraf cap"));
+        v.pool.issue(member, 1);
+        vm.prank(member);
+        v.pool.redeem(sarraf, 120_000e6);
+
+        vm.prank(maintainer);
+        v.guard.setSarrafCap(sarraf, type(uint256).max);
+        vm.prank(sarraf);
+        v.pool.issue(member, 1_000e6);
+        vm.prank(maintainer);
+        v.guard.setSarrafCap(sarraf, 0);
+        assertEq(v.guard.sarrafCapOf(sarraf), 10_000e6, "back to default");
+        vm.prank(member);
+        v.pool.redeem(sarraf, 31_000e6);
+        assertEq(v.pool.outstandingOf(sarraf), 0);
     }
 }

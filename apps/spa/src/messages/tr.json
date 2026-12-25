@@ -734,12 +734,13 @@
     "evalCooldown": "Son 24 saat içinde değerlendirme yaptınız. Daha sonra tekrar deneyin.",
     "evaluate": "Değerlendir",
     "idChecked": "Kimlik kontrol edildi",
-    "ledgerHint": "Teminatınız, ihraç ettikleriniz ve limitinizin altında kalan pay.",
+    "ledgerHint": "Teminatınız ve ihraç ettikleriniz.",
     "ledgerTitle": "Dolaşım ve defter",
     "loading": "Yükleniyor…",
     "memberCount": "Üyeler",
     "membersHint": "Masanıza katılmak isteyenler. Onaylamak onları zincire üye olarak ekler.",
     "membersTitle": "Katılım istekleri",
+    "noLimit": "Limit yok",
     "newCap": "Yeni limit (USDT)",
     "newKeyJson": "Yeni cihaz anahtarı (JSON'u yapıştırın veya QR'ını tarayın)",
     "noRequests": "Bekleyen istek yok.",
@@ -825,7 +826,7 @@
     "payDeskHint": "Bu kodu gösterin. Müşteri kodu tarar ya da @kullanıcı adınızı yazar ve telefonundan öder.",
     "noHandle": "Bu masanın henüz @kullanıcı adı yok. Müşteriler kodu tarayabilir ya da adresi kullanabilir.",
     "redeemTitle": "USDT'ye çevir",
-    "redeemHint": "Müşterilerin size geri ödediği havale kendi diliminizden geri alınır. Dolaşımdaki tutarınız azalır, kalan limitiniz geri gelir.",
+    "redeemHint": "Müşterilerin size geri ödediği havale kendi diliminizden geri alınır. Dolaşımdaki tutarınız azalır.",
     "onHand": "Elinizdeki kendi havaleniz",
     "outstandingNow": "Şu an dolaşımda",
     "recentIn": "Gişeye son ödemeler",
@@ -895,7 +896,7 @@
     "yes": "Evet",
     "no": "Hayır",
     "edit": "Düzenle",
-    "unitNote": "Tutarlar USDT cinsindendir. Kalan limit = teminat ile limitin küçüğü, eksi dolaşımdaki.",
+    "unitNote": "Tutarlar USDT cinsindendir. Kalan limit = teminat eksi dolaşımdaki; limit belirlenmişse daha az olabilir.",
     "profileTitle": "Sarraf profili",
     "profileHint": "Görünen ad, logo ve listeleme. Her değişikliği bakımcı cüzdanıyla imzalarsınız; marka yalnızca sarraf onaylı ve listede olduğu sürece görünür.",
     "address": "Sarraf adresi",
@@ -1150,7 +1151,7 @@
     "nearFloorNone": "Yok",
     "colUse": "Kullanım",
     "uncertified": "onaysız",
-    "unitNote": "Tutarlar USDT cinsinden. Kullanım = dolaşımdaki havale ÷ tavan.",
+    "unitNote": "Tutarlar USDT cinsinden. Kullanım = dolaşımdaki havale ÷ tavan. Limit belirlenmişse gösterilir.",
     "band": {
       "certified": "Tabanın üstünde",
       "at-risk": "Histerezis bandında",
@@ -1240,7 +1241,7 @@
       "backing": {
         "title": "Teminat ve 7 günlük bekleme",
         "summary": "Neden USDT yatırırsınız ve onay neden bir hafta sürer.",
-        "body": "**Teminat**, Celo ağındaki Dovizir sözleşmesine yatırdığınız USDT'dir. USDT, ABD dolarını takip eden ve yaygın kullanılan bir dijital paradır. Bir müşteriye düzenlediğiniz her dijital dolar, birebir teminatınızla karşılanmalıdır. Hiçbir zaman teminatınızdan fazlasını düzenleyemezsiniz.\n\n**Neden 7 gün?** Onay, tek bir ana değil, son 7 gündeki ortalama teminatınıza bakar. Böylece kimse büyük görünmek için birkaç dakikalığına borç para alamaz. Teminatınızı yerinde tutun, ortalama gün gün yükselir.\n\n**Taban.** Onay almak için 7 günlük ortalamanızın tabana ulaşması gerekir. Taban, tüm masaların toplam teminatının beşte biridir ve hiçbir zaman 1.000.000 USDT'yi geçmez. Kendi yatırdığınız para da bu toplama girer, yani yatırdığınızda taban biraz yükselir. Taban hiçbir zaman 1.000 USDT'nin altına da inmez: toplam teminat henüz azken, 7 günlük ortalamanızın en az 1.000 USDT olması gerekir.\n\n**Değerlendir.** Panonuzdaki çubuk tabana ulaşınca Değerlendir düğmesine dokunun. 24 saatte bir değerlendirme yapabilirsiniz.\n\n**Onaylı kalmak.** Ortalamanız daha sonra art arda üç değerlendirmede tabanın 90%'ının (ya da daha yüksekse 900 USDT'nin) altına düşerse masanız onayını kaybeder. O zaman yeniden onay alana kadar yeni dijital dolar düzenleyemez ve yeni üye onaylayamazsınız. Bu değerlendirmeyi masanız için Dovizir de çalıştırabilir; başka hiç kimse çalıştıramaz. Sizin 24 saatlik beklemenizi kullanır; bu yüzden onay kaybını hızlandıramaz.\n\n**Teminatı geri almak.** Düzenlediğiniz dijital doların gerektirdiğinin üzerindeki teminat (fazlanız) hesabınıza geri dönebilir: panonuzda **Fazla teminatı çek**'e dokunun. Geri alımdaki aynı 0.9% komisyon, yukarı yuvarlanarak alınır ve sigorta fonuna gider. Son yatırmanızdan 24 saat sonra çekebilirsiniz, ancak sistem duraklatılmışken çekemezsiniz. Onaylı olduğunuz sürece teminatınız tabanda veya üzerinde (ve en az 1.000 USDT) kalmalıdır; yalnızca üzerindeki kısım çekilebilir.\n\n**Limitiniz.** Ne kadar düzenleyebileceğiniz sarraf limitinizle de sınırlıdır. Panonuzdaki Kalan limit, limitinizin altında ne kadar yer kaldığını gösterir."
+        "body": "**Teminat**, Celo ağındaki Dovizir sözleşmesine yatırdığınız USDT'dir. USDT, ABD dolarını takip eden ve yaygın kullanılan bir dijital paradır. Bir müşteriye düzenlediğiniz her dijital dolar, birebir teminatınızla karşılanmalıdır. Hiçbir zaman teminatınızdan fazlasını düzenleyemezsiniz.\n\n**Neden 7 gün?** Onay, tek bir ana değil, son 7 gündeki ortalama teminatınıza bakar. Böylece kimse büyük görünmek için birkaç dakikalığına borç para alamaz. Teminatınızı yerinde tutun, ortalama gün gün yükselir.\n\n**Taban.** Onay almak için 7 günlük ortalamanızın tabana ulaşması gerekir. Taban, tüm masaların toplam teminatının beşte biridir ve hiçbir zaman 1.000.000 USDT'yi geçmez. Kendi yatırdığınız para da bu toplama girer, yani yatırdığınızda taban biraz yükselir. Taban hiçbir zaman 1.000 USDT'nin altına da inmez: toplam teminat henüz azken, 7 günlük ortalamanızın en az 1.000 USDT olması gerekir.\n\n**Değerlendir.** Panonuzdaki çubuk tabana ulaşınca Değerlendir düğmesine dokunun. 24 saatte bir değerlendirme yapabilirsiniz.\n\n**Onaylı kalmak.** Ortalamanız daha sonra art arda üç değerlendirmede tabanın 90%'ının (ya da daha yüksekse 900 USDT'nin) altına düşerse masanız onayını kaybeder. O zaman yeniden onay alana kadar yeni dijital dolar düzenleyemez ve yeni üye onaylayamazsınız. Bu değerlendirmeyi masanız için Dovizir de çalıştırabilir; başka hiç kimse çalıştıramaz. Sizin 24 saatlik beklemenizi kullanır; bu yüzden onay kaybını hızlandıramaz.\n\n**Teminatı geri almak.** Düzenlediğiniz dijital doların gerektirdiğinin üzerindeki teminat (fazlanız) hesabınıza geri dönebilir: panonuzda **Fazla teminatı çek**'e dokunun. Geri alımdaki aynı 0.9% komisyon, yukarı yuvarlanarak alınır ve sigorta fonuna gider. Son yatırmanızdan 24 saat sonra çekebilirsiniz, ancak sistem duraklatılmışken çekemezsiniz. Onaylı olduğunuz sürece teminatınız tabanda veya üzerinde (ve en az 1.000 USDT) kalmalıdır; yalnızca üzerindeki kısım çekilebilir.\n\n**Limit.** Varsayılan olarak sarraf limiti yoktur. Dovizir bir limit belirleyebilir; o zaman ne kadar düzenleyebileceğiniz bununla da sınırlanır. Bu durumda panonuz limiti ve altında kalan payı gösterir."
       },
       "invite": {
         "title": "İlk müşterilerinizi davet etmek",
@@ -1250,7 +1251,7 @@
       "counter": {
         "title": "Gişede para yatırma ve para çekme",
         "summary": "Müşteri nakit verir, siz düzenlersiniz; müşteri size öder, siz nakit verirsiniz.",
-        "body": "**Para yatırma: müşteri size nakit verir.**\n\n1. Nakdi alın.\n2. **Gişe** sayfasını açın. Müşterinin @kullanıcı adını veya adresini ve USDT cinsinden tutarı girin.\n3. **Müşteriye ihraç et** düğmesine dokunun. Dijital dolarlar müşterinin cüzdanına gelir.\n\nYalnızca kendi üyelerinize düzenleyebilirsiniz; teminatınızın ve limitinizin izin verdiğinden fazlasını asla düzenleyemezsiniz.\n\n**Para çekme: müşteri nakit ister.**\n\n1. Gişe sayfasında ödeme kodunuzu gösterin. Müşteri kodu tarar ya da @kullanıcı adınızı yazar ve telefonundan size öder.\n2. Ödeme Gişeye son ödemeler listesinde görünene kadar bekleyin. Sonra nakdi teslim edin.\n\n**Dijital doları yeniden USDT'ye çevirmek.** Müşterilerin size ödediği para masa hesabınızda kalır. **USDT'ye çevir** bölümünden bunu yeniden USDT'ye çevirebilirsiniz: 0.9% sigorta fonuna gider, kalanı size gelir. Dolaşımdaki tutarınız ve teminatınız aynı miktarda düşer, kalan limitiniz geri gelir. Daha fazla düzenlemek için yeniden USDT yatırın."
+        "body": "**Para yatırma: müşteri size nakit verir.**\n\n1. Nakdi alın.\n2. **Gişe** sayfasını açın. Müşterinin @kullanıcı adını veya adresini ve USDT cinsinden tutarı girin.\n3. **Müşteriye ihraç et** düğmesine dokunun. Dijital dolarlar müşterinin cüzdanına gelir.\n\nYalnızca kendi üyelerinize düzenleyebilirsiniz; teminatınızın (ya da belirlenmişse limitinizin) izin verdiğinden fazlasını asla düzenleyemezsiniz.\n\n**Para çekme: müşteri nakit ister.**\n\n1. Gişe sayfasında ödeme kodunuzu gösterin. Müşteri kodu tarar ya da @kullanıcı adınızı yazar ve telefonundan size öder.\n2. Ödeme Gişeye son ödemeler listesinde görünene kadar bekleyin. Sonra nakdi teslim edin.\n\n**Dijital doları yeniden USDT'ye çevirmek.** Müşterilerin size ödediği para masa hesabınızda kalır. **USDT'ye çevir** bölümünden bunu yeniden USDT'ye çevirebilirsiniz: 0.9% sigorta fonuna gider, kalanı size gelir. Dolaşımdaki tutarınız ve teminatınız aynı miktarda düşer. Daha fazla düzenlemek için yeniden USDT yatırın."
       },
       "remote": {
         "title": "Banka havalesiyle uzaktan talepler",

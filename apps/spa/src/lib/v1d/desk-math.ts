@@ -96,6 +96,10 @@ export function parseAccountInput(raw: string): AccountInput {
   return { kind: "invalid" };
 }
 
+/** A ProtocolGuard cap of type(uint256).max means "no limit": the UI then shows
+ *  no cap or headroom, and never prints the number. */
+export const hasCap = (cap: bigint): boolean => cap !== 2n ** 256n - 1n;
+
 /** Cap headroom after a redeem of `amount` (outstanding falls by the full amount). */
 export function headroomAfterRedeem(cap: bigint, outstanding: bigint, amount: bigint): bigint {
   const o = outstanding > amount ? outstanding - amount : 0n;

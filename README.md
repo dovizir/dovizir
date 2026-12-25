@@ -2,7 +2,7 @@
 
 **IOU-first stablecoin protocol & wallet** — runs on **Celo**, backed by Tether's own USDT.
 
-> ⚠️ Security: unaudited code. Mainnet is a guarded launch with hard caps; see `SECURITY.md`.
+> ⚠️ Security: unaudited code. Mainnet is a guarded launch with a bounded pause and caps the maintainer can set; none is set at launch, so balances are not limited. See `SECURITY.md`.
 
 ## Layout
 - `packages/contracts/`: Solidity (Foundry), the v1 contracts and `DeployV1`.
