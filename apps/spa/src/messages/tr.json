@@ -1527,6 +1527,9 @@
       "chain-unavailable": "Şu anda kontrol edilemedi. Tekrar deneyin.",
       "over-max": "Azami sınırın üzerinde.",
       "slow-down": "Çok fazla istek. Bir dakika bekleyin."
-    }
+    },
+    "cashToTake": "Alınacak nakit (riyal)",
+    "hawalaToSend": "Gönderilecek havale",
+    "validUntil": "{time} saatine kadar açık. Sonrasında para alınıp verilmemeli."
   }
 }

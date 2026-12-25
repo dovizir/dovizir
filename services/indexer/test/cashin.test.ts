@@ -305,6 +305,16 @@ describe("shop cash-in: limits", () => {
     expect((await s.confirm(b)).statusCode).toBe(409);
   });
 
+  it("confirming gives the shop a fresh window to take the cash", async () => {
+    const s = setup();
+    await s.enable();
+    const o = (await s.create(shop, 10, cust)).json() as CashInOrder;
+    s.clock.t += ORDER_TTL_S - 1;
+    expect((await s.confirm(o)).statusCode).toBe(200);
+    s.clock.t += ORDER_TTL_S - 1;
+    expect((await s.cash(o)).statusCode).toBe(200);
+  });
+
   it("after cash is received nothing is released: overdue goes to the sarraf", async () => {
     const s = setup();
     await s.enable(shop, sarraf, { dailyLimit: String(100n * USD) });
@@ -527,6 +537,19 @@ describe("shop cash-in: settlement", () => {
     s.transfer(shop, cust, 40);
     expect(await s.status(o)).toBe("COMPLETED");
     expect((await s.resolve(o, sarraf)).statusCode).toBe(409);
+  });
+
+  it("a customer cannot reopen an order they cancelled themselves; one the shop cancelled they can", async () => {
+    const s = setup();
+    await s.enable();
+    const a = (await s.create(shop, 40, cust)).json() as CashInOrder;
+    await s.confirm(a);
+    await s.cancel(a, cust);
+    expect((await s.dispute(a, cust)).statusCode).toBe(409);
+    const b = (await s.create(shop, 40, cust)).json() as CashInOrder;
+    await s.confirm(b);
+    await s.cancel(b, shop);
+    expect((await s.dispute(b, cust)).statusCode).toBe(200);
   });
 
   it("a customer who paid but whose order expired can still raise it with the sarraf", async () => {

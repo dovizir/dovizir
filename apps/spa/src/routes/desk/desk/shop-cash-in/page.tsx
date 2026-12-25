@@ -113,12 +113,12 @@ export default function DeskShopCashInPage() {
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
 
-  const shops = useQuery({ queryKey: ["cashin-shops", address], enabled: loaded && !!address, retry: 0, refetchInterval: 20_000, queryFn: api.shops });
+  const shops = useQuery({ queryKey: ["cashin-shops", address], enabled: loaded && !!address, retry: 0, refetchInterval: (s) => (s.state.status === "error" ? false : 20_000), queryFn: api.shops });
   const orders = useQuery({
     queryKey: ["cashin-orders", "sarraf", address],
     enabled: loaded && !!address,
     retry: 0,
-    refetchInterval: 10_000,
+    refetchInterval: (s) => (s.state.status === "error" ? false : 10_000),
     queryFn: () => api.orders("sarraf"),
   });
 

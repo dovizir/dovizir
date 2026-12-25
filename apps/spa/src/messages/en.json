@@ -1527,6 +1527,9 @@
       "chain-unavailable": "Could not check right now. Try again.",
       "over-max": "Above the maximum.",
       "slow-down": "Too many requests. Wait a minute."
-    }
+    },
+    "cashToTake": "Rial cash to take",
+    "hawalaToSend": "Hawala to send",
+    "validUntil": "Open until {time}. After that, no cash should change hands."
   }
 }

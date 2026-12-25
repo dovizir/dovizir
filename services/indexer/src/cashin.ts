@@ -281,6 +281,7 @@ export function insertCashIn(
 const COLUMNS = {
   status: "status",
   customer: "customer",
+  expiresAt: "expires_at",
   confirmedAt: "confirmed_at",
   cashAt: "cash_at",
   minBlock: "min_block",
@@ -348,7 +349,10 @@ export function reconcileCashIns(db: DB, now: number): { completed: CashInOrder[
   return db.transaction(() => {
     const completed: CashInOrder[] = [];
     const reverted: CashInOrder[] = [];
-    const done = db.prepare("SELECT * FROM cashin_orders WHERE status = 'COMPLETED'").all() as Row[];
+    // Only recent ones: the sync rewrites the last REORG_DEPTH blocks, never older history.
+    const done = db
+      .prepare("SELECT * FROM cashin_orders WHERE status = 'COMPLETED' AND completed_at > ?")
+      .all(now - DAY) as Row[];
     const at = db.prepare(`${TRANSFERS} AND tx_hash = ? AND log_index = ?`);
     for (const x of done) {
       const o = rowToOrder(x);

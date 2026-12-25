@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useAccount, useWriteContract } from "wagmi";
 import { iouTokenAbi } from "@dovizir/sdk";
 import { HelpLink } from "@/components/help/help-link";
@@ -93,6 +93,7 @@ function SendHawala({ o, onSent }: { o: CashInOrder; onSent: () => void }) {
 export default function ShopCashInOrderPage() {
   const t = useTranslations("cashin");
   const errorText = useCashInErrorText();
+  const locale = useLocale();
   const { id = "" } = useParams();
   const { address } = useAccount();
   const { handle } = useMyHandle();
@@ -105,7 +106,8 @@ export default function ShopCashInOrderPage() {
     queryKey: ["cashin-order", id, address],
     enabled: !!address && !!id,
     retry: 0,
-    refetchInterval: (s) => (s.state.data && ACTIVE_STATUSES.includes(s.state.data.status) ? 3_000 : 20_000),
+    refetchInterval: (s) =>
+      s.state.status === "error" ? false : s.state.data && ACTIVE_STATUSES.includes(s.state.data.status) ? 3_000 : 20_000,
     queryFn: () => api.order(id),
   });
   const refresh = () => qc.invalidateQueries({ queryKey: ["cashin-order", id] });
@@ -177,7 +179,12 @@ export default function ShopCashInOrderPage() {
               </span>
             </span>
           </div>
-          <Amounts o={o} />
+          <Amounts o={o} shop={isShop} />
+          {o.status === "PENDING" || o.status === "CONFIRMED" ? (
+            <p className="text-xs text-muted" data-testid="cashin-until">
+              {t("validUntil", { time: new Date(o.expiresAt * 1000).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" }) })}
+            </p>
+          ) : null}
 
           {isShop ? (
             <>

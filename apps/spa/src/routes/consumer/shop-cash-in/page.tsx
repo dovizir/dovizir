@@ -147,17 +147,17 @@ export default function ShopCashInPage() {
   const nav = useNavigate();
   const [scanning, setScanning] = useState(false);
 
-  const me = useQuery({ queryKey: ["cashin-me", address], enabled: !!address, retry: 0, refetchInterval: 15_000, queryFn: api.me });
+  const me = useQuery({ queryKey: ["cashin-me", address], enabled: !!address, retry: 0, refetchInterval: (s) => (s.state.status === "error" ? false : 15_000), queryFn: api.me });
   const mine = useQuery({
     queryKey: ["cashin-orders", "customer", address],
     enabled: !!me.data,
-    refetchInterval: 5_000,
+    refetchInterval: (s) => (s.state.status === "error" ? false : 5_000),
     queryFn: () => api.orders("customer"),
   });
   const sales = useQuery({
     queryKey: ["cashin-orders", "shop", address],
     enabled: !!me.data,
-    refetchInterval: 5_000,
+    refetchInterval: (s) => (s.state.status === "error" ? false : 5_000),
     queryFn: () => api.orders("shop"),
   });
 

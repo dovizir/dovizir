@@ -48,6 +48,7 @@ import {
   MAX_COMMISSION_BPS,
   MIN_SALE,
   MONTH,
+  ORDER_TTL_S,
   patchCashIn,
   reconcileCashIns,
   sweep,
@@ -361,7 +362,8 @@ export function registerCashInRoutes(app: FastifyInstance, deps: CashInDeps): { 
       // Claiming the shop's QR is where this customer's limits are reserved.
       const no = fresh.customer === null && customerRefusal(db, who, BigInt(fresh.amount), limits, t);
       if (no) throw limit(no);
-      patchCashIn(db, o.id, { status: "CONFIRMED", customer: who, confirmedAt: t, minBlock }, t);
+      // A full window again from here, so cash is not handed over for an order about to lapse.
+      patchCashIn(db, o.id, { status: "CONFIRMED", customer: who, confirmedAt: t, expiresAt: t + ORDER_TTL_S, minBlock }, t);
     }).immediate();
     tell(getCashIn(db, o.id)!, who);
     return getCashIn(db, o.id);
@@ -403,6 +405,7 @@ export function registerCashInRoutes(app: FastifyInstance, deps: CashInDeps): { 
     const late =
       (fresh.status === "CANCELLED" || fresh.status === "EXPIRED") &&
       who === fresh.customer &&
+      fresh.cancelledBy !== who &&
       fresh.confirmedAt !== null &&
       fresh.resolvedAt === null &&
       now() - fresh.confirmedAt <= LATE_DISPUTE_S;

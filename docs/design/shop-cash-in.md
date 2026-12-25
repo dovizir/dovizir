@@ -92,7 +92,9 @@ PENDING ─customer confirms→ CONFIRMED ─shop: cash received→ CASH_RECEIVE
 
 After "cash received" neither side can cancel. A customer who paid a shop that
 never pressed the button (or cancelled) can still send the order to the sarraf
-for 7 days, if they had confirmed the amounts.
+for 7 days, if they had confirmed the amounts and did not cancel it
+themselves. An order lapses 15 minutes after creation, or after the customer's
+confirmation; the screens show the time.
 
 The app never calls unsettled cash "credited": until COMPLETED the customer is
 told the hawala has not arrived and that the cash is with the shop.
@@ -120,5 +122,9 @@ a shop. A dispute is a message to the sarraf, nothing more.
   `REORG_DEPTH` is not re-checked.
 - A shop can name a customer in an order without their consent, holding their
   one-order slot until they cancel or it expires (15 minutes).
+- An open dispute keeps its amount counted against the shop's and the
+  customer's limits until the transfer shows or the sarraf releases it.
+- Every page load needs one passkey sign-in for the private reads (the
+  indexer's read session, rate limited per IP).
 - Personal data: no names, phone numbers or free text are stored, only
   addresses, amounts and times.

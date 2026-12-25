@@ -52,20 +52,20 @@ export function StatusChip({ status }: { status: CashInStatus }) {
 }
 
 /** What is exchanged: rial cash, hawala, the rate and the shop's commission. */
-export function Amounts({ o }: { o: CashInOrder }) {
+export function Amounts({ o, shop = false }: { o: CashInOrder; shop?: boolean }) {
   const t = useTranslations("cashin");
   const locale = useLocale();
   const row = "flex flex-wrap items-baseline justify-between gap-x-md gap-y-xs py-xs";
   return (
     <dl className="text-sm" data-testid="cashin-amounts">
       <div className={row}>
-        <dt className="text-muted">{t("cashToPay")}</dt>
+        <dt className="text-muted">{t(shop ? "cashToTake" : "cashToPay")}</dt>
         <dd className="text-lg font-bold text-foreground" data-testid="cashin-rial">
           <Rial value={o.fiatAmount} />
         </dd>
       </div>
       <div className={row}>
-        <dt className="text-muted">{t("hawalaAmount")}</dt>
+        <dt className="text-muted">{t(shop ? "hawalaToSend" : "hawalaAmount")}</dt>
         <dd className="text-lg font-bold text-foreground">
           <Usdt value={o.amount} />
         </dd>
