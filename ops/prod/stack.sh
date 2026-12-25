@@ -51,7 +51,8 @@ start_one() {
       [ "$(cast code "$ENTRYPOINT_V06" --rpc-url "$RPC_URL" 2>/dev/null)" != "0x" ] \
         || { echo "  bundler: no EntryPoint v0.6 on the chain"; return; }
       # Alto 0.0.21 as shipped re-queues every op that fails its 2nd validation
-      # (ten flipped low-fee ops starve the bundler for good); refuse to run it.
+      # (safe mode only: ten flipped low-fee ops then starve the bundler for good,
+      # reproduced). Unsafe mode skips that validation, but never run it unpatched.
       node "$REPO/ops/prod/alto-patch.mjs" "$ALTO_HOME" >/dev/null \
         || { echo "  bundler: ops/prod/alto-patch.mjs failed; not starting an unpatched Alto"; return; }
       local ek uk

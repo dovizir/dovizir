@@ -306,7 +306,8 @@ async function scenarioRecoveryCancel(k, rounds) {
 // process() re-adds every skipped op), and the outstanding queue pops the
 // LOWEST maxFeePerGas first (store/outstanding/memory.js). Ten cheap,
 // flipped ops therefore fill every popped batch (mempool-pop-batch-size 10)
-// forever: no bundle is built again, for anybody.
+// forever: no bundle is built again, for anybody. Safe mode only: unsafe mode
+// skips the 2nd validation (mempool.js shouldSkip), and filterOps drops them.
 async function scenarioStarvation(k, bystander) {
   console.log(`== starvation: ${k} low-fee Sybil ops flipped after the 1st validation, then an honest op (auto bundling)`);
   await bundler("debug_bundler_setBundlingMode", ["auto"]);

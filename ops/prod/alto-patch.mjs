@@ -13,7 +13,10 @@
 //    eth_sendUserOperation (a sarraf removing its own members, an account
 //    spending its nonce elsewhere, ...) then fill every popped batch
 //    (mempool-pop-batch-size 10) forever and no bundle is ever built again:
-//    a total sponsorship outage (ops/prod/reputation-repro.sh starvation).
+//    a total sponsorship outage (ops/prod/reputation-repro.sh starvation with
+//    ALTO_V06_TRACER_FIX=1). Only safe mode runs that 2nd validation
+//    (shouldSkip returns early otherwise), so production's unsafe mode is not
+//    exposed today; the patch keeps it that way if safe mode is turned on.
 // 2. Use the v0.6 tracer for v0.6 simulateValidation (SafeValidator.js). As
 //    shipped it imports BundlerCollectorTracerV07, whose depth offsets assume
 //    the v0.7 PimlicoSimulations wrapper, so safe mode rejects EVERY v0.6 op

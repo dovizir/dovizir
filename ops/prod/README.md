@@ -96,7 +96,8 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
    On real Celo, Alto deploys its simulation contracts itself with the utility key at first start (the fork rehearsal proves this at the real 200 gwei base fee).
    - `stack.sh start bundler` patches the install first (`ops/prod/alto-patch.mjs`, idempotent, 0.0.21 only) and refuses
      to start an unpatched Alto. As shipped, 0.0.21 puts every op that fails its second validation back in the mempool, and
-     pops the cheapest first: ten flipped ops starve the bundler for everyone.
+     pops the cheapest first: in safe mode (the only mode that runs that validation, `mempool.js` `shouldSkip`) ten
+     flipped ops starve the bundler for everyone. The patch is a guard for the day safe mode comes back.
    - Safe mode is **off** (`ALTO_SAFE_MODE=false`). 0.0.21's safe mode rejects every EntryPoint v0.6 op, and unsafe mode has
      no reputation manager, so nothing can get the paymaster throttled or banned. `ops/prod/bundler-guard.mjs` (the `guard`
      component, the public `:4437`; Alto itself listens on the private `:4438`) admits only Coinbase Smart Wallet senders,

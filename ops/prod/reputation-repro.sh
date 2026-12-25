@@ -57,7 +57,7 @@ cleanup() {
   [ -n "${PIN_PID:-}" ] && kill "$PIN_PID" 2>/dev/null
   [ -n "${ANVIL_PID:-}" ] && kill "$ANVIL_PID" 2>/dev/null
   for f in json env startblock; do rm -f "$C/deployments/42220.$f"; done
-  rm -rf "$C/broadcast/DeployV1.s.sol/42220"
+  rm -rf "$C/broadcast/DeployV1.s.sol/42220" "$C/cache/DeployV1.s.sol/42220"
   echo "(logs kept in $T)"
 }
 trap cleanup EXIT
@@ -75,7 +75,7 @@ mkdir -p "$C/deployments"
 (cd "$C" && PRIVATE_KEY="$DEPLOYER_KEY" MAINTAINER="$MAINTAINER" forge script script/DeployV1.s.sol:DeployV1 \
    --rpc-url "$RPC" --broadcast --slow > "$T/deploy.log" 2>&1) || { tail -30 "$T/deploy.log"; exit 1; }
 mkdir -p "$T/deployments"; mv "$C/deployments/42220.json" "$C/deployments/42220.env" "$T/deployments/"
-rm -f "$C/deployments/42220.startblock"; rm -rf "$C/broadcast/DeployV1.s.sol/42220"
+rm -f "$C/deployments/42220.startblock"; rm -rf "$C/broadcast/DeployV1.s.sol/42220" "$C/cache/DeployV1.s.sol/42220"
 DEP="$T/deployments/42220.json"; dep() { jq -r ".$1" "$DEP"; }
 PM=$(dep paymaster); POOL=$(dep reservePool); REG=$(dep sarrafRegistry)
 echo "   paymaster $PM"
