@@ -240,6 +240,26 @@ describe("GET /admin/ops", () => {
     expect(j.protocol.certifiedCount).toBe(2);
   });
 
+  // Regression (dress rehearsal on a warped Celo fork): "time left" was host
+  // wall-clock time, so a request the chain already considered executable
+  // showed hours left. The RecoveryModule compares block.timestamp.
+  it("measures time left in chain time (head block), not the host clock", async () => {
+    const { app } = setup({ chain: { headTime: async () => NOW + 4 * 3600 } });
+    const t = await token(app, maintainer);
+    const j = (await app.inject({ method: "GET", url: "/admin/ops", headers: { authorization: `Bearer ${t}` } })).json();
+    expect(j.generatedAt).toBe(NOW + 4 * 3600);
+    const m1 = j.recoveries.find((x: { account: string }) => x.account === M1);
+    expect(m1).toMatchObject({ status: "pending", secondsLeft: 6 * 3600 }); // readyAt NOW+10h
+  });
+
+  it("falls back to the host clock when the head block cannot be read", async () => {
+    const { app } = setup({ chain: { headTime: async () => { throw new Error("rpc down"); } } });
+    const t = await token(app, maintainer);
+    const j = (await app.inject({ method: "GET", url: "/admin/ops", headers: { authorization: `Bearer ${t}` } })).json();
+    expect(j.generatedAt).toBe(NOW);
+    expect(j.recoveries.find((x: { account: string }) => x.account === M1).secondsLeft).toBe(10 * 3600);
+  });
+
   it("one failing chain read does not blank the rest", async () => {
     const { app } = setup({ chain: { paymasterInfo: async () => { throw new Error("boom"); } } });
     const t = await token(app, maintainer);

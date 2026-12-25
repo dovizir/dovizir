@@ -363,6 +363,7 @@ async function main() {
     },
     chain: {
       head: () => chainClient.getBlockNumber(),
+      headTime: async () => Number((await chainClient.getBlock({ blockTag: "latest" })).timestamp),
       paymasterInfo: async () => {
         const i = await chainClient.readContract({ address: A.entryPoint, abi: entryPointViews, functionName: "getDepositInfo", args: [A.paymaster] });
         return { deposit: i.deposit, staked: i.staked, stake: i.stake, unstakeDelaySec: Number(i.unstakeDelaySec), withdrawTime: Number(i.withdrawTime) };
