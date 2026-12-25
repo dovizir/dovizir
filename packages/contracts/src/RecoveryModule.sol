@@ -95,6 +95,24 @@ contract RecoveryModule {
         emit RecovererSet(msg.sender, sarraf);
     }
 
+    /// MemberRegistry.leave: a member that leaves its sarraf loses its
+    /// recoverer and its pending request. A request already executing (past
+    /// the veto window) blocks the leave, so leaving cannot abort what a veto
+    /// no longer could.
+    function onLeave(address account) external {
+        require(msg.sender == address(memberRegistry), "Recovery: only registry");
+        Request storage r = _requests[account];
+        if (r.readyAt != 0) {
+            require(!r.started, "Recovery: executing");
+            delete _requests[account];
+            emit RecoveryCancelled(account);
+        }
+        if (recovererOf[account] != address(0)) {
+            delete recovererOf[account];
+            emit RecovererSet(account, address(0));
+        }
+    }
+
     /// Only the account's own sarraf, and only if the account chose it. A new
     /// request replaces a pending (not yet executing) one and restarts the clock.
     function initiate(address account, bytes32 x, bytes32 y) external {

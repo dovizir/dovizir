@@ -192,7 +192,8 @@ export function sarrafPnl(events: IndexedEvent[], sarraf: string): SarrafPnl {
 
 // ---------------------------------------------------------------- members
 
-/** Set of member addresses homed at a sarraf (MemberAdded/MemberRehomed aware). */
+/** Set of member addresses homed at a sarraf (MemberAdded/MemberRehomed aware;
+ *  MemberRemoved by the sarraf and MemberLeft by the member both end it). */
 export function membersOf(events: IndexedEvent[], sarraf: string): string[] {
   const s = lc(sarraf);
   const home = new Map<string, string>();
@@ -202,7 +203,7 @@ export function membersOf(events: IndexedEvent[], sarraf: string): string[] {
       home.set(lc(e.args.member), lc(e.args.sarraf));
     } else if (e.event === "MemberRehomed") {
       home.set(lc(e.args.member), lc(e.args.toSarraf));
-    } else if (e.event === "MemberRemoved") {
+    } else if (e.event === "MemberRemoved" || e.event === "MemberLeft") {
       home.delete(lc(e.args.member));
     }
   }
@@ -217,7 +218,7 @@ export function sponsorOf(events: IndexedEvent[], member: string): string | unde
     if (e.contract !== "memberRegistry") continue;
     if (e.event === "MemberAdded" && lc(e.args.member) === m) sponsor = lc(e.args.sarraf);
     else if (e.event === "MemberRehomed" && lc(e.args.member) === m) sponsor = lc(e.args.toSarraf);
-    else if (e.event === "MemberRemoved" && lc(e.args.member) === m) sponsor = undefined;
+    else if ((e.event === "MemberRemoved" || e.event === "MemberLeft") && lc(e.args.member) === m) sponsor = undefined;
   }
   return sponsor;
 }
@@ -430,7 +431,7 @@ export function allMembers(events: IndexedEvent[]): string[] {
     if (e.contract !== "memberRegistry") continue;
     if (e.event === "MemberAdded") home.set(lc(e.args.member), lc(e.args.sarraf));
     else if (e.event === "MemberRehomed") home.set(lc(e.args.member), lc(e.args.toSarraf));
-    else if (e.event === "MemberRemoved") home.set(lc(e.args.member), undefined);
+    else if (e.event === "MemberRemoved" || e.event === "MemberLeft") home.set(lc(e.args.member), undefined);
   }
   return [...home.entries()].filter(([, h]) => h !== undefined).map(([m]) => m);
 }
