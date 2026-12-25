@@ -52,16 +52,25 @@ contract RedTeamFindingsTest is RedTeamBase {
     // ------------------------------------------------- what the caps do not do
 
     /// deposit() has no cap: the pooled reserve (what a pool bug or a Tether
-    /// action would take) is unbounded TODAY, with both caps at launch values.
+    /// action would take) is unbounded, and v1 deploys with no other cap either.
     function test_F1_reserveIsUncapped() public {
         address anyone = makeAddr("anyone");
         _deposit(anyone, 50_000_000e6);
         assertEq(usdt.balanceOf(address(v.pool)), 50_100_000e6);
-        assertEq(v.guard.defaultSarrafCap(), 100_000e6);
+        assertEq(v.guard.defaultSarrafCap(), type(uint256).max); // v1: no cap at all
+        assertEq(v.guard.defaultWalletCap(), type(uint256).max);
+    }
+
+    /// The F2 findings apply only if the maintainer sets a wallet cap (v1
+    /// deploys with none), so they set one first.
+    function _setWalletCap() internal {
+        vm.prank(maintainer);
+        v.guard.setDefaultWalletCap(2_000e6);
     }
 
     /// The wallet cap is per address: transfers need no membership.
     function test_F2_walletCap_splitAcrossAddresses() public {
+        _setWalletCap();
         address person = makeAddr("person");
         _deposit(sarraf, 20_000e6);
         for (uint256 i; i < 10; ++i) {
@@ -80,6 +89,7 @@ contract RedTeamFindingsTest is RedTeamBase {
     /// capital comes back (minus 0.9%) and the exemption stays.
     function test_F2_walletCap_exemptionCostsNineDollars() public {
         _deployStack(); // young pool: entry is $1k (later min(TVL/5, $1M))
+        _setWalletCap();
         address x = makeAddr("x");
         _certify(x, 1_000e6);
         _issueTo(x, x, 1_000e6);
