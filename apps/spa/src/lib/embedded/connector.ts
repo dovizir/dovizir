@@ -189,7 +189,14 @@ function buildProvider(): EIP1193Provider {
             const call = { to: tx.to as Address, data: tx.data ?? ("0x" as Hex), value: tx.value ? BigInt(tx.value) : 0n };
             if (paymaster) {
               const b = plainBundler(acct);
-              const opt = await recovererCall(acct.address);
+              // The recovery VETO goes out alone: the paymaster sponsors it only
+              // as a single execute(recoveryModule, 0, cancel(self)) (its veto
+              // path needs no membership or quota). Batched with a recoverer
+              // opt-in it would hit the member path, and setRecoverer to a new
+              // sarraf already cancels the request, so cancel() would revert.
+              const isVeto =
+                !!recovery && call.to.toLowerCase() === recovery.toLowerCase() && call.data.slice(0, 10).toLowerCase() === "0x4c33fe94";
+              const opt = isVeto ? null : await recovererCall(acct.address);
               const calls = opt ? [opt, call] : [call];
               let hash: Hex;
               try {

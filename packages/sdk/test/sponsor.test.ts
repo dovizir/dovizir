@@ -47,3 +47,34 @@ describe("sponsored gas fields", () => {
     expect(f.maxFeePerGas).toBe(fees.maxFeePerGas);
   });
 });
+
+// The recovery VETO as the app sends it. DovizirPaymaster refuses a veto whose
+// callGasLimit exceeds CANCEL_CALL_GAS (150k; it was 100k, which refused the
+// app's own padded veto). The estimate is Alto 0.0.21's, measured for the veto
+// on a Celo fork with a passkey owner (PR #84). Mirrors
+// packages/contracts/test/VetoAppShape.t.sol: change one, change both.
+describe("recovery veto sponsorship (Celo caps)", () => {
+  const CANCEL_CALL_GAS = 150_000n; // DovizirPaymaster.sol
+  const celo = {
+    maxPreVerificationGas: 400_000n,
+    maxVerificationGasLimit: 1_500_000n,
+    maxCallGasLimit: 1_000_000n,
+    maxFeePerGas: 1_000n * 10n ** 9n,
+    maxPriorityFeePerGas: 10n ** 9n,
+    maxCostPerOp: 3n * 10n ** 18n,
+  };
+  const vetoEstimate = { preVerificationGas: 70_485n, verificationGasLimit: 123_834n, callGasLimit: 95_231n };
+  // connector.ts fees(): 2 x base fee (200 gwei on Celo) + a 0.001 gwei tip
+  const celoFees = { maxFeePerGas: 400n * 10n ** 9n + 1_000_000n, maxPriorityFeePerGas: 1_000_000n };
+
+  it("pads the measured veto to the gas the paymaster test assumes, within the veto cap", () => {
+    const f = sponsoredGasFields(vetoEstimate, celoFees, PM, celo);
+    expect(f.preVerificationGas).toBe(81_057n);
+    expect(f.verificationGasLimit).toBe(232_409n);
+    expect(f.callGasLimit).toBe(109_515n);
+    expect(f.callGasLimit > 100_000n).toBe(true); // what the old cap refused
+    expect(f.callGasLimit <= CANCEL_CALL_GAS).toBe(true);
+    const gas = f.callGasLimit + 3n * f.verificationGasLimit + f.preVerificationGas;
+    expect(gas * f.maxFeePerGas <= celo.maxCostPerOp).toBe(true);
+  });
+});

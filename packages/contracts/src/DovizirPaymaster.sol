@@ -89,7 +89,13 @@ contract DovizirPaymaster {
     bytes4 internal constant REMOVE_LAST_OWNER = 0xb8197367;
     bytes4 internal constant RECOVERY_CANCEL = 0x4c33fe94; // cancel(address)
     uint256 public constant CANCELS_PER_REQUEST = 3;
-    uint256 public constant CANCEL_CALL_GAS = 100_000;
+    /// Measured on a Celo fork through Alto 0.0.21 (PR #84, measure-gas.mjs):
+    /// Alto estimates the veto's callGasLimit at ~95k and the app (sdk
+    /// sponsor.ts) pads every estimate 15%, to ~110k, so the former 100k cap
+    /// REFUSED the app's own veto ("gas over cap"). 150k fits the padded
+    /// estimate with ~35% headroom; the veto path's drain bound
+    /// (CANCELS_PER_REQUEST x MAX_INITIATIONS_PER_DAY ops) moves accordingly.
+    uint256 public constant CANCEL_CALL_GAS = 150_000;
 
     struct Config {
         IEntryPointV06 entryPoint;
