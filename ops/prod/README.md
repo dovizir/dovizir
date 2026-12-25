@@ -162,6 +162,6 @@ Tether freezes Iran-linked Tron addresses, so keep the float small.
 
 ## Known v1 limits (accepted)
 - Recovery protects a **lost** device, not a stolen unlocked one.
-- A sarraf topping up backing before certification pays its own gas. **Put at least 1.5 CELO in the desk account before its first deposit**: the bundler wants the whole gas prefund up front (gas limits × twice the 200 gwei base fee), and 0.5 CELO is refused ("Smart Account does not have sufficient funds"). The first deposit (account creation + approve + deposit) actually spends about 0.53 CELO (about $0.025); the rest stays in the account. The app only says "keep a little CELO", so tell each new sarraf the amount.
+- A sarraf topping up backing before certification pays its own gas. **Put at least 1.5 CELO in the desk account before its first deposit**: the bundler wants the whole gas prefund up front (gas limits × twice the 200 gwei base fee), and 0.5 CELO is refused ("Smart Account does not have sufficient funds"). The first deposit (account creation + approve + deposit) actually spends about 0.53 CELO (about $0.025); the rest stays in the account. The desk app states this minimum on Celo and holds the deposit button, with a warning showing the balance, until the account has it.
 - An idle account's first bundle of the day may use up to 2× its daily op quota.
 - A sybil can claim and release a handle, which retires it permanently.

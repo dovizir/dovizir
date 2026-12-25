@@ -694,6 +694,8 @@
     "becomeTitle": "Sarraf olun",
     "becomeHint": "Teminat olarak USDT yatırın. 7 günlük ortalama teminatınız tabana ulaştığında değerlendirme yaptırıp onaylı sarraf olabilirsiniz.",
     "noGasNote": "Onaylanmadan önce işlemlerinizin ağ ücreti KARŞILANMAZ. Bu hesapta biraz {coin} bulundurun.",
+    "noGasNoteMin": "Onaylanmadan önce işlemlerinizin ağ ücreti KARŞILANMAZ. İlk yatırmanızdan önce bu hesapta en az {min} bulundurun.",
+    "lowGasWarning": "Bu hesapta yalnızca {balance} var. Yatırmadan önce en az {min} ekleyin, yoksa işlem başarısız olur.",
     "capSarraf": "Sarraf hesabı",
     "capWallet": "Cüzdan",
     "capsHint": "Tutarlar USDT cinsinden (6 ondalık).",

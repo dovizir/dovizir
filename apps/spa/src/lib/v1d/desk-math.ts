@@ -89,3 +89,37 @@ export function headroomAfterRedeem(cap: bigint, outstanding: bigint, amount: bi
   const o = outstanding > amount ? outstanding - amount : 0n;
   return cap > o ? cap - o : 0n;
 }
+
+/**
+ * Native coin a desk must hold before its first, UNSPONSORED deposit (before
+ * certification the paymaster does not pay). The bundler wants the op's whole
+ * gas prefund up front: gas limits x twice the base fee. Measured on a Celo
+ * mainnet fork at the real 200 gwei base fee (ops/prod/dress-rehearsal.sh):
+ * 0.5 CELO is refused, 1.5 CELO passes, and the deposit spends about 0.53 CELO.
+ * Celo Sepolia's base fee is about 50 gwei, so far less is needed there.
+ * Chains not listed get no figure (the generic "keep a little" text).
+ */
+export const SELF_PAY_MIN_WEI: Readonly<Record<number, bigint>> = {
+  42220: 1_500_000_000_000_000_000n, // Celo mainnet: 1.5 CELO
+  11142220: 500_000_000_000_000_000n, // Celo Sepolia: 0.5 CELO (what the qa e2e funds)
+  31337: 10_000_000_000_000_000n, // local anvil: 0.01 ETH
+};
+
+export function selfPayMinimum(chainId: number): bigint | undefined {
+  return SELF_PAY_MIN_WEI[chainId];
+}
+
+/** Is `balance` (wei) below the chain's minimum? An unknown chain or balance never is. */
+export function gasShortfall(balance: bigint | undefined, chainId: number): { short: boolean; min?: bigint } {
+  const min = selfPayMinimum(chainId);
+  if (min === undefined || balance === undefined) return { short: false, min };
+  return { short: balance < min, min };
+}
+
+/** 1_500_000_000_000_000_000n -> "1.5" (18 decimals, at most 4 dp, rounded down). */
+export function formatNative(wei: bigint): string {
+  const w = wei > 0n ? wei : 0n;
+  const whole = w / 10n ** 18n;
+  const frac = ((w % 10n ** 18n) / 10n ** 14n).toString().padStart(4, "0").replace(/0+$/, "");
+  return frac ? `${whole}.${frac}` : `${whole}`;
+}

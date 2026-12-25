@@ -694,6 +694,8 @@
     "becomeTitle": "Become a sarraf",
     "becomeHint": "Deposit USDT as backing. Once your 7-day average backing reaches the floor, you can evaluate and become certified.",
     "noGasNote": "Before certification your transactions are NOT gas-sponsored. Keep a little {coin} in this account.",
+    "noGasNoteMin": "Before certification your transactions are NOT gas-sponsored. Keep at least {min} in this account before your first deposit.",
+    "lowGasWarning": "This account holds only {balance}. Add at least {min} before you deposit, or the deposit will fail.",
     "capSarraf": "Sarraf",
     "capWallet": "Wallet",
     "capsHint": "Amounts in USDT (6 decimals).",
