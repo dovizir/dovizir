@@ -58,7 +58,7 @@ contract AuditMoney2026Test is Test {
     /// and `twab (0) >= floor (0)` certified ANY caller with zero backing.
     /// Certification is sticky (only the sarraf's own evaluate() can drop it),
     /// so a mempool watcher could certify unlimited Sybil addresses for free,
-    /// forever: each one is then exempt from the $2k wallet cap, draws 1,500
+    /// forever: each one is then exempt from any wallet cap, draws 1,500
     /// sponsored ops/day from the maintainer's paymaster deposit, can sponsor
     /// members, attest KYC tiers, and shows as a certified desk.
     function test_A1_zeroBacking_cannotCertify_onFreshDeploy() public {
@@ -69,8 +69,12 @@ contract AuditMoney2026Test is Test {
     }
 
     /// The wallet-cap exemption is the concrete money impact of A1: a wallet
-    /// "certified" for free could take unlimited IOUs. After the fix the cap holds.
+    /// "certified" for free would dodge a wallet cap the maintainer has set. After
+    /// the fix the cap holds.
     function test_A1_walletCapExemption_notFreeAfterFix() public {
+        address m = v.guard.maintainer();
+        vm.prank(m);
+        v.guard.setDefaultWalletCap(2_000e6); // unlimited at deploy
         vm.prank(attacker);
         v.sarrafRegistry.evaluate();
         _certify(sarraf, 100_000e6);

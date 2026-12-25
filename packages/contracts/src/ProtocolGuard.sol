@@ -4,19 +4,21 @@ pragma solidity ^0.8.24;
 import {SarrafRegistry} from "./SarrafRegistry.sol";
 
 /// @title ProtocolGuard — v1 mainnet guard rails (caps + bounded pause)
-/// @notice Real USDT on unaudited contracts: exposure is bounded by caps, and
-/// an emergency pause buys reaction time. Consulted by IouToken (every balance
+/// @notice Real USDT on unaudited contracts: the maintainer can bound exposure
+/// with caps, and an emergency pause buys reaction time. Consulted by IouToken (every balance
 /// increase) and ReservePool (issue / redeem) when wired; an unwired system
 /// behaves exactly as before.
 ///
 /// Design rules:
+///  - a cap of type(uint256).max means no limit; DeployV1 deploys with both
+///    default caps unlimited;
 ///  - caps limit INFLOW only. Sending out, and redeeming, are never blocked by
 ///    a cap — lowering a cap can never trap anyone's money;
 ///  - the pause is BOUNDED: at most PAUSE_MAX per pause, and a new pause only
 ///    after COOLDOWN from the end of the last one. The maintainer can slow the
 ///    system to react to a bug; it can never freeze holders indefinitely;
 ///  - certified sarrafs are exempt from the wallet cap (they hold float);
-///    their issuance is bounded by the sarraf cap instead.
+///    their issuance is bounded by the sarraf cap instead, if one is set.
 contract ProtocolGuard {
     uint256 public constant PAUSE_MAX = 72 hours;
     uint256 public constant COOLDOWN = 7 days;
