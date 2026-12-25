@@ -23,7 +23,7 @@ import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  addGas, burnPerDay, depositDays, eventNotices, loadState, pruneSeen, ranges, saveState,
+  addGas, burnPerDay, depositDays, eventNotices, flushAlerts, loadState, pruneSeen, ranges, redact, saveState,
 } from "./health-lib.mjs";
 const require = createRequire(new URL("../../services/indexer/package.json", import.meta.url));
 const { createPublicClient, http, parseAbi, formatEther, formatUnits, parseEther, parseEventLogs } = require("viem");
@@ -48,9 +48,12 @@ const LOOKBACK = BigInt(env.HEALTH_LOOKBACK_BLOCKS ?? "700000");
 const REORG = 20n;
 const problems = [];
 const notices = [];
+// Error text goes to health.log AND to the third-party webhook: viem errors
+// embed the RPC URL (the paid API key), so every message is redacted.
+const SECRETS = [env.RPC_URL, env.ALERT_WEBHOOK_URL];
 const check = async (name, fn) => {
   try { const msg = await fn(); console.log(`ok   ${name}: ${msg}`); }
-  catch (e) { const m = `${name}: ${e.message ?? e}`; console.log(`FAIL ${m}`); problems.push(m); }
+  catch (e) { const m = redact(`${name}: ${e?.shortMessage ?? e?.message ?? e}`, SECRETS); console.log(`FAIL ${m}`); problems.push(m); }
 };
 const timed = (url, opts = {}) => fetch(url, { ...opts, signal: AbortSignal.timeout(10_000) });
 const ZERO = "0x0000000000000000000000000000000000000000";
@@ -70,13 +73,16 @@ const userOpEvent = parseAbi([
 ])[0];
 
 const state = loadState(STATE);
-const head = await pub.getBlockNumber();
+// A dead RPC must ALERT, not crash the run before the webhook (and print the key).
+let head = null;
+await check("rpc", async () => { head = await pub.getBlockNumber(); return `head ${head}`; });
+const needHead = () => { if (head === null) throw new Error("skipped: no chain head (rpc down)"); return head; };
 
 await check("app", async () => { const r = await timed(env.APP_URL); if (r.status !== 200) throw new Error(`HTTP ${r.status}`); return "200"; });
 await check("indexer", async () => {
   const r = await timed(`${env.INDEXER_URL}/health`); if (!r.ok) throw new Error(`HTTP ${r.status}`);
   const h = await r.json();
-  const last = BigInt(h.lastSyncedBlock ?? 0); const lag = head - last;
+  const last = BigInt(h.lastSyncedBlock ?? 0); const lag = needHead() - last;
   if (lag > MAX_LAG) throw new Error(`lagging ${lag} blocks (> ${MAX_LAG})`); return `lag ${lag}`;
 });
 await check("bundler", async () => {
@@ -88,6 +94,7 @@ await check("bundler", async () => {
 
 // ---- events since the last run: one-shot notices + the sponsored-gas log ----
 await check("events", async () => {
+  needHead();
   const from = state.cursor === null ? (head > LOOKBACK ? head - LOOKBACK : 0n) : BigInt(state.cursor) > REORG ? BigInt(state.cursor) - REORG : 0n;
   const watched = [dep.recoveryModule, dep.feeTreasury, dep.protocolGuard].filter(has);
   const now = Math.floor(Date.now() / 1000);
@@ -144,9 +151,12 @@ await check("protocol", async () => {
 });
 
 for (const n of notices) console.log(`NOTE ${n}`);
-const lines = [...problems, ...notices];
-if (lines.length && env.ALERT_WEBHOOK_URL) {
-  await fetch(env.ALERT_WEBHOOK_URL, { method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ text: `Dovizir health: ${lines.join(" | ")}` }) }).catch(() => {});
-}
+// One-shot notices stay in state.pending until a webhook POST succeeds (2xx).
+const post = env.ALERT_WEBHOOK_URL
+  ? async (text) => (await timed(env.ALERT_WEBHOOK_URL, { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: redact(text, SECRETS) }) })).ok
+  : null;
+const delivered = await flushAlerts(state, problems, notices, post);
+if (post && !delivered && (problems.length || state.pending.length)) console.log(`FAIL webhook: alert not delivered (${state.pending.length} notice(s) kept for the next run)`);
+saveState(STATE, state);
 process.exit(problems.length ? 1 : 0);

@@ -5,17 +5,59 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 
 export const DAY = 86_400;
 
-/** Fresh state. `cursor` = last block scanned for events; `seen` = alerted keys. */
-export const emptyState = () => ({ v: 1, cursor: null, seen: {}, gas: [] });
+/**
+ * Fresh state. `cursor` = last block scanned for events; `seen` = alerted keys;
+ * `pending` = one-shot notices not yet delivered (webhook down), re-sent next run.
+ */
+export const emptyState = () => ({ v: 1, cursor: null, seen: {}, gas: [], pending: [] });
 
 export function loadState(path) {
   if (!existsSync(path)) return emptyState();
   try {
     const s = JSON.parse(readFileSync(path, "utf8"));
-    return { ...emptyState(), ...s, seen: s.seen ?? {}, gas: Array.isArray(s.gas) ? s.gas : [] };
+    return {
+      ...emptyState(), ...s, seen: s.seen ?? {}, gas: Array.isArray(s.gas) ? s.gas : [],
+      pending: Array.isArray(s.pending) ? s.pending.filter((x) => typeof x === "string") : [],
+    };
   } catch {
     return emptyState(); // a torn file must not stop monitoring
   }
+}
+
+/**
+ * Strip secrets from text that goes to logs or the webhook. viem errors embed
+ * the full transport URL ("URL: https://<rpc>/<api key>"), and paid RPC keys
+ * live in the URL path, query or userinfo, so every URL is cut to scheme://host
+ * and every literal secret (RPC_URL, ALERT_WEBHOOK_URL) is blanked first.
+ */
+export function redact(text, secrets = []) {
+  let out = String(text);
+  for (const x of secrets) if (x && x.length >= 8) out = out.split(x).join("<redacted>");
+  return out.replace(/\b(https?|wss?):\/\/([^\s/"'?#]+)[^\s"']*/gi, (_, p, host) => `${p}://${host.replace(/^.*@/, "")}/…`);
+}
+
+/**
+ * Send this run's alert: level problems (repeated every run while failing) plus
+ * one-shot notices, including any a previous run could not deliver. `post`
+ * resolves true on a 2xx. A notice is dropped from `state.pending` only after a
+ * successful post, so a webhook outage never loses a "new recovery" alert.
+ * Without a webhook (`post` null) notices are only logged, as before.
+ */
+export async function flushAlerts(state, problems, notices, post) {
+  const pending = [...(state.pending ?? []), ...notices];
+  const lines = [...problems, ...pending];
+  if (!lines.length || !post) {
+    state.pending = [];
+    return lines.length === 0;
+  }
+  let ok = false;
+  try {
+    ok = (await post(`Dovizir health: ${lines.join(" | ")}`)) === true;
+  } catch {
+    ok = false;
+  }
+  state.pending = ok ? [] : pending.slice(-200);
+  return ok;
 }
 
 /** Atomic write (tmp + rename): a crash mid-write never loses the alerted set. */

@@ -81,6 +81,9 @@ export interface MembersDeps {
   notify?: Notifier;
 }
 
+/** At most one "new join request" push per desk per this many seconds. */
+export const DESK_JOIN_PUSH_WINDOW_S = 600;
+
 export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): void {
   const { db, chainId, chain } = deps;
   const guard = deps.guard as `0x${string}`;
@@ -113,7 +116,12 @@ export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): 
        ON CONFLICT(account, sarraf) DO UPDATE SET name=excluded.name, issued_at=excluded.issued_at`,
     ).run(r.account.toLowerCase(), r.sarraf.toLowerCase(), r.name, Number(r.issuedAt), now());
     try {
-      deps.notify?.(r.sarraf, "desk-join");
+      // Anyone can sign a JoinRequest (no session, no rate limit), so a burst
+      // of throwaway keys must not become a burst of pushes: one per desk per window.
+      const sarrafLc = r.sarraf.toLowerCase();
+      deps.notify?.(sarrafLc, "desk-join", undefined, {
+        once: `desk-join:${sarrafLc}:${Math.floor(now() / DESK_JOIN_PUSH_WINDOW_S)}`,
+      });
     } catch {
       /* best effort */
     }

@@ -72,6 +72,30 @@ export function recordRecoveryEvents(db: DB, batch: IndexedEvent[]): void {
   })();
 }
 
+/**
+ * Reorg cleanup, run by syncOnce AFTER it re-scanned [fromBlock, head]: a
+ * schedule entry in that range whose RecoveryInitiated log is no longer in the
+ * events table was reorged out, and must not keep alerting. Returns the count.
+ */
+export function pruneReorgedRecoveryAlerts(db: DB, fromBlock: number): number {
+  initRecoveryAlertSchema(db);
+  return db
+    .prepare(
+      `DELETE FROM recovery_alerts WHERE block >= ? AND NOT EXISTS (
+         SELECT 1 FROM events e WHERE e.contract = 'recoveryModule' AND e.event = 'RecoveryInitiated'
+           AND (e.tx_hash || ':' || e.log_index) = recovery_alerts.id)`,
+    )
+    .run(fromBlock).changes;
+}
+
+/** Is the entry's RecoveryInitiated log (still) in the indexed chain? */
+function stillOnChain(db: DB, id: string): boolean {
+  const i = id.lastIndexOf(":");
+  return !!db
+    .prepare(`SELECT 1 FROM events WHERE tx_hash = ? AND log_index = ? AND contract = 'recoveryModule' AND event = 'RecoveryInitiated'`)
+    .get(id.slice(0, i), Number(id.slice(i + 1)));
+}
+
 interface Row {
   id: string;
   account: string;
@@ -116,6 +140,10 @@ export function createRecoveryAlerter(o: {
         rows.map(async (r) => {
           const stage = dueStage(r, now());
           if (stage < 0 || inflight.has(r.id)) return;
+          // Re-verify before each send: mid-sync (reorg window deleted, not yet
+          // re-scanned) or after a reorg the log may be gone. Skipping is safe:
+          // the stage stays unsent, so a real request alerts on the next tick.
+          if (!stillOnChain(o.db, r.id)) return;
           inflight.add(r.id);
           try {
             const res = await o.push.deliver(r.account, "recovery");

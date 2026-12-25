@@ -44,6 +44,9 @@ done
 for f in json env startblock; do
   [ ! -e "$C/deployments/42220.$f" ] || { echo "refusing: $C/deployments/42220.$f exists (a REAL deployment?)"; exit 1; }
 done
+# cleanup() deletes the 42220 broadcast dir: it is gitignored, so after a real
+# deploy it is the only copy of the deploy receipts. Never touch one we did not write.
+[ ! -e "$C/broadcast/DeployV1.s.sol/42220" ] || { echo "refusing: $C/broadcast/DeployV1.s.sol/42220 exists (a REAL deploy's receipts?); move it away first"; exit 1; }
 # The rehearsal's deployer is a dev key; a real one must never be in scope.
 unset PRIVATE_KEY TWAB_WINDOW ETHERSCAN_API_KEY ETH_KEYSTORE ETH_KEYSTORE_ACCOUNT ETH_PASSWORD
 
