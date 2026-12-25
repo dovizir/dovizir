@@ -35,10 +35,10 @@ export PATH="$HOME/.foundry/bin:$PATH"
 FORK_URL="${FORK_URL:-https://forno.celo.org}"
 APORT="${APORT:-8756}" ROOT_PORT="${ROOT_PORT:-3120}" RESTORE_PORT="${RESTORE_PORT:-4111}"
 export RPC_PROXY_PORT="${RPC_PROXY_PORT:-8565}" INDEXER_PORT="${INDEXER_PORT:-4110}"
-export WEB_PORT="${WEB_PORT:-3110}" BUNDLER_PORT="${BUNDLER_PORT:-4447}"
-export ALTO_SAFE_MODE=false   # anvil has no debug_traceCall tracer; production keeps safe mode on
-for p in $APORT $ROOT_PORT $RESTORE_PORT $RPC_PROXY_PORT $INDEXER_PORT $WEB_PORT $BUNDLER_PORT; do
-  case $p in 3000|4000|4337|8545|8645|8555|4100|3100|4437) echo "refusing qa/prod port $p"; exit 1;; esac
+export WEB_PORT="${WEB_PORT:-3110}" BUNDLER_PORT="${BUNDLER_PORT:-4447}" BUNDLER_ALTO_PORT="${BUNDLER_ALTO_PORT:-4448}"
+export ALTO_SAFE_MODE=false   # production's setting too (env.sh: 0.0.21 safe mode rejects every v0.6 op)
+for p in $APORT $ROOT_PORT $RESTORE_PORT $RPC_PROXY_PORT $INDEXER_PORT $WEB_PORT $BUNDLER_PORT $BUNDLER_ALTO_PORT; do
+  case $p in 3000|4000|4337|8545|8645|8555|4100|3100|4437|4438) echo "refusing qa/prod port $p"; exit 1;; esac
   ! ss -ltn "( sport = :$p )" | grep -q LISTEN || { echo "port $p busy"; exit 1; }
 done
 for f in json env startblock; do

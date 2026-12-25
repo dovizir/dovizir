@@ -18,7 +18,7 @@ access are not available to automation.
 |---|---|
 | Deployer wallet (Ledger or `cast wallet import deployer`) | > 5 CELO; used once (the deploy is about 11M gas, about 2.2 CELO at 200 gwei) |
 | Maintainer wallet (Ledger / Safe) | owns caps, pause, paymaster funds, treasury payouts; ≠ deployer |
-| Paid Celo RPC with `debug_traceCall` | for Alto safe mode + the indexer (forno.celo.org works for reads, not tracing) |
+| Paid Celo RPC | for Alto + the indexer (forno.celo.org works for reads; Alto runs unsafe mode, so `debug_traceCall` is not needed) |
 | Bundler executor key (hot, on the server) | about 50 CELO; refilled when monitoring alerts |
 | CELO for the paymaster | 100 stake + about 2,000 deposit to start. An op costs about 0.05 CELO (0.1 for a first op that creates the account), so this covers about 40k ops, about $90 at CELO $0.045 |
 
@@ -94,11 +94,21 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
    ```
 3. **Alto.** `npm i --prefix ~/dovizir-prod/alto @pimlico/alto@0.0.21` (the version qa runs; or set `ALTO_HOME`).
    On real Celo, Alto deploys its simulation contracts itself with the utility key at first start (the fork rehearsal proves this at the real 200 gwei base fee).
-   Safe mode is on in production (`ALTO_SAFE_MODE=true`); it needs `debug_traceCall` from the RPC.
+   - `stack.sh start bundler` patches the install first (`ops/prod/alto-patch.mjs`, idempotent, 0.0.21 only) and refuses
+     to start an unpatched Alto. As shipped, 0.0.21 puts every op that fails its second validation back in the mempool, and
+     pops the cheapest first: in safe mode (the only mode that runs that validation, `mempool.js` `shouldSkip`) ten
+     flipped ops starve the bundler for everyone. The patch is a guard for the day safe mode comes back.
+   - Safe mode is **off** (`ALTO_SAFE_MODE=false`). 0.0.21's safe mode rejects every EntryPoint v0.6 op, and unsafe mode has
+     no reputation manager, so nothing can get the paymaster throttled or banned. `ops/prod/bundler-guard.mjs` (the `guard`
+     component, the public `:4437`; Alto itself listens on the private `:4438`) admits only Coinbase Smart Wallet senders,
+     only DovizirPaymaster or self-paid ops, and only the app's methods. It replaces what safe mode did against strangers'
+     entities. `node --test ops/prod/bundler-guard.test.mjs` covers it.
+   - `ops/prod/reputation-repro.sh` reproduces all of this on a Celo fork with a real Alto (flipped validations, same-block
+     flips, quota collisions, starvation). Re-run it before changing the Alto version or turning safe mode on.
 4. **Build + publish the SPA:** `ops/prod/publish-spa.sh`. It sets chain 42220, `NEXT_PUBLIC_DEV_CHAIN=0`,
    and the RPC, indexer and bundler as same-origin URLs under `PROD_ORIGIN` (`/_rpc`, `/_indexer`, `/_bundler/rpc`).
    It refuses to publish if the paid RPC's host appears in the bundle. The publish is additive.
-5. **Start:** `ops/prod/stack.sh start` then `ops/prod/stack.sh status` (components `rpc bundler indexer web`;
+5. **Start:** `ops/prod/stack.sh start` then `ops/prod/stack.sh status` (components `rpc bundler guard indexer web`;
    also `stop|restart [component]`, `rotate`).
    - **RPC proxy decision:** the app reads through `PROD_ORIGIN/_rpc`, i.e. `ops/qa/rpc-guard.mjs` (reads + signed raw
      transactions only) in front of the paid RPC, so the API key never ships in the bundle. The cost: anyone can spend the

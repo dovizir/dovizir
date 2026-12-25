@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # stack.sh {start|stop|restart|status|rotate} [component]   — PRODUCTION (Celo 42220)
-# Components: rpc bundler indexer web   (default: all, in that order)
+# Components: rpc bundler guard indexer web   (default: all, in that order)
 #   rpc      ops/qa/rpc-guard.mjs on :$RPC_PROXY_PORT → $RPC_URL (hides the paid key)
-#   bundler  Alto on :$BUNDLER_PORT, keys from $PROD_SECRETS/{executor,utility}.key
+#   bundler  Alto (patched by ops/prod/alto-patch.mjs, unsafe mode) on the private
+#            :$BUNDLER_ALTO_PORT, keys from $PROD_SECRETS/{executor,utility}.key
+#   guard    ops/prod/bundler-guard.mjs on :$BUNDLER_PORT → Alto: only CB accounts,
+#            only DovizirPaymaster (or self-paid), only the app's methods
 #   indexer  services/indexer on :$INDEXER_PORT, db $PROD_STATE/indexer-42220.db
 #   web      user-level caddy on :$WEB_PORT: static SPA + /_bundler
 # rotate: size-based log rotation (copy+truncate, $LOG_MAX_MB MB, keep $LOG_KEEP);
@@ -11,7 +14,7 @@
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
 
-ALL=(rpc bundler indexer web)
+ALL=(rpc bundler guard indexer web)
 pidfile() { echo "$PROD_STATE/$1.pid"; }
 running() { local p; p="$(cat "$(pidfile "$1")" 2>/dev/null || true)"; [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
 need_rpc() { [ -n "${RPC_URL:-}" ] || { echo "  $1: RPC_URL unset — put RPC_URL=… in $PROD_SECRETS/env"; return 1; }; }
@@ -47,17 +50,30 @@ start_one() {
       [ -x "$ALTO_HOME/node_modules/.bin/alto" ] || { echo "  bundler: no Alto at $ALTO_HOME (npm i --prefix $ALTO_HOME @pimlico/alto)"; return; }
       [ "$(cast code "$ENTRYPOINT_V06" --rpc-url "$RPC_URL" 2>/dev/null)" != "0x" ] \
         || { echo "  bundler: no EntryPoint v0.6 on the chain"; return; }
+      # Alto 0.0.21 as shipped re-queues every op that fails its 2nd validation
+      # (safe mode only: ten flipped low-fee ops then starve the bundler for good,
+      # reproduced). Unsafe mode skips that validation, but never run it unpatched.
+      node "$REPO/ops/prod/alto-patch.mjs" "$ALTO_HOME" >/dev/null \
+        || { echo "  bundler: ops/prod/alto-patch.mjs failed; not starting an unpatched Alto"; return; }
       local ek uk
       ek=$(prod_key executor) && uk=$(prod_key utility) || { echo "  bundler: key files missing/unsafe"; return; }
       # Keys + the paid RPC go to Alto via its ALTO_* env (yargs .env("ALTO")),
       # NOT argv: argv is world-readable through ps / /proc.
       ALTO_EXECUTOR_PRIVATE_KEYS="$ek" ALTO_UTILITY_PRIVATE_KEY="$uk" ALTO_RPC_URL="$RPC_URL" \
         setsid "$ALTO_HOME/node_modules/.bin/alto" \
-        --entrypoints "$ENTRYPOINT_V06" --port "$BUNDLER_PORT" \
+        --entrypoints "$ENTRYPOINT_V06" --port "$BUNDLER_ALTO_PORT" \
         --safe-mode "$ALTO_SAFE_MODE" --min-entity-stake 0 --min-entity-unstake-delay 0 \
         --block-time 1000 --log-level warn \
         >>"$PROD_LOGS/bundler.log" 2>&1 < /dev/null &
       unset ek uk
+      ;;
+    guard)
+      need_rpc "$c" || return
+      local pm
+      pm="$(jq -r .paymaster "$PROD_DEPLOYMENTS/$CHAIN_ID.json" 2>/dev/null || true)"
+      grep -Eq '^0x[0-9a-fA-F]{40}$' <<<"$pm" || { echo "  guard: no paymaster in $PROD_DEPLOYMENTS/$CHAIN_ID.json"; return; }
+      GUARD_PORT="$BUNDLER_PORT" UPSTREAM="http://127.0.0.1:$BUNDLER_ALTO_PORT" RPC_URL="$RPC_URL" PAYMASTER="$pm" \
+        setsid node "$REPO/ops/prod/bundler-guard.mjs" >>"$PROD_LOGS/guard.log" 2>&1 < /dev/null &
       ;;
     indexer)
       need_rpc "$c" || return
@@ -116,5 +132,5 @@ case "$cmd" in
            rotate_logs; for c in "${targets[@]}"; do start_one "$c"; done ;;
   status)  for c in "${targets[@]}"; do status_one "$c"; done ;;
   rotate)  rotate_logs ;;
-  *) echo "usage: $0 {start|stop|restart|status|rotate} [rpc bundler indexer web]"; exit 2 ;;
+  *) echo "usage: $0 {start|stop|restart|status|rotate} [rpc bundler guard indexer web]"; exit 2 ;;
 esac
