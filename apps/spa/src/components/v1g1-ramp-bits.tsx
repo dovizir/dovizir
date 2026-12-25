@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { fiatUnit } from "@/lib/fiat-amount";
 import { indexer } from "@/lib/indexer";
 import { PAY_METHODS, type PayMethod, type SarrafSource } from "@/lib/ramp";
 
@@ -20,6 +21,7 @@ export function SarrafLine({
   resetHref?: string;
 }) {
   const t = useTranslations("v1g1");
+  const locale = useLocale();
   const name = useQuery({
     queryKey: ["sarraf-profile", sarraf],
     queryFn: () => indexer.sarrafProfile(sarraf),
@@ -38,7 +40,7 @@ export function SarrafLine({
           {sarraf.slice(0, 6)}…{sarraf.slice(-4)}
         </span>
       )}
-      <span dir="ltr" className="rounded-pill bg-surface-alt px-sm">{fiat}</span>
+      <span className="rounded-pill bg-surface-alt px-sm">{fiatUnit(fiat, locale)}</span>
       <span className="ms-auto flex gap-sm">
         {source === "override" && resetHref && (
           <Link href={resetHref} className="tap-link -my-[14px] text-primary underline">

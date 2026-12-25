@@ -181,13 +181,6 @@ export interface RampAuth {
   signature: string;
 }
 
-/** Group an integer fiat amount string with thousands separators (LTR). */
-export function formatFiat(value: string | number): string {
-  const n = typeof value === "number" ? value : Number(value);
-  if (!isFinite(n)) return String(value);
-  return n.toLocaleString("en-US", { maximumFractionDigits: 0 });
-}
-
 /** Indicative fiat for a base-unit (6dp) USDT amount at a given fiat/USDT rate. */
 export function indicativeFiat(usdtBaseUnits: bigint, rate: string): number {
   const usdt = Number(usdtBaseUnits) / 1e6;
@@ -229,7 +222,7 @@ export function formatLocaleNumber(n: number, locale: string): string {
   try {
     return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(n);
   } catch {
-    return formatFiat(n);
+    return n.toLocaleString("en-US", { maximumFractionDigits: 0 });
   }
 }
 

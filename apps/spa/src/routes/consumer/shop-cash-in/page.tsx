@@ -15,7 +15,8 @@ import { Card, Msg, btn2Cls, btnCls, inputCls } from "@/components/v1d-ui";
 import { useAccountInput } from "@/lib/v1d/use-account-input";
 import { useCashInApi, type CashInMe, type CashInOrder } from "@/lib/cashin/api";
 import { orderIdFrom } from "@/lib/cashin/link";
-import { Rial, StatusChip, Usdt, useCashInErrorText } from "@/lib/cashin/ui";
+import { StatusChip, Usdt, useCashInErrorText } from "@/lib/cashin/ui";
+import { FiatAmount } from "@/components/fiat-amount";
 
 function OrderList({ orders, empty }: { orders: CashInOrder[] | undefined; empty: string }) {
   const locale = useLocale();
@@ -27,7 +28,7 @@ function OrderList({ orders, empty }: { orders: CashInOrder[] | undefined; empty
           <Link to={`/shop-cash-in/${o.id}`} className="flex flex-wrap items-center justify-between gap-sm py-md">
             <span className="min-w-0">
               <span className="block text-sm font-medium text-foreground">
-                <Usdt value={o.amount} /> · <Rial value={o.fiatAmount} />
+                <Usdt value={o.amount} /> · <FiatAmount value={o.fiatAmount} fiat={o.fiat} />
               </span>
               <span className="block text-xs text-muted">{new Date(o.createdAt * 1000).toLocaleString(locale)}</span>
             </span>
@@ -58,11 +59,11 @@ function ShopCounter({ shop, perSale }: { shop: NonNullable<CashInMe["shop"]>; p
   } catch {
     value = 0n;
   }
-  const rial = value > 0n && shop.sellRate ? cashInFiatAmount(value, shop.sellRate, shop.commissionBps) : null;
+  const due = value > 0n && shop.sellRate ? cashInFiatAmount(value, shop.sellRate, shop.commissionBps) : null;
   const left = BigInt(shop.dailyLimit) - BigInt(shop.usedDay);
   const overSale = value > BigInt(perSale);
   const overDay = value > 0n && value > left;
-  const ready = !busy && !shop.suspended && value > 0n && rial !== null && !overSale && !overDay;
+  const ready = !busy && !shop.suspended && value > 0n && due !== null && !overSale && !overDay;
 
   const onScan = useCallback((text: string) => {
     setWho(text);
@@ -93,11 +94,11 @@ function ShopCounter({ shop, perSale }: { shop: NonNullable<CashInMe["shop"]>; p
         {!shop.sellRate ? <Msg tone="danger">{t("error.no-rate")}</Msg> : null}
         {overSale ? <p className="text-xs text-danger">{t("error.per-sale")}</p> : null}
         {!overSale && overDay ? <p className="text-xs text-danger">{t("error.shop-day")}</p> : null}
-        {rial !== null && !overSale && !overDay ? (
+        {due !== null && !overSale && !overDay ? (
           <p className="flex flex-wrap justify-between gap-sm text-sm" data-testid="cashin-preview">
             <span className="text-muted">{t("shop.youTake")}</span>
             <span className="font-bold text-foreground">
-              <Rial value={String(rial)} />
+              <FiatAmount value={due} fiat="IRR" />
             </span>
           </p>
         ) : null}

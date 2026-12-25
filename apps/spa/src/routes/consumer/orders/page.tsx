@@ -1,11 +1,12 @@
 "use client";
 
+import { FiatAmount } from "@/components/fiat-amount";
+import { fiatUnit } from "@/lib/fiat-amount";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
 import { formatIou } from "@dovizir/sdk";
-import { formatFiat } from "@/lib/ramp";
 import { isFinal, orderNext, rfqNext } from "@/lib/order-timeline";
 import { Age, DeskTag, loadEntries, StatusPill, useNowSec, useSessionRead, type Entry } from "./shared";
 
@@ -79,6 +80,7 @@ export default function OrdersPage() {
 
 function Row({ e, now, unit }: { e: Entry; now: number; unit: string }) {
   const t = useTranslations("v1orders");
+  const locale = useLocale();
   const direction = e.kind === "order" ? e.order.direction : e.rfq.direction;
   const sarraf = e.kind === "order" ? e.order.sarraf : e.rfq.sarraf;
   const fiat = e.kind === "order" ? e.order.fiat : e.rfq.fiat;
@@ -118,8 +120,8 @@ function Row({ e, now, unit }: { e: Entry; now: number; unit: string }) {
         <span dir="ltr" className="font-bold text-foreground">
           {usdt ? `${formatIou(BigInt(usdt))} ${unit}` : "—"}
         </span>
-        <span dir="ltr" className="text-muted">
-          {fiatAmount ? `${formatFiat(fiatAmount)} ${fiat}` : fiat}
+        <span className="text-muted">
+          {fiatAmount ? <FiatAmount value={fiatAmount} fiat={fiat} /> : fiatUnit(fiat, locale)}
         </span>
       </div>
       <div className="mt-xs flex items-center justify-between gap-sm text-xs text-muted">

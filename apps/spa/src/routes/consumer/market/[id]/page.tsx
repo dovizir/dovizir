@@ -1,14 +1,16 @@
 "use client";
 
+import { FiatAmount } from "@/components/fiat-amount";
+import { formatFiatAmount } from "@/lib/fiat-amount";
 import { useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
 import { formatIou } from "@dovizir/sdk";
 import { NotDeployedBanner } from "@/components/not-deployed-banner";
 import { useEscrow } from "@/lib/hooks";
-import { fileToBase64, formatFiat } from "@/lib/ramp";
+import { fileToBase64 } from "@/lib/ramp";
 import { p2p } from "@/lib/p2p";
 import { Countdown, P2pStatusPill, pricePerUnit } from "../_parts";
 
@@ -19,6 +21,7 @@ export default function OrderPage() {
 
 function OrderInner({ id }: { id: string }) {
   const t = useTranslations("market");
+  const locale = useLocale();
   const tc = useTranslations("common");
   const unit = tc("unit");
   const { address } = useAccount();
@@ -88,8 +91,8 @@ function OrderInner({ id }: { id: string }) {
           <h1 className="text-xl font-medium text-foreground">
             {t("orderTitle", { id })}
           </h1>
-          <p dir="ltr" className="mt-xs text-sm text-muted">
-            {formatIou(BigInt(o.usdtAmount))} {unit} · {formatFiat(o.fiatAmount)} {o.fiat}
+          <p className="mt-xs text-sm text-muted">
+            <bdi dir="ltr">{formatIou(BigInt(o.usdtAmount))} {unit}</bdi> · <FiatAmount value={o.fiatAmount} fiat={o.fiat} />
           </p>
         </div>
         <P2pStatusPill status={o.status} />
@@ -97,7 +100,7 @@ function OrderInner({ id }: { id: string }) {
 
       {/* Terms */}
       <section className="flex flex-col gap-sm rounded-lg bg-surface p-lg shadow-card">
-        <Row label={t("youGetOrPay")} value={`${formatFiat(pricePerUnit(o))} ${t("perUnit", { fiat: o.fiat })}`} />
+        <Row label={t("youGetOrPay")} value={t("perUnit", { fiat: formatFiatAmount(pricePerUnit(o), o.fiat, locale) })} />
         <Row label={t("role")} value={isMaker ? t("roleMaker") : isTaker ? t("roleTaker") : t("roleVisitor")} />
         <Row label={t("arbiter")} value={`${o.arbiter.slice(0, 10)}…`} mono />
         {o.status === "MATCHED" && (

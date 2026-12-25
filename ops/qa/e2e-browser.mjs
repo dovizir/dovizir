@@ -412,21 +412,36 @@ try {
   console.log(`  RecoveryModule is an owner of the customer account: ${modOwner}`);
   if (!ok || !modOwner) throw new Error("on-chain state after step 6 is wrong");
 
-  step("7b. desk posts rates → the customer sees the rial balance; cash surfaces default to own sarraf");
+  step("7b. desk posts rates in toman (rial is signed) → the customer sees the toman balance; cash surfaces default to own sarraf");
   await desk.goto(`${BASE}/desk/rates`);
-  await desk.getByLabel(/Buy rate/).fill("1000000");
-  await desk.getByLabel(/Sell rate/).fill("1020000");
+  // Typed in TOMAN (one with Persian digits); what is signed and stored is RIAL (×10).
+  await desk.getByLabel(/Buy rate \(Toman/).fill("100000");
+  await desk.getByLabel(/Sell rate \(Toman/).fill("۱۰۲۰۰۰");
   await desk.getByLabel(/^Min /).fill("1").catch(() => {});
   await desk.getByLabel(/^Max /).fill("2000").catch(() => {});
+  await desk.getByTestId("sign-confirm").getByText("buy 1 USDT for 100,000 Toman, sell 1 USDT for 102,000 Toman").waitFor();
+  await shot(desk, "desk-rates-confirm");
   await desk.getByRole("button", { name: "Sign & publish" }).click();
   await desk.getByText(/Published/).first().waitFor({ timeout: 60_000 });
+  const posted = await (await fetch(`${BASE}/_indexer/rates/${deskAddr}/IRR`)).json();
+  if (posted.buyRate !== "1000000" || posted.sellRate !== "1020000") throw new Error(`signed rates are not rial ×10 of the typed toman: ${posted.buyRate} / ${posted.sellRate}`);
+  console.log("  ✓ typed 102,000 toman → 1020000 rial signed and stored");
+  // Every screen that shows a toman amount, at 360px in fa and en.
+  await shots360(desk, "toman-desk-rates", async () => {
+    await desk.goto(`${BASE}/desk/rates`);
+    await desk.locator("input[inputmode=numeric]").nth(0).fill("100000");
+    await desk.locator("input[inputmode=numeric]").nth(1).fill("102000");
+    await desk.getByTestId("sign-confirm").waitFor();
+  });
   await expectChecklist(desk, { account: "done", gas: "done", backing: "done", certified: "done", rates: "done", invite: "done", member: "done" }, "rates posted: COMPLETE");
   await desk.getByTestId("desk-checklist").getByText("All done. Your desk is ready for customers.").waitFor();
   await desk.getByTestId("desk-checklist").getByText("7 of 7 done").waitFor();
   await shot(desk, "desk-checklist-complete");
   await cust.goto(`${BASE}/`);
   await cust.getByTestId("balance-irr").waitFor({ timeout: 60_000 });
-  console.log(`  ✓ rial balance: ${(await cust.getByTestId("balance-irr").textContent()).trim()}`);
+  const balanceLine = (await cust.getByTestId("balance-irr").textContent()).trim();
+  if (!balanceLine.includes("Toman")) throw new Error(`balance equivalent has no unit: ${balanceLine}`);
+  console.log(`  ✓ toman balance: ${balanceLine}`);
   // Recent activity lists the cash-in and the payment (served by the indexer).
   await cust.getByText("Received", { exact: true }).first().waitFor({ timeout: 60_000 });
   await cust.getByText("Sent", { exact: true }).first().waitFor({ timeout: 60_000 });
@@ -440,6 +455,15 @@ try {
   await cust.getByTestId("cashout-net").filter({ hasText: "99.1" }).waitFor();
   await shot(cust, "customer-cashout-fee");
   console.log("  ✓ cash-in/out default to own sarraf; cash-out shows fee 0.90 / net 99.10 on 100");
+  await shots360(cust, "toman-home", async () => { await cust.goto(`${BASE}/`); await cust.getByTestId("balance-irr").waitFor(); });
+  await shots360(cust, "toman-rates-board", async () => { await cust.goto(`${BASE}/rates`); await cust.locator("main li bdi").first().waitFor(); });
+  for (const dir of ["in", "out"]) {
+    await shots360(cust, `toman-cash-${dir}-indicative`, async () => {
+      await cust.goto(`${BASE}/cash-${dir}`);
+      await cust.locator(`#cash${dir}-amount`).fill("50");
+      await cust.getByText(/Toman|تومان/).first().waitFor();
+    });
+  }
 
   step("7c. the desk redeems the 20 paid back: outstanding −20, fee 0.18");
   const R2 = (sig, args) => r(dep.reservePool, sig, args);
@@ -488,6 +512,7 @@ try {
   await cust.locator("#cashin-amount").fill("50");
   await cust.getByRole("button", { name: "Request firm quote" }).click();
   await desk.goto(`${BASE}/desk/rfq`);
+  await shots360(desk, "toman-desk-rfq", async () => { await desk.goto(`${BASE}/desk/rfq`); await desk.getByTestId("sign-confirm").first().waitFor(); });
   await desk.getByRole("button", { name: "Sign & send quote" }).first().click({ timeout: 90_000 });
   // "Quote sent" flashes only until the inbox refetch moves the RFQ to Quoted: wait on the customer instead.
   await cust.getByRole("button", { name: "Accept quote" }).click({ timeout: 90_000 });
@@ -526,9 +551,8 @@ try {
   // "Quote sent" flashes only until the inbox refetch moves the RFQ to Quoted: wait on the customer instead.
   await cust.getByRole("button", { name: "Accept quote" }).waitFor({ timeout: 90_000 });
   const firm = digits(await cust.getByText("You receive").locator("xpath=following-sibling::span").first().textContent());
-  console.log(firm === indicative
-    ? `  ✓ desk's suggested quote = the customer's net figure (${firm} IRR, after the 0.9% fee)`
-    : `  ✗ desk quote ${firm} ≠ customer's net indicative ${indicative}`);
+  if (firm !== indicative) throw new Error(`desk quote ${firm} ≠ customer's net indicative ${indicative}`);
+  console.log(`  ✓ desk's suggested quote = the customer's net figure (${firm} Toman, after the 0.9% fee)`);
   await shot(cust, "customer-cashout-quote");
   await cust.getByRole("button", { name: "Accept quote" }).click();
   await cust.getByRole("button", { name: "Send USDT on-chain" }).click({ timeout: 90_000 });
@@ -550,6 +574,13 @@ try {
   console.log("  ✓ remote cash-out SETTLED (payout receipt on file)");
   await shot(cust, "customer-cashout-settled");
   await shot(desk, "desk-cashout-settled");
+  await shots360(desk, "toman-desk-orders", async () => { await desk.goto(`${BASE}/desk/orders`); await desk.getByText(/Toman|تومان/).first().waitFor(); });
+  await shots360(cust, "toman-my-orders", async () => { await cust.goto(`${BASE}/orders`); await cust.getByTestId("order-row").first().waitFor(); });
+  await shots360(cust, "toman-order-detail", async () => {
+    await cust.goto(`${BASE}/orders`);
+    await cust.getByTestId("order-row").first().click();
+    await cust.getByText(/Toman|تومان/).first().waitFor();
+  });
 
   step("7g. admin: the maintainer (browser wallet) sees every sarraf and brands this desk");
   const adm = await maintainerPage(browser);

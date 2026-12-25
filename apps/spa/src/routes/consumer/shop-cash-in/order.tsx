@@ -17,7 +17,8 @@ import { useIouBalance } from "@/lib/hooks/use-iou-balance";
 import { useMyHandle } from "@/lib/v1c/hooks";
 import { useCashInApi, ACTIVE_STATUSES, type CashInOrder, type DisputeReason } from "@/lib/cashin/api";
 import { cashInLink } from "@/lib/cashin/link";
-import { Amounts, Rial, StatusChip, Usdt, useCashInErrorText } from "@/lib/cashin/ui";
+import { Amounts, StatusChip, Usdt, useCashInErrorText } from "@/lib/cashin/ui";
+import { FiatAmount } from "@/components/fiat-amount";
 
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const sentKey = (id: string) => `dovizir.cashin.sent.${id}`;
@@ -198,7 +199,7 @@ export default function ShopCashInOrderPage() {
               {o.status === "CONFIRMED" ? (
                 <>
                   <Msg>
-                    {t("shop.takeCash")} <strong><Rial value={o.fiatAmount} /></strong>
+                    {t("shop.takeCash")} <strong><FiatAmount value={o.fiatAmount} fiat={o.fiat} /></strong>
                   </Msg>
                   {code}
                   {button(t("shop.gotCash"), () => api.cashReceived(o), "cashin-received", true)}
@@ -233,7 +234,7 @@ export default function ShopCashInOrderPage() {
               {o.status === "CONFIRMED" ? (
                 <>
                   <Msg>
-                    {t("customer.payShop")} <strong><Rial value={o.fiatAmount} /></strong>
+                    {t("customer.payShop")} <strong><FiatAmount value={o.fiatAmount} fiat={o.fiat} /></strong>
                   </Msg>
                   {code}
                   <Msg>{t("honest")}</Msg>

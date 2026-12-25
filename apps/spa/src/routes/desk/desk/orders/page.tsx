@@ -1,9 +1,11 @@
 "use client";
 
+import { FiatAmount } from "@/components/fiat-amount";
+import { fiatUnit } from "@/lib/fiat-amount";
 import { useRef, useState } from "react";
 import { HelpLink } from "@/components/help/help-link";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
 import { useRampAuth, useRampSession } from "@/lib/ramp-auth";
 import { formatIou, type Hex } from "@dovizir/sdk";
@@ -11,7 +13,6 @@ import { useIssue } from "@/lib/hooks";
 import { IssueCostSummary } from "@/components/desk/issuance-fee";
 import {
   fileToBase64,
-  formatFiat,
   ramp,
   type FirmQuoteRecord,
   type OrderRecord,
@@ -63,6 +64,7 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
   const tCommon = useTranslations("common");
   const tg = useTranslations("v1g2");
   const tg3 = useTranslations("v1g3");
+  const locale = useLocale();
   const { address } = useAccount();
   const { issue } = useIssue();
   const sign = useRampAuth();
@@ -155,7 +157,7 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
         </span>
         <div className="flex items-center gap-sm">
           <span className="rounded-pill bg-surface-alt px-md py-[2px] text-xs font-medium text-foreground">
-            {o.direction === "on-ramp" ? tDir("onRamp") : tDir("offRamp")} · {o.fiat}
+            {o.direction === "on-ramp" ? tDir("onRamp") : tDir("offRamp")} · {fiatUnit(o.fiat, locale)}
           </span>
           <span
             className={`rounded-pill px-md py-[2px] text-xs font-semibold ${
@@ -180,8 +182,8 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
         </div>
         <div>
           <span className="text-muted">{t("fiat")}: </span>
-          <span dir="ltr" className="font-bold text-foreground">
-            {formatFiat(o.fiatAmount)} {o.fiat}
+          <span className="font-bold text-foreground">
+            <FiatAmount value={o.fiatAmount} fiat={o.fiat} />
           </span>
         </div>
         {o.payMethod && (
