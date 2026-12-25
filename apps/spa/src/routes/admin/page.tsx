@@ -69,7 +69,7 @@ function IssuanceFeeAdmin() {
   const next = /^\d{1,2}$/.test(v) ? BigInt(v) : null;
   return (
     <div data-testid="admin-issuance-fee">
-      <Row label={t("adminRate")} value={`${bpsPercent(rate)}%`} />
+      <Row label={t("adminRate")} value={`${bpsPercent(rate)}% (${rate} bps)`} />
       <Row label={t("progress")} value={`${fmt6(total)} / ${fmt6(FEE_ACTIVATION_VOLUME)} USDT`} />
       <p className="py-xs text-xs text-muted">{at === 0 ? t("adminInactive") : t("adminActiveSince", { date: date(at) })}</p>
       <div className="mt-xs flex gap-sm">

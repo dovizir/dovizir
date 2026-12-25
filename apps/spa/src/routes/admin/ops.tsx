@@ -382,7 +382,7 @@ function IssuanceFees({ d }: { d: OpsPayload }) {
                   <span className="text-muted">
                     {r.exempt ? t("opsExempt") : r.earlyAdopter ? (s.activatedAt === 0 ? t("opsQualified") : t("opsEnded")) : s.activatedAt === 0 ? t("opsNotYet") : t("opsPays")}
                     {" · "}
-                    <Ltr>{fmt6(BigInt(r.issuedBeforeFee))}</Ltr>
+                    <Ltr>{fmt6(BigInt(r.issuedBeforeFee))} USDT</Ltr>
                   </span>
                 </li>
               ))}

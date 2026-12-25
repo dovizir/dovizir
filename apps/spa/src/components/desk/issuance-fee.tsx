@@ -7,7 +7,7 @@ import type { Hex } from "viem";
 import { Card, Msg } from "@/components/v1d-ui";
 import { useV1 } from "@/lib/v1d/use-v1d";
 import { guardAbi, poolAbi, registryAbi } from "@/lib/v1d/abi";
-import { formatUsdt } from "@/lib/v1d/desk-math";
+import { groupUsdt as num } from "@/lib/v1d/desk-math";
 import {
   EARLY_VOLUME,
   FEE_ACTIVATION_VOLUME,
@@ -58,7 +58,7 @@ export function useDeskFee(desk: Hex | undefined) {
 
 const nowS = () => Math.floor(Date.now() / 1000);
 const iso = (s: string) => `⁦${s}⁩`;
-const usdt = (v: bigint) => iso(`${formatUsdt(v)} USDT`);
+const usdt = (v: bigint) => iso(`${num(v)} USDT`);
 
 export function useFeeDate() {
   const locale = useLocale();
@@ -97,7 +97,7 @@ export function IssuanceFeeCard({ desk }: { desk: Hex | undefined }) {
         </p>
         {s.activatedAt === 0 ? (
           <>
-            <Line label={t("progress")} value={`${formatUsdt(s.totalIssued)} / ${formatUsdt(FEE_ACTIVATION_VOLUME)} USDT`} />
+            <Line label={t("progress")} value={`${num(s.totalIssued)} / ${num(FEE_ACTIVATION_VOLUME)} USDT`} />
             <div className="my-xs h-2 overflow-hidden rounded-pill bg-surface-alt" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
               <div className="h-full bg-primary" style={{ width: `${pct}%` }} />
             </div>
@@ -134,10 +134,10 @@ export function IssueCostSummary({ desk, amount }: { desk: Hex | undefined; amou
   const c = issueCost(amount, bps, s.backing, s.outstanding);
   return (
     <div className="rounded-md bg-surface-alt p-md text-xs" data-testid="issue-cost">
-      <Line label={t("costAmount")} value={`${formatUsdt(amount)} USDT`} />
-      <Line label={t("costFee", { rate: iso(`${bpsPercent(bps)}%`) })} value={`${formatUsdt(c.fee)} USDT`} />
-      <Line label={t("costNeeded")} value={`${formatUsdt(c.needed)} USDT`} strong />
-      <Line label={t("costFree")} value={`${formatUsdt(c.free)} USDT`} />
+      <Line label={t("costAmount")} value={`${num(amount)} USDT`} />
+      <Line label={t("costFee", { rate: iso(`${bpsPercent(bps)}%`) })} value={`${num(c.fee)} USDT`} />
+      <Line label={t("costNeeded")} value={`${num(c.needed)} USDT`} strong />
+      <Line label={t("costFree")} value={`${num(c.free)} USDT`} />
       {c.shortfall > 0n ? <div className="mt-sm"><Msg tone="danger">{t("costShort", { amount: usdt(c.shortfall) })}</Msg></div> : null}
       {s.activatedAt === 0 && s.totalIssued + amount > FEE_ACTIVATION_VOLUME ? (
         <p className="mt-sm text-muted">{t("costCrossing")}</p>

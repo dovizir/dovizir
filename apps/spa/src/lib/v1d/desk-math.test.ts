@@ -9,6 +9,7 @@ import {
   redeemQuote,
   selfPayMinimum,
   withdrawExcessQuote,
+  groupUsdt,
 } from "./desk-math";
 
 const A = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
@@ -138,5 +139,14 @@ describe("entryThreshold (audit A1, #78)", () => {
     expect(entryThreshold(4n, 1_000_000_000n)).toBe(1_000_000_000n);
     expect(entryThreshold(5_000_000_000n, 1_000_000_000n)).toBe(5_000_000_000n);
     expect(entryThreshold(7n, 0n)).toBe(7n); // a registry without the constant
+  });
+});
+
+describe("groupUsdt", () => {
+  it("adds thousands separators without losing digits", () => {
+    expect(groupUsdt(10_000_000_000_000n)).toBe("10,000,000");
+    expect(groupUsdt(1_234_000_001n)).toBe("1,234.000001");
+    expect(groupUsdt(999_000_000n)).toBe("999");
+    expect(groupUsdt(1n)).toBe("0.000001");
   });
 });

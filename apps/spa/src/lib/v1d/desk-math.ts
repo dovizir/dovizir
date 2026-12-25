@@ -51,6 +51,13 @@ export function formatUsdt(v: bigint): string {
   return `${neg ? "-" : ""}${whole.toString()}${frac ? "." + frac : ""}`;
 }
 
+/** 10_000_000_500_000n -> "10,000,000.5" (formatUsdt with thousands separators). */
+export function groupUsdt(v: bigint): string {
+  const [whole, frac] = formatUsdt(v).split(".");
+  const grouped = whole.replace(/\B(?=(\d{3})+$)/g, ",");
+  return frac ? `${grouped}.${frac}` : grouped;
+}
+
 export type AccountInput =
   | { kind: "empty" }
   | { kind: "address"; address: `0x${string}` }
