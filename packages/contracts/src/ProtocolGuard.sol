@@ -19,9 +19,16 @@ import {SarrafRegistry} from "./SarrafRegistry.sol";
 ///    system to react to a bug; it can never freeze holders indefinitely;
 ///  - certified sarrafs are exempt from the wallet cap (they hold float);
 ///    their issuance is bounded by the sarraf cap instead, if one is set.
+///
+/// Issuance fee RATE (maintainer revenue). WHETHER it is charged is decided by
+/// the ReservePool from network volume alone (see {ReservePool.issue}); the
+/// rate here starts at its ceiling, 10 bps, and the maintainer can only lower
+/// it (to 0 if they wish). No key can ever raise it, not even back.
 contract ProtocolGuard {
     uint256 public constant PAUSE_MAX = 72 hours;
     uint256 public constant COOLDOWN = 7 days;
+    /// The issuance fee's ceiling and initial rate: 0.1%.
+    uint256 public constant MAX_ISSUANCE_FEE_BPS = 10;
 
     address public immutable maintainer;
     SarrafRegistry public immutable sarrafRegistry;
@@ -35,6 +42,10 @@ contract ProtocolGuard {
     /// Timestamp the current/last pause ends (0 = never paused).
     uint64 public pausedUntil;
 
+    /// The rate the ReservePool applies once the fee is active.
+    uint256 public issuanceFeeBps = MAX_ISSUANCE_FEE_BPS;
+
+    event IssuanceFeeLowered(uint256 bps);
     event DefaultWalletCapSet(uint256 cap);
     event DefaultSarrafCapSet(uint256 cap);
     event WalletCapSet(address indexed account, uint256 cap);
@@ -121,6 +132,13 @@ contract ProtocolGuard {
     function setSarrafCap(address sarraf, uint256 cap) external onlyMaintainer {
         _sarrafCap[sarraf] = cap;
         emit SarrafCapSet(sarraf, cap);
+    }
+
+    /// Lower the issuance fee, at once and for good.
+    function lowerIssuanceFee(uint256 bps) external onlyMaintainer {
+        require(bps < issuanceFeeBps, "Guard: not a decrease");
+        issuanceFeeBps = bps;
+        emit IssuanceFeeLowered(bps);
     }
 
     function pause() external onlyMaintainer {

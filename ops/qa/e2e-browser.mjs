@@ -18,7 +18,7 @@ import { randomBytes } from "node:crypto";
 const pwReq = createRequire("/home/dovizir/tools/pw/package.json");
 const { chromium } = pwReq("playwright-core");
 const vreq = createRequire(new URL("../../services/indexer/package.json", import.meta.url));
-const { createPublicClient, http, parseAbiItem, zeroAddress } = vreq("viem");
+const { createPublicClient, http, parseAbiItem, zeroAddress, keccak256, encodeAbiParameters } = vreq("viem");
 const { toCoinbaseSmartAccount, toWebAuthnAccount } = vreq("viem/account-abstraction");
 const { defineChain } = vreq("viem");
 
@@ -500,6 +500,8 @@ try {
   await cust.getByText(/Receipt uploaded/).first().waitFor({ timeout: 90_000 });
   await shot(cust, "customer-cashin-receipt");
   await desk.reload();
+  await desk.getByTestId("issue-cost").first().waitFor({ timeout: 90_000 });
+  await shot(desk, "desk-orders-issue-cost");
   await desk.getByRole("button", { name: "Confirm & issue" }).first().click({ timeout: 90_000 });
   for (let i = 0; ; i++) {
     const now = await balOf(custAddr);
@@ -1006,6 +1008,78 @@ try {
   await phone2.locator("[data-testid=recovery-choice][data-on=false]").waitFor({ timeout: 120_000 });
   await homeWithoutRecoveryPrompt(phone2);
   console.log("  ✓ the link leads to the opt-in; after the member's own \"off\" the prompt does not come back");
+
+  step("10. issuance fee: free until network issuance passes $10M, then 0.1% of each sponsored desk issue; early adopters exempt");
+  {
+    const dep10 = JSON.parse(execFileSync("cat", [DEP_FILE], { encoding: "utf8" }));
+    const rpc = async (method, params) => {
+      const j = await (await fetch(RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })).json();
+      if (j.error) throw new Error(j.error.message);
+      return j.result;
+    };
+    const pool = (fn, args = [], inputs = []) => pub.readContract({ address: dep10.reservePool,
+      abi: [{ type: "function", name: fn, stateMutability: "view", inputs: inputs.map((type) => ({ type })), outputs: [{ type: "uint256" }] }], functionName: fn, args });
+    const treasury = () => r(dep10.usdt, ["balanceOf", ["address"], "uint256"], [dep10.feeTreasury]);
+    const word = (v) => `0x${v.toString(16).padStart(64, "0")}`;
+    // Fork-only shortcut to the threshold: ReservePool slot 4 is totalIssued. The latch itself is real.
+    await rpc("anvil_setStorageAt", [dep10.reservePool, word(4n), word(10_000_000_000_000n)]);
+    const narrow = async (page, path, name, ready, prepare) => {
+      await page.setViewportSize({ width: 360, height: 780 });
+      for (const loc of ["fa", "en"]) {
+        await page.addInitScript((l) => { try { localStorage.setItem("dovizir.locale", l); } catch {} }, loc);
+        await page.goto(`${BASE}${path}`);
+        if (prepare) await prepare(page);
+        await page.getByTestId(ready).first().waitFor({ timeout: 90_000 });
+        await page.waitForTimeout(1500);
+        const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+        if (wide > 360) throw new Error(`${name} (${loc}): horizontal scroll, ${wide}px`);
+        await shot(page, `${name}-360-${loc}`);
+      }
+    };
+    const typeIssue = (amount) => async (page) => {
+      await page.locator("input[dir=ltr]:not([inputmode=decimal])").first().fill(`@${handle}`); // placeholders are translated
+      await page.locator("input[inputmode=decimal]").first().fill(amount);
+    };
+    const issue = async (amount, done) => {
+      await typeIssue(amount)(desk);
+      await desk.getByRole("button", { name: "Issue to customer" }).click();
+      await until(`issue ${amount}`, done);
+    };
+    await narrow(desk, "/desk/counter", "fee-crossing", "issue-cost", typeIssue("100"));
+    await issue("100", async () => (await pool("feeActivatedAt")) !== 0n);
+    if ((await treasury()) !== 0n) throw new Error("the crossing issue was charged");
+    console.log("  ✓ the issue that passed $10M activated the fee and was free");
+    await narrow(desk, "/desk/counter", "fee-active", "issue-cost", typeIssue("100"));
+    const backing = await pool("backingOf", [deskAddr], ["address"]);
+    await issue("100", async () => (await treasury()) === 100_000n);
+    if (backing - (await pool("backingOf", [deskAddr], ["address"])) !== 100_000n) throw new Error("the fee did not come out of backing");
+    console.log("  ✓ a sponsored 100 USDT issue paid 0.1 USDT from the deposit into the FeeTreasury");
+    for (const loc of ["fa", "en"]) {
+      await desk.addInitScript((l) => { try { localStorage.setItem("dovizir.locale", l); } catch {} }, loc);
+      await desk.goto(`${BASE}/desk/help/fees`);
+      await desk.waitForTimeout(2500);
+      await shot(desk, `fee-help-360-${loc}`);
+    }
+    await narrow(desk, "/desk/ledger", "fee-ledger", "ledger-fees");
+    await adm.setViewportSize({ width: 360, height: 780 });
+    await narrow(adm, "/admin", "fee-admin", "admin-issuance-fee", async (page) => {
+      const connect = page.getByTestId("admin-browser-wallet");
+      await connect.or(page.getByTestId("admin-issuance-fee")).first().waitFor({ timeout: 60_000 });
+      if (await connect.count()) await connect.first().click();
+    });
+    await narrow(adm, "/admin?tab=ops", "fee-ops", "ops-issuance", async (page) => {
+      const sign = page.getByTestId("ops-signin").getByRole("button");
+      await sign.or(page.getByTestId("ops-issuance")).first().waitFor({ timeout: 60_000 });
+      if (await sign.count()) await sign.first().click();
+    });
+    // Early adopter view: give this desk more than $100k of pre-activation issuance (slot 5).
+    await rpc("anvil_setStorageAt", [dep10.reservePool, keccak256(encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [deskAddr, 5n])), word(100_001_000_000n)]);
+    await narrow(desk, "/desk/counter", "fee-exempt", "issue-cost", typeIssue("100"));
+    await issue("10", async () => (await pool("totalIssued")) === 10_000_210_000_000n);
+    if ((await treasury()) !== 100_000n) throw new Error("an exempt desk was charged");
+    console.log("  ✓ an early-adopter desk issues free");
+    await desk.addInitScript((l) => { try { localStorage.setItem("dovizir.locale", l); } catch {} }, LOCALE);
+  }
 
   await dumpPersonas({ deskAddr, custAddr, handle, maintainerKeys: MAINTAINER_KEYS });
   finish(bal2 === 144_000_000n);

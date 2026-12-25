@@ -174,6 +174,14 @@ function setup(opts: { maint?: () => Promise<string | null>; chain?: Partial<Ops
     paymasterInfo: async () => ({ deposit: 50n * E18, staked: true, stake: E18, unstakeDelaySec: 86400, withdrawTime: 0 }),
     balance: async (a) => (a === EXEC ? 7n * E18 : 30n * E18),
     fund: async () => ({ total: 100n, overseeing: 50n, maintenance: 50n }),
+    issuance: async (sarrafs) => ({
+      totalIssued: 11n,
+      activatedAt: 5,
+      deployedAt: 1,
+      rateBps: 10,
+      treasuryBalance: 3n,
+      sarrafs: sarrafs.map((sarraf) => ({ sarraf, issuedBeforeFee: 2n, earlyAdopter: false, exempt: false })),
+    }),
     ...opts.chain,
   };
   registerOpsRoutes(app, {

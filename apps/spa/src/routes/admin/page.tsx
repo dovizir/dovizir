@@ -15,6 +15,8 @@ import { sha256Base64 } from "@/lib/ramp-auth";
 import { buildSarrafProfileUpdateTypedData, getChain, getChainId } from "@dovizir/sdk";
 import { useSearchParams } from "react-router-dom";
 import { OpsDashboard } from "./ops";
+import { useFeeDate } from "@/components/desk/issuance-fee";
+import { FEE_ACTIVATION_VOLUME, bpsPercent } from "@/lib/v1d/issuance-fee";
 
 /** The chain's gas coin (CELO in production). */
 const COIN = getChain().nativeCurrency.symbol;
@@ -44,6 +46,48 @@ function CapSetter({ label, fn, current }: { label: string; fn: "setDefaultWalle
           {t("set")}
         </button>
       </div>
+      <TxStatus state={tx.state} />
+    </div>
+  );
+}
+
+/** The issuance fee: network progress to $10M, the rate, and lowering it. */
+function IssuanceFeeAdmin() {
+  const t = useTranslations("fee");
+  const a = useV1();
+  const pc = usePublicClient();
+  const tx = useTx();
+  const date = useFeeDate();
+  const [v, setV] = useState("");
+  const q = useQuery({
+    queryKey: ["v1d-admin", "fee", tx.state.status],
+    enabled: !!pc,
+    refetchInterval: 15_000,
+    queryFn: async () => {
+      const [rate, total, at] = await Promise.all([
+        pc!.readContract({ address: a.protocolGuard, abi: guardAbi, functionName: "issuanceFeeBps" }),
+        pc!.readContract({ address: a.reservePool, abi: poolAbi, functionName: "totalIssued" }),
+        pc!.readContract({ address: a.reservePool, abi: poolAbi, functionName: "feeActivatedAt" }),
+      ]);
+      return { rate, total, at: Number(at) };
+    },
+  });
+  if (!q.data) return <p className="text-sm text-muted">{q.isError ? t("unreadable") : t("loading")}</p>;
+  const { rate, total, at } = q.data;
+  const next = /^\d{1,2}$/.test(v) ? BigInt(v) : null;
+  return (
+    <div data-testid="admin-issuance-fee">
+      <Row label={t("adminRate")} value={`${bpsPercent(rate)}% (${rate} bps)`} />
+      <Row label={t("progress")} value={`${fmt6(total)} / ${fmt6(FEE_ACTIVATION_VOLUME)} USDT`} />
+      <p className="py-xs text-xs text-muted">{at === 0 ? t("adminInactive") : t("adminActiveSince", { date: date(at) })}</p>
+      <div className="mt-xs flex gap-sm">
+        <input dir="ltr" inputMode="numeric" className={inputCls} placeholder={t("adminNewRate")} aria-label={t("adminNewRate")} value={v} onChange={(e) => setV(e.target.value)} />
+        <button className={btnCls} disabled={next === null || next >= rate || tx.state.status === "pending"}
+          onClick={() => tx.send({ address: a.protocolGuard, abi: guardAbi, functionName: "lowerIssuanceFee", args: [next!] })}>
+          {t("adminLower")}
+        </button>
+      </div>
+      <p className="mt-xs text-xs text-muted">{t("adminLowerWarn")}</p>
       <TxStatus state={tx.state} />
     </div>
   );
@@ -309,6 +353,7 @@ export default function AdminPage() {
   const qc = useQueryClient();
   const pauseTx = useTx();
   const tg = useTranslations("v1g3");
+  const tf = useTranslations("fee");
   const to = useTranslations("v1ops");
   const [editing, setEditing] = useState<Editing | null>(null);
   const [params, setParams] = useSearchParams();
@@ -391,6 +436,10 @@ export default function AdminPage() {
         <CapSetter label={t("defaultSarrafCap")} fn="setDefaultSarrafCap" current={d.ds} />
         <h3 className="mt-md text-sm font-medium text-foreground">{t("overrides")}</h3>
         <Override />
+      </Card>
+
+      <Card title={tf("title")} hint={tf("adminHint")}>
+        <IssuanceFeeAdmin />
       </Card>
 
       <Card title={t("pauseTitle")} hint={t("pauseRules")}>

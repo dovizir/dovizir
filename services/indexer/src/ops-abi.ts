@@ -25,7 +25,20 @@ export const protocolGuardEvents = parseAbi([
   "event SarrafCapSet(address indexed sarraf, uint256 cap)",
   "event Paused(uint64 until)",
   "event Unpaused()",
+  "event IssuanceFeeLowered(uint256 bps)",
 ]);
+
+/** The issuance fee's live state (ReservePool + ProtocolGuard). */
+export const issuanceViews = parseAbi([
+  "function deployedAt() view returns (uint256)",
+  "function totalIssued() view returns (uint256)",
+  "function feeActivatedAt() view returns (uint64)",
+  "function issuedBeforeFee(address) view returns (uint256)",
+  "function isEarlyAdopter(address) view returns (bool)",
+  "function isFeeExempt(address) view returns (bool)",
+  "function issuanceFeeBps() view returns (uint256)",
+]);
+export const usdtBalanceView = parseAbi(["function balanceOf(address) view returns (uint256)"]);
 
 export const handleRegistryEvents = parseAbi([
   "event HandleClaimed(address indexed account, string handle)",
