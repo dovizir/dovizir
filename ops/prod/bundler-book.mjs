@@ -12,7 +12,10 @@
 //      Everything else is not attributable and is never penalised:
 //        - AA10/AA1x: anyone can deploy a counterfactual account first;
 //        - AA3x: DovizirPaymaster's verdict (member removed by a sarraf, the
-//          sarraf's daily budget, a low deposit): not the sender's doing;
+//          sarraf's daily budget, a low deposit): not the sender's doing. The
+//          one exception is a USDT top-up whose TOKEN check reverts (any AA33
+//          that is not a "Paymaster: ..." reason): the sender moved its USDT,
+//          used or let expire its authorization;
 //        - the op validates again (an Alto fault, executor out of gas, shutdown,
 //          max resubmits, or a flip that was undone): nothing to blame;
 //        - an RPC error during the check.
@@ -113,14 +116,16 @@ export function parseLadder(s) {
 /**
  * The verdict of EntryPoint.simulateValidation (its revert data, a hex string)
  * → { blame: true|false, why }. Only the sender's own validation is blamed.
+ * `op` tells a USDT top-up (paymasterAndData longer than an address) apart.
  */
-export function attributeRevert(data) {
+export function attributeRevert(data, op) {
   if (typeof data !== "string" || !/^0x[0-9a-fA-F]{8}/.test(data)) return { blame: false, why: "no revert data" };
   let e;
   try { e = decodeErrorResult({ abi: EP_ABI, data }); } catch { return { blame: false, why: "unknown revert" }; }
   if (e.errorName === "FailedOp") {
     const reason = String(e.args[1]);
-    return /^AA2\d\b/.test(reason) ? { blame: true, why: reason } : { blame: false, why: reason };
+    const topUp = lower(op?.paymasterAndData).length > 42 && /^AA33\b/.test(reason) && !reason.includes("Paymaster:");
+    return /^AA2\d\b/.test(reason) || topUp ? { blame: true, why: reason } : { blame: false, why: reason };
   }
   if (e.errorName === "ValidationResult") {
     // DovizirPaymaster never signals sigFailed (it returns time ranges or
@@ -352,7 +357,7 @@ export function makeTracker(book, { statuses, simulate, receipt, nonceOf = null,
     if (!allow()) { book.log(`attribution skipped (rate) for ${t.s}: ${st.status}`); return; }
     let data = null;
     try { data = await simulate(t.op); } catch { data = null; }
-    let v = data === null ? { blame: false, why: "check failed" } : attributeRevert(data);
+    let v = data === null ? { blame: false, why: "check failed" } : attributeRevert(data, t.op);
     // AA25 is the sender's doing only when the nonce is USED (it signed another op with it, or bumped it).
     // A nonce AHEAD of the account's is a gap: an earlier op of the same sequence was dropped first (a
     // paymaster verdict, an AA10 grief, ...), which is not attributable either (verify/v1-rc3-guard).

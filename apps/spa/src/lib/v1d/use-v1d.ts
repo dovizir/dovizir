@@ -45,7 +45,9 @@ export function useTx() {
       setState({ status: "done", hash });
       return hash;
     } catch (e) {
-      const msg = (e as { shortMessage?: string; message?: string }).shortMessage ?? (e as Error).message;
+      // viem calls anything our connector throws "unknown": its own words are in `details`.
+      const err = e as { shortMessage?: string; details?: string; message: string };
+      const msg = (err.shortMessage?.startsWith("An unknown RPC error") && err.details) || err.shortMessage || err.message;
       setState({ status: "error", error: scrub(msg).slice(0, 240) });
       return undefined;
     }

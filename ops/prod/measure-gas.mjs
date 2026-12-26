@@ -23,7 +23,8 @@ const { privateKeyToAccount } = require("viem/accounts");
 const { toCoinbaseSmartAccount, createBundlerClient, formatUserOperationRequest } = require("viem/account-abstraction");
 const vreq = createRequire(require.resolve("viem"));
 const { P256, PublicKey, Signature, WebAuthnP256, Hex: OxHex } = vreq("ox");
-const { sponsoredGasFields, readPaymasterCaps } = await import("../../packages/sdk/src/sponsor.ts");
+const { sponsoredGasFields, readPaymasterCaps, sendFuelUserOperation } = await import("../../packages/sdk/src/sponsor.ts");
+const { tankAbi, tankSwapAbi, minimumOut } = await import("../../packages/sdk/src/tank.ts");
 
 const dep = JSON.parse(readFileSync(process.env.E2E_DEPLOYMENT, "utf8"));
 const RPC = process.env.ANVIL_RPC;
@@ -156,6 +157,49 @@ if (hasLeave) {
   await sendDesk(dep.recoveryModule, ["function initiate(address,bytes32,bytes32)"], "initiate", [acctA.address, NEW.x, NEW.y]);
   await measure("leave (cancels pending recovery)", acctA, [call(dep.memberRegistry, abi.leave, "leave", ["0x0000000000000000000000000000000000000000"])]);
 }
+
+// 6. A brand-new desk with USDT and no CELO fills its own tank in one op, then
+//    (6b) takes what is left back as USDT.
+const tank = (who) => pub.readContract({ address: dep.paymaster, abi: tankAbi, functionName: "tankOf", args: [who] });
+const usdtAbi = parseAbi(["function balanceOf(address) view returns (uint256)", "function transfer(address,uint256) returns (bool)", "function name() view returns (string)"]);
+const holder = process.env.USDT_HOLDER;
+const D = passkey();
+const desk2 = await toCoinbaseSmartAccount({ client: pub, owners: [D.owner, dep.recoveryModule], version: "1.1" });
+await pub.request({ method: "anvil_impersonateAccount", params: [holder] });
+await pub.request({ method: "anvil_setBalance", params: [holder, "0x56BC75E2D63100000"] });
+const fund = await pub.request({ method: "eth_sendTransaction", params: [{ from: holder, to: dep.usdt, data: encodeFunctionData({ abi: usdtAbi, functionName: "transfer", args: [desk2.address, 20_000_000n] }) }] });
+await pub.waitForTransactionReceipt({ hash: fund });
+const quote = await pub.readContract({ address: dep.tankSwap, abi: tankSwapAbi, functionName: "quoteUsdtToCelo", args: [5_000_000n] });
+const bundler2 = createBundlerClient({ account: desk2, client: pub, transport: http(BUNDLER) });
+const fuelHash = await sendFuelUserOperation({
+  bundler: bundler2, account: desk2, paymaster: dep.paymaster, token: dep.usdt,
+  tokenName: await pub.readContract({ address: dep.usdt, abi: usdtAbi, functionName: "name" }),
+  chainId: 42220, usdtAmount: 5_000_000n, minCeloOut: minimumOut(quote),
+  validBefore: (await pub.getBlock()).timestamp + 3600n, fees, caps,
+});
+const fuelReceipt = await bundler2.waitForUserOperationReceipt({ hash: fuelHash, timeout: 60_000 });
+if (!fuelReceipt.success) throw new Error("top-up reverted");
+const afterFuel = await tank(desk2.address);
+if (afterFuel === 0n) throw new Error("top-up did not reach the tank");
+console.log(`✓ top-up 5 USDT (deploys the desk account): actual ${fuelReceipt.actualGasUsed} · tank ${Number(afterFuel) / 1e18} CELO · quote ${Number(quote) / 1e18}`);
+await new Promise((res) => setTimeout(res, 1500));
+// The new desk's first deposit (approve, then deposit: two ops, as the app
+// sends them), sponsored from the tank it just filled.
+await measure("desk approve USDT", desk2, [
+  call(dep.usdt, parseAbi(["function approve(address,uint256)"]), "approve", [dep.reservePool, 10_000_000n]),
+]);
+await measure("desk first deposit", desk2, [
+  call(dep.reservePool, parseAbi(["function deposit(uint256)"]), "deposit", [10_000_000n]),
+]);
+const swapAbiFull = parseAbi(["function sellCelo(uint256,address) returns (uint256)"]);
+const before = await pub.readContract({ address: dep.usdt, abi: usdtAbi, functionName: "balanceOf", args: [desk2.address] });
+await measure("tank withdrawal to USDT (withdraw + sellCelo)", desk2, [
+  call(dep.paymaster, tankAbi, "withdraw", [dep.tankSwap, 2n ** 256n - 1n]),
+  call(dep.tankSwap, swapAbiFull, "sellCelo", [0n, desk2.address]),
+]);
+const back = (await pub.readContract({ address: dep.usdt, abi: usdtAbi, functionName: "balanceOf", args: [desk2.address] })) - before;
+console.log(`✓ withdrawn as ${Number(back) / 1e6} USDT; ${Number(await tank(desk2.address)) / 1e18} CELO of unused reservation stays`);
+console.log(`sarraf tank spent: ${100 - Number(await tank(sarraf.address)) / 1e18} CELO`);
 
 const j = (v) => JSON.stringify(v, (_, x) => (typeof x === "bigint" ? Number(x) : x), 2);
 writeFileSync(OUT, j({ caps, rows, deskGas }));

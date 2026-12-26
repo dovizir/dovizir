@@ -41,6 +41,7 @@ const abi = parseAbi([
   "function totalBalanceOf(address) view returns (uint256)",
   "function floor() view returns (uint256)",
   "function tierOf(address) view returns (uint8)",
+  "function tankOf(address) view returns (uint256)",
 ]);
 const read = (address, functionName, args = []) => pub.readContract({ address, abi, functionName, args });
 const balance = (a) => read(DEP.iouToken, "totalBalanceOf", [a]);
@@ -68,7 +69,8 @@ async function persona(browser, name) {
     try { if (!localStorage.getItem("dovizir.locale")) localStorage.setItem("dovizir.locale", "en"); } catch {}
   });
   const page = await context.newPage();
-  if (name !== "desk") await page.addLocatorHandler(page.getByTestId("words-step"), (d) => d.getByRole("button", { name: /^(Later|بعداً)$/ }).click());
+  // The step can unmount under the click (the app navigates away from the screen that asked).
+  if (name !== "desk") await page.addLocatorHandler(page.getByTestId("words-step"), (d) => d.getByRole("button", { name: /^(Later|بعداً)$/ }).click({ timeout: 5_000 }).catch(() => {}));
   page.on("pageerror", (e) => problems.push(`${name} pageerror: ${e.message.slice(0, 200)}`));
   page.on("request", (r) => { const a = r.headers().authorization; if (a) bearer.set(name, a); });
   page.on("response", (r) => {
@@ -143,8 +145,14 @@ try {
   const deskAddr = await createWallet(desk, "/welcome", "Continue without an invite");
   const floor = Number(await read(DEP.sarrafRegistry, "floor")) / 1e6;
   const dep = Math.max(50_000, Math.ceil((floor * 1.5) / 1000) * 1000 + 1000);
-  console.log("  " + sh("fund.sh", deskAddr, "1.5", String(dep + 10_000)));
+  // USDT only: the desk's first op swaps some into its own network-fee tank,
+  // which then pays for the desk and every member below.
+  console.log("  " + sh("fund.sh", deskAddr, "0", String(dep + 10_000)));
   await desk.goto(`${BASE}/desk`);
+  await desk.getByTestId("tank-add").click();
+  await until(async () => (await read(DEP.paymaster, "tankOf", [deskAddr])) > 0n, "tank filled from USDT");
+  ok("the desk filled its network-fee balance from USDT, holding no coin");
+  await desk.reload();
   // Recovery words first: without them the desk cannot deposit 1,000 (IouToken).
   await desk.getByTestId("words-step").getByRole("button", { name: "Write down my 12 words" }).click();
   const dialog = desk.getByTestId("words-setup");

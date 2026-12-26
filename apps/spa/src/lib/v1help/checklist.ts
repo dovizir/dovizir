@@ -5,8 +5,6 @@
  * shared", which is the desk's own copy/share tap (or implied by a member).
  */
 
-import { SELF_PAY_MIN_WEI, formatNative, selfPayMinimum } from "../v1d/desk-math";
-
 export type StepId = "account" | "gas" | "words" | "backing" | "certified" | "rates" | "invite" | "member";
 export type StepStatus = "done" | "todo" | "waiting" | "locked";
 
@@ -18,10 +16,7 @@ export type CertDetail =
   | { kind: "ready" } // tap Evaluate
   | { kind: "done" };
 
-export type GasDetail =
-  | { kind: "sponsored" } // certified: the paymaster pays
-  | { kind: "ok"; balance: bigint; min?: bigint }
-  | { kind: "short"; balance: bigint; min?: bigint };
+export type GasDetail = { kind: "ok" | "short"; payments: number };
 
 export interface Step {
   id: StepId;
@@ -31,9 +26,8 @@ export interface Step {
 export interface ChecklistInput {
   /** Desk account connected on this device. */
   address?: string | null;
-  /** Native-coin balance (wei); undefined while unknown. */
-  nativeBalance?: bigint;
-  chainId: number;
+  /** Payments the desk's network-fee balance still covers; undefined while unknown. */
+  payments?: number;
   /** Recovery words are on: without them a desk cannot deposit 1,000, so cannot certify. */
   hasWords: boolean;
   certified: boolean;
@@ -53,15 +47,10 @@ export interface ChecklistInput {
 
 export const EVALUATE_COOLDOWN = 24 * 60 * 60;
 
-/** Per-chain gas minimum: ONE table, the "Become a sarraf" card's (desk-math.ts). */
-export { SELF_PAY_MIN_WEI, formatNative };
-
-export function gasDetail(i: Pick<ChecklistInput, "certified" | "nativeBalance" | "chainId">): GasDetail | null {
-  if (i.certified) return { kind: "sponsored" };
-  if (i.nativeBalance === undefined) return null;
-  const min = selfPayMinimum(i.chainId);
-  const enough = min === undefined ? i.nativeBalance > 0n : i.nativeBalance >= min;
-  return { kind: enough ? "ok" : "short", balance: i.nativeBalance, min };
+/** The network-fee balance: the desk pays its own and its members' fees. */
+export function gasDetail(i: Pick<ChecklistInput, "payments">): GasDetail | null {
+  if (i.payments === undefined) return null;
+  return { kind: i.payments > 0 ? "ok" : "short", payments: i.payments };
 }
 
 /**
@@ -95,7 +84,7 @@ export function deskChecklist(i: ChecklistInput): Step[] {
   const member = i.memberCount > 0;
   const steps: Step[] = [
     { id: "account", status: i.address ? "done" : "todo" },
-    { id: "gas", status: gas && gas.kind !== "short" ? "done" : "todo" },
+    { id: "gas", status: gas?.kind === "ok" ? "done" : "todo" },
     { id: "words", status: i.hasWords ? "done" : "todo" },
     { id: "backing", status: i.backing > 0n || i.certified ? "done" : "todo" },
     {

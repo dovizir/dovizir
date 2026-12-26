@@ -5,6 +5,10 @@ import {Script, console2} from "forge-std/Script.sol";
 import {VmSafe} from "forge-std/Vm.sol";
 
 import {MockUsdt} from "../src/MockUsdt.sol";
+import {MockTankSwap} from "./mocks/MockTankSwap.sol";
+import {
+    DovizirTankSwap, IERC20Swap, ISwapRouter02, IUniswapV3PoolPrice, ITankDeposit
+} from "../src/DovizirTankSwap.sol";
 import {IouToken} from "../src/IouToken.sol";
 import {SarrafRegistry} from "../src/SarrafRegistry.sol";
 import {MemberRegistry} from "../src/MemberRegistry.sol";
@@ -22,8 +26,8 @@ import {IIouToken} from "dovizir-acceptance/interfaces/IDovizir.sol";
 /// @title DeployV1 — the v1 guard-railed deploy (no NoteVault, Escrow or PurchaseInsurance)
 /// @notice Deploys the v1 stack and wires it: the IOU token, the registries, the
 /// insurance fund and reserve pool, the KYC / recovery modules, the
-/// ProtocolGuard (caps + bounded pause) and the DovizirPaymaster (maintainer
-/// sponsors member gas). Every `noteVault` / `vault` slot that the v1 contracts
+/// ProtocolGuard (caps + bounded pause) and the DovizirPaymaster (each sarraf
+/// pays its members' gas, topped up with USDT). Every `noteVault` / `vault` slot that the v1 contracts
 /// require is pointed at the burn address DEAD: v1 has no vault, so nothing can
 /// ever be minted or claimed through it.
 ///
@@ -47,6 +51,11 @@ contract DeployV1 is Script {
     uint256 internal constant CELO_SEPOLIA = 11142220;
     address internal constant ENTRYPOINT_DEFAULT = 0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789;
     address internal constant CB_FACTORY_DEFAULT = 0xBA5ED110eFDBa3D005bfC882d75358ACBbB85842;
+    /// The paymaster's USDT top-up on Celo (verified on chain 2026-12-26): CELO's
+    /// ERC-20 face, Uniswap v3 SwapRouter02 and the deep 0.01% CELO/USDT pool.
+    address internal constant CELO_TOKEN = 0x471EcE3750Da237f93B8E339c536989b8978a438;
+    address internal constant UNISWAP_ROUTER_CELO = 0x5615CDAb10dc425a742d643d949a7F474C01abc4;
+    address internal constant UNISWAP_POOL_CELO = 0x6cde5f5a192fBf3fD84df983aa6DC30dbd9f8Fac;
 
     // Deploy parameters. Defaults match the spec; run() overrides them from env.
     // deploy() reads these, so a test gets the defaults without touching env.
@@ -95,11 +104,13 @@ contract DeployV1 is Script {
             //    self-bundling sarraf profits from: tight, 1.37x (~2 KB more
             //    calldata than the largest batch measured);
             //  - VGL 1.3x the deploying first op (non-deploy ops send ~233k);
-            //  - CGL ~2x the largest member call (188k), room for desk batches
-            //    (USDT approve + deposit) and longer member batches.
+            //  - CGL for the desk's first deposit: ~300k of execution (fresh
+            //    storage), and the app pads Alto's estimate 15% (a 400k cap
+            //    refused it in the dress rehearsal). The sarraf pays its own
+            //    ops from its tank; maintainer-paid ops have their own caps.
             maxPreVerificationGas = 120_000;
             maxVerificationGasLimit = 900_000;
-            maxCallGasLimit = 400_000;
+            maxCallGasLimit = 800_000;
             // Launch quota: a wash op at the caps charges <= ~1.5M gas, a veto
             // ~1.25M; 300 ops + 60 vetoes is ~105 CELO/day per malicious sarraf
             // at 200 gwei (~26 at 50 gwei) against a 2,000 CELO deposit, vs
@@ -143,6 +154,7 @@ contract DeployV1 is Script {
         RecoveryModule recoveryModule;
         ProtocolGuard guard;
         DovizirPaymaster paymaster;
+        address tankSwap; // zero: top-up with USDT is off
         FeeTreasury treasury;
     }
 
@@ -176,7 +188,7 @@ contract DeployV1 is Script {
         // 3. Guard rails.
         v.guard = new ProtocolGuard(maintainer, v.sarrafRegistry, walletCap, sarrafCap);
 
-        // 4. Paymaster: the maintainer sponsors member gas for these targets only.
+        // 4. Paymaster: the maintainer each sarraf pays its members' gas, for these targets only.
         address[] memory targets = new address[](6);
         targets[0] = address(v.iou);
         targets[1] = address(v.pool);
@@ -204,6 +216,8 @@ contract DeployV1 is Script {
             }),
             targets
         );
+        v.tankSwap = _tankSwap(usdt, v.paymaster);
+        if (v.tankSwap != address(0)) v.paymaster.initTopUpSwap(v.tankSwap);
 
         // 5. Wiring. v1 has no NoteVault: DEAD fills the IouToken vault slot; the
         //    fund's payer slot is the FeeTreasury.
@@ -219,6 +233,26 @@ contract DeployV1 is Script {
         v.iou.initHoldingGate(address(v.recoveryModule), devExempt);
         v.pool.initGuard(address(v.guard));
         v.pool.initFeeTreasury(address(v.treasury));
+    }
+
+    /// Uniswap on Celo; a fixed-rate mock on the test chains (where USDT is the
+    /// mock too); none elsewhere. The mock's constructor refuses mainnets.
+    function _tankSwap(address usdt, DovizirPaymaster paymaster) internal returns (address) {
+        if (block.chainid == CELO && usdt == TETHER_CELO) {
+            return address(
+                new DovizirTankSwap(
+                    IERC20Swap(usdt),
+                    IERC20Swap(CELO_TOKEN),
+                    ISwapRouter02(UNISWAP_ROUTER_CELO),
+                    IUniswapV3PoolPrice(UNISWAP_POOL_CELO),
+                    ITankDeposit(address(paymaster))
+                )
+            );
+        }
+        if (block.chainid == 31337 || block.chainid == CELO_SEPOLIA) {
+            return address(new MockTankSwap(MockUsdt(usdt), address(paymaster)));
+        }
+        return address(0);
     }
 
     // --------------------------------------------------------------------- run
@@ -307,6 +341,7 @@ contract DeployV1 is Script {
         console2.log("recoveryModule ", address(v.recoveryModule));
         console2.log("protocolGuard  ", address(v.guard));
         console2.log("paymaster      ", address(v.paymaster));
+        console2.log("tankSwap       ", v.tankSwap);
         console2.log("feeTreasury    ", address(v.treasury));
         console2.log("entryPoint     ", v.entryPoint);
         console2.log("cbFactory      ", v.cbFactory);
@@ -331,6 +366,7 @@ contract DeployV1 is Script {
         vm.serializeAddress(obj, "recoveryModule", address(v.recoveryModule));
         vm.serializeAddress(obj, "protocolGuard", address(v.guard));
         vm.serializeAddress(obj, "paymaster", address(v.paymaster));
+        vm.serializeAddress(obj, "tankSwap", v.tankSwap);
         vm.serializeAddress(obj, "feeTreasury", address(v.treasury));
         vm.serializeAddress(obj, "entryPoint", v.entryPoint);
         vm.serializeAddress(obj, "cbFactory", v.cbFactory);
@@ -351,6 +387,7 @@ contract DeployV1 is Script {
         env = string.concat(env, _line("RECOVERY_MODULE", address(v.recoveryModule)));
         env = string.concat(env, _line("PROTOCOL_GUARD", address(v.guard)));
         env = string.concat(env, _line("PAYMASTER", address(v.paymaster)));
+        env = string.concat(env, _line("TANK_SWAP", v.tankSwap));
         env = string.concat(env, _line("FEE_TREASURY", address(v.treasury)));
         env = string.concat(env, _line("ENTRYPOINT", v.entryPoint));
         env = string.concat(env, _line("CB_FACTORY", v.cbFactory));

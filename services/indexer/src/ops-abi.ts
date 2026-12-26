@@ -58,6 +58,8 @@ export const entryPointViews = parseAbi([
   "function getDepositInfo(address account) view returns ((uint112 deposit, bool staked, uint112 stake, uint32 unstakeDelaySec, uint48 withdrawTime) info)",
 ]);
 
+export const paymasterViews = parseAbi(["function maintainerFund() view returns (uint256)"]);
+
 export const insuranceFundViews = parseAbi([
   "function totalReserves() view returns (uint256)",
   "function overseeingShare() view returns (uint256)",

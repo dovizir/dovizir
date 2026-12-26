@@ -72,6 +72,29 @@ async function main() {
     console.log("   ✓ صرافی گلستان certified");
   } else console.log("   · sarraf already certified");
 
+  // The sarraf's tank pays its members' gas; the dev-chain swap needs coin to sell.
+  const paymasterAbi = abi("DovizirPaymaster");
+  if ((await read(dep.paymaster, paymasterAbi, "tankOf", [A.sarraf.address])) === 0n) {
+    const w = createWalletClient({ account: A.sarraf, chain, transport: http(RPC) });
+    const hash = await w.writeContract({ address: dep.paymaster, abi: paymasterAbi, functionName: "depositFor", args: [A.sarraf.address], value: 5n * 10n ** 18n });
+    await pub.waitForTransactionReceipt({ hash });
+    console.log("   ✓ sarraf's network-fee tank filled");
+  }
+  await testc.setBalance({ address: dep.tankSwap, value: 1000n * 10n ** 18n });
+
+  // The sarraf issues out of its own hawala. After deploy-v1.sh it is already
+  // certified with less than steps 3 and 4 issue, so deposit what is missing.
+  const needCarver = (await read(dep.iouToken, iouAbi, "balanceOf", [A.carver.address, TRANCHE])) < 50_000_000000n;
+  const needInsurance = (await read(dep.insuranceFund, fundAbi, "totalReserves")) < 10_000_000000n;
+  const toIssue = (needCarver ? 80_000_000000n : 0n) + (needInsurance ? 1_200_000_000000n : 0n);
+  const short = toIssue - (await read(dep.iouToken, iouAbi, "balanceOf", [A.sarraf.address, TRANCHE]));
+  if (short > 0n) {
+    await send(A.sarraf, dep.usdt, usdtAbi, "mint", [A.sarraf.address, short]);
+    await send(A.sarraf, dep.usdt, usdtAbi, "approve", [dep.reservePool, short]);
+    await send(A.sarraf, dep.reservePool, poolAbi, "deposit", [short]);
+    console.log(`   ✓ sarraf deposited ${usd(short)} more`);
+  }
+
   // 2. Members.
   for (const name of ["carver", "seller1", "seller2", "redeemer"]) {
     if (!(await read(dep.memberRegistry, memregAbi, "isMember", [A[name].address]))) {
@@ -81,14 +104,14 @@ async function main() {
   }
 
   // 3. Carver holds hawala to carve into offline notes.
-  if ((await read(dep.iouToken, iouAbi, "balanceOf", [A.carver.address, TRANCHE])) < 50_000_000000n) {
+  if (needCarver) {
     await send(A.sarraf, dep.reservePool, poolAbi, "issue", [A.carver.address, 80_000_000000n]);
     console.log("   ✓ issued 80,000 to carver");
   }
 
   // 4. The double-spend insurance fund needs reserves to make a victim whole;
   //    the 0.9% redemption fee is what fills it.
-  if ((await read(dep.insuranceFund, fundAbi, "totalReserves")) < 10_000_000000n) {
+  if (needInsurance) {
     await send(A.sarraf, dep.reservePool, poolAbi, "issue", [A.redeemer.address, 1_200_000_000000n]);
     await send(A.redeemer, dep.reservePool, poolAbi, "redeem", [A.sarraf.address, 1_120_000_000000n]);
     console.log("   ✓ insurance reserves funded via a redemption");

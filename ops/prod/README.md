@@ -19,10 +19,10 @@ access are not available to automation.
 | Item | Notes |
 |---|---|
 | Deployer wallet (Ledger or `cast wallet import deployer`) | hold about 10 CELO (the script refuses under 5); used once: about 14M gas, about 2.8 CELO at 200 gwei; forge's own estimate, with its gas and fee headroom, is about 7.2 CELO |
-| Maintainer wallet (Ledger / Safe) | owns caps, pause, paymaster funds, treasury payouts; ≠ deployer |
+| Maintainer wallet (Ledger / Safe) | owns caps, pause, its own paymaster balance, the top-up swap, treasury payouts; ≠ deployer |
 | Paid Celo RPC | for Alto + the indexer (forno.celo.org works for reads; Alto runs unsafe mode, so `debug_traceCall` is not needed) |
 | Bundler executor key (hot, on the server) | about 50 CELO; refilled when monitoring alerts |
-| CELO for the paymaster | 100 stake + about 2,000 deposit to start. An op costs about 0.05 CELO (0.1 for a first op that creates the account), so this covers about 40k ops, about $107 at CELO $0.051 (2026-12-25) |
+| CELO for the paymaster | 100 stake + about 100 as the maintainer's own balance (`deposit()`). Sarrafs pay their members' gas from their own tanks ("Network fees" below) |
 
 ## 1. Deploy contracts
 Check out the release commit and prepare it (also on the server, before section 2):
@@ -40,7 +40,7 @@ ETHERSCAN_API_KEY=<celoscan> ops/prod/deploy-mainnet.sh
 ```
 The script runs preflight checks (EntryPoint, factory, Tether: 6 decimals; maintainer ≠ deployer; balance), a simulation against live state and a typed confirmation (`DEPLOY 42220`). On mainnet it **refuses** to run while `PRIVATE_KEY` or any `DeployV1` parameter override (`TWAB_WINDOW`, `WALLET_CAP`, `SARRAF_CAP`, `MAX_FEE_PER_GAS`, …) is set in the environment: those are immutable once deployed. It then broadcasts, writes `deployments/42220.startblock` (the deploy block, where the indexer starts) and runs `verify-deployment.mjs` with the paymaster still unfunded.
 
-Then, with the **maintainer** wallet, run the two commands it prints, verbatim (stake 100 CELO with a 1-day unstake delay, deposit 2,000 CELO), re-run
+Then, with the **maintainer** wallet, run the two commands it prints, verbatim (stake 100 CELO with a 1-day unstake delay, deposit 100 CELO), re-run
 `RPC_URL=… node ops/prod/verify-deployment.mjs packages/contracts/deployments/42220.json` until it prints **ALL CHECKS PASSED**
 (it also checks the 7-day backing window and the paymaster's fee caps against the live base fee), and commit
 the public addresses (the directory is gitignored, hence `-f`):
@@ -51,6 +51,34 @@ git add -f packages/contracts/deployments/42220.{json,env,startblock}
 The paymaster's fee caps are **immutable** and chosen per chain by `DeployV1`. On Celo: max fee 1,000 gwei (5× today's 200 gwei base fee), tip 1 gwei, at most 3 CELO prefund per op. If Celo governance ever raised the base fee above 1,000 gwei, a new paymaster would have to be deployed. The verifier checks the caps against the live base fee.
 
 Rehearse first: `ops/prod/dress-rehearsal.sh` runs this very script on a fork (with a throwaway keystore as `DEPLOYER` and the confirmation piped in). Optionally rehearse on Celo Sepolia too (`RPC_URL` on 11142220; set `USDT` to a 6-dp test token).
+
+### Network fees: each sarraf pays its members'
+`DovizirPaymaster` keeps one CELO **tank** per sarraf inside its EntryPoint deposit. A member's op is charged to its
+sarraf's tank at actual cost (reserved in validation, so a bundle cannot overdraw it); a member who moves is charged to
+the new sarraf; a desk pays for its own ops, certified or not (so does any account whose own tank covers the op, even one a sarraf has added as a member). Anyone may `depositFor(sarraf)`; only the sarraf can
+`withdraw` its tank. An empty tank means that sarraf's members cannot send free until it is filled; their money is safe.
+
+The maintainer's own balance (`maintainerFund`, filled by `deposit()`, taken back by `withdrawTo`, never more than
+itself) pays only: recovery vetoes (3 per request), and, when a sarraf's tank cannot, other account-security calls
+(owner keys, recovery opt-in and opt-out, backup keys, leaving the sarraf, moving a balance off a decertified desk;
+6 per account for good, 20 per sarraf per day). It also floats a top-up's gas until the swap settles, so **an empty maintainer balance stops USDT top-ups**.
+
+**Top-up with USDT.** The desk signs one op that carries a token authorization (EIP-3009): the paymaster takes the
+USDT in validation, swaps it in `postOp` through `DovizirTankSwap` (Uniswap v3 CELO/USDT 0.01% on Celo) and credits the
+tank, at least the signed minimum. It works with no CELO, an empty tank and before certification. A failed swap returns
+the USDT, less 0.50 if the tank cannot pay the gas; `withdrawUsdt(to)` collects those.
+
+- **Replacing the swap** (the pool's liquidity moved): deploy a new `DovizirTankSwap` for the better pool, then
+  `cast send <paymaster> "setTopUpSwap(address)" <new>` with the maintainer wallet. The paymaster checks each top-up's
+  minimum itself, so a wrong swap cannot take a top-up for less. `verify-deployment.mjs` checks the launch pool: update
+  its address there.
+- **ERC-7562.** Tether reads the clock while it checks the authorization, which strict public bundlers forbid in
+  validation. Our Alto runs with those rules off; every other path keeps to them. Do not move to a strict bundler without
+  redesigning the top-up. Because of it, `bundler-guard` admits a top-up only from a passkey owner and with at least
+  2 minutes left on its authorization (the paymaster also returns that expiry as `validUntil`).
+- **From Tron.** The desk's "Add from Tron" builds Tether's Legacy Mesh send (Tron `TFG4wBaDQ8sHWWP1ACeSGnoNR6RRzevLPt`
+  to Celo `0xf10E161027410128E63E75D0200Fb6d34b2db243`) for the sarraf's own Tron wallet. The CSP allows
+  `https://api.trongrid.io` for it. **Before announcing it, send a small real amount once** and see it arrive.
 
 ### Account recovery
 - **Recovery signer.** `RECOVERY_SIGNER=0x… ops/prod/deploy-mainnet.sh` names the wallet that signs Dovizir's phone + email recoveries: a hardware wallet of its own, never the maintainer's or the deployer's, holding a little CELO. Unset, that recovery is off until the maintainer calls `RecoveryModule.setDovizirRecoverer(address)`; the same call replaces a lost or stolen key (its pending requests stop being executable).
@@ -297,8 +325,10 @@ cast send $FEE_TREASURY "execute(uint256)" <id> --rpc-url $RPC_URL <any signer> 
 - the app is down;
 - the indexer lags by more than `MAX_LAG` (50) blocks;
 - the bundler isn't serving the EntryPoint;
-- the paymaster deposit drops below 200 CELO (about 4k ops of headroom), or below `MIN_PAYMASTER_DAYS` (7) days of
-  burn at the current rate (the faster of the 7-day average and the last 24h);
+- the maintainer's own paymaster balance drops below 20 CELO, or below `MIN_PAYMASTER_DAYS` (7) days of what the
+  maintainer pays at the current rate (the faster of the 7-day average and the last 24h);
+- a certified desk's tank drops below `MIN_TANK` (1 CELO): one notice each time; or the deposit falls below the tanks
+  plus the maintainer's balance (must never happen);
 - the executor drops below 20 CELO, or the utility wallet below 5 CELO;
 - **reverted bundles:** more than `MAX_REVERTED_BUNDLES` (2) of the executor's `handleOps` txs reverted in the last
   `REVERT_WINDOW_BLOCKS` (3600, about 1h). A reverted bundle leaves no EntryPoint log, so `health.mjs` compares the
@@ -406,7 +436,10 @@ Tether freezes Iran-linked Tron addresses, so keep the float small.
 
 ## Known v1 limits (accepted)
 - Recovery protects a **lost** device, not a stolen unlocked one.
-- A sarraf topping up backing before certification pays its own gas. **Put at least 1.5 CELO in the desk account before its first deposit**: the bundler wants the whole gas prefund up front (gas limits × twice the 200 gwei base fee), and 0.5 CELO is refused ("Smart Account does not have sufficient funds"). The first deposit (account creation + approve + deposit) actually spends about 0.53 CELO (about $0.025); the rest stays in the account. The desk app states this minimum on Celo and holds the deposit button, with a warning showing the balance, until the account has it.
-- **Each desk keeps a little CELO (about 1.5) after certification too.** A decertified desk is neither certified nor a member, so the paymaster refuses even its `evaluate()` and `withdrawExcess`; with CELO in the account the app pays the fee itself. Tell every sarraf at onboarding.
+- **A desk needs USDT, not CELO.** Its first act is "Add from my USDT" (from 2 USDT), which deploys the account and fills
+  its tank in one op; the deposit, and everything after, runs from the tank, certified or not.
+- A member of a sarraf with an empty tank can still veto a recovery and manage its keys (bounded, above), but cannot pay
+  until the tank is filled. A certified sarraf with an empty tank and sybil members can draw at most the per-sarraf
+  security budget from the maintainer per day.
 - An idle account's first bundle of the day may use up to 2× its daily op quota.
 - A sybil can claim and release a handle, which retires it permanently.

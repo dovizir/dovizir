@@ -40,6 +40,13 @@ test("attribution: only the sender's own validation is blamed", () => {
     "AA31 paymaster deposit too low", "AA40 over verificationGasLimit", "AA95 out of gas"]) {
     assert.equal(attributeRevert(failedOp(r)).blame, false, r);
   }
+  // a top-up's token check is the sender's own: its USDT, its authorization
+  const fuel = op(A, { paymasterAndData: PM + "00".repeat(320) });
+  for (const r of ["AA33 reverted (or OOG)", "AA33 reverted: MockUsdt: insufficient balance"]) assert.equal(attributeRevert(failedOp(r), fuel).blame, true, r);
+  for (const r of ["AA33 reverted: Paymaster: maintainer fund empty", "AA33 reverted: Paymaster: top-up off", "AA31 paymaster deposit too low"]) {
+    assert.equal(attributeRevert(failedOp(r), fuel).blame, false, r);
+  }
+  assert.equal(attributeRevert(failedOp("AA33 reverted (or OOG)"), op(A, { paymasterAndData: PM })).blame, false);
   assert.deepEqual(attributeRevert(validation(true)), { blame: true, why: "AA24 signature error" });
   assert.equal(attributeRevert(validation(false)).blame, false); // validates again: an Alto fault or an undone flip
   assert.equal(attributeRevert(null).blame, false);

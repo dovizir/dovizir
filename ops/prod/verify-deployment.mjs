@@ -36,8 +36,9 @@ if (TETHER[chainId]) ok(getAddress(d.usdt) === getAddress(TETHER[chainId]), `bac
 
 console.log("code present");
 for (const k of ["usdt", "iouToken", "sarrafRegistry", "memberRegistry", "insuranceFund", "reservePool", "kycRegistry",
-  "recoveryModule", "protocolGuard", "paymaster", "entryPoint", "cbFactory", "feeTreasury"]) {
+  "recoveryModule", "protocolGuard", "paymaster", "entryPoint", "cbFactory", "feeTreasury", "tankSwap"]) {
   if (!d[k]) { ok(k === "feeTreasury" ? true : false, `${k} listed`); continue; }
+  if (k === "tankSwap" && BigInt(d[k]) === 0n) { console.log("  · no USDT top-up swap on this chain"); continue; }
   ok((await pub.getCode({ address: d[k] }))?.length > 2, `${k} ${d[k]}`);
 }
 
@@ -126,17 +127,34 @@ ok(eq(await r(P, "usdt() view returns (address)"), d.usdt), "Paymaster.usdt");
 for (const k of ["iouToken", "reservePool", "memberRegistry", "sarrafRegistry", "kycRegistry", "recoveryModule"])
   ok(await r(P, "isTarget(address) view returns (bool)", [d[k]]), `target: ${k}`);
 ok(!(await r(P, "isTarget(address) view returns (bool)", [d.usdt])), "USDT is NOT a general target");
+// The USDT top-up swap: replaceable by the maintainer, checked against what it
+// should point at. On Celo: Tether, CELO's ERC-20 face, Uniswap v3's router and
+// the deep CELO/USDT pool.
+const swap = await r(P, "topUpSwap() view returns (address)");
+ok(eq(swap, d.tankSwap), "Paymaster.topUpSwap = tankSwap");
+if (BigInt(swap) !== 0n) {
+  ok(eq(await r(swap, "usdt() view returns (address)"), d.usdt), "tankSwap.usdt = backing token");
+  ok(eq(await r(swap, "paymaster() view returns (address)"), P), "tankSwap.paymaster");
+  if (chainId === 42220) {
+    ok(eq(await r(swap, "celo() view returns (address)"), "0x471EcE3750Da237f93B8E339c536989b8978a438"), "tankSwap.celo = CELO token");
+    ok(eq(await r(swap, "router() view returns (address)"), "0x5615CDAb10dc425a742d643d949a7F474C01abc4"), "tankSwap.router = Uniswap SwapRouter02");
+    ok(eq(await r(swap, "pool() view returns (address)"), "0x6cde5f5a192fBf3fD84df983aa6DC30dbd9f8Fac"), "tankSwap.pool = CELO/USDT 0.01%");
+  }
+}
+const rate5 = BigInt(swap) !== 0n ? await r(swap, "quoteUsdtToCelo(uint256) view returns (uint256)", [5_000_000n]) : 0n;
+if (BigInt(swap) !== 0n) console.log(`  · 5 USDT buys ${Number(rate5) / 1e18} ${SYM} at the pool's spot price`);
 for (const k of ["insuranceFund", "protocolGuard", "paymaster"])
   ok(!(await r(P, "isTarget(address) view returns (bool)", [d[k]])), `not a target: ${k}`);
 const dep = await r(P, "getDeposit() view returns (uint256)");
 const [, , , , info] = [0, 0, 0, 0, await pub.readContract({ address: d.entryPoint, abi: parseAbi(["function getDepositInfo(address) view returns ((uint112 deposit, bool staked, uint112 stake, uint32 unstakeDelaySec, uint48 withdrawTime))"]), functionName: "getDepositInfo", args: [P] })];
-console.log(`  · deposit ${Number(dep) / 1e18} ${SYM}, stake ${Number(info.stake) / 1e18} ${SYM}, unstake delay ${info.unstakeDelaySec}s`);
+const own = await r(P, "maintainerFund() view returns (uint256)");
+console.log(`  · deposit ${Number(dep) / 1e18} ${SYM} (maintainer's ${Number(own) / 1e18}, the rest sarrafs' tanks), stake ${Number(info.stake) / 1e18} ${SYM}, unstake delay ${info.unstakeDelaySec}s`);
 // The caps are immutable: they must fit this chain's fee market (Celo base fee 200 gwei).
 const block = await pub.getBlock();
 const capFee = await r(P, "maxFeePerGas() view returns (uint256)");
 ok(capFee >= (block.baseFeePerGas ?? 0n) * 2n, `paymaster maxFeePerGas ${Number(capFee) / 1e9} gwei ≥ 2× current base fee (${Number(block.baseFeePerGas ?? 0n) / 1e9} gwei)`);
 const warnOnly = process.env.ALLOW_UNFUNDED === "1";
-const funded = info.staked && dep > 0n;
+const funded = info.staked && own > 0n;
 if (warnOnly && !funded) console.log("  ! paymaster not yet staked/funded (ALLOW_UNFUNDED=1)");
 else ok(funded, "paymaster staked and funded (maintainer step)");
 
