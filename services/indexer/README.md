@@ -61,10 +61,10 @@ All derivation lives in `src/derive.ts` as **pure functions** over the decoded
 event list — no chain, no DB — which is exactly what the Vitest suite exercises
 with synthetic fixtures (`pnpm test`, no live chain required).
 
-- **Coverage** — `backing = Σ Deposited − Σ Redeemed`,
-  `outstanding = Σ Issued − Σ Redeemed` (per tranche, migrations aware);
-  `coverage = backing / outstanding`.
-- **TWAB** — trailing-7d time-weighted average backing, integral-matched to
+- **Supply** — one number per tranche, equal to the USDT the pool holds for it:
+  `Σ Deposited − Σ IssuanceFeeCharged.fee − Σ Redeemed`, migrations aware.
+  `held` is the sarraf's own balance, `withCustomers = supply − held`.
+- **TWAB** — trailing-7d time-weighted average supply, integral-matched to
   `SarrafRegistry` (a constant balance held across the window returns exactly
   that balance). The reference clock is the later of wall-clock and the latest
   block time, so a time-warped dev chain reads the same TWAB the contract does.
@@ -72,27 +72,10 @@ with synthetic fixtures (`pnpm test`, no live chain required).
   `twab ≥ floor`, `at-risk` in `[0.9·floor, floor)`, `below-floor` under that.
   `floor = min(totalDeposits/5, 1_000_000e6)`. The authoritative on-chain
   `Certified`/`Decertified` status is served alongside as `certifiedOnChain`.
-- **Yardstick P&L** (act-2 data) — per-sarraf deposit/issue/redemption volume,
+- **Yardstick P&L** (act-2 data) — per-sarraf deposit/sent/returned/redemption volume,
   fees generated, the 50/50 fund split, and a spread proxy (effective bps).
 - **Members** — membership + sponsor from the registry events, IOU balances
   netted from `TransferSingle`, and per-member tx history.
-
-### Computed `creditRateBps` — advisory / DORMANT
-
-The indexer computes a coverage-based credit-headroom number per sarraf:
-
-```
-free = backing − outstanding
-creditRateBps = clamp( free / backing · 10000 , 0 , 2000 )   # ≤ 20%
-```
-
-**Nothing on-chain reads or enforces this.** It is the "wired but dormant" hook
-for act-3 credit issuance. Per the M3 scoping decision, this task deliberately
-does **not** add an on-chain `CreditOracle` contract — adding protocol surface
-for dormant act-3 credit issuance would need its own security review. The oracle
-*write* lands with act-3 proper; until then the rate is served over the API as
-advisory only (`creditRateAdvisory: true`) so downstream UIs can be built
-against its shape without any protocol change.
 
 ## Offline-notes pending-serials feed
 
@@ -114,9 +97,9 @@ maintainer do. The chain stays public; this governs what the service hands out. 
 | method | path                 | returns                                                    |
 | ------ | -------------------- | ---------------------------------------------------------- |
 | GET    | `/health`            | liveness, chainId, last synced block, event count          |
-| GET    | `/stats`             | network totals (backing, outstanding, fees, counts, floor) |
+| GET    | `/stats`             | network totals (supply, fees, counts, floor) |
 | GET    | `/snapshot`          | stats + every sarraf's book; member lists only to that desk or the maintainer |
-| GET    | `/sarraf/:addr`      | coverage, cert, TWAB, member count, credit, P&L (`members`: same rule) |
+| GET    | `/sarraf/:addr`      | supply, held, with customers, cert, TWAB, member count, P&L (`members`: same rule) |
 | GET    | `/sarraf/:addr/pnl`  | act-2 yardstick P&L only                                   |
 | GET    | `/member/:addr[/activity]` | session: balances, history. A member reads the other side by name only; its sarraf and the maintainer get addresses and hashes |
 | GET    | `/members/:addr/shop` | session: the member, its sarraf or the maintainer         |
@@ -141,7 +124,7 @@ pnpm test        # Vitest — pure derivation logic on synthetic fixtures
 ```
 
 The fixtures reproduce `demo-loop.sh` at scale, so the suite pins the same
-numbers the live loop produces: coverage `999600e6 / 600e6`, redeem fee
-`3.60 mUSDT` split `1.80 / 1.80`, `creditRateBps` clamped to `2000`.
+numbers the live loop produces: supply `999600e6`, of which `999000e6` held by the
+sarraf; redeem fee `3.60 mUSDT` split `1.80 / 1.80`.
 No live chain is needed. (An e2e-against-anvil check is done manually via
 `pnpm sync` + the endpoints above; it is not part of the unit suite.)

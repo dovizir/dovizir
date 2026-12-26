@@ -9,22 +9,25 @@ import { useRampSession } from "@/lib/ramp-auth";
 import { formatUsdt } from "@/lib/v1d/desk-math";
 import { short } from "@/lib/v1d/use-v1d";
 
-type Kind = "deposit" | "issue" | "redeem" | "migrate-in" | "migrate-out" | "withdraw-excess";
+type Kind = "deposit" | "sent" | "returned" | "redeem" | "migrate-in" | "migrate-out";
 export type SarrafActivity = {
   sarraf: string;
   history: { kind: Kind; txHash: string; blockNumber: number; blockTime: number; counterparty?: string; amount: string; fee?: string }[];
+  held: string;
+  /** Customers and other holders; never the desk itself. */
   circulation: { holder: string; balance: string; member: boolean }[];
-  totals: { issued: string; redeemed: string; fees: string; issuanceFees?: string; feeSplit: { maintenance: string; overseeing: string }; redemptionCount: number };
+  totals: { sent: string; returned: string; redeemed: string; fees: string; issuanceFees?: string; feeSplit: { maintenance: string; overseeing: string }; redemptionCount: number };
 };
 
-const KIND_KEY: Record<Exclude<Kind, "withdraw-excess">, string> = {
+const KIND_KEY: Record<Kind, string> = {
   deposit: "kindDeposit",
-  issue: "kindIssue",
+  sent: "kindSent",
+  returned: "kindReturned",
   redeem: "kindRedeem",
   "migrate-in": "kindMigrateIn",
   "migrate-out": "kindMigrateOut",
 };
-const OUTFLOW: ReadonlySet<Kind> = new Set<Kind>(["redeem", "migrate-out", "withdraw-excess"]);
+const OUTFLOW: ReadonlySet<Kind> = new Set<Kind>(["sent", "redeem", "migrate-out"]);
 
 const u = (v: string) => `${formatUsdt(BigInt(v))} USDT`;
 
@@ -41,11 +44,10 @@ export function useSarrafActivity() {
   });
 }
 
-/** Ledger additions: fees, per-holder circulation, and the issue/redeem history. */
+/** Ledger additions: fees, who holds the hawala, and the history. */
 export function LedgerActivity() {
   const t = useTranslations("v1g2");
   const locale = useLocale();
-  const tx = useTranslations("v1wx");
   const tf = useTranslations("fee");
   const { address } = useAccount();
   const q = useSarrafActivity();
@@ -62,7 +64,8 @@ export function LedgerActivity() {
           <Row label={t("feesGenerated")} value={u(d.totals.fees)} />
           <Row label={t("overseeing")} value={u(d.totals.feeSplit.overseeing)} />
           <Row label={t("maintenance")} value={u(d.totals.feeSplit.maintenance)} />
-          <Row label={t("issuedTotal")} value={u(d.totals.issued)} />
+          <Row label={t("sentTotal")} value={u(d.totals.sent)} />
+          <Row label={t("returnedTotal")} value={u(d.totals.returned)} />
           {d.totals.issuanceFees && d.totals.issuanceFees !== "0" ? <Row label={tf("ledgerPaid")} value={u(d.totals.issuanceFees)} /> : null}
           <Row label={t("redeemedTotal")} value={`${u(d.totals.redeemed)} · ${d.totals.redemptionCount}×`} />
         </div>
@@ -77,9 +80,7 @@ export function LedgerActivity() {
               <li key={h.holder} className="flex items-center justify-between gap-md py-sm text-sm">
                 <span className="flex items-center gap-sm">
                   <span dir="ltr" className="font-mono text-xs text-foreground">{short(h.holder)}</span>
-                  {h.holder === me ? (
-                    <span className="rounded-pill bg-primary/10 px-sm text-[11px] text-primary">{t("you")}</span>
-                  ) : !h.member ? (
+                  {!h.member ? (
                     <span className="rounded-pill bg-surface-alt px-sm text-[11px] text-muted">{t("notMember")}</span>
                   ) : null}
                 </span>
@@ -98,7 +99,7 @@ export function LedgerActivity() {
             {d.history.map((h) => (
               <li key={`${h.txHash}-${h.kind}-${h.counterparty ?? ""}`} className="flex flex-wrap items-center justify-between gap-sm py-sm text-sm" data-kind={h.kind}>
                 <span className="flex flex-col">
-                  <span className="font-medium text-foreground">{h.kind === "withdraw-excess" ? tx("kindWithdraw") : t(KIND_KEY[h.kind])}</span>
+                  <span className="font-medium text-foreground">{t(KIND_KEY[h.kind])}</span>
                   <span className="text-[11px] text-muted">
                     {h.blockTime ? new Date(h.blockTime * 1000).toLocaleString(locale) : `#${h.blockNumber}`}
                     {h.counterparty ? (

@@ -60,7 +60,8 @@ contract ReservePoolTest is AcceptanceBase {
         pool.issue(memberA1, 40_000e6);
 
         assertEq(iou1155().balanceOf(memberA1, _id(sarrafA)), 40_000e6, "tranche IOU minted 1:1");
-        assertEq(pool.outstandingOf(sarrafA), 40_000e6, "outstanding tracks issuance");
+        assertEq(pool.outstandingOf(sarrafA), CERT_DEPOSIT, "minted at deposit; issue mints nothing");
+        assertEq(iou1155().balanceOf(sarrafA, _id(sarrafA)), CERT_DEPOSIT - 40_000e6, "given from held balance");
     }
 
     /// IDovizir.sol: issue only by a CERTIFIED sarraf. sarrafB is certified,
@@ -74,7 +75,7 @@ contract ReservePoolTest is AcceptanceBase {
         vm.expectRevert();
         pool.issue(memberB1, 1_000e6); // backing (CERT_DEPOSIT) exists; only certification is missing
 
-        assertEq(pool.outstandingOf(sarrafB), 0, "no issuance without certification");
+        assertEq(iou1155().balanceOf(sarrafB, _id(sarrafB)), CERT_DEPOSIT, "nothing leaves without certification");
         assertEq(iou1155().balanceOf(memberB1, _id(sarrafB)), 0);
     }
 
@@ -84,7 +85,7 @@ contract ReservePoolTest is AcceptanceBase {
         vm.prank(sarrafA);
         vm.expectRevert();
         pool.issue(outsider, 1_000e6);
-        assertEq(pool.outstandingOf(sarrafA), 0);
+        assertEq(iou1155().balanceOf(sarrafA, _id(sarrafA)), CERT_DEPOSIT);
         assertEq(iou1155().balanceOf(outsider, _id(sarrafA)), 0);
     }
 
@@ -97,7 +98,7 @@ contract ReservePoolTest is AcceptanceBase {
         vm.prank(sarrafA);
         vm.expectRevert();
         pool.issue(memberB1, 1_000e6);
-        assertEq(pool.outstandingOf(sarrafA), 0);
+        assertEq(iou1155().balanceOf(sarrafA, _id(sarrafA)), CERT_DEPOSIT);
         assertEq(iou1155().balanceOf(memberB1, _id(sarrafA)), 0);
     }
 
@@ -137,7 +138,7 @@ contract ReservePoolTest is AcceptanceBase {
 
         assertEq(usdt.balanceOf(memberA1), amount - fee, "holder paid net of 90 bps");
         assertEq(iou1155().balanceOf(memberA1, _id(sarrafA)), 30_000e6, "tranche IOU burned");
-        assertEq(pool.outstandingOf(sarrafA), 30_000e6, "outstanding reduced by full amount");
+        assertEq(pool.outstandingOf(sarrafA), CERT_DEPOSIT - amount, "outstanding reduced by full amount");
         assertEq(pool.backingOf(sarrafA), backingBefore - amount, "backing released in full");
         assertEq(fund.totalReserves(), fee, "fee lands in the InsuranceFund");
     }
@@ -156,7 +157,7 @@ contract ReservePoolTest is AcceptanceBase {
         pool.redeem(sarrafA, 10_000e6);
 
         assertEq(usdt.balanceOf(recipient1), 10_000e6 - _fee(10_000e6), "non-member holder redeems");
-        assertEq(pool.outstandingOf(sarrafA), 0);
+        assertEq(pool.outstandingOf(sarrafA), CERT_DEPOSIT - 10_000e6);
     }
 
     /// Fuzz: fee is exactly amount*90/10_000 (rounded DOWN) for any amount.
@@ -170,7 +171,7 @@ contract ReservePoolTest is AcceptanceBase {
 
         assertEq(usdt.balanceOf(memberA1), amount - fee, "net payout");
         assertEq(fund.totalReserves(), fee, "fee accrual");
-        assertEq(pool.outstandingOf(sarrafA), 100_000e6 - amount);
+        assertEq(pool.outstandingOf(sarrafA), CERT_DEPOSIT + 100_000e6 - amount);
     }
 
     /// IDovizir.sol: redeem burns the HOLDER's IOUs — redeeming more than the
@@ -183,7 +184,7 @@ contract ReservePoolTest is AcceptanceBase {
         vm.expectRevert();
         pool.redeem(sarrafA, 1_000e6 + 1);
 
-        assertEq(pool.outstandingOf(sarrafA), 1_000e6, "nothing redeemed");
+        assertEq(pool.outstandingOf(sarrafA), CERT_DEPOSIT, "nothing redeemed");
         assertEq(usdt.balanceOf(memberA1), 0);
     }
 
@@ -207,8 +208,8 @@ contract ReservePoolTest is AcceptanceBase {
 
         assertEq(iou1155().balanceOf(memberA1, _id(sarrafA)), 20_000e6, "old tranche burned");
         assertEq(iou1155().balanceOf(memberA1, _id(sarrafB)), 30_000e6, "new tranche minted 1:1");
-        assertEq(pool.outstandingOf(sarrafA), 20_000e6, "old outstanding reduced");
-        assertEq(pool.outstandingOf(sarrafB), 30_000e6, "new outstanding increased");
+        assertEq(pool.outstandingOf(sarrafA), backingABefore - 30_000e6, "old outstanding reduced");
+        assertEq(pool.outstandingOf(sarrafB), backingBBefore + 30_000e6, "new outstanding increased");
         assertEq(pool.backingOf(sarrafA), backingABefore - 30_000e6, "backing attribution moved out");
         assertEq(pool.backingOf(sarrafB), backingBBefore + 30_000e6, "backing attribution moved in");
     }
@@ -225,7 +226,7 @@ contract ReservePoolTest is AcceptanceBase {
         pool.migrate(sarrafA, sarrafB, 10_000e6); // sarrafA IS still certified
 
         assertEq(iou1155().balanceOf(memberA1, _id(sarrafA)), 10_000e6, "nothing moved");
-        assertEq(pool.outstandingOf(sarrafB), 0);
+        assertEq(pool.outstandingOf(sarrafB), CERT_DEPOSIT);
     }
 
     /// IDovizir.sol: migrate "Reverts ... if toSarraf not accepting"
@@ -240,7 +241,7 @@ contract ReservePoolTest is AcceptanceBase {
         pool.migrate(sarrafA, sarrafB, 10_000e6);
 
         assertEq(iou1155().balanceOf(memberA1, _id(sarrafA)), 10_000e6, "nothing moved");
-        assertEq(pool.outstandingOf(sarrafB), 0);
+        assertEq(pool.outstandingOf(sarrafB), CERT_DEPOSIT);
     }
 
     /// backingOf/outstandingOf stay mutually consistent across a
@@ -248,19 +249,19 @@ contract ReservePoolTest is AcceptanceBase {
     /// throughout (funded-only M1).
     function test_backingAndOutstanding_consistentAcrossLifecycle() public {
         uint256 b0 = pool.backingOf(sarrafA); // CERT_DEPOSIT
-        assertEq(pool.outstandingOf(sarrafA), 0);
+        assertEq(pool.outstandingOf(sarrafA), b0);
 
         _deposit(sarrafA, 40_000e6);
         assertEq(pool.backingOf(sarrafA), b0 + 40_000e6);
 
         vm.prank(sarrafA);
         pool.issue(memberA1, 60_000e6);
-        assertEq(pool.outstandingOf(sarrafA), 60_000e6);
+        assertEq(pool.outstandingOf(sarrafA), b0 + 40_000e6);
         assertGe(pool.backingOf(sarrafA), pool.outstandingOf(sarrafA), "backing covers outstanding");
 
         vm.prank(memberA1);
         pool.redeem(sarrafA, 25_000e6);
-        assertEq(pool.outstandingOf(sarrafA), 35_000e6);
+        assertEq(pool.outstandingOf(sarrafA), b0 + 40_000e6 - 25_000e6);
         assertEq(pool.backingOf(sarrafA), b0 + 40_000e6 - 25_000e6);
         assertGe(pool.backingOf(sarrafA), pool.outstandingOf(sarrafA), "backing covers outstanding");
     }

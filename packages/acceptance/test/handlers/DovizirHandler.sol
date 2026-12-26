@@ -108,7 +108,7 @@ contract DovizirHandler is Test {
     function opIssue(uint256 memberSeed, uint256 amount) external {
         uint256 m = memberSeed % members.length;
         address sarraf = memberSarraf[m];
-        uint256 headroom = pool.backingOf(sarraf) - pool.outstandingOf(sarraf);
+        uint256 headroom = iou1155.balanceOf(sarraf, _id(sarraf)); // held, not yet issued
         if (headroom == 0) return;
         amount = bound(amount, 1, headroom);
         vm.prank(sarraf);

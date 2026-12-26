@@ -65,11 +65,11 @@ contract ReservePoolArmTest is ArmBase {
     }
 
     function test_issue_headroomAccountsForPriorIssuance() public {
-        _issueBacked(sarrafA, memberA1, 60_000e6); // backing 160k, outstanding 60k
+        _issueBacked(sarrafA, memberA1, 60_000e6); // supply 160k, 100k still held
         vm.prank(sarrafA);
         pool.issue(memberA1, 100_000e6); // exactly the remaining headroom
         vm.prank(sarrafA);
-        vm.expectRevert(bytes("ReservePool: unfunded issuance"));
+        vm.expectRevert(bytes("IouToken: insufficient balance"));
         pool.issue(memberA1, 1);
     }
 

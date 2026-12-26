@@ -7,7 +7,8 @@ import { useTranslations } from "next-intl";
 import { useAccount, usePublicClient } from "wagmi";
 import { parseUnits } from "viem";
 import { Card, Row, TxStatus, Msg, inputCls, btnCls } from "./v1d-ui";
-import { erc20Abi, guardAbi, poolAbi, registryAbi } from "@/lib/v1d/abi";
+import { erc20Abi, guardAbi, iouAbi, poolAbi, registryAbi, trancheIdOf } from "@/lib/v1d/abi";
+import { DepositCostSummary } from "@/components/desk/issuance-fee";
 import { fmt6, useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { getChain } from "@dovizir/sdk";
 import { entryThreshold, formatNative, gasShortfall, hasCap } from "@/lib/v1d/desk-math";
@@ -22,10 +23,11 @@ export function useSarrafState() {
     refetchInterval: 15_000,
     queryFn: async () => {
       const me = address!;
-      const [certified, backing, outstanding, cap, twab, floor, last, usdt, native, lowStreak, accepting] = await Promise.all([
+      const [certified, supply, held, lastDeposit, cap, twab, floor, last, usdt, native, lowStreak, accepting, block] = await Promise.all([
         pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "isCertified", args: [me] }),
         pc!.readContract({ address: a.reservePool, abi: poolAbi, functionName: "backingOf", args: [me] }),
-        pc!.readContract({ address: a.reservePool, abi: poolAbi, functionName: "outstandingOf", args: [me] }),
+        pc!.readContract({ address: a.iouToken, abi: iouAbi, functionName: "balanceOf", args: [me, trancheIdOf(me)] }),
+        pc!.readContract({ address: a.reservePool, abi: poolAbi, functionName: "lastDepositAt", args: [me] }),
         pc!.readContract({ address: a.protocolGuard, abi: guardAbi, functionName: "sarrafCapOf", args: [me] }),
         pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "twabOf", args: [me] }),
         pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "floor" }),
@@ -34,6 +36,7 @@ export function useSarrafState() {
         pc!.getBalance({ address: me }), // gas for the unsponsored pre-certification deposit
         pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "lowStreak", args: [me] }),
         pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "isAccepting", args: [me] }),
+        pc!.getBlock(),
       ]);
       // Audit A1 (#78): entry needs twab >= max(floor, MIN_ENTRY_TWAB). A
       // registry without the constant (pre-v1-rc1 deployments) reads as 0.
@@ -41,7 +44,9 @@ export function useSarrafState() {
         .readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "MIN_ENTRY_TWAB" })
         .catch(() => 0n);
       const entry = entryThreshold(floor, minEntry);
-      return { certified, backing, outstanding, cap, twab, floor, entry, last: Number(last), usdt, native, lowStreak: Number(lowStreak), accepting };
+      // The redeem lock is judged on chain time (a warped dev chain runs ahead).
+      const now = Math.max(Math.floor(Date.now() / 1000), Number(block.timestamp));
+      return { certified, supply, held, lastDepositAt: Number(lastDeposit), now, cap, twab, floor, entry, last: Number(last), usdt, native, lowStreak: Number(lowStreak), accepting };
     },
   });
 }
@@ -51,25 +56,79 @@ export function LedgerPanel() {
   const te = useTranslations("v1ef");
   const s = useSarrafState().data;
   if (!s) return null;
-  const headroom = s.cap > s.outstanding ? s.cap - s.outstanding : 0n;
+  const withCustomers = s.supply > s.held ? s.supply - s.held : 0n;
+  const room = s.cap > s.supply ? s.cap - s.supply : 0n;
   return (
-    <Card title={t("ledgerTitle")} hint={t("ledgerHint")} help={<HelpLink audience="desk" article="backing" />}>
-      <Row label={t("backing")} value={`${fmt6(s.backing)} USDT`} />
-      <Row label={t("outstanding")} value={`${fmt6(s.outstanding)} USDT`} />
-      {hasCap(s.cap) ? (
-        <>
-          <Row label={t("sarrafCap")} value={`${fmt6(s.cap)} USDT`} />
-          <Row label={t("headroom")} value={`${fmt6(headroom)} USDT`} />
-        </>
-      ) : null}
-      <Row label={t("certStatus")} value={s.certified ? t("certified") : t("notCertified")} />
+    <>
+      <Card title={t("ledgerTitle")} hint={t("ledgerHint")} help={<HelpLink audience="desk" article="backing" />}>
+        <Row label={t("yourHawala")} value={<span data-testid="desk-held">{fmt6(s.held)} USDT</span>} />
+        <Row label={t("withCustomers")} value={<span data-testid="desk-with-customers">{fmt6(withCustomers)} USDT</span>} />
+        <Row label={t("totalHawala")} value={`${fmt6(s.supply)} USDT`} />
+        {hasCap(s.cap) ? (
+          <>
+            <Row label={t("sarrafCap")} value={`${fmt6(s.cap)} USDT`} />
+            <Row label={t("capRoom")} value={`${fmt6(room)} USDT`} />
+          </>
+        ) : null}
+        <Row label={t("certStatus")} value={s.certified ? t("certified") : t("notCertified")} />
+        {s.certified ? (
+          <>
+            <Row label={te("lowStreak")} value={`${s.lowStreak} / 3`} />
+            <p className={`mt-xs text-xs ${s.lowStreak > 0 ? "text-danger" : "text-muted"}`}>{te("lowStreakHint")}</p>
+          </>
+        ) : null}
+      </Card>
+      {/* Before certification the same form sits in SignupPanel, with the gas warning. */}
       {s.certified ? (
-        <>
-          <Row label={te("lowStreak")} value={`${s.lowStreak} / 3`} />
-          <p className={`mt-xs text-xs ${s.lowStreak > 0 ? "text-danger" : "text-muted"}`}>{te("lowStreakHint")}</p>
-        </>
+        <div id="become">
+          <Card title={t("addTitle")} hint={t("addHint")}>
+            <DepositForm />
+          </Card>
+        </div>
       ) : null}
-    </Card>
+    </>
+  );
+}
+
+/** USDT in, the same amount of hawala into the desk's own account. */
+function DepositForm({ blocked = false }: { blocked?: boolean }) {
+  const t = useTranslations("v1d");
+  const a = useV1();
+  const qc = useQueryClient();
+  const { address } = useAccount();
+  const s = useSarrafState().data;
+  const dep = useTx();
+  const [amt, setAmt] = useState("");
+  if (!s) return null;
+
+  let amount = 0n;
+  try {
+    amount = amt ? parseUnits(amt, 6) : 0n;
+  } catch {
+    /* invalid */
+  }
+  return (
+    <>
+      <div className="mt-md flex flex-wrap items-center gap-sm">
+        <input dir="ltr" inputMode="decimal" className={`${inputCls} max-w-[12rem]`} placeholder="0.00" data-testid="desk-deposit-amount" value={amt} onChange={(e) => setAmt(e.target.value)} />
+        <span className="text-xs text-muted">{t("usdtBalance")}: <span dir="ltr">{fmt6(s.usdt)}</span></span>
+        <button
+          className={btnCls}
+          disabled={amount === 0n || amount > s.usdt || blocked || dep.state.status === "pending"}
+          onClick={async () => {
+            const h = await dep.send({ address: a.usdt, abi: erc20Abi, functionName: "approve", args: [a.reservePool, amount] });
+            if (!h) return;
+            await dep.send({ address: a.reservePool, abi: poolAbi, functionName: "deposit", args: [amount] });
+            setAmt("");
+            for (const k of ["v1d-sarraf", "v1g2-onhand", "v1g2-activity"]) qc.invalidateQueries({ queryKey: [k] });
+          }}
+        >
+          {t("depositBacking")}
+        </button>
+      </div>
+      <DepositCostSummary desk={address} amount={amount} />
+      <TxStatus state={dep.state} />
+    </>
   );
 }
 
@@ -101,23 +160,15 @@ export function AcceptingPanel() {
   );
 }
 
-/** Pre-certification: deposit backing, watch the 7-day average, then evaluate. */
+/** Pre-certification: deposit, watch the 7-day average, then evaluate. */
 export function SignupPanel() {
   const t = useTranslations("v1d");
   const a = useV1();
   const qc = useQueryClient();
   const s = useSarrafState().data;
-  const dep = useTx();
   const ev = useTx();
-  const [amt, setAmt] = useState("");
   if (!s || s.certified) return null;
 
-  let amount = 0n;
-  try {
-    amount = amt ? parseUnits(amt, 6) : 0n;
-  } catch {
-    /* invalid */
-  }
   const pct = s.entry > 0n ? Math.min(100, Number((s.twab * 10000n) / s.entry) / 100) : 0;
   const cooldownLeft = s.last ? s.last + 86400 - Math.floor(Date.now() / 1000) : 0;
   const done = () => qc.invalidateQueries({ queryKey: ["v1d-sarraf"] });
@@ -138,24 +189,7 @@ export function SignupPanel() {
           <Msg tone="danger">{t("lowGasWarning", { min: native(gas.min), balance: native(s.native) })}</Msg>
         </div>
       ) : null}
-      <div className="mt-md flex flex-wrap items-center gap-sm">
-        <input dir="ltr" inputMode="decimal" className={`${inputCls} max-w-[12rem]`} placeholder="0.00" value={amt} onChange={(e) => setAmt(e.target.value)} />
-        <span className="text-xs text-muted">{t("usdtBalance")}: <span dir="ltr">{fmt6(s.usdt)}</span></span>
-        <button
-          className={btnCls}
-          disabled={amount === 0n || amount > s.usdt || gas.short || dep.state.status === "pending"}
-          onClick={async () => {
-            const h = await dep.send({ address: a.usdt, abi: erc20Abi, functionName: "approve", args: [a.reservePool, amount] });
-            if (!h) return;
-            await dep.send({ address: a.reservePool, abi: poolAbi, functionName: "deposit", args: [amount] });
-            setAmt("");
-            done();
-          }}
-        >
-          {t("depositBacking")}
-        </button>
-      </div>
-      <TxStatus state={dep.state} />
+      <DepositForm blocked={gas.short} />
 
       <div className="mt-lg">
         <Row label={t("twabNow")} value={`${fmt6(s.twab)} / ${fmt6(s.entry)} USDT`} />

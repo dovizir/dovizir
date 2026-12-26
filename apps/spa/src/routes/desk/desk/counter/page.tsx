@@ -4,24 +4,25 @@ import { useState } from "react";
 import { HelpLink } from "@/components/help/help-link";
 import { useTranslations } from "next-intl";
 import { parseAbi, parseUnits } from "viem";
-import { Card, Field, TxStatus, Msg, inputCls, btnCls } from "@/components/v1d-ui";
+import { Card, Field, Row, TxStatus, Msg, inputCls, btnCls } from "@/components/v1d-ui";
 import { ScanButton } from "@/components/v1d-scan";
 import { parsePayInput } from "@/lib/v1c/pay-link";
 import { useAccountInput } from "@/lib/v1d/use-account-input";
 import { useTx, useV1 } from "@/lib/v1d/use-v1d";
-import { IssuanceFeeCard, IssueCostSummary, useIssueShort } from "@/components/desk/issuance-fee";
+import { IssuanceFeeCard } from "@/components/desk/issuance-fee";
+import { useSarrafState } from "@/components/v1d-ledger";
+import { formatUsdt } from "@/lib/v1d/desk-math";
 import { useAccount } from "wagmi";
 import { CounterCashOut, DeskPayCode } from "@/components/desk/counter-cash-out";
 
 const issueAbi = parseAbi(["function issue(address member, uint256 amount)"]);
 
 /**
- * Counter cash-in: the customer hands over cash, the desk issues the same
- * amount of its Dovizir-marked USDT to them (ReservePool.issue — needs a
- * member, the desk's free backing and its sarraf cap; a wallet cap only if
- * the maintainer has set one). Cash-out is the
- * mirror: the customer pays the desk (its QR / @handle), takes cash, and the
- * desk redeems what came back so its outstanding and cap headroom recover.
+ * Counter cash-in: the customer hands over cash, the desk sends the same
+ * amount of the hawala it holds to them (ReservePool.issue — needs a certified
+ * desk and its own member; a wallet cap only if the maintainer has set one).
+ * Cash-out is the mirror: the customer pays the desk (its QR / @handle) and
+ * takes cash; the hawala stays with the desk, to send again or redeem.
  */
 export default function CounterPage() {
   const t = useTranslations("v1d");
@@ -33,7 +34,8 @@ export default function CounterPage() {
   const target = useAccountInput(to);
   const units = /^\d+(\.\d{1,6})?$/.test(amount) ? parseUnits(amount, 6) : 0n;
   const { address: desk } = useAccount();
-  const short = useIssueShort(desk, units);
+  const held = useSarrafState().data?.held;
+  const short = held !== undefined && units > held;
 
   return (
     <div className="flex flex-col gap-xl">
@@ -46,7 +48,12 @@ export default function CounterPage() {
         <Field label={t("counterAmount")}>
           <input dir="ltr" inputMode="decimal" className={inputCls} value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" />
         </Field>
-        <IssueCostSummary desk={desk} amount={units} />
+        {held !== undefined ? <Row label={t("yourHawala")} value={<span data-testid="counter-held">{formatUsdt(held)} USDT</span>} /> : null}
+        {short ? (
+          <div className="mt-sm" data-testid="counter-short">
+            <Msg tone="danger">{t("counterShort", { held: `\u2066${formatUsdt(held)} USDT\u2069`, amount: `\u2066${formatUsdt(units - held)} USDT\u2069` })}</Msg>
+          </div>
+        ) : null}
         <button type="button" className={btnCls}
           disabled={target.state !== "found" || units === 0n || short || tx.state.status === "pending"}
           onClick={() => tx.send({ address: a.reservePool, abi: issueAbi, functionName: "issue", args: [target.address!, units] })}>

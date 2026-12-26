@@ -28,6 +28,7 @@ contract IouTokenTest is AcceptanceBase {
     /// even the tranche's own sarraf) must not mint.
     function test_mint_revertsForNonPoolCallers() public {
         uint256 id = _id(sarrafA);
+        uint256 held = iou1155().balanceOf(sarrafA, id); // its deposits
         vm.prank(attacker);
         vm.expectRevert();
         iou.mint(attacker, id, 1e6);
@@ -37,7 +38,7 @@ contract IouTokenTest is AcceptanceBase {
         iou.mint(sarrafA, id, 1e6);
 
         assertEq(iou1155().balanceOf(attacker, id), 0, "unauthorized mint must not credit");
-        assertEq(iou1155().balanceOf(sarrafA, id), 0, "unauthorized mint must not credit");
+        assertEq(iou1155().balanceOf(sarrafA, id), held, "unauthorized mint must not credit");
     }
 
     /// IDovizir.sol: "Mint/burn are pool-only." Unprivileged callers must not burn.

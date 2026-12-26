@@ -135,7 +135,7 @@ Over a closed holder set H (3 members, 2 recipients) driven by
 reconciles, byte-identical replays, expiry refunds, warps):
 
 - **(a)** ∀ sarraf s:
-  `outstandingOf(s) == Σ_{h∈H} balanceOf(h, id(s)) + Σ_{m sponsored by s} lockedOf(m)`
+  `outstandingOf(s) == balanceOf(s, id(s)) + Σ_{h∈H} balanceOf(h, id(s)) + Σ_{m sponsored by s} lockedOf(m)`
   (vault address excluded from the sum — locked value is counted via
   `lockedOf` exactly once).
 - **(b)** ∀ sarraf s: `backingOf(s) >= outstandingOf(s)`.

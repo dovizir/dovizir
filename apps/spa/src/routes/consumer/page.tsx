@@ -8,7 +8,7 @@ import { formatFiatAmount } from "@/lib/fiat-amount";
 import { useMyRate } from "@/lib/hooks/use-my-rate";
 import { fiatEquivalent, formatLocaleNumber } from "@/lib/ramp";
 import { useAccount } from "wagmi";
-import { formatIou } from "@dovizir/sdk";
+import { formatIou, sarrafSlug, type Hex } from "@dovizir/sdk";
 import { UnitMark } from "@/components/unit-mark";
 import { NotDeployedBanner } from "@/components/not-deployed-banner";
 import { useActivity, useIouBalance } from "@/lib/hooks";
@@ -218,10 +218,11 @@ export default function HomePage() {
                       ? t("activityReceived")
                       : t("activitySent")}
                   </p>
-                  {/* Issue (cash-in) and redeem are not a person: name what happened. */}
+                  {/* Cash-in (from your own sarraf) and redeem: name what happened. */}
                   {item.party && (
                     <p className="text-xs text-muted" dir="auto" data-testid="activity-party">
-                      {item.party.kind === "protocol" ? (
+                      {item.party.kind === "protocol" ||
+                      (item.direction === "in" && item.party.kind === "sarraf" && backer && item.party.slug === sarrafSlug(backer as Hex)) ? (
                         item.direction === "in" ? t("activityIssued") : t("activityRedeemed")
                       ) : item.party.kind === "sarraf" ? (
                         item.party.name ?? <span dir="ltr">{item.party.handle ? `@${item.party.handle}` : item.party.slug}</span>

@@ -6,7 +6,7 @@ import {
   bpsPercent,
   exemption,
   issuanceFee,
-  issueCost,
+  depositQuote,
   payingBps,
   type FeeState,
 } from "./issuance-fee";
@@ -37,13 +37,10 @@ describe("issuance fee mirrors ReservePool", () => {
     expect(payingBps(active, active.activatedAt)).toBe(10n);
   });
 
-  it("needs the fee on top of the amount from free backing", () => {
-    expect(issueCost(1_000_000_000n, 10n, 3_000_000_000n, 2_000_000_000n)).toEqual({
-      fee: 1_000_000n,
-      needed: 1_001_000_000n,
-      free: 1_000_000_000n,
-      shortfall: 1_000_000n,
-    });
+  it("takes the fee out of the deposit", () => {
+    expect(depositQuote(1_000_000_000n, 10n)).toEqual({ fee: 1_000_000n, minted: 999_000_000n });
+    expect(depositQuote(1_000_000_000n, 0n)).toEqual({ fee: 0n, minted: 1_000_000_000n });
+    expect(depositQuote(1n, 10n)).toEqual({ fee: 1n, minted: 0n }); // the contract refuses this
   });
 
   it("exempts an early adopter for exactly 182 days", () => {

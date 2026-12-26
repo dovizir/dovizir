@@ -28,10 +28,10 @@ import {
   certificationFloor,
   exitFloor,
   knownSarrafs,
-  sarrafBacking,
+  sarrafSupply,
   sponsorOf,
   twab,
-  backingCheckpoints,
+  supplyCheckpoints,
   type CertBand,
 } from "./derive.js";
 import { loadProfileStore } from "./profiles.js";
@@ -94,10 +94,10 @@ export interface SarrafRow {
   sarraf: string;
   name: string | null;
   certified: boolean;
-  backing: string;
-  outstanding: string;
+  /** Hawala in the tranche == USDT in the pool for it. */
+  supply: string;
   cap: string;
-  /** outstanding / cap, basis points. */
+  /** supply / cap, basis points. */
   utilisationBps: number;
   twab: string;
   band: CertBand;
@@ -111,7 +111,6 @@ export interface OpsFromEvents {
   issuanceFeesCollected: string;
   protocol: {
     tvl: string;
-    outstanding: string;
     floor: string;
     exitFloor: string;
     certifiedCount: number;
@@ -290,22 +289,19 @@ export function opsFromEvents(
   // ---- protocol ----
   const floor = certificationFloor(events);
   let tvl = 0n;
-  let outstanding = 0n;
   const sarrafs: SarrafRow[] = knownSarrafs(events).map((s) => {
-    const b = sarrafBacking(events, s);
-    tvl += b.backing;
-    outstanding += b.outstanding;
+    const supply = sarrafSupply(events, s);
+    tvl += supply;
     const ov = capOverride.get(s);
     const cap = ov && ov > 0n ? ov : defaultCap;
-    const tw = twab(backingCheckpoints(events, s), now);
+    const tw = twab(supplyCheckpoints(events, s), now);
     return {
       sarraf: s,
       name: name(s),
       certified: certifiedNow.has(s),
-      backing: b.backing.toString(),
-      outstanding: b.outstanding.toString(),
+      supply: supply.toString(),
       cap: cap.toString(),
-      utilisationBps: cap === 0n ? 0 : Number((b.outstanding * 10_000n) / cap),
+      utilisationBps: cap === 0n ? 0 : Number((supply * 10_000n) / cap),
       twab: tw.toString(),
       band: certBand(tw, floor),
     };
@@ -321,7 +317,6 @@ export function opsFromEvents(
     issuanceFeesCollected: issuanceFees.toString(),
     protocol: {
       tvl: tvl.toString(),
-      outstanding: outstanding.toString(),
       floor: floor.toString(),
       exitFloor: exitFloor(floor).toString(),
       certifiedCount: certifiedNow.size,

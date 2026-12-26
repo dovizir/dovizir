@@ -4,6 +4,9 @@
 
 > ⚠️ Security: unaudited, immutable contracts. No balance, sarraf or total limits by default; a pause lasts at most 72 h and cannot fix a bug; Tether can freeze the reserve. See `SECURITY.md`.
 
+## Money model
+There is no backing separate from hawala, and no hawala without an owner. A sarraf's `deposit(x)` USDT mints `x` of its own hawala (tranche) to the sarraf; each tranche's supply always equals the USDT held for it, as one number. The sarraf gives that hawala to its own members while certified; returned hawala stays with it, to give out again or redeem. USDT comes back only by redeeming hawala you hold (0.9%), and a sarraf redeems its own at the earliest 24 h after its last deposit.
+
 ## Layout
 - `packages/contracts/`: Solidity (Foundry), the v1 contracts and `DeployV1`.
 - `packages/acceptance/`: the acceptance suite the contracts must pass.

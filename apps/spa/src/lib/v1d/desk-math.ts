@@ -22,18 +22,6 @@ export function redeemQuote(amount: bigint): FeeQuote {
   return { amount: a, fee, net: a - fee, maintenance, overseeing: fee - maintenance };
 }
 
-/**
- * Mirrors ReservePool.withdrawExcess: the same 90 bps as a redeem, rounded UP
- * (fee = ceil(amount * 90 / 10_000)), so it is never cheaper than
- * self-issue-and-redeem and dust always pays at least one unit.
- */
-export function withdrawExcessQuote(amount: bigint): FeeQuote {
-  const a = amount > 0n ? amount : 0n;
-  const fee = (a * FEE_BPS + BPS_DENOMINATOR - 1n) / BPS_DENOMINATOR;
-  const maintenance = fee / 2n;
-  return { amount: a, fee, net: a - fee, maintenance, overseeing: fee - maintenance };
-}
-
 /** "12.5" -> 12_500_000n (6 decimals). Anything malformed or > 6 dp -> 0n. */
 export function parseUsdt(input: string): bigint {
   const s = input.trim();
@@ -112,14 +100,23 @@ export function parseAccountInput(raw: string): AccountInput {
  *  no cap or headroom, and never prints the number. */
 export const hasCap = (cap: bigint): boolean => cap !== 2n ** 256n - 1n;
 
-/** Cap headroom after a redeem of `amount` (outstanding falls by the full amount). */
-export function headroomAfterRedeem(cap: bigint, outstanding: bigint, amount: bigint): bigint {
-  const o = outstanding > amount ? outstanding - amount : 0n;
-  return cap > o ? cap - o : 0n;
+/** Room left under a sarraf cap once `amount` of the tranche's `supply` is redeemed. */
+export function headroomAfterRedeem(cap: bigint, supply: bigint, amount: bigint): bigint {
+  const s = supply > amount ? supply - amount : 0n;
+  return cap > s ? cap - s : 0n;
+}
+
+/** ReservePool.REDEEM_LOCK: a sarraf redeems its own tranche 24h after its last deposit. */
+export const REDEEM_LOCK_S = 24 * 3600;
+
+/** Unix seconds from which a sarraf may redeem its own tranche; 0 when it may now. */
+export function redeemLockedUntil(lastDepositAt: number, now: number): number {
+  const until = lastDepositAt + REDEEM_LOCK_S;
+  return lastDepositAt > 0 && now < until ? until : 0;
 }
 
 /**
- * The 7-day average backing a desk needs to certify: the floor, but never
+ * The 7-day average of its total hawala a desk needs to certify: the floor, but never
  * below the registry's MIN_ENTRY_TWAB ($1k; audit A1, #78: a dust TWAB
  * certified while the floor rounded to 0).
  */

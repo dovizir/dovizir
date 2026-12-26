@@ -1,6 +1,7 @@
 /**
- * Desk ledger: a sarraf's issue/redeem history, who holds its hawala, and the
- * redemption fees its tranche generated. Pure — events in, JSON out.
+ * Desk ledger: a sarraf's deposit / sent / returned / redeem history, its own
+ * balance, which customers hold its hawala, and the redemption fees its tranche
+ * generated. Pure — events in, JSON out.
  *
  * Served as GET /sarraf/:addr/activity.
  */
@@ -10,22 +11,22 @@ import type { IndexedEvent } from "./types.js";
 
 export type ActivityKind =
   | "deposit"
-  | "issue"
+  | "sent"
+  | "returned"
   | "redeem"
   | "migrate-in"
-  | "migrate-out"
-  | "withdraw-excess";
+  | "migrate-out";
 
 export interface ActivityRow {
   kind: ActivityKind;
   txHash: string;
   blockNumber: number;
   blockTime: number;
-  /** Member issued to, holder who redeemed, or the migrating holder. */
+  /** Who it was sent to / returned by, who redeemed, or the migrating holder. */
   counterparty?: string;
   amount: string;
-  /** Redeem / withdraw-excess: the 90 bps sent to the InsuranceFund.
-   *  Issue: the issuance fee sent to the FeeTreasury (absent when free). */
+  /** Redeem: the 90 bps sent to the InsuranceFund.
+   *  Deposit: the issuance fee sent to the FeeTreasury (absent when free). */
   fee?: string;
 }
 
@@ -39,9 +40,13 @@ export interface Holding {
 export interface SarrafActivity {
   sarraf: string;
   history: ActivityRow[];
+  /** The sarraf's own balance of its tranche ("your hawala"). */
+  held: string;
+  /** Everyone else's balances ("with customers"); excludes the sarraf. */
   circulation: Holding[];
   totals: {
-    issued: string;
+    sent: string;
+    returned: string;
     redeemed: string;
     fees: string;
     /** Issuance fees this sarraf paid (not part of `fees` or its split). */
@@ -59,25 +64,22 @@ export function sarrafActivity(events: IndexedEvent[], sarraf: string, limit = 2
   const tranche = d.trancheIdOf(s);
   const history: ActivityRow[] = [];
   const bal = new Map<string, bigint>();
-  // IssuanceFeeCharged precedes its Issued in the same transaction.
+  // IssuanceFeeCharged precedes its Deposited in the same transaction.
   let pending: { txHash: string; fee: string } | null = null;
   let issuanceFees = 0n;
 
   for (const e of events) {
     if (e.contract === "reservePool") {
       const base = { txHash: e.txHash, blockNumber: e.blockNumber, blockTime: e.blockTime, amount: e.args.amount };
-      if (e.event === "Deposited" && lc(e.args.sarraf) === s) history.push({ kind: "deposit", ...base });
-      else if (e.event === "IssuanceFeeCharged" && lc(e.args.sarraf) === s) {
+      if (e.event === "Deposited" && lc(e.args.sarraf) === s) {
+        history.push({ kind: "deposit", ...base, ...(pending?.txHash === e.txHash ? { fee: pending.fee } : {}) });
+        pending = null;
+      } else if (e.event === "IssuanceFeeCharged" && lc(e.args.sarraf) === s) {
         pending = { txHash: e.txHash, fee: e.args.fee };
         issuanceFees += BigInt(e.args.fee);
-      } else if (e.event === "Issued" && lc(e.args.sarraf) === s) {
-        history.push({ kind: "issue", ...base, counterparty: lc(e.args.to), ...(pending?.txHash === e.txHash ? { fee: pending.fee } : {}) });
-        pending = null;
       }
       else if (e.event === "Redeemed" && lc(e.args.sarraf) === s)
         history.push({ kind: "redeem", ...base, counterparty: lc(e.args.holder), fee: e.args.fee });
-      else if (e.event === "ExcessWithdrawn" && lc(e.args.sarraf) === s)
-        history.push({ kind: "withdraw-excess", ...base, fee: e.args.fee });
       else if (e.event === "Migrated" && lc(e.args.toSarraf) === s)
         history.push({ kind: "migrate-in", ...base, counterparty: lc(e.args.holder) });
       else if (e.event === "Migrated" && lc(e.args.fromSarraf) === s)
@@ -88,12 +90,22 @@ export function sarrafActivity(events: IndexedEvent[], sarraf: string, limit = 2
       const to = lc(e.args.to);
       if (from !== ZERO) bal.set(from, (bal.get(from) ?? 0n) - v);
       if (to !== ZERO) bal.set(to, (bal.get(to) ?? 0n) + v);
+      const own = d.ownTransfer(e, s);
+      if (own)
+        history.push({
+          kind: own.direction,
+          txHash: e.txHash,
+          blockNumber: e.blockNumber,
+          blockTime: e.blockTime,
+          counterparty: own.counterparty,
+          amount: own.amount.toString(),
+        });
     }
   }
 
   const members = new Set(d.membersOf(events, s));
   const circulation: Holding[] = [...bal.entries()]
-    .filter(([, b]) => b > 0n)
+    .filter(([holder, b]) => holder !== s && b > 0n)
     .sort((x, y) => (y[1] > x[1] ? 1 : y[1] < x[1] ? -1 : 0))
     .map(([holder, b]) => ({ holder, balance: b.toString(), member: members.has(holder) }));
 
@@ -102,9 +114,11 @@ export function sarrafActivity(events: IndexedEvent[], sarraf: string, limit = 2
   return {
     sarraf: s,
     history: history.slice(0, limit),
+    held: (bal.get(s) ?? 0n).toString(),
     circulation,
     totals: {
-      issued: pnl.issuedVolume,
+      sent: pnl.sentVolume,
+      returned: pnl.returnedVolume,
       redeemed: pnl.redemptionVolume,
       fees: pnl.feesGenerated,
       ...(issuanceFees > 0n ? { issuanceFees: issuanceFees.toString() } : {}),

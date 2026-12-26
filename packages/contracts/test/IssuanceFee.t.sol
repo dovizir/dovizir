@@ -21,7 +21,7 @@ contract IssuanceFeeTest is Test {
     address internal member2 = makeAddr("member2");
 
     event IssuanceFeeActivated(uint256 totalIssued);
-    event IssuanceFeeCharged(address indexed sarraf, address indexed to, uint256 amount, uint256 fee);
+    event IssuanceFeeCharged(address indexed sarraf, uint256 amount, uint256 fee);
     event IssuanceFeeLowered(uint256 bps);
 
     function setUp() public {
@@ -60,104 +60,96 @@ contract IssuanceFeeTest is Test {
         v.pool.issue(to, amount);
     }
 
-    /// Push the network over $10M with `sarraf`'s own issuance.
+    /// Push the network over $10M with `sarraf`'s own deposit.
     function _activate() internal {
-        _issue(sarraf, member, 10 * M + 1 - v.pool.totalIssued());
+        _deposit(sarraf, 10 * M + 1 - v.pool.totalIssued());
         assertGt(v.pool.feeActivatedAt(), 0, "active");
     }
 
-    function _free(address who) internal view returns (uint256) {
-        return v.pool.backingOf(who) - v.pool.outstandingOf(who);
+    function _held(address who) internal view returns (uint256) {
+        return v.iou.balanceOf(who, uint256(uint160(who)));
     }
 
     // ------------------------------------------------------------- activation
 
     function test_freeUntilVolumeExceedsTenMillion() public {
-        _certify(sarraf, member, 20 * M);
-        _issue(sarraf, member, 10 * M); // exactly $10M does not EXCEED it
+        _deposit(sarraf, 10 * M); // exactly $10M does not EXCEED it
         assertEq(v.pool.feeActivatedAt(), 0);
         assertEq(v.pool.issuanceFee(sarraf, M), 0);
         assertEq(usdt.balanceOf(address(v.treasury)), 0);
-        assertEq(v.pool.backingOf(sarraf), 20 * M);
+        assertEq(_held(sarraf), 10 * M, "minted in full");
     }
 
-    function test_crossingIssueIsFree_nextOnePays() public {
-        _certify(sarraf, member, 20 * M);
-        _issue(sarraf, member, 9 * M);
+    function test_crossingDepositIsFree_nextOnePays() public {
+        _deposit(sarraf, 9 * M);
+        usdt.mint(sarraf, 3 * M);
+        vm.startPrank(sarraf);
+        usdt.approve(address(v.pool), 3 * M);
         vm.expectEmit(address(v.pool));
         emit IssuanceFeeActivated(12 * M);
-        _issue(sarraf, member, 3 * M);
+        v.pool.deposit(3 * M);
+        vm.stopPrank();
         assertEq(v.pool.feeActivatedAt(), vm.getBlockTimestamp());
-        assertEq(usdt.balanceOf(address(v.treasury)), 0, "crossing issue is free");
-        assertEq(v.pool.backingOf(sarraf), 20 * M);
+        assertEq(usdt.balanceOf(address(v.treasury)), 0, "crossing deposit is free");
+        assertEq(_held(sarraf), 12 * M);
 
-        // Same block: already active. (This sarraf is exempt; another is not.)
-        _certify(other, member2, 2 * M);
+        // Same block: already active.
+        usdt.mint(other, M);
+        vm.startPrank(other);
+        usdt.approve(address(v.pool), M);
         vm.expectEmit(address(v.pool));
-        emit IssuanceFeeCharged(other, member2, M, 1_000e6);
-        _issue(other, member2, M);
-        assertEq(v.iou.balanceOf(member2, uint256(uint160(other))), M, "recipient gets the full amount");
+        emit IssuanceFeeCharged(other, M, 1_000e6);
+        v.pool.deposit(M);
+        vm.stopPrank();
+        assertEq(_held(other), M - 1_000e6, "the net amount is minted");
+        assertEq(v.pool.backingOf(other), M - 1_000e6, "one number: fee is neither backing nor hawala");
+        assertEq(v.pool.outstandingOf(other), M - 1_000e6);
+        assertEq(v.pool.totalIssued(), 13 * M - 1_000e6);
         assertEq(usdt.balanceOf(address(v.treasury)), 1_000e6);
-        assertEq(v.pool.backingOf(other), 2 * M - 1_000e6, "fee is not backing");
         assertEq(v.pool.totalDeposits(), usdt.balanceOf(address(v.pool)));
         assertEq(v.fund.totalReserves(), 0, "the fund's 50/50 books are untouched");
     }
 
     function test_latchIsOneWay() public {
-        _certify(sarraf, member, 20 * M);
+        _certify(sarraf, member, 1_000e6);
         _activate();
         uint64 at = v.pool.feeActivatedAt();
         uint256 total = v.pool.totalIssued();
+        _issue(sarraf, member, 9 * M);
+        assertEq(v.pool.totalIssued(), total, "handing out is not issuance");
         vm.prank(member);
-        v.pool.redeem(sarraf, 10 * M);
+        v.pool.redeem(sarraf, 9 * M);
         assertEq(v.pool.totalIssued(), total, "redeeming never lowers the counter");
-        assertEq(v.pool.feeActivatedAt(), at);
         vm.warp(vm.getBlockTimestamp() + 1 days);
-        _issue(sarraf, member, 1e6);
+        _deposit(sarraf, 1e6);
         assertEq(v.pool.feeActivatedAt(), at, "not re-stamped");
     }
 
     function test_rounding_upAndNeverAtZeroRate() public {
-        _certify(sarraf, member, 20 * M);
-        _certify(other, member2, 2 * M);
         _activate();
         assertEq(v.pool.issuanceFee(other, 1), 1, "dust pays one unit");
         assertEq(v.pool.issuanceFee(other, 1_000), 1);
         assertEq(v.pool.issuanceFee(other, 1_001), 2);
+        usdt.mint(other, 1);
+        vm.startPrank(other);
+        usdt.approve(address(v.pool), 1);
+        vm.expectRevert("ReservePool: amount below fee");
+        v.pool.deposit(1); // nothing would be minted
+        vm.stopPrank();
+        _deposit(other, 1_001);
+        assertEq(_held(other), 999);
         vm.prank(maintainer);
         v.guard.lowerIssuanceFee(0);
         assertEq(v.pool.issuanceFee(other, 1), 0);
-        _issue(other, member2, 2 * M); // every last unit of backing
-        assertEq(usdt.balanceOf(address(v.treasury)), 0);
+        _deposit(other, M);
+        assertEq(usdt.balanceOf(address(v.treasury)), 2);
     }
 
-    function test_failsCleanlyWithoutFreeBackingForTheFee() public {
-        _certify(sarraf, member, 20 * M);
-        _certify(other, member2, 5 * M);
-        _issue(other, member2, 5 * M - 1_001e6); // leaves 1,001 free
+    function test_certificationCountsTheNetSupply() public {
         _activate();
-        vm.warp(vm.getBlockTimestamp() + 182 days); // past other's exemption
-        vm.prank(other);
-        vm.expectRevert("ReservePool: free backing below fee");
-        v.pool.issue(member2, 1_001e6);
-        vm.prank(other);
-        vm.expectRevert("ReservePool: unfunded issuance");
-        v.pool.issue(member2, 1_001e6 + 1);
-        assertEq(v.pool.outstandingOf(other), 5 * M - 1_001e6);
-        assertEq(v.pool.totalIssued(), 10 * M + 1, "a failed issue counts nothing");
-
-        _issue(other, member2, 1_000e6); // 1,000 + 1 fee == backing exactly
-        assertEq(_free(other), 0);
-        assertEq(v.pool.withdrawableExcessOf(other), 0);
-    }
-
-    function test_feeLowersTwabAndWithdrawable() public {
-        _certify(sarraf, member, 20 * M);
-        _certify(other, member2, 2 * M);
-        _activate();
-        _issue(other, member2, M);
+        _deposit(other, 2 * M);
         vm.warp(vm.getBlockTimestamp() + 7 days);
-        assertEq(v.sarrafRegistry.twabOf(other), 2 * M - 1_000e6);
+        assertEq(v.sarrafRegistry.twabOf(other), 2 * M - 2_000e6);
     }
 
     // ------------------------------------------------------------------- rate
@@ -180,8 +172,6 @@ contract IssuanceFeeTest is Test {
         v.guard.lowerIssuanceFee(10); // not even back
         vm.stopPrank();
 
-        _certify(sarraf, member, 20 * M);
-        _certify(other, member2, 2 * M);
         _activate();
         assertEq(v.pool.issuanceFee(other, M), 400e6);
     }
@@ -189,33 +179,29 @@ contract IssuanceFeeTest is Test {
     // --------------------------------------------------------- early adopters
 
     function test_earlyAdopter_exemptForExactly182Days() public {
-        _certify(sarraf, member, 20 * M);
-        _issue(sarraf, member, 100_000e6 + 1);
+        _certify(sarraf, member, 100_000e6 + 1);
         assertTrue(v.pool.isEarlyAdopter(sarraf));
         assertFalse(v.pool.isFeeExempt(sarraf), "nothing to be exempt from yet");
 
-        _certify(other, member2, 20 * M);
-        _issue(other, member2, 10 * M);
+        _deposit(other, 10 * M);
         uint256 at = v.pool.feeActivatedAt();
         assertGt(at, 0);
 
         assertTrue(v.pool.isFeeExempt(sarraf));
-        _issue(sarraf, member, M);
+        _deposit(sarraf, M);
         assertEq(usdt.balanceOf(address(v.treasury)), 0);
         vm.warp(at + 182 days - 1);
         assertTrue(v.pool.isFeeExempt(sarraf));
         vm.warp(at + 182 days);
         assertFalse(v.pool.isFeeExempt(sarraf));
-        _issue(sarraf, member, M);
+        _deposit(sarraf, M);
         assertEq(usdt.balanceOf(address(v.treasury)), 1_000e6);
     }
 
     function test_earlyAdopter_needsMoreThan100kBeforeActivation() public {
-        _certify(sarraf, member, 20 * M);
-        _certify(other, member2, 2 * M);
-        _issue(other, member2, 100_000e6); // not MORE than
+        _certify(other, member2, 100_000e6); // not MORE than
         _activate();
-        _issue(other, member2, 500_000e6); // after activation: does not count
+        _deposit(other, 500_000e6); // after activation: does not count
         assertEq(v.pool.issuedBeforeFee(other), 100_000e6);
         assertFalse(v.pool.isEarlyAdopter(other));
         assertFalse(v.pool.isFeeExempt(other));
@@ -224,20 +210,14 @@ contract IssuanceFeeTest is Test {
 
     function test_earlyAdopter_certificationWindow() public {
         uint256 deployed = v.pool.deployedAt();
-        _deposit(sarraf, 20 * M);
-        _deposit(other, 20 * M);
+        _deposit(sarraf, 2 * M);
+        _deposit(other, 2 * M);
         vm.warp(deployed + 182 days); // the last second inside
         vm.prank(sarraf);
         v.sarrafRegistry.evaluate();
         vm.warp(deployed + 182 days + 1);
         vm.prank(other);
         v.sarrafRegistry.evaluate();
-        vm.prank(sarraf);
-        v.memberRegistry.addMember(member);
-        vm.prank(other);
-        v.memberRegistry.addMember(member2);
-        _issue(sarraf, member, M);
-        _issue(other, member2, M);
         assertTrue(v.pool.isEarlyAdopter(sarraf));
         assertFalse(v.pool.isEarlyAdopter(other));
     }
@@ -245,15 +225,15 @@ contract IssuanceFeeTest is Test {
     // --------------------------------------------------- migration is not issuance
 
     function test_migrate_neitherChargedNorCounted() public {
-        _certify(sarraf, member, 20 * M);
+        _certify(sarraf, member, 2 * M);
         _certify(other, member2, 2 * M);
         _issue(other, member2, M);
         _activate();
         uint256 total = v.pool.totalIssued();
-        // Drain `other` below its threshold so it can be decertified.
+        // `other` drains its own half so it can be decertified.
         vm.warp(vm.getBlockTimestamp() + 1 days);
         vm.prank(other);
-        v.pool.withdrawExcess(M);
+        v.pool.redeem(other, M);
         for (uint256 i; i < 4; ++i) {
             vm.warp(vm.getBlockTimestamp() + 7 days);
             if (v.sarrafRegistry.isCertified(other)) {
@@ -292,37 +272,29 @@ contract IssuanceFeeTest is Test {
 
     // ------------------------------------------------------------ wash cost
 
-    /// Issue/redeem cycling is the cheapest way to manufacture volume: the
+    /// Deposit/redeem cycling is the cheapest way to manufacture volume: the
     /// 0.9% redeem fee is its price, on a fraction of the volume in capital.
     function test_washCost() public {
         _certify(sarraf, member, 1_000e6);
-        _deposit(sarraf, 99_000e6);
         uint256 spent;
         while (v.pool.feeActivatedAt() == 0) {
+            _deposit(sarraf, 100_000e6);
             _issue(sarraf, member, 100_000e6);
             vm.prank(member);
             v.pool.redeem(sarraf, 100_000e6);
-            uint256 lost = 900e6;
-            spent += lost;
-            vm.prank(member);
-            usdt.transfer(sarraf, 100_000e6 - lost);
-            vm.startPrank(sarraf);
-            usdt.approve(address(v.pool), 100_000e6 - lost);
-            v.pool.deposit(100_000e6 - lost);
-            vm.stopPrank();
-            _deposit(sarraf, lost); // top up what the fee took
+            spent += 900e6;
         }
-        assertEq(spent, 90_900e6, "101 cycles of $900");
+        assertEq(spent, 90_000e6, "100 cycles of $900");
         assertTrue(v.pool.isFeeExempt(sarraf), "and it earned the exemption on the way");
     }
 
     // ------------------------------------------------------------- treasury
 
     function test_treasury_paysFeesOnlyAfterDelay_andFundIsUntouched() public {
-        _certify(sarraf, member, 20 * M);
-        _certify(other, member2, 2 * M);
+        _certify(other, member2, 1_000e6);
         _activate();
-        _issue(other, member2, M);
+        _deposit(other, M);
+        _issue(other, member2, 100_000e6);
         vm.prank(member2);
         v.pool.redeem(other, 100_000e6); // the fund gets its own 0.9%
         uint256 reserves = v.fund.totalReserves();
@@ -362,46 +334,54 @@ contract IssuanceFeeTest is Test {
 
     // ------------------------------------------------------------------- fuzz
 
-    function testFuzz_chargedIssue_solventAndExact(uint256 amount, uint256 bps) public {
+    function testFuzz_chargedDeposit_solventAndExact(uint256 amount, uint256 bps) public {
         bps = bound(bps, 0, 9);
         vm.prank(maintainer);
         v.guard.lowerIssuanceFee(bps);
-        _certify(sarraf, member, 20 * M);
-        _certify(other, member2, 2 * M);
         _activate();
-        amount = bound(amount, 1, 2 * M);
+        amount = bound(amount, 2, 2 * M);
         uint256 fee = (amount * bps + 9_999) / 10_000;
-        if (amount + fee > 2 * M) {
-            vm.expectRevert("ReservePool: free backing below fee");
-            _issue(other, member2, amount);
-            return;
-        }
-        _issue(other, member2, amount);
-        assertEq(v.pool.backingOf(other), 2 * M - fee);
-        assertGe(v.pool.backingOf(other), v.pool.outstandingOf(other));
+        _deposit(other, amount);
+        assertEq(v.pool.backingOf(other), amount - fee);
+        assertEq(v.pool.outstandingOf(other), amount - fee);
+        assertEq(_held(other), amount - fee);
         assertEq(usdt.balanceOf(address(v.pool)), v.pool.totalDeposits());
         assertEq(usdt.balanceOf(address(v.treasury)), fee);
         assertEq(fee == 0, bps == 0);
     }
 
-    /// The desk's sponsored op runs `issue` inside the paymaster's call-gas
-    /// cap (400k on Celo); the worst case is a charged one with cold slots.
-    function test_gas_chargedIssueFitsTheSponsoredCallCap() public {
-        _certify(sarraf, member, 20 * M);
+    /// The desk's sponsored ops must fit the paymaster's call-gas cap (400k on
+    /// Celo): `issue` alone, and a charged `deposit` next to a USDT approve.
+    function test_gas_deskOpsFitTheSponsoredCallCap() public {
         _certify(other, member2, 2 * M);
         _activate();
         vm.warp(vm.getBlockTimestamp() + 1 days);
+        _cool();
+        vm.prank(other);
+        uint256 g = gasleft();
+        v.pool.issue(member2, M);
+        g -= gasleft();
+        emit log_named_uint("issue gas", g);
+        assertLt(g, 200_000);
+
+        usdt.mint(other, M);
+        vm.prank(other);
+        usdt.approve(address(v.pool), M);
+        _cool();
+        vm.prank(other);
+        g = gasleft();
+        v.pool.deposit(M);
+        g -= gasleft();
+        emit log_named_uint("charged deposit gas", g);
+        assertLt(g, 300_000);
+    }
+
+    function _cool() internal {
         vm.cool(address(v.pool));
         vm.cool(address(v.sarrafRegistry));
         vm.cool(address(v.iou));
         vm.cool(address(v.guard));
         vm.cool(address(usdt));
         vm.cool(address(v.memberRegistry));
-        vm.prank(other);
-        uint256 g = gasleft();
-        v.pool.issue(member2, M);
-        g -= gasleft();
-        emit log_named_uint("charged issue gas", g);
-        assertLt(g, 300_000);
     }
 }

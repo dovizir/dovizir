@@ -6,7 +6,7 @@ import {SarrafRegistry} from "./SarrafRegistry.sol";
 /// @title ProtocolGuard — v1 mainnet guard rails (caps + bounded pause)
 /// @notice Real USDT on unaudited contracts: the maintainer can bound exposure
 /// with caps, and an emergency pause buys reaction time. Consulted by IouToken (every balance
-/// increase) and ReservePool (issue / redeem) when wired; an unwired system
+/// increase) and ReservePool (deposit / migrate / redeem) when wired; an unwired system
 /// behaves exactly as before.
 ///
 /// Design rules:
@@ -18,10 +18,11 @@ import {SarrafRegistry} from "./SarrafRegistry.sol";
 ///    after COOLDOWN from the end of the last one. The maintainer can slow the
 ///    system to react to a bug; it can never freeze holders indefinitely;
 ///  - certified sarrafs are exempt from the wallet cap (they hold float);
-///    their issuance is bounded by the sarraf cap instead, if one is set.
+///    their supply is bounded by the sarraf cap instead, if one is set. A
+///    deposit is never blocked by a wallet cap (see IouToken.mint).
 ///
 /// Issuance fee RATE (maintainer revenue). WHETHER it is charged is decided by
-/// the ReservePool from network volume alone (see {ReservePool.issue}); the
+/// the ReservePool from network volume alone (see {ReservePool.deposit}); the
 /// rate here starts at its ceiling, 10 bps, and the maintainer can only lower
 /// it (to 0 if they wish). No key can ever raise it, not even back.
 contract ProtocolGuard {
@@ -99,7 +100,7 @@ contract ProtocolGuard {
         require(!paused(), "Guard: paused");
     }
 
-    /// Called by ReservePool.issue with the sarraf's outstanding after issuing.
+    /// Called by ReservePool.deposit / migrate with the tranche supply after it.
     function checkIssue(address sarraf, uint256 newOutstanding) external view {
         require(!paused(), "Guard: paused");
         require(newOutstanding <= sarrafCapOf(sarraf), "Guard: sarraf cap");

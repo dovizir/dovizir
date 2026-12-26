@@ -99,7 +99,11 @@ export function useActivity(limit = 10) {
               return {
                 key: `${log.transactionHash}-${log.logIndex}`,
                 direction: isIncoming ? "in" : "out",
-                party: other === ZERO_ADDRESS ? { kind: "protocol" } : undefined,
+                // A cash-in is the sarraf sending its own tranche (or, on migrate, a mint).
+                party:
+                  other === ZERO_ADDRESS || (isIncoming && BigInt(other) === log.args.id)
+                    ? { kind: "protocol" }
+                    : undefined,
                 amount: log.args.value ?? 0n,
                 blockNumber: log.blockNumber,
               };
