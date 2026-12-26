@@ -24,7 +24,7 @@ const readDismissed = (a: string) => {
 /**
  * Leaving a sarraf switches recovery off on chain, and the automatic opt-in
  * never runs twice. So a member with a new sarraf is asked to switch it on
- * again (on /security; nothing changes by itself). Never shown after the
+ * again (on /recovery; nothing changes by itself). Never shown after the
  * member's own "off", nor for a sarraf the member did not choose. "Not now"
  * holds until a later leave clears recovery again.
  */
@@ -96,7 +96,7 @@ export function V1cRecoveryPrompt() {
     <section data-testid="recovery-prompt" className="flex flex-col gap-sm rounded-lg border-2 border-primary bg-surface p-lg shadow-card">
       <h2 className="text-base font-bold text-foreground">{t("recoveryPromptTitle")}</h2>
       <p className="text-sm text-foreground">{t("recoveryPromptBody")}</p>
-      <Link href="/security#recovery" className="rounded-pill bg-primary py-md text-center text-sm font-bold text-primary-foreground">
+      <Link href="/recovery#sarraf" className="rounded-pill bg-primary py-md text-center text-sm font-bold text-primary-foreground">
         {t("recoveryPromptCta")}
       </Link>
       <button type="button" onClick={dismiss} className="min-h-[44px] text-sm font-medium text-primary">

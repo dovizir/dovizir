@@ -10,6 +10,7 @@ interface ICourierIou {
     function totalBalanceOf(address account) external view returns (uint256);
     function isApprovedForAll(address account, address operator) external view returns (bool);
     function guard() external view returns (address);
+    function canReceive(address to, uint256 amount) external view returns (bool);
 }
 
 interface ICourierGuard {
@@ -44,7 +45,9 @@ interface ICourierCertification {
 ///
 /// Not a guarantee of funds: a note is a PROMISE until relayed. Two notes over
 /// the same balance both verify offline; the second fails at relay with
-/// insufficient balance. Caps are enforced by IouToken's ProtocolGuard at relay
+/// insufficient balance. IouToken's no-words holding limit applies at relay
+/// time too; the relay is an operator, never a holder, so it needs no
+/// exemption from that limit. Caps are enforced by IouToken's ProtocolGuard at relay
 /// time (a payee already at its wallet cap cannot receive; nothing moves and
 /// the note stays relayable until it expires).
 contract CourierRelay {
@@ -76,7 +79,8 @@ contract CourierRelay {
         BadWindow,
         NotOptedIn,
         InsufficientBalance,
-        WalletCap
+        WalletCap,
+        RecoveryWords
     }
 
     bytes32 public constant COURIER_TYPEHASH = keccak256(
@@ -181,6 +185,8 @@ contract CourierRelay {
                 }
             }
         }
+        // No recovery words, under 1,000 (IouToken; no sarraf exemption).
+        if (!iou.canReceive(a.to, a.amount)) return Preflight.RecoveryWords;
         return Preflight.Ok;
     }
 

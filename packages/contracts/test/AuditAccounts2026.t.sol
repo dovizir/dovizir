@@ -34,7 +34,7 @@ contract AuditAccountsUnitTest is ArmBase {
 
     function setUp() public override {
         super.setUp();
-        rec = new RecoveryModule(registry);
+        rec = new RecoveryModule(registry, address(this), address(0));
         kyc = new KycRegistry(registry, sarrafRegistry);
         address[] memory targets = new address[](1);
         targets[0] = address(rec);
@@ -222,6 +222,8 @@ contract AuditAccountsForkTest is Test {
         usdt = new MockUsdt();
         dep = new DeployV1();
         v = dep.deploy(address(dep), maintainer, address(usdt));
+        // Plain-key actors can never register words: assumed (HoldingLimit.t.sol tests the limit).
+        vm.mockCall(address(v.recoveryModule), abi.encodeWithSignature("hasRecoveryWords(address)"), abi.encode(true));
         vm.deal(maintainer, 1000 ether);
         vm.startPrank(maintainer);
         v.paymaster.deposit{value: 500 ether}();

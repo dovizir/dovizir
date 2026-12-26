@@ -55,6 +55,9 @@ ops/demo/demo.sh warp 72h                   # anvil only, see step 8
 ops/demo/demo.sh publish                    # rebuild the app
 ```
 
+A deployment made before account recovery must be redone with `--fresh`: the
+token, the recovery module and the paymaster all changed.
+
 `up` deploys, starts the stack, builds the app with the flags on, and seeds: a
 certified sarraf (صرافی گلستان), a member holding 5,000 USDT, two shops with
 cash-in on, their @handles (claimed off chain with a wallet signature), and an IRR
@@ -68,7 +71,7 @@ No screen for a member or a shop shows an address or a transaction. People are
 @handle, sarraf name, and a six-digit **check code** that both phones work out
 from the account itself: the payer's confirmation and the payee's Receive screen
 must show the same number. The desk sees addresses. The one exception is
-Security, "Advanced: my account address" (closed by default), used to link
+Recovery, "Advanced: my account address" (closed by default), used to link
 another phone.
 
 ## Demo script
@@ -76,9 +79,28 @@ another phone.
 Four phones (or browser profiles): **Desk**, **Sara** (customer), **Shop**,
 **Spare** (Sara's second phone). Use Chrome on Android or Safari on iOS.
 
+### Recovery words: under 1,000 without them
+An account that has not registered its twelve recovery words holds **less than
+1,000 USDT of hawala** (IouToken enforces it; no key waives it). Every payer is
+told before sending, without learning the recipient's balance. A tester turns
+them on once: the app asks by itself after wallet creation (desk) or after the
+sarraf's approval (customer, shop); "Later" leaves a red banner that leads to
+**Recovery** (`/recovery`, desk `/desk/account-recovery`) and **Write down my 12
+words**. Write them, type three back, confirm with the passkey. It is sponsored
+for members and certified sarrafs; a desk that is not certified yet pays its own
+gas, so fund it first. Then that account can receive 1,000 or more.
+
+A recovery by the sarraf or by Dovizir removes the words: write new ones.
+
+The seeded member (5,000) and the qa sarraf are plain test keys that can never
+register words, so this test deployment exempts exactly those two at deploy
+(`DEV_WORDS_EXEMPT`, refused on a production chain). Courier mode needs no
+exemption: the relay moves hawala and never holds it. If `Escrow` is ever added,
+it has to be in the exempt list at deploy, which cannot be changed afterwards.
+
 ### 1. A sarraf opens a desk
 1. Desk: open `<origin>/welcome`, create the wallet, "Continue without an invite". Copy the address.
-2. You: `ops/demo/demo.sh fund <desk address> 1 60000`
+2. You: `ops/demo/demo.sh fund <desk address> 1 60000`, then Desk opens `/desk` and writes down its 12 words.
 3. Desk: `/desk`, deposit 20000 USDT: the desk gets 20000 hawala of its own. Wait 2 minutes (15 on Celo Sepolia), then **Evaluate**. The desk is certified.
 4. Desk: `/desk/rates`, buy 1000000, sell 1020000, min 1, max 100000, **Sign & publish**.
 5. Desk: `/desk/members`, copy the invite link (or show it as a QR).
@@ -86,7 +108,7 @@ Four phones (or browser profiles): **Desk**, **Sara** (customer), **Shop**,
 ### 2. Customers join, with push
 1. Sara, Shop: open the invite link, create a wallet, "Join with this sarraf", send the request.
 2. Desk: `/desk/members`, show requests, ask for the phone's check code and compare, "ID checked", **Approve**. Turn **Notify me** on (Security) on each phone first to see the pushes arrive.
-3. Sara: answer the recovery question (turn it on), claim an @handle. Shop likewise.
+3. Sara: write down the 12 words (needed here: she is about to receive 5,000), answer the sarraf recovery question (turn it on), claim an @handle. Shop likewise.
 4. Desk: set Shop's KYC level to **2 (shop)** and Sara's to 1.
 
 ### 3. A balance well above $2,000
@@ -119,17 +141,17 @@ A deposit also restarts the desk's own 24 h wait before it can redeem.
 5. Refusal: sign a note for 120 to a level-0 payee, or over the allowance, and the receiving phone says not to accept it.
 
 ### 6. Add and remove a device
-1. Spare: open `<origin>/security`, **create a key for this phone**; a QR and a 4-digit code appear.
-2. Sara: `/security`, **Add a device**, scan the QR, read the warning, type the code, confirm. Sara gets a "new device" push.
-3. Spare: scan the code under Sara's Security, **Advanced: my account address**, and link the account. It shows Sara's balance.
-4. Sara: `/security`, **Who can spend your money**, remove the spare. The spare can no longer pay.
+1. Spare: open `<origin>/recovery`, **create a key on this phone**; a QR and a 4-digit code appear.
+2. Sara: `/recovery`, the spare device card, **Add a device**, scan the QR, read the warning, type the code, confirm. Sara gets a "new device" push.
+3. Spare: scan the code under Sara's Recovery page, **Advanced: my account address**, and link the account. It shows Sara's balance.
+4. Sara: `/recovery`, **Who can spend your money**, remove the spare. The spare can no longer pay.
 
 ### 7. Cash in, cash out, private history
 Sara: `/cash-in` (request a quote; Desk quotes at `/desk/rfq`, shares bank
 details, confirms the receipt) and `/cash-out`. Desk: `/desk/ledger`.
 
 ### 8. Recovery (do this last)
-1. Spare: clear the site data, open `<origin>/security`, create a key.
+1. Spare: clear the site data, open `<origin>/recovery`, create a key.
 2. Desk: `/desk/recovery`, enter Sara's @handle and the spare's key, **Start recovery**. Sara gets an alert and could veto.
 3. On anvil only: `ops/demo/demo.sh warp 72h`. (On Celo Sepolia the 72 hours are real.)
 4. Desk: **Complete recovery**. Spare: scan the account code on that desk page and link the account.
@@ -162,3 +184,9 @@ node ops/demo/e2e-demo.mjs http://localhost:36000
 ```
 
 It warps the chain for the recovery step, so run `up --fresh` again afterwards.
+
+Account recovery itself (words, spare device, sarraf, phone + email, hardware
+wallet) is checked by `ops/qa/e2e-recovery.mjs` on a qa-profile stack (it warps
+7 days, which the demo profile is not set up for). Phone + email on the demo
+uses the dev code sender: codes are written to
+`$DEMO_HOME/recovery-outbox.jsonl` and never reach a phone.

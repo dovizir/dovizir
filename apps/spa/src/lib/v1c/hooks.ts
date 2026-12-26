@@ -5,6 +5,7 @@ import { zeroAddress } from "viem";
 import { useEffect } from "react";
 import { setSponsoredPin } from "@/lib/embedded/account";
 import { useAddresses } from "@/lib/hooks/use-addresses";
+import { recoveryModuleAbi as dovizirRequestAbi } from "@dovizir/sdk";
 import { memberReadAbi, recoveryModuleAbi } from "./abis";
 import { useDovizirWallet } from "@/lib/embedded/use-wallet";
 // @ts-expect-error — plain-JS module, tested standalone (sponsor-check.test.mjs)
@@ -66,7 +67,22 @@ export function usePendingRecovery() {
     args: address ? [address] : undefined,
     query: { enabled: !!address && addresses.recoveryModule !== zeroAddress, refetchInterval: 30_000 },
   });
-  const r = q.data;
-  const pending = !!r && r.readyAt !== 0n && !r.started;
-  return { pending, readyAt: r ? Number(r.readyAt) : 0, refetch: q.refetch };
+  const d = useReadContract({
+    address: addresses.recoveryModule,
+    abi: dovizirRequestAbi,
+    functionName: "dovizirRequestOf",
+    args: address ? [address] : undefined,
+    query: { enabled: !!address && addresses.recoveryModule !== zeroAddress, refetchInterval: 30_000 },
+  });
+  const live = (r: { readyAt: bigint; started: boolean } | undefined) =>
+    r && r.readyAt !== 0n && !r.started ? Number(r.readyAt) : 0;
+  const sarraf = live(q.data);
+  const dovizir = live(d.data);
+  return {
+    pending: !!(sarraf || dovizir),
+    /** The earlier of the two that are pending. */
+    readyAt: sarraf && dovizir ? Math.min(sarraf, dovizir) : sarraf || dovizir,
+    dovizir: !!dovizir,
+    refetch: () => Promise.all([q.refetch(), d.refetch()]),
+  };
 }

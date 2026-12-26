@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { formatIou, parseIou, type Hex } from "@dovizir/sdk";
 import { AmountField } from "@/components/amount-field";
+import { RecipientBlockedNote } from "@/components/recovery/holding-note";
+import { useRecipientBlocked } from "@/lib/recovery/state";
 import { V1cScanner } from "@/components/v1c-scanner";
 import { QrCode } from "@/components/notes/qr-code";
 import { OnlineBadge, useFormatDate } from "@/components/v11-courier";
@@ -56,8 +58,11 @@ export default function CourierPayPage() {
   const payee = scanned ?? (looked.state === "found" ? (looked.address as Hex) : undefined);
   const payeeHandle = scanned ? "" : (looked.handle ?? "");
   const self = !!payee && !!signer && payee.toLowerCase() === signer.address.toLowerCase();
+  // Online only: offline there is nothing to ask, and the payee's phone checks
+  // its own limit when it receives the note.
+  const blocked = useRecipientBlocked(self ? null : payee, amt);
   const canSign =
-    cfg.deployed && !!signer && optedIn && !!payee && !self && amt > 0n && amt <= total && tranche !== null && state !== "signing";
+    cfg.deployed && !!signer && optedIn && !!payee && !self && amt > 0n && amt <= total && tranche !== null && state !== "signing" && !blocked;
 
   const onScan = useCallback((text: string) => {
     setTo(parsePayInput(text).to);
@@ -246,6 +251,7 @@ export default function CourierPayPage() {
       {amt > 0n && amt <= total && tranche === null && <p className="text-xs text-danger">{t("noTranche")}</p>}
       <p className="text-xs text-muted">{t("validFor")}</p>
       {state === "error" && <p className="text-sm text-danger">{t("signFailed")}</p>}
+      {blocked && <RecipientBlockedNote />}
       <button
         type="button"
         data-testid="courier-sign"

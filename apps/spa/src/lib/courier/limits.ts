@@ -23,6 +23,7 @@
  * raise what it risks offline.
  */
 import type { Hex } from "viem";
+import { NO_WORDS_LIMIT } from "@dovizir/sdk";
 import type { InboxItem } from "./store";
 import { TERMINAL_INBOX } from "./store";
 
@@ -67,6 +68,8 @@ export interface PayeeProfile {
   walletCap?: bigint;
   /** A certified sarraf is exempt from the wallet cap (not from these limits). */
   sarraf?: boolean;
+  /** RecoveryModule.hasRecoveryWords. False = IouToken keeps it under 1,000. */
+  hasWords?: boolean;
   /** Raw on-chain balance, summed across tranches, last seen online. */
   balance?: bigint;
   /** When the profile was read (ms). */
@@ -138,6 +141,8 @@ export interface Allowance {
   nextNoteMax: bigint;
   /** Wallet-cap headroom after unsettled notes, when known (undefined for a sarraf or no profile). */
   headroom?: bigint;
+  /** The headroom is the no-recovery-words limit, not the wallet cap. */
+  wordsBound?: boolean;
 }
 
 export function allowanceOf(p: {
@@ -152,12 +157,21 @@ export function allowanceOf(p: {
   let remaining = limits.total > exposure.total ? limits.total - exposure.total : 0n;
   let headroom: bigint | undefined;
   const prof = p.profile && p.account && p.profile.account.toLowerCase() === p.account.toLowerCase() ? p.profile : null;
-  if (prof && !prof.sarraf && prof.walletCap !== undefined && prof.balance !== undefined) {
-    const used = prof.balance + exposure.total;
-    headroom = prof.walletCap > used ? prof.walletCap - used : 0n;
-    remaining = min(remaining, headroom);
+  let wordsBound = false;
+  if (prof && prof.balance !== undefined) {
+    // A certified sarraf is exempt from the wallet cap, not from the words.
+    let cap = prof.sarraf ? undefined : prof.walletCap;
+    if (prof.hasWords === false && (cap === undefined || cap > NO_WORDS_LIMIT - 1n)) {
+      cap = NO_WORDS_LIMIT - 1n; // strictly under
+      wordsBound = true;
+    }
+    if (cap !== undefined) {
+      const used = prof.balance + exposure.total;
+      headroom = cap > used ? cap - used : 0n;
+      remaining = min(remaining, headroom);
+    }
   }
-  return { limits, exposure, remaining, nextNoteMax: min(limits.perNote, remaining), headroom };
+  return { limits, exposure, remaining, nextNoteMax: min(limits.perNote, remaining), headroom, wordsBound };
 }
 
 export type Refusal =
@@ -166,6 +180,7 @@ export type Refusal =
   | { reason: "perPayer"; limit: bigint; left: bigint }
   | { reason: "total"; limit: bigint; left: bigint }
   | { reason: "walletCap"; left: bigint }
+  | { reason: "words"; left: bigint }
   | { reason: "payerShort" }
   | { reason: "stale"; maxAgeS: number }
   | { reason: "notYetValid" }
@@ -210,7 +225,7 @@ export function checkNoteLimits(p: {
   if (exposure.total + n.amount > limits.total) {
     return refuse({ reason: "total", limit: limits.total, left: limits.total > exposure.total ? limits.total - exposure.total : 0n });
   }
-  if (allowance.headroom !== undefined && n.amount > allowance.headroom) return refuse({ reason: "walletCap", left: allowance.headroom });
+  if (allowance.headroom !== undefined && n.amount > allowance.headroom) return refuse({ reason: allowance.wordsBound ? "words" : "walletCap", left: allowance.headroom });
   return { ok: true, allowance };
 }
 
@@ -242,6 +257,7 @@ export function loadPayeeProfile(account: Hex | undefined): PayeeProfile | null 
       account: raw.account,
       tier,
       sarraf: !!raw.sarraf,
+      hasWords: raw.hasWords,
       walletCap: raw.walletCap ? BigInt(raw.walletCap) : undefined,
       balance: raw.balance ? BigInt(raw.balance) : undefined,
       at: Number(raw.at) || 0,

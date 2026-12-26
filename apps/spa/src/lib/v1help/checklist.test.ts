@@ -21,6 +21,7 @@ const fresh: ChecklistInput = {
   address: "0x7099797051812dc3a010c7d01b50e0d17dc79c8",
   nativeBalance: 0n,
   chainId: 42220,
+  hasWords: false,
   certified: false,
   backing: 0n,
   twab: 0n,
@@ -39,6 +40,7 @@ describe("desk checklist", () => {
     expect(status(fresh)).toEqual({
       account: "done",
       gas: "todo",
+      words: "todo",
       backing: "todo",
       certified: "locked",
       rates: "todo",
@@ -111,7 +113,7 @@ describe("desk checklist", () => {
   });
 
   it("an approved member implies the invite went out; everything done → complete", () => {
-    const i = { ...fresh, certified: true, backing: 50_000n * U, ratesPosted: true, memberCount: 1 };
+    const i = { ...fresh, hasWords: true, certified: true, backing: 50_000n * U, ratesPosted: true, memberCount: 1 };
     expect(status(i).invite).toBe("done");
     expect(checklistComplete(deskChecklist(i))).toBe(true);
   });

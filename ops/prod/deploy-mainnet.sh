@@ -7,7 +7,10 @@
 #   MAINTAINER   the maintainer address (hardware wallet / Safe) — NOT the deployer
 #   DEPLOYER     how forge signs: e.g. "--ledger" or "--account deployer" (a cast
 #                keystore). Raw private keys are refused for mainnet.
-# Optional: USDT (default: Tether's USDT on Celo / Base; REQUIRED on testnets — a 6-dp
+# Optional: RECOVERY_SIGNER (the dedicated wallet that signs Dovizir's phone + email
+#           recoveries; NOT the maintainer or deployer. Unset = that recovery is off
+#           until the maintainer calls RecoveryModule.setDovizirRecoverer),
+#           USDT (default: Tether's USDT on Celo / Base; REQUIRED on testnets — a 6-dp
 #           test token), ETHERSCAN_API_KEY (Celoscan/Basescan; verifies sources).
 #
 # Run as is, it is interactive (typed confirmation on stdin). The only test use is
@@ -26,7 +29,7 @@ case "$DEPLOYER" in *--private-key*|0x*) echo "refusing a raw private key for a 
 # (a shell that once sourced ops/qa/env.sh for Celo Sepolia exports TWAB_WINDOW=900,
 # which would make the 7-day backing average 15 minutes on mainnet, IMMUTABLY).
 [ -z "${PRIVATE_KEY:-}" ] || { echo "refusing: PRIVATE_KEY is set in the environment (DeployV1 would sign with it); unset it"; exit 1; }
-OVERRIDES=(TWAB_WINDOW ENTRYPOINT CB_FACTORY WALLET_CAP SARRAF_CAP OPS_PER_DAY MAX_COST_PER_OP SARRAF_OPS_PER_DAY MAX_FEE_PER_GAS MAX_PRIORITY_FEE_PER_GAS)
+OVERRIDES=(TWAB_WINDOW ENTRYPOINT CB_FACTORY WALLET_CAP SARRAF_CAP OPS_PER_DAY MAX_COST_PER_OP SARRAF_OPS_PER_DAY MAX_FEE_PER_GAS MAX_PRIORITY_FEE_PER_GAS DEV_WORDS_EXEMPT)
 
 CHAIN=$(cast chain-id --rpc-url "$RPC_URL")
 case "$CHAIN" in
@@ -56,6 +59,14 @@ fail() { echo "  ✗ $*"; exit 1; }
 echo "  ✓ USDT $USDT: $(cast call "$USDT" "symbol()(string)" --rpc-url "$RPC_URL"), 6 decimals"
 DEPLOYER_ADDR=$(cd "$C" && cast wallet address $DEPLOYER)
 [ "${DEPLOYER_ADDR,,}" != "${MAINTAINER,,}" ] || fail "MAINTAINER must differ from the deployer"
+if [ -n "${RECOVERY_SIGNER:-}" ]; then
+  [ "${RECOVERY_SIGNER,,}" != "${MAINTAINER,,}" ] && [ "${RECOVERY_SIGNER,,}" != "${DEPLOYER_ADDR,,}" ] \
+    || fail "RECOVERY_SIGNER must be its own wallet (not the maintainer or deployer)"
+  export RECOVERY_SIGNER
+  echo "  ✓ recovery signer $RECOVERY_SIGNER"
+else
+  echo "  ! RECOVERY_SIGNER unset: phone + email recovery is off until the maintainer sets a key"
+fi
 BAL=$(cast balance "$DEPLOYER_ADDR" --rpc-url "$RPC_URL")
 echo "  ✓ deployer $DEPLOYER_ADDR balance $(cast from-wei "$BAL") $SYM; maintainer $MAINTAINER"
 # Wei amounts overflow bash integers above ~9.2 CELO: compare them as decimal strings.

@@ -3,6 +3,8 @@
  * copy: cash goes to the SHOP, and nothing is "credited" until the transfer
  * has been seen on-chain (status COMPLETED).
  */
+import { RecipientBlockedNote } from "@/components/recovery/holding-note";
+import { useRecipientBlocked } from "@/lib/recovery/state";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
@@ -34,6 +36,7 @@ function SendHawala({ o, onSent }: { o: CashInOrder; onSent: () => void }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const amount = BigInt(o.amount);
+  const blocked = useRecipientBlocked(o.customer as `0x${string}` | undefined, amount);
   // The shop's sarraf's hawala first, else any one tranche that covers it.
   const tranche =
     byTranche.find((x) => x.sarraf.toLowerCase() === o.sarraf && x.balance >= amount) ??
@@ -82,7 +85,8 @@ function SendHawala({ o, onSent }: { o: CashInOrder; onSent: () => void }) {
   return (
     <div className="flex flex-col gap-sm">
       {!tranche ? <Msg tone="danger">{t("shop.noBalance")}</Msg> : null}
-      <button type="button" className={btnCls} disabled={!tranche || busy} onClick={send} data-testid="cashin-send">
+      {blocked && <RecipientBlockedNote />}
+      <button type="button" className={btnCls} disabled={!tranche || busy || blocked} onClick={send} data-testid="cashin-send">
         {busy ? t("working") : t("shop.send")}
       </button>
       {failed ? <Msg tone="danger">{t("shop.sendFailed")}</Msg> : null}

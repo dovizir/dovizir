@@ -37,6 +37,8 @@ abstract contract RedTeamBase is Test {
         }
         DeployV1 dep = new DeployV1();
         v = dep.deploy(address(dep), maintainer, address(usdt));
+        // Plain-key actors can never register words: assumed (HoldingLimit.t.sol tests the limit).
+        vm.mockCall(address(v.recoveryModule), abi.encodeWithSignature("hasRecoveryWords(address)"), abi.encode(true));
     }
 
     function _fund(address who, uint256 amount) internal {

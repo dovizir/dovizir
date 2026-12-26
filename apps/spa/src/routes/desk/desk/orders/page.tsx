@@ -1,5 +1,7 @@
 "use client";
 
+import { RecipientBlockedNote } from "@/components/recovery/holding-note";
+import { useRecipientBlocked } from "@/lib/recovery/state";
 import { FiatAmount } from "@/components/fiat-amount";
 import { fiatUnit } from "@/lib/fiat-amount";
 import { useRef, useState } from "react";
@@ -70,6 +72,7 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
   const tv = useTranslations("v1d");
   const held = useSarrafState().data?.held;
   const short = held !== undefined && BigInt(order.usdtAmount) > held;
+  const blocked = useRecipientBlocked(order.direction === "on-ramp" ? (order.customer as Hex) : null, BigInt(order.usdtAmount));
   const sign = useRampAuth();
   const session = useRampSession();
   const unit = tCommon("unit");
@@ -279,9 +282,10 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
                   {tv("counterShort", { held: `\u2066${formatUsdt(held)} USDT\u2069`, amount: `\u2066${formatUsdt(BigInt(o.usdtAmount) - held)} USDT\u2069` })}
                 </p>
               ) : null}
+              {blocked && <RecipientBlockedNote />}
               <button
                 type="button"
-                disabled={busy || short}
+                disabled={busy || short || blocked}
                 onClick={confirmIssue}
                 className="rounded-pill bg-primary px-xl py-sm text-sm font-bold text-primary-foreground disabled:opacity-50"
               >

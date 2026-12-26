@@ -37,6 +37,8 @@ contract AuditMoney2026ForkTest is Test {
         forked = true;
         dep = new DeployV1();
         v = dep.deploy(address(dep), maintainer, address(USDT));
+        // Plain-key actors can never register words: assumed (HoldingLimit.t.sol tests the limit).
+        vm.mockCall(address(v.recoveryModule), abi.encodeWithSignature("hasRecoveryWords(address)"), abi.encode(true));
         tid = uint256(uint160(sarraf));
 
         deal(address(USDT), sarraf, 100_000e6);

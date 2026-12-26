@@ -5,6 +5,7 @@ import { usePublicClient } from "wagmi";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { formatIou } from "@dovizir/sdk";
+import { RecipientBlockedNote } from "@/components/recovery/holding-note";
 import { V1cScanner } from "@/components/v1c-scanner";
 import { CheckCode } from "@/components/check-code";
 import { QrCode } from "@/components/notes/qr-code";
@@ -265,6 +266,7 @@ function NoteCard({
         </div>
       )}
       {refusal && <RefusalCard refusal={refusal} />}
+      {forMe && (refusal?.reason === "words" || stored?.status === "words") && <RecipientBlockedNote self />}
       <dl className="divide-y divide-border">
         {/* People, not addresses: the number each one's own phone shows. */}
         <Row label={t("from")}>

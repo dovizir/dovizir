@@ -41,6 +41,8 @@ export function classifyInbox(p: {
       return "cap";
     case "notOptedIn":
       return "notOptedIn";
+    case "recoveryWords":
+      return "words";
     case "nonceUsed":
       // Raced: the state flipped between our two reads. Never guess
       // "settled" (it may be a cancel): re-read on the next round.
@@ -107,6 +109,7 @@ export function statusFromError(e: unknown): InboxStatus {
   const m = String((e as { shortMessage?: string; message?: string })?.shortMessage ?? (e as Error)?.message ?? e);
   if (/insufficient balance/i.test(m)) return "doubleSpend";
   if (/wallet cap/i.test(m)) return "cap";
+  if (/recovery words needed/i.test(m)) return "words";
   if (/not opted in|not owner nor approved/i.test(m)) return "notOptedIn";
   // "used" may be a cancel as well as someone else's relay: re-read, never assume paid.
   if (/authorization used|nonce used/i.test(m)) return "error";

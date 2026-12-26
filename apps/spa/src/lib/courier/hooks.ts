@@ -9,6 +9,7 @@ import {
   getChainId,
   getCourierRelayAddress,
   iouTokenAbi,
+  recoveryModuleAbi,
   ZERO_ADDRESS,
 } from "@dovizir/sdk";
 import { useAddresses } from "@/lib/hooks/use-addresses";
@@ -179,6 +180,13 @@ function usePayeeProfileSync() {
     args: address ? [address] : undefined,
     query: { enabled: !!address && !zero(addresses.iouToken), refetchInterval: 15_000 },
   });
+  const words = useReadContract({
+    address: addresses.recoveryModule,
+    abi: recoveryModuleAbi,
+    functionName: "hasRecoveryWords",
+    args: address ? [address] : undefined,
+    query: { enabled: !!address && !zero(addresses.recoveryModule), refetchInterval: 15_000 },
+  });
   useEffect(() => {
     if (!address) return;
     // Nothing read yet (offline): keep the cache as it is.
@@ -190,12 +198,13 @@ function usePayeeProfileSync() {
       tier: (t === 1 || t === 2 ? t : 0) as KycTier,
       walletCap: cap.isSuccess ? (cap.data as bigint) : prev?.walletCap,
       sarraf: sarraf.isSuccess ? !!sarraf.data : prev?.sarraf,
+      hasWords: words.isSuccess ? !!words.data : prev?.hasWords,
       balance: total.isSuccess ? (total.data as bigint) : prev?.balance,
       at: Date.now(),
     };
     savePayeeProfile(next);
     window.dispatchEvent(new Event(PROFILE_EVENT));
-  }, [address, tier.isSuccess, tier.data, cap.isSuccess, cap.data, sarraf.isSuccess, sarraf.data, total.isSuccess, total.data]);
+  }, [address, tier.isSuccess, tier.data, cap.isSuccess, cap.data, sarraf.isSuccess, sarraf.data, total.isSuccess, total.data, words.isSuccess, words.data]);
 }
 
 /** The cached payee profile of `me` (offline-safe), re-read when the sync writes it. */

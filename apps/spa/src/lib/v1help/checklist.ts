@@ -7,7 +7,7 @@
 
 import { SELF_PAY_MIN_WEI, formatNative, selfPayMinimum } from "../v1d/desk-math";
 
-export type StepId = "account" | "gas" | "backing" | "certified" | "rates" | "invite" | "member";
+export type StepId = "account" | "gas" | "words" | "backing" | "certified" | "rates" | "invite" | "member";
 export type StepStatus = "done" | "todo" | "waiting" | "locked";
 
 export type CertDetail =
@@ -34,6 +34,8 @@ export interface ChecklistInput {
   /** Native-coin balance (wei); undefined while unknown. */
   nativeBalance?: bigint;
   chainId: number;
+  /** Recovery words are on: without them a desk cannot deposit 1,000, so cannot certify. */
+  hasWords: boolean;
   certified: boolean;
   backing: bigint;
   twab: bigint;
@@ -94,6 +96,7 @@ export function deskChecklist(i: ChecklistInput): Step[] {
   const steps: Step[] = [
     { id: "account", status: i.address ? "done" : "todo" },
     { id: "gas", status: gas && gas.kind !== "short" ? "done" : "todo" },
+    { id: "words", status: i.hasWords ? "done" : "todo" },
     { id: "backing", status: i.backing > 0n || i.certified ? "done" : "todo" },
     {
       id: "certified",

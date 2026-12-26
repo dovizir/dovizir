@@ -7,6 +7,7 @@ import {DeployV1} from "../script/DeployV1.s.sol";
 import {MockUsdt} from "../src/MockUsdt.sol";
 import {CourierRelay, ICourierIou} from "../src/CourierRelay.sol";
 import {DovizirPaymaster} from "../src/DovizirPaymaster.sol";
+import {RecoveryModule} from "../src/RecoveryModule.sol";
 
 /// ERC-1271 smart account stand-in: one secp256k1 owner, accepts ERC-1155.
 contract MockWallet {
@@ -81,6 +82,14 @@ abstract contract CourierBase is Test {
         usdt = new MockUsdt();
         dep = new DeployCourier();
         v = dep.deploy(address(dep), maintainer, address(usdt));
+        // The fixture's accounts are plain keys and mock wallets. The courier
+        // tests run as if all had registered recovery words; the no-words
+        // holding limit itself is in CourierHolding.t.sol and HoldingLimit.t.sol.
+        vm.mockCall(
+            address(v.recoveryModule),
+            abi.encodeWithSelector(RecoveryModule.hasRecoveryWords.selector),
+            abi.encode(true)
+        );
         // v1 launches uncapped (DeployV1); the courier cap paths need the caps set.
         vm.startPrank(maintainer);
         v.guard.setDefaultWalletCap(2_000e6);

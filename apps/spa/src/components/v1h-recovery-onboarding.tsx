@@ -5,6 +5,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useAccount, usePublicClient, useReadContract } from "wagmi";
 import { parseAbiItem, zeroAddress } from "viem";
 import { V1hRecoveryConsent } from "@/components/v1h-recovery-consent";
+import { WordsStep, postponedWords } from "@/components/recovery/words";
+import { useBackupState } from "@/lib/recovery/state";
 import { useAddresses } from "@/lib/hooks/use-addresses";
 import { INDEXER_URL } from "@/lib/indexer";
 import { recoveryModuleAbi } from "@/lib/v1c/abis";
@@ -21,6 +23,8 @@ import { mayOptInRecovery } from "@/lib/onboarding/sponsor-check.mjs";
  * account that never set or cleared a recoverer.
  */
 export function V1hRecoveryOnboarding() {
+  const [wordsAsked, setWordsAsked] = useState(false);
+  const words = useBackupState().data?.hasWords;
   const { address } = useAccount();
   const { addresses } = useAddresses();
   const client = usePublicClient();
@@ -66,6 +70,9 @@ export function V1hRecoveryOnboarding() {
   }).data;
   if (eligible && never === true && !asking) setAsking(sponsor);
 
+  // The twelve words are the registration step; the sarraf question waits for it.
+  const settled = words === true || wordsAsked || (!!address && postponedWords(address));
+  if (!settled) return <WordsStep audience="customer" onSettled={() => setWordsAsked(true)} />;
   if (!asking || closed) return null;
   return <V1hRecoveryConsent sarraf={asking} onDone={() => setClosed(true)} />;
 }

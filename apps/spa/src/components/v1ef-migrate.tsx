@@ -1,5 +1,7 @@
 "use client";
 
+import { RecipientBlockedNote } from "@/components/recovery/holding-note";
+import { useRecipientBlocked } from "@/lib/recovery/state";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
@@ -60,6 +62,8 @@ export function MigrateBanner() {
   });
 
   const s = q.data;
+  // Moving mints the same amount again, so it counts as receiving.
+  const selfBlocked = useRecipientBlocked(address, q.data?.balance ? 1n : 0n);
   if (!s) return null;
   const target = to || s.targets[0]?.address || "";
 
@@ -77,10 +81,11 @@ export function MigrateBanner() {
               </option>
             ))}
           </select>
+          {selfBlocked && <RecipientBlockedNote self />}
           <div>
             <button
               className={btnCls}
-              disabled={!target || tx.state.status === "pending"}
+              disabled={!target || selfBlocked || tx.state.status === "pending"}
               onClick={async () => {
                 await tx.send({ address: a.reservePool, abi: poolAbi, functionName: "migrate", args: [s.from, target as Hex, s.balance] });
                 qc.invalidateQueries();

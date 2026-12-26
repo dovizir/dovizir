@@ -6,10 +6,10 @@
  * while the indexer is up.
  *
  * These are server-side test accounts: phones make their own passkey accounts.
- * Their keys are generated once into $QA_HOME/demo-keys.env (mode 600).
+ * Their keys are generated once by demo.sh into $QA_HOME/demo-keys.env (mode 600).
  */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { buildCashInTypedData, cashInSettingsPayload } from "../../packages/sdk/src/cashin.ts";
@@ -20,7 +20,7 @@ import { buildHandleActionTypedData, sarrafSlug } from "../../packages/sdk/src/d
 const req = createRequire(new URL("../../services/indexer/package.json", import.meta.url));
 const load = (m) => import(pathToFileURL(req.resolve(m)).href);
 const { createPublicClient, createWalletClient, defineChain, http, parseAbi } = await load("viem");
-const { generatePrivateKey, privateKeyToAccount } = await load("viem/accounts");
+const { privateKeyToAccount } = await load("viem/accounts");
 
 const env = (k) => {
   if (!process.env[k]) throw new Error(`${k} is not set: run through ops/demo/demo.sh`);
@@ -39,13 +39,9 @@ const chain = defineChain({
 });
 const pub = createPublicClient({ chain, transport: http(RPC), pollingInterval: 500 });
 
+// Written by demo.sh before the deploy, which exempts the member from the
+// no-recovery-words holding limit.
 const KEYS_FILE = `${QA_HOME}/demo-keys.env`;
-if (!existsSync(KEYS_FILE))
-  writeFileSync(
-    KEYS_FILE,
-    ["MEMBER", "SHOP1", "SHOP2"].map((n) => `${n}_KEY=${generatePrivateKey()}`).join("\n") + "\n",
-    { mode: 0o600 },
-  );
 const keys = Object.fromEntries(readFileSync(KEYS_FILE, "utf8").trim().split("\n").map((l) => l.split("=")));
 const sarraf = privateKeyToAccount(env("SARRAF_KEY"));
 const member = privateKeyToAccount(keys.MEMBER_KEY);

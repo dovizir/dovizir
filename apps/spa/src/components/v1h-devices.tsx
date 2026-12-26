@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useBackupState } from "@/lib/recovery/state";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useAccount, usePublicClient, useWriteContract } from "wagmi";
@@ -63,7 +64,9 @@ function useOwners() {
  * from a tap here (the key is never read from a URL or a link), then a
  * full-screen warning, then the new device's own code typed by hand.
  */
-export function V1hDevices() {
+export function V1hDevices({ onPasskeys, desk }: { onPasskeys?: (n: number) => void; desk?: boolean } = {}) {
+  const tr = useTranslations("recovery");
+  const backup = useBackupState().data;
   const t = useTranslations("v1h");
   const tc = useTranslations("v1c");
   const tCommon = useTranslations("common");
@@ -145,7 +148,23 @@ export function V1hDevices() {
 
   const list = owners.data;
   const mine = thisDeviceKey();
+  const passkeys = list?.filter((o) => o.kind === "passkey").length;
+  useEffect(() => {
+    if (passkeys !== undefined) onPasskeys?.(passkeys);
+  }, [passkeys, onPasskeys]);
+  /** A recorded recovery-words or hardware key: managed (and limited) in its own card. */
+  const backupName = (o: Owner) => {
+    if (o.kind !== "address") return null;
+    const a = o.address.toLowerCase();
+    if (a === backup?.wordsKey?.toLowerCase()) return tr("wordsTitle");
+    // Only the desk has a hardware card. A customer must be able to remove such a
+    // key here: it may have been planted by someone who once had access.
+    if (desk && a === backup?.hardwareKey?.toLowerCase()) return tr("hardwareTitle");
+    return null;
+  };
   const name = (o: Owner) => {
+    const own = backupName(o);
+    if (own) return own;
     if (o.kind === "passkey") return isSameKey(o, mine) ? t("thisDevice") : t("otherDevice");
     return o.address.toLowerCase() === addresses.recoveryModule.toLowerCase() ? t("recoveryOwner") : t("unknownOwner");
   };
@@ -160,10 +179,11 @@ export function V1hDevices() {
         {removeState === "error" && <p className="text-sm text-danger">{tc("requestFailed")}</p>}
         <ul className="flex flex-col divide-y divide-border">
           {list?.map((o) => {
-            const can = removable(o, list, mine, addresses.recoveryModule);
+            const can = backupName(o) ? "backup" : removable(o, list, mine, addresses.recoveryModule);
             return (
               <li key={o.index} className="flex flex-col gap-xs py-md" data-testid="owner" data-kind={o.kind} data-removable={can}>
                 <p className={`text-sm font-semibold ${o.kind === "address" && can === "ok" ? "text-danger" : "text-foreground"}`}>{name(o)}</p>
+                {can === "backup" && <p className="text-xs text-muted">{tr("manageInCard")}</p>}
                 <p className="break-all text-xs text-muted">
                   {o.kind === "passkey" ? (
                     <>{t("deviceCode")} <span dir="ltr" className="font-mono">{deviceCode(o)}</span></>

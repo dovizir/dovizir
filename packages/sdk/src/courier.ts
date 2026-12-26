@@ -67,6 +67,7 @@ export const COURIER_PREFLIGHT = [
   "notOptedIn",
   "insufficientBalance",
   "walletCap",
+  "recoveryWords",
 ] as const;
 export type CourierPreflight = (typeof COURIER_PREFLIGHT)[number];
 

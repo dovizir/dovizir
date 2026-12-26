@@ -89,6 +89,14 @@ contract CourierForkTest is Test {
         c.paymaster.addStake{value: 0.1 ether}(1 days);
         vm.stopPrank();
 
+        // The fixture sarraf is a plain key, so it can never register recovery
+        // words; stand that in for its deposit. Payer and payee stay real.
+        vm.mockCall(
+            address(v.recoveryModule),
+            abi.encodeWithSelector(v.recoveryModule.hasRecoveryWords.selector, sarraf),
+            abi.encode(true)
+        );
+
         usdt.mint(sarraf, 100_000e6);
         vm.startPrank(sarraf);
         usdt.approve(address(v.pool), 100_000e6);

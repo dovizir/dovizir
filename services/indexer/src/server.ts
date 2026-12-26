@@ -62,6 +62,10 @@ import {
   type Notifier,
 } from "./push.js";
 import { createRecoveryAlerter, initRecoveryAlertSchema } from "./recovery-alerts.js";
+import { createCodeSender } from "./code-sender.js";
+import { registerRecoveryRoutes, type ModuleRequest } from "./recovery-routes.js";
+import { verifierOf } from "./auth.js";
+import { recoveryModuleAbi } from "@dovizir/sdk";
 
 const guardAbi = parseAbi(["function maintainer() view returns (address)"]);
 const memberRegistryAbi = parseAbi(["function sarrafOf(address member) view returns (address)"]);
@@ -125,12 +129,14 @@ async function main() {
   const stop = { stopped: false };
   // Shop cash-in (v1.1): settles from the indexed transfers after each pass.
   let cashInReconcile: (() => void) | undefined;
+  let afterRecovery: (() => void) | undefined;
   if (configured) {
     const client = makeClient(cfg.rpcUrl);
     const sources = buildSources(cfg);
     void runSyncLoop({ db, cfg, client, sources, notify, afterSync: () => {
       cashInReconcile?.();
       recoveryTick?.();
+      afterRecovery?.();
     }, log: (m) => console.log(`[sync] ${m}`) }, stop);
   } else {
     console.warn(
@@ -402,6 +408,53 @@ async function main() {
       },
     },
   });
+
+  // Account recovery: phone + email requests for the maintainer to review, and
+  // the backup-key lookup. The sender is checked HERE so a bad setting (the dev
+  // sender on a real chain) stops the indexer instead of serving.
+  const sender = await createCodeSender(process.env, cfg.chainId, () => chainClient.getChainId());
+  const moduleRead = <T>(functionName: string, args: readonly unknown[] = []) =>
+    chainClient.readContract({ address: A.recoveryModule, abi: recoveryModuleAbi, functionName, args } as never) as Promise<T>;
+  const request = async (fn: string, account: string): Promise<ModuleRequest> => {
+    const r = await moduleRead<{ x: string; y: string; readyAt: bigint; started: boolean }>(fn, [account]);
+    return { x: r.x.toLowerCase(), y: r.y.toLowerCase(), readyAt: Number(r.readyAt), started: r.started };
+  };
+  const recovery = registerRecoveryRoutes(app, {
+    db,
+    chainId: cfg.chainId,
+    guard: cfg.protocolGuard,
+    moduleAddress: A.recoveryModule,
+    verifier: verifierOf(chainClient),
+    reader,
+    pepper,
+    sender,
+    maintainer,
+    sarrafOf,
+    notify,
+    sendsPerDay: Number(process.env.RECOVERY_SENDS_PER_DAY) || undefined,
+    log: (m) => console.log(m),
+    eligible: async (account) => isCertified(account) || (await sarrafOf(account)) !== ZERO,
+    chain: {
+      optedIn: (a) => moduleRead<boolean>("dovizirRecoveryOf", [a]),
+      signer: async () => {
+        const s = await moduleRead<string>("dovizirRecoverer");
+        return s === ZERO ? null : s;
+      },
+      dovizirRequest: (a) => request("dovizirRequestOf", a),
+      sarrafRequest: (a) => request("requestOf", a),
+      isOwnerKey: async (a, x, y) => {
+        const address = a as `0x${string}`;
+        if (!(await chainClient.getCode({ address }))) return false;
+        return chainClient.readContract({
+          address,
+          abi: parseAbi(["function isOwnerPublicKey(bytes32 x, bytes32 y) view returns (bool)"]),
+          functionName: "isOwnerPublicKey",
+          args: [x as `0x${string}`, y as `0x${string}`],
+        });
+      },
+    },
+  });
+  afterRecovery = () => void recovery.tick().catch((e) => console.log(`[recovery] ${(e as Error).name}`));
 
   // Offline notes are out of v1: off unless explicitly enabled.
   registerSerialRoutes(app, { db, now, enabled: process.env.INDEXER_ENABLE_NOTES === "1" });

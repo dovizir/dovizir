@@ -1,5 +1,7 @@
 "use client";
 
+import { RecipientBlockedNote } from "@/components/recovery/holding-note";
+import { useRecipientBlocked } from "@/lib/recovery/state";
 import { useState } from "react";
 import { HelpLink } from "@/components/help/help-link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -99,22 +101,29 @@ function DepositForm({ blocked = false }: { blocked?: boolean }) {
   const s = useSarrafState().data;
   const dep = useTx();
   const [amt, setAmt] = useState("");
-  if (!s) return null;
-
   let amount = 0n;
   try {
     amount = amt ? parseUnits(amt, 6) : 0n;
   } catch {
     /* invalid */
   }
+  // Without recovery words the deposit that would reach 1,000 is refused.
+  const selfBlocked = useRecipientBlocked(address, amount);
+  if (!s) return null;
+
   return (
     <>
+      {selfBlocked && (
+        <div className="mt-md">
+          <RecipientBlockedNote self href="/desk/account-recovery" />
+        </div>
+      )}
       <div className="mt-md flex flex-wrap items-center gap-sm">
         <input dir="ltr" inputMode="decimal" className={`${inputCls} max-w-[12rem]`} placeholder="0.00" data-testid="desk-deposit-amount" value={amt} onChange={(e) => setAmt(e.target.value)} />
         <span className="text-xs text-muted">{t("usdtBalance")}: <span dir="ltr">{fmt6(s.usdt)}</span></span>
         <button
           className={btnCls}
-          disabled={amount === 0n || amount > s.usdt || blocked || dep.state.status === "pending"}
+          disabled={amount === 0n || amount > s.usdt || blocked || selfBlocked || dep.state.status === "pending"}
           onClick={async () => {
             const h = await dep.send({ address: a.usdt, abi: erc20Abi, functionName: "approve", args: [a.reservePool, amount] });
             if (!h) return;

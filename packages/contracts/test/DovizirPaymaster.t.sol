@@ -20,7 +20,7 @@ contract DovizirPaymasterTest is ArmBase {
 
     function setUp() public override {
         super.setUp();
-        rec = new RecoveryModule(registry);
+        rec = new RecoveryModule(registry, address(this), address(0));
         address[] memory targets = new address[](4);
         targets[0] = address(iou);
         targets[1] = address(pool);

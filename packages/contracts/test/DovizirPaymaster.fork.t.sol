@@ -41,7 +41,7 @@ contract PaymasterForkTest is ArmBase {
         else vm.createSelectFork(rpc, forkBlock);
         forked = true;
         super.setUp();
-        rec = new RecoveryModule(registry);
+        rec = new RecoveryModule(registry, address(this), address(0));
         registry.initRecovery(address(rec));
         address[] memory targets = new address[](3);
         targets[0] = address(iou);

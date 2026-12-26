@@ -21,6 +21,7 @@ import { allowanceOf, isUnsettled } from "@/lib/courier/limits";
 import { offlineSigner } from "@/lib/courier/offline";
 import { updateOutbox } from "@/lib/courier/store";
 import { parseNoteInput } from "@/lib/courier/codec";
+import { RecipientBlockedNote } from "@/components/recovery/holding-note";
 import { NoteRow, OfflineAllowanceCard, OnlineBadge, PromiseBanner, UnsettledNotes } from "@/components/v11-courier";
 
 /** v1.1 courier hub: opt-in, the two flows, and both note lists. */
@@ -74,6 +75,7 @@ export default function CourierHubPage() {
       <PromiseBanner />
 
       {me && <OfflineAllowanceCard allowance={allowance} profile={profile} />}
+      {unsettled.some((i) => i.status === "words") && <RecipientBlockedNote self />}
       {me && <UnsettledNotes items={unsettled} nowS={nowS} />}
 
       <section>

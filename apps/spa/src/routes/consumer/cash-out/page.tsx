@@ -1,3 +1,5 @@
+import { RecipientBlockedNote } from "@/components/recovery/holding-note";
+import { useRecipientBlocked } from "@/lib/recovery/state";
 import { defaultFiat } from "@/lib/fiat";
 import { HelpLink } from "@/components/help/help-link";
 "use client";
@@ -91,6 +93,7 @@ function CashOutInner() {
 
   const quote = rfq.data?.quote;
   const o = order.data?.order;
+  const blocked = useRecipientBlocked(o && o.status === "QUOTED" ? (o.sarraf as Hex) : null, o ? BigInt(o.usdtAmount) : 0n);
 
   async function requestQuote() {
     setError(null);
@@ -279,9 +282,10 @@ function CashOutInner() {
               <p data-testid="order-pay-method" className="mb-md mt-xs text-xs text-muted">
                 {tG("payMethodOut")}: {tG(`method_${o?.payMethod ?? method}`)}
               </p>
+              {blocked && <RecipientBlockedNote />}
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || blocked}
                 onClick={sendIou}
                 className="w-full rounded-pill bg-primary py-md text-sm font-bold text-primary-foreground disabled:opacity-50"
               >

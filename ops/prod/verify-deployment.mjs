@@ -102,6 +102,18 @@ ok(eq(await r(d.recoveryModule, "memberRegistry() view returns (address)"), d.me
 ok(eq(await r(d.memberRegistry, "recovery() view returns (address)"), d.recoveryModule), "MemberRegistry.recovery = RecoveryModule");
 ok(!eq(d.maintainer, await r(d.iouToken, "deployer() view returns (address)")), "maintainer ≠ deployer (IouToken.deployer)");
 
+console.log("recovery");
+// Unwired, an account without recovery words could hold any amount.
+ok(eq(await r(d.iouToken, "holdingGate() view returns (address)"), d.recoveryModule), "IouToken.holdingGate = RecoveryModule (no words, under 1,000)");
+ok((await r(d.iouToken, "NO_WORDS_LIMIT() view returns (uint256)")) === 1_000_000_000n, "no-words limit is 1,000");
+ok(eq(await r(d.recoveryModule, "maintainer() view returns (address)"), d.maintainer), "RecoveryModule.maintainer");
+const signer = await r(d.recoveryModule, "dovizirRecoverer() view returns (address)");
+if (BigInt(signer) === 0n) console.log("  · Dovizir recovery signer unset: phone + email recovery is off on chain");
+else {
+  ok(!eq(signer, d.maintainer), `Dovizir recovery signer ${signer} is not the maintainer`);
+  ok(!eq(signer, await r(d.iouToken, "deployer() view returns (address)")), "Dovizir recovery signer is not the deployer");
+}
+
 console.log("paymaster");
 const P = d.paymaster;
 ok(eq(await r(P, "entryPoint() view returns (address)"), d.entryPoint), "Paymaster.entryPoint");

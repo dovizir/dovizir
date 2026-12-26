@@ -17,6 +17,7 @@ export type InboxStatus =
   | "doubleSpend" // payer's balance is short: retried until expiry
   | "cap" // would exceed the payee's wallet cap: retried until expiry
   | "notOptedIn"
+  | "words" // the payee needs recovery words to hold this much: retried until expiry
   | "error" // transient (pause, RPC, bundler): retried
   | "expired"
   | "canceled"

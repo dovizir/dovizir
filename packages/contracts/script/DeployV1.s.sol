@@ -58,6 +58,12 @@ contract DeployV1 is Script {
     // mechanism stays: the maintainer can set default or per-account caps later.
     uint256 public walletCap = type(uint256).max;
     uint256 public sarrafCap = type(uint256).max;
+    // Dovizir recovery's dedicated signing key (RECOVERY_SIGNER). Zero = the
+    // feature is off on chain until the maintainer sets one.
+    address public recoverySigner;
+    // TOOLING ONLY, test chains (DEV_WORDS_EXEMPT): the qa sarraf is a plain
+    // key with no smart account, so it can never register words.
+    address[] internal devExempt;
     // Paymaster policy (review P1: gas caps bound what one op can extract;
     // quotas bound how many). These defaults fit a low-fee L2 (qa anvil, Base);
     // Celo (production) gets its own caps in the constructor below.
@@ -167,7 +173,7 @@ contract DeployV1 is Script {
 
         // 2. Modules that depend only on the registries.
         v.kycRegistry = new KycRegistry(v.memberRegistry, v.sarrafRegistry);
-        v.recoveryModule = new RecoveryModule(v.memberRegistry);
+        v.recoveryModule = new RecoveryModule(v.memberRegistry, maintainer, recoverySigner);
 
         // 3. Guard rails.
         v.guard = new ProtocolGuard(maintainer, v.sarrafRegistry, walletCap, sarrafCap);
@@ -191,6 +197,9 @@ contract DeployV1 is Script {
         v.fund.init(address(v.pool), address(v.treasury));
         v.treasury.setFund(address(v.fund));
         v.iou.initGuard(address(v.guard));
+        // No recovery words, under 1,000 hawala. The pool and the DEAD vault
+        // slot are exempt inside IouToken; v1 has no other protocol holder.
+        v.iou.initHoldingGate(address(v.recoveryModule), devExempt);
         v.pool.initGuard(address(v.guard));
         v.pool.initFeeTreasury(address(v.treasury));
     }
@@ -258,6 +267,19 @@ contract DeployV1 is Script {
             maintainer = deployer;
         }
 
+        recoverySigner = vm.envOr("RECOVERY_SIGNER", recoverySigner);
+        devExempt = vm.envOr("DEV_WORDS_EXEMPT", ",", devExempt);
+        require(
+            devExempt.length == 0 || block.chainid == 31337 || block.chainid == CELO_SEPOLIA,
+            "DeployV1: DEV_WORDS_EXEMPT is for test chains only"
+        );
+        if (_isPublic(block.chainid) && recoverySigner != address(0)) {
+            require(
+                recoverySigner != maintainer && recoverySigner != deployer,
+                "DeployV1: RECOVERY_SIGNER must be its own wallet"
+            );
+        }
+
         if (pk != 0) vm.startBroadcast(pk);
         else vm.startBroadcast();
 
@@ -307,6 +329,7 @@ contract DeployV1 is Script {
         console2.log("entryPoint     ", v.entryPoint);
         console2.log("cbFactory      ", v.cbFactory);
         console2.log("maintainer     ", v.maintainer);
+        console2.log("recoverySigner ", recoverySigner);
     }
 
     function _write(V1 memory v) internal {

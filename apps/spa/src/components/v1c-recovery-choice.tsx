@@ -37,11 +37,11 @@ export function V1cRecoveryChoice() {
     args: address ? [address] : undefined,
     query: { enabled: !!address && addresses.recoveryModule !== zeroAddress, refetchInterval: 30_000 },
   });
-  // Arriving from the home prompt (/security#recovery): bring the switch into view.
+  // Arriving from the home prompt (/recovery#sarraf): bring the switch into view.
   const currentName = useSarrafLabel(q.data && q.data !== zeroAddress ? q.data : null);
   const ready = !!address && !!sarraf && q.data !== undefined;
   useEffect(() => {
-    if (ready && window.location.hash === "#recovery") document.getElementById("recovery")?.scrollIntoView({ block: "center" });
+    if (ready && window.location.hash === "#sarraf") document.getElementById("recovery")?.scrollIntoView({ block: "center" });
   }, [ready]);
   if (!address || !sarraf || q.data === undefined) return null;
   const current = q.data;
@@ -62,8 +62,7 @@ export function V1cRecoveryChoice() {
   }
 
   return (
-    <section id="recovery" className="flex flex-col gap-md rounded-lg bg-surface p-xl shadow-card" data-testid="recovery-choice" data-on={on}>
-      <h2 className="text-base font-medium text-foreground">{t("recoveryChoiceTitle")}</h2>
+    <div id="recovery" className="flex flex-col gap-md" data-testid="recovery-choice" data-on={on}>
       <p className="text-sm text-muted">
         {on ? t("recoveryChoiceOn", { sarraf: `⁨${currentName}⁩` }) : t("recoveryChoiceOff")}
       </p>
@@ -123,6 +122,6 @@ export function V1cRecoveryChoice() {
           </button>
         </div>
       </dialog>
-    </section>
+    </div>
   );
 }

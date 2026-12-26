@@ -5,6 +5,7 @@ import { useAccount, usePublicClient } from "wagmi";
 import Link from "next/link";
 import { getChain } from "@dovizir/sdk";
 import { useSarrafState } from "@/components/v1d-ledger";
+import { useBackupState } from "@/lib/recovery/state";
 import { registryAbi } from "@/lib/v1d/abi";
 import { fmt6, useV1 } from "@/lib/v1d/use-v1d";
 import { indexer } from "@/lib/indexer";
@@ -29,6 +30,7 @@ import {
 const STEP_HELP: Record<StepId, string> = {
   account: "start",
   gas: "start",
+  words: "start",
   backing: "backing",
   certified: "backing",
   rates: "rates",
@@ -38,6 +40,7 @@ const STEP_HELP: Record<StepId, string> = {
 
 const STEP_ACTION: Partial<Record<StepId, string>> = {
   gas: "/desk/counter",
+  words: "/desk/account-recovery#words",
   backing: "#become",
   certified: "#become",
   rates: "/desk/rates",
@@ -62,6 +65,7 @@ function useChecklistInput(): ChecklistInput | null {
   const s = useSarrafState().data;
   const now = useNowSeconds();
   const chain = getChain();
+  const hasWords = useBackupState().data?.hasWords;
 
   const native = useQuery({
     queryKey: ["help-native", address],
@@ -100,6 +104,7 @@ function useChecklistInput(): ChecklistInput | null {
     address,
     nativeBalance: native.data,
     chainId: chain.id,
+    hasWords: hasWords === true,
     certified: s.certified,
     backing: s.supply,
     twab: s.twab,
@@ -155,6 +160,8 @@ export function FirstRunChecklist() {
           ? t("gasHintMin", { min: `⁦${formatNative(g.min)}`, coin: `${coin}⁩`, balance })
           : t("gasHint", { coin, balance });
       }
+      case "words":
+        return status === "done" ? null : t("wordsHint");
       case "backing":
         return status === "done" ? null : t("backingHint");
       case "certified": {
@@ -177,6 +184,7 @@ export function FirstRunChecklist() {
 
   const actionLabel: Partial<Record<StepId, string>> = {
     gas: t("gasAction"),
+    words: t("wordsAction"),
     backing: t("backingAction"),
     certified: t("certAction"),
     rates: t("ratesAction"),

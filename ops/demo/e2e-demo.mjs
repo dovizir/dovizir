@@ -34,6 +34,7 @@ const abi = parseAbi([
   "function tierOf(address) view returns (uint8)",
   "function sarrafOf(address) view returns (address)",
   "function recovererOf(address) view returns (address)",
+  "function hasRecoveryWords(address) view returns (bool)",
   "function isOwnerPublicKey(bytes32,bytes32) view returns (bool)",
 ]);
 const read = (address, functionName, args = []) => pub.readContract({ address, abi, functionName, args });
@@ -107,6 +108,26 @@ async function createWallet(page, url, joinLabel) {
   const cred = JSON.parse(await page.evaluate(() => localStorage.getItem("dovizir.passkey.credential")));
   return (await toCoinbaseSmartAccount({ client: pub, owners: [toWebAuthnAccount({ credential: cred }), DEP.recoveryModule], version: "1.1" })).address;
 }
+/**
+ * The twelve words, as a tester meets them: the step that opens by itself (or
+ * the Recovery page), read the words, type three back, save. An account without
+ * them holds under 1,000, so everyone here writes them down first.
+ */
+async function writeWords(page, addr) {
+  await page.getByTestId("words-step").getByRole("button", { name: "Write down my 12 words" }).click();
+  const dialog = page.getByTestId("words-setup");
+  await dialog.waitFor();
+  const words = (await dialog.locator("[data-word]").allTextContents()).map((w) => w.trim());
+  if (words.length !== 12) throw new Error(`${words.length} recovery words`);
+  await dialog.getByRole("button", { name: "I wrote them down" }).click();
+  for (const input of await dialog.locator("[data-testid^=word-check-]").all()) {
+    const i = Number((await input.getAttribute("data-testid")).split("-").pop());
+    await input.fill(words[i - 1]);
+  }
+  await dialog.getByRole("button", { name: "Turn on recovery words" }).click();
+  await dialog.waitFor({ state: "detached", timeout: 120_000 });
+  await until(() => read(DEP.recoveryModule, "hasRecoveryWords", [addr]), "recovery words on chain");
+}
 /** Move inside the running app (works offline, keeps the read session). */
 async function go(page, path) {
   if (!page.url().startsWith(BASE)) return page.goto(`${BASE}${path}`);
@@ -152,6 +173,9 @@ try {
   const deskAddr = await createWallet(desk, "/welcome", "Continue without an invite");
   console.log("  " + demo("fund", deskAddr, "1", "60000"));
   await desk.goto(`${BASE}/desk`);
+  // Before it is certified the desk pays its own gas for this.
+  await writeWords(desk, deskAddr);
+  await desk.goto(`${BASE}/desk`);
   await desk.getByPlaceholder("0.00").first().fill("20000");
   await desk.getByRole("button", { name: "Deposit USDT" }).click();
   await until(async () => (await read(DEP.reservePool, "backingOf", [deskAddr])) > 0n, "deposit");
@@ -192,6 +216,7 @@ try {
   for (const [page, addr, on] of [[cust, custAddr, true], [shop, shopAddr, false]]) {
     const consent = page.getByTestId("recovery-consent");
     await page.goto(`${BASE}/`);
+    await writeWords(page, addr);
     await consent.waitFor();
     if (on) {
       await shotDialog(page, "recovery-consent", () => consent.waitFor());
@@ -251,6 +276,8 @@ try {
   console.log("  " + demo("near-fee"));
   const typeDeposit = async () => {
     await go(desk, "/desk/counter");
+    // Let the counter render: hopping back at once can remount the form after the fill.
+    await desk.getByPlaceholder(toField).waitFor();
     await go(desk, "/desk");
     await desk.getByTestId("desk-deposit-amount").fill("100");
     await desk.getByTestId("deposit-cost").first().waitFor();
@@ -334,6 +361,14 @@ try {
   await cust.locator("#courier-to").fill(`@${shopHandle}`);
   await cust.getByTestId("courier-payee-code").waitFor();
   if ((await codeAt(cust, "courier-payee-code")) !== shopCode) throw new Error("payer and payee check codes differ (@handle)");
+  // The seeded shop never wrote words and holds about 500: 600 more is refused
+  // on the send screen, before anything is signed.
+  await cust.locator("#courier-to").fill("@nanvaei-saadat");
+  await cust.locator("#courier-amount").fill("600");
+  await cust.getByTestId("limit-note").waitFor();
+  if (await cust.getByTestId("courier-sign").isEnabled()) throw new Error("a note past the payee's holding limit can be signed");
+  await shot(cust, "courier-pay-over-limit", "[data-testid=limit-note]");
+  await cust.locator("#courier-amount").fill("");
   await cust.locator("#courier-to").fill("");
   await sleep(3000);
   const shopBefore = await balance(shopAddr);
@@ -376,7 +411,7 @@ try {
 
   step("6. add a device, then remove it");
   const tablet = await persona(browser, "tablet");
-  await tablet.goto(`${BASE}/security`);
+  await tablet.goto(`${BASE}/recovery`);
   await tablet.getByRole("button", { name: "Create a key on this phone" }).click();
   const key = (await tablet.getByText(/^dvzkey:[0-9a-f]{64}:[0-9a-f]{64}$/).first().textContent()).trim();
   const code = (await tablet.getByTestId("device-code").textContent()).trim();
@@ -384,7 +419,8 @@ try {
   const isOwner = () => read(custAddr, "isOwnerPublicKey", [x, y]);
   const warning = cust.getByTestId("add-device-warning");
   const openWarning = async (m) => {
-    await cust.goto(`${BASE}/security`);
+    await cust.goto(`${BASE}/recovery`);
+    await cust.getByTestId("spare-manage").click();
     await cust.getByRole("button", { name: m.v1h.addStart }).click();
     await cust.locator("textarea").fill(key);
     await cust.getByRole("button", { name: m.v1h.addContinue }).click();
@@ -407,7 +443,7 @@ try {
   step("7. recovery: a new phone takes the account over after 72 h (warped)");
   const bal = await balance(custAddr);
   const phone2 = await persona(browser, "new-phone");
-  await phone2.goto(`${BASE}/security`);
+  await phone2.goto(`${BASE}/recovery`);
   await phone2.getByRole("button", { name: "Create a key on this phone" }).click();
   const key2 = (await phone2.getByText(/^dvzkey:[0-9a-f]{64}:[0-9a-f]{64}$/).first().textContent()).trim();
   const [x2, y2] = key2.split(":").slice(1).map((h) => `0x${h}`);
@@ -422,17 +458,19 @@ try {
   await desk.getByPlaceholder("0x…").first().fill(`@${custHandle}`);
   await desk.getByRole("button", { name: "Complete recovery" }).click();
   await until(() => read(custAddr, "isOwnerPublicKey", [x2, y2]), "recovery executed");
-  await phone2.goto(`${BASE}/security`);
+  await phone2.goto(`${BASE}/recovery`);
   // Scanned from the code the desk's Recovery page shows.
-  await phone2.getByRole("button", { name: "Use my account on this phone" }).locator("xpath=preceding-sibling::input[1]").fill(custAddr);
+  await phone2.getByTestId("link-address").fill(custAddr);
   await phone2.getByRole("button", { name: "Use my account on this phone" }).click();
+  // The recovery removed the words; "Later" if the app asks for new ones at once.
+  await phone2.getByTestId("words-step").getByRole("button", { name: "Later" }).click({ timeout: 20_000 }).catch(() => {});
   await phone2.getByText(/9,?510/).first().waitFor();
   await shot(phone2, "recovered-home", "[data-testid=home-courier]");
   ok(`recovered on the new phone; balance ${bal} USDT`);
 
   step("8. every member and shop screen: no address, fa and en");
   for (const [page, who] of [[phone2, "new-phone"], [shop, "shop"]]) {
-    for (const path of ["/", "/pay", "/receive", "/courier", "/courier/pay", "/courier/receive", "/shop-cash-in", "/security", "/orders", "/rates", "/cash-in", "/cash-out", "/help"]) {
+    for (const path of ["/", "/recovery", "/pay", "/receive", "/courier", "/courier/pay", "/courier/receive", "/shop-cash-in", "/security", "/orders", "/rates", "/cash-in", "/cash-out", "/help"]) {
       await page.goto(`${BASE}${path}`);
       await page.locator("main").first().waitFor();
       await page.waitForTimeout(1500);

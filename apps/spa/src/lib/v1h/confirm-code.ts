@@ -14,3 +14,13 @@ export function deviceCode(k: { x: `0x${string}`; y: `0x${string}` }): string {
 export function codeMatches(typed: string, code: string): boolean {
   return toAsciiDigits(typed).replace(/[\s‎‏⁦-⁩]/g, "") === code;
 }
+
+/**
+ * Twelve digits of the same hash, for the Dovizir reviewer to compare with what
+ * the person reads out. The key in the queue comes from our server, so this one
+ * must be too long to grind: four digits could be matched in seconds.
+ */
+export function reviewCode(k: { x: `0x${string}`; y: `0x${string}` }): string {
+  const n = (BigInt(keccak256(concatHex([k.x, k.y]))) % 1_000_000_000_000n).toString().padStart(12, "0");
+  return `${n.slice(0, 4)} ${n.slice(4, 8)} ${n.slice(8)}`;
+}

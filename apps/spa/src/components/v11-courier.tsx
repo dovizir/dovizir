@@ -54,6 +54,7 @@ const TONE: Record<InboxStatus | OutboxStatus, string> = {
   doubleSpend: "bg-danger/10 text-danger",
   cap: "bg-danger/10 text-danger",
   notOptedIn: "bg-danger/10 text-danger",
+  words: "bg-danger/10 text-danger",
   error: "bg-warning/15 text-foreground",
   expired: "bg-danger/10 text-danger",
   canceled: "bg-danger/10 text-danger",
@@ -161,7 +162,7 @@ export function OfflineAllowanceCard({ allowance, profile }: { allowance: Allowa
         {!full && <li>{t("allowanceNextNote", { amount: usdt(nextNoteMax) })}</li>}
         <li>{t("allowancePerPayer", { amount: usdt(limits.perPayer) })}</li>
         {headroom !== undefined && headroom < limits.total - exposure.total && (
-          <li>{t("allowanceWalletRoom", { amount: usdt(headroom) })}</li>
+          <li>{t(allowance.wordsBound ? "allowanceWordsRoom" : "allowanceWalletRoom", { amount: usdt(headroom) })}</li>
         )}
         <li className="text-xs text-muted">{t("allowanceLevel", { level: t(`level${limits.tier}`) })}</li>
       </ul>
@@ -182,6 +183,7 @@ export function RefusalCard({ refusal }: { refusal: Refusal }) {
       case "perPayer":
       case "total":
       case "walletCap":
+      case "words":
         return t(`refused.${refusal.reason}`, { left: usdt(refusal.left) });
       case "stale":
         return t("refused.stale", { hours: Math.round(refusal.maxAgeS / 3600) });

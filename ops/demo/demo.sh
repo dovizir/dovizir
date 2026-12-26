@@ -50,6 +50,13 @@ up)
     else npm i --silent --prefix "$QA_HOME/alto" "@pimlico/alto@0.0.21"; fi
   fi
   source "$QA/env.sh"
+  # The seeded member holds 5,000 and, as a plain test key, can never register
+  # recovery words (1,000 and up needs them): exempt it at deploy, like the qa
+  # sarraf. Test chains only (DeployV1 refuses elsewhere); phones are not exempt.
+  keys="$QA_HOME/demo-keys.env"
+  [ -f "$keys" ] || (umask 077; for n in MEMBER SHOP1 SHOP2; do echo "${n}_KEY=0x$(openssl rand -hex 32)"; done > "$keys")
+  DEV_WORDS_EXEMPT_EXTRA=$(cast wallet address --private-key "$(sed -n 's/^MEMBER_KEY=//p' "$keys")")
+  export DEV_WORDS_EXEMPT_EXTRA
   if [ "$QA_TARGET" = anvil ]; then
     echo anvil > "$QA_HOME/target"
     "$STACK" stop web indexer guard bundler anvil

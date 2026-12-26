@@ -170,7 +170,7 @@ export async function syncOnce(deps: SyncDeps): Promise<bigint> {
 const addOwnerEvent = parseAbiItem("event AddOwner(uint256 indexed index, bytes owner)");
 
 /**
- * "A new device can now spend your money." AddOwner is emitted by each member's
+ * "A new device or key can now spend your money." AddOwner is emitted by each member's
  * OWN account, so it is read by topic across all addresses; only accounts with
  * a push subscription hear anything (notify drops the rest). Index 0 and the
  * RecoveryModule (an address owner) are account creation, not a new device.
@@ -192,7 +192,10 @@ async function pushDeviceAlerts(
       const logs = await client.getLogs({ event: addOwnerEvent, fromBlock: start, toBlock: end });
       for (const l of logs) {
         const { index, owner } = (l.args ?? {}) as { index?: bigint; owner?: string };
-        if (!index || owner?.length !== 2 + 128 || l.blockNumber == null) continue; // 64 bytes = a passkey
+        // 64 bytes = a passkey; 32 = an address (recovery words, hardware wallet).
+        if (!index || !owner || l.blockNumber == null) continue;
+        if (owner.length === 2 + 64 && owner.toLowerCase().endsWith(cfg.addresses.recoveryModule?.slice(2).toLowerCase() ?? "-"))
+          continue;
         if ((await resolveTime(l.blockNumber)) < Math.floor(Date.now() / 1000) - CHAIN_PUSH_MAX_AGE_S) continue;
         notify(l.address, "device-added", undefined, { once: `chain:${l.transactionHash}:${l.logIndex}` });
       }
