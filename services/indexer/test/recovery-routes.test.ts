@@ -9,7 +9,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { buildRecoveryContactsTypedData, contactsDigest } from "@dovizir/sdk";
 import { openDb, setLastBlock, upsertEvents } from "../src/db.js";
 import { createCodeSender, type OutgoingMessage } from "../src/code-sender.js";
-import { CODE_ATTEMPTS, registerRecoveryRoutes, type ModuleRequest } from "../src/recovery-routes.js";
+import { CODE_ATTEMPTS, registerRecoveryRoutes, REQUEST_TTL_S, STARTED_TTL_S, type ModuleRequest } from "../src/recovery-routes.js";
 import { verifierOf } from "../src/auth.js";
 
 const GUARD = "0x3333333333333333333333333333333333333333" as const;
@@ -30,7 +30,7 @@ async function world(opts: { sender?: boolean } = {}) {
   const app = Fastify();
   const sent: OutgoingMessage[] = [];
   const pushed: [string, string][] = [];
-  const state = { t: 1_800_000_000, optedIn: true, eligible: true, request: NONE };
+  const state = { t: 1_800_000_000, optedIn: true, eligible: true, request: NONE, done: false };
   let session: string | null = null;
   const routes = registerRecoveryRoutes(app, {
     db,
@@ -46,7 +46,7 @@ async function world(opts: { sender?: boolean } = {}) {
       signer: async () => SIGNER,
       dovizirRequest: async () => state.request,
       sarrafRequest: async () => NONE,
-      isOwnerKey: async () => false,
+      isOwnerKey: async () => state.done,
     },
     eligible: async () => state.eligible,
     maintainer: async () => MAINT,
@@ -217,6 +217,48 @@ describe("recovering", () => {
     const again = await request(w, c2, w.codeFor("sms"), w.codeFor("email"));
     const next = await w.app.inject({ method: "GET", url: "/recovery/dovizir/status", headers: { "x-recovery-ticket": again.body.ticket } });
     expect(next.json()).toMatchObject({ state: "review" });
+  });
+
+  it("keeps a signed request past the review expiry until it is completed", async () => {
+    const w = await world();
+    await w.setUp();
+    const file = async () => {
+      w.state.t += 1;
+      const c = (await w.post("/recovery/dovizir/start", { phone: PHONE, email: EMAIL })).body.challenge;
+      return (await request(w, c, w.codeFor("sms"), w.codeFor("email"))).body.ticket as string;
+    };
+    const stateOf = async (ticket: string) =>
+      ((await w.app.inject({ method: "GET", url: "/recovery/dovizir/status", headers: { "x-recovery-ticket": ticket } })).json() as any).state;
+    const signedOnChain = () => (w.state.request = { x: X, y: Y, readyAt: w.state.t + 7 * 86400, started: false });
+
+    // Signed on day 8: the chain's 7 days end on day 15, past the 14-day expiry.
+    const late = await file();
+    w.state.t += 8 * 86400;
+    signedOnChain();
+    await w.routes.tick();
+    w.state.t += 7 * 86400;
+    await w.routes.tick();
+    expect(await stateOf(late)).toBe("started");
+    // Completed: now it goes like any other old request.
+    w.state.done = true;
+    await w.routes.tick();
+    expect(await stateOf(late)).toBe("gone");
+
+    // Never signed: 14 days, as before.
+    w.state.done = false;
+    w.state.request = NONE;
+    const unsigned = await file();
+    w.state.t += REQUEST_TTL_S;
+    await w.routes.tick();
+    expect(await stateOf(unsigned)).toBe("gone");
+
+    // Signed and never completed: a hard stop.
+    const stuck = await file();
+    signedOnChain();
+    await w.routes.tick();
+    w.state.t += STARTED_TTL_S;
+    await w.routes.tick();
+    expect(await stateOf(stuck)).toBe("gone");
   });
 
   it("switching it off drops the contacts and any open request", async () => {

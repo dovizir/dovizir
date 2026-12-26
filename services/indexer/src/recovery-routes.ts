@@ -42,6 +42,8 @@ export const CODE_TTL_S = 600;
 export const CODE_ATTEMPTS = 5;
 /** Open requests nobody acted on are dropped after this long. */
 export const REQUEST_TTL_S = 14 * 86400;
+/** ...except one already signed on chain and not yet completed: kept this long. */
+export const STARTED_TTL_S = 3 * REQUEST_TTL_S;
 export const MAX_OPEN_REQUESTS = 200;
 /** [per hour, per day] */
 export const LIMITS = {
@@ -503,7 +505,6 @@ export function registerRecoveryRoutes(app: FastifyInstance, deps: RecoveryDeps)
 
   return {
     async tick() {
-      db.prepare(`DELETE FROM recovery_requests WHERE created_at <= ?`).run(now() - REQUEST_TTL_S);
       const waiting = db.prepare(`SELECT * FROM recovery_requests WHERE rejected = 0 AND started = 0`).all() as RequestRow[];
       for (const r of waiting) {
         const q = await deps.chain.dovizirRequest(r.account).catch(() => null);
@@ -516,6 +517,21 @@ export function registerRecoveryRoutes(app: FastifyInstance, deps: RecoveryDeps)
           await send("email", c.email, "recovery-started");
         }
       }
+      // Expiry comes AFTER the start check. A request signed on chain still has
+      // the 7-day wait and the last step ahead of it: it stays until it is done
+      // (with a hard stop), or the reviewer loses the button that completes it
+      // and the person's ticket reads "gone".
+      const old = db
+        .prepare(`SELECT * FROM recovery_requests WHERE started = 1 AND created_at <= ?`)
+        .all(now() - REQUEST_TTL_S) as RequestRow[];
+      for (const r of old) {
+        if (await deps.chain.isOwnerKey(r.account, r.x, r.y).catch(() => false))
+          db.prepare(`DELETE FROM recovery_requests WHERE id = ?`).run(r.id);
+      }
+      db.prepare(`DELETE FROM recovery_requests WHERE (started = 0 AND created_at <= ?) OR created_at <= ?`).run(
+        now() - REQUEST_TTL_S,
+        now() - STARTED_TTL_S,
+      );
     },
   };
 }
