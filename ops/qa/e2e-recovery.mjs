@@ -8,7 +8,7 @@
 //   source ops/qa/env.sh (with your ports); node ops/qa/e2e-recovery.mjs <baseUrl>
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 
 const require_ = createRequire(process.env.PLAYWRIGHT_FROM ?? "/home/dovizir/tools/pw/package.json");
 const { chromium } = require_("playwright-core");
@@ -25,6 +25,8 @@ const [CHAIN_ID, RPC, DEPLOYMENTS, OUTBOX, RECOVERY_KEY] = execFileSync("bash", 
 if (CHAIN_ID !== "31337") throw new Error("local anvil only");
 const OUT = process.env.OUT ?? "/tmp/dovizir-e2e-recovery";
 mkdirSync(OUT, { recursive: true });
+// A code left over from an earlier run must never be read as this run's.
+rmSync(OUTBOX, { force: true });
 const chain = defineChain({ id: 31337, name: "anvil", nativeCurrency: { name: "ether", symbol: "ETH", decimals: 18 }, rpcUrls: { default: { http: [RPC] } } });
 const pub = createPublicClient({ chain, transport: http(RPC) });
 const DEP = JSON.parse(readFileSync(`${DEPLOYMENTS}/31337.json`, "utf8"));
@@ -45,6 +47,7 @@ const abi = parseAbi([
   "function dovizirRecoveryOf(address) view returns (bool)",
   "function isCertified(address) view returns (bool)",
   "function isMember(address) view returns (bool)",
+  "function tankOf(address) view returns (uint256)",
 ]);
 const read = (address, functionName, args = []) => pub.readContract({ address, abi, functionName, args });
 async function until(fn, what, ms = 120_000) {
@@ -170,8 +173,14 @@ try {
   step("desk: a new sarraf; recovery words come before the deposit");
   const desk = await persona(browser, "desk");
   const deskAddr = await createWallet(desk, "/welcome", "Continue without an invite");
-  sh("fund.sh", deskAddr, "1", "100000");
+  // USDT only: the desk's first op swaps some into its own network-fee tank,
+  // and only then can the words setup be paid for.
+  sh("fund.sh", deskAddr, "0", "100000");
   await desk.goto(`${BASE}/desk`);
+  await desk.getByTestId("tank-add").click();
+  await until(async () => (await read(DEP.paymaster, "tankOf", [deskAddr])) > 0n, "tank filled from USDT");
+  ok("the desk filled its network-fee balance from USDT, holding no coin");
+  await desk.reload();
   const intro = desk.getByTestId("words-step");
   await intro.waitFor();
   await shot(desk, "desk-words-step", false);
@@ -186,7 +195,7 @@ try {
   await desk.getByTestId("method-words").getByRole("button", { name: "Write down my 12 words" }).click();
   await writeWords(desk);
   await until(() => read(DEP.recoveryModule, "hasRecoveryWords", [deskAddr]), "desk words on chain");
-  ok("desk words are an owner and recorded (self-paid before certification)");
+  ok("desk words are an owner and recorded (paid from its own tank before certification)");
   await desk.goto(`${BASE}/desk`);
   await desk.getByTestId("desk-deposit-amount").fill("50000");
   await desk.getByRole("button", { name: "Deposit USDT" }).click();
