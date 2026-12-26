@@ -41,12 +41,8 @@ export const poolAbi = parseAbi([
   "function issue(address to, uint256 amount)",
   "function migrate(address fromSarraf, address toSarraf, uint256 amount)",
   "function FEE_BPS() view returns (uint256)",
-  // Audit D-A: excess backing (above outstanding) back to the depositor, 0.9% fee rounded up.
-  "function withdrawExcess(uint256 amount)",
-  "function withdrawableExcessOf(address sarraf) view returns (uint256)",
-  "function withdrawFee(uint256 amount) view returns (uint256)",
+  // A sarraf redeems its own tranche 24h after its last deposit at the earliest.
   "function lastDepositAt(address sarraf) view returns (uint64)",
-  "function WITHDRAW_LOCK() view returns (uint256)",
   // Issuance fee
   "function totalIssued() view returns (uint256)",
   "function feeActivatedAt() view returns (uint64)",

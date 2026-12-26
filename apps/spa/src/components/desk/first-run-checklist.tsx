@@ -101,7 +101,7 @@ function useChecklistInput(): ChecklistInput | null {
     nativeBalance: native.data,
     chainId: chain.id,
     certified: s.certified,
-    backing: s.backing,
+    backing: s.supply,
     twab: s.twab,
     floor: s.entry, // max(floor, MIN_ENTRY_TWAB): what evaluate() needs
     twabWindow: Number(twabWin.data ?? 7n * 86400n),

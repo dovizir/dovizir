@@ -9,7 +9,7 @@ import {
   parseUsdt,
   redeemQuote,
   selfPayMinimum,
-  withdrawExcessQuote,
+  redeemLockedUntil,
   groupUsdt,
 } from "./desk-math";
 
@@ -37,23 +37,12 @@ describe("redeemQuote — mirrors ReservePool.redeem", () => {
   });
 });
 
-describe("withdrawExcessQuote — mirrors ReservePool.withdrawExcess", () => {
-  it("charges 90 bps on round amounts, like a redeem", () => {
-    const q = withdrawExcessQuote(50_000_000_000n); // 50,000 USDT
-    expect(q.fee).toBe(450_000_000n);
-    expect(q.net).toBe(49_550_000_000n);
-    expect(q.fee + q.net).toBe(q.amount);
-  });
-  it("rounds the fee UP, so dust always pays and it is never below a redeem", () => {
-    expect(withdrawExcessQuote(1n).fee).toBe(1n);
-    expect(withdrawExcessQuote(111n).fee).toBe(1n);
-    expect(withdrawExcessQuote(10_000_000_001n).fee).toBe(90_000_001n);
-    for (const a of [1n, 111n, 112n, 999_999n, 1_234_567n]) {
-      expect(withdrawExcessQuote(a).fee).toBeGreaterThanOrEqual(redeemQuote(a).fee);
-    }
-  });
-  it("treats non-positive amounts as zero", () => {
-    expect(withdrawExcessQuote(0n).fee).toBe(0n);
+describe("redeemLockedUntil — mirrors ReservePool.REDEEM_LOCK", () => {
+  it("locks for 24h after the last deposit", () => {
+    expect(redeemLockedUntil(1_000, 1_000)).toBe(87_400);
+    expect(redeemLockedUntil(1_000, 87_399)).toBe(87_400);
+    expect(redeemLockedUntil(1_000, 87_400)).toBe(0);
+    expect(redeemLockedUntil(0, 10)).toBe(0); // never deposited
   });
 });
 

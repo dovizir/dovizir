@@ -9,13 +9,12 @@ import type { IndexedEvent } from "./types.js";
 export interface SarrafView {
   sarraf: string;
   trancheId: string;
-  backing: string;
-  outstanding: string;
-  coverageBps: number;
-  coverageRatio: number;
-  /** COMPUTED, advisory credit rate — dormant (nothing enforces it). See README. */
-  creditRateBps: number;
-  creditRateAdvisory: true;
+  /** The tranche's hawala == the USDT the pool holds for it. */
+  supply: string;
+  /** The part the sarraf holds itself ("your hawala"). */
+  held: string;
+  /** supply − held. */
+  withCustomers: string;
   certifiedOnChain: boolean;
   twab: string;
   certificationFloor: string;
@@ -28,7 +27,8 @@ export interface SarrafView {
 }
 
 export function sarrafView(events: IndexedEvent[], sarraf: string, now: number): SarrafView {
-  const backing = d.sarrafBacking(events, sarraf);
+  const supply = d.sarrafSupply(events, sarraf);
+  const held = d.heldBySarraf(events, sarraf);
   const floor = d.certificationFloor(events);
   // TWAB reference clock: the later of wall-clock and the latest block time. On
   // a time-warped dev chain (anvil evm_increaseTime) block time runs ahead of
@@ -37,18 +37,15 @@ export function sarrafView(events: IndexedEvent[], sarraf: string, now: number):
   // balance forward (correct decay behaviour).
   const latestBlockTime = events.length ? events[events.length - 1].blockTime : now;
   const twabNow = Math.max(now, latestBlockTime);
-  const twabValue = d.twab(d.backingCheckpoints(events, sarraf), twabNow);
+  const twabValue = d.twab(d.supplyCheckpoints(events, sarraf), twabNow);
   const members = d.membersOf(events, sarraf);
   const lastBlock = events.length ? events[events.length - 1].blockNumber : 0;
   return {
     sarraf: sarraf.toLowerCase(),
     trancheId: d.trancheIdOf(sarraf),
-    backing: backing.backing.toString(),
-    outstanding: backing.outstanding.toString(),
-    coverageBps: d.coverageBps(backing),
-    coverageRatio: d.coverageRatio(backing),
-    creditRateBps: d.creditRateBps(backing),
-    creditRateAdvisory: true,
+    supply: supply.toString(),
+    held: held.toString(),
+    withCustomers: (supply - held).toString(),
     certifiedOnChain: d.certStatus(events, sarraf),
     twab: twabValue.toString(),
     certificationFloor: floor.toString(),

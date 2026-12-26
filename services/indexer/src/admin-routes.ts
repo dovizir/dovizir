@@ -87,8 +87,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AdminDeps): void
         return {
           sarraf: a,
           certifiedOnChain: v.certifiedOnChain,
-          backing: v.backing,
-          outstanding: v.outstanding,
+          supply: v.supply,
           memberCount: v.memberCount,
           feesGenerated: v.pnl.feesGenerated,
           profile: store[a] ?? null,

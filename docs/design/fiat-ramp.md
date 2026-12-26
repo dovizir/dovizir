@@ -126,9 +126,9 @@ plus an off-chain order + evidence layer in the indexer.
 3. Sarraf reviews the receipt → confirms → calls `ReservePool.issue(customer,
    usdtAmount)`. Order = SETTLED. The on-chain `Issued` event closes the order
    (indexer links them).
-   - Backing note: the Sarraf must have deposited USDT backing (funded issuance,
-     M1 rule) — the fiat they received off-chain is what they'll use to top up
-     backing. For PoC/testnet the backing is mock USDT; the fiat is the receipt.
+   - `issue` sends hawala the Sarraf already holds (it was minted at `deposit`),
+     so it must have deposited first; the fiat received off-chain is what it uses
+     to buy more USDT. For PoC/testnet the USDT is mock; the fiat is the receipt.
 
 ### Off-ramp (IOU → fiat): "I have USDT-IOU, give me rial"
 1. Customer picks a Sarraf + amount → sees **buy rate** → creates off-ramp order.

@@ -10,7 +10,7 @@ import { useAccount } from "wagmi";
 import { useRampAuth, useRampSession } from "@/lib/ramp-auth";
 import { formatIou, type Hex } from "@dovizir/sdk";
 import { useIssue } from "@/lib/hooks";
-import { IssueCostSummary } from "@/components/desk/issuance-fee";
+import { useSarrafState } from "@/components/v1d-ledger";
 import {
   fileToBase64,
   ramp,
@@ -67,6 +67,9 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
   const locale = useLocale();
   const { address } = useAccount();
   const { issue } = useIssue();
+  const tv = useTranslations("v1d");
+  const held = useSarrafState().data?.held;
+  const short = held !== undefined && BigInt(order.usdtAmount) > held;
   const sign = useRampAuth();
   const session = useRampSession();
   const unit = tCommon("unit");
@@ -103,7 +106,7 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
     setError(null);
     try {
       setBusy(true);
-      // On-chain issuance mints backed IOU into the customer's tranche.
+      // Sends the desk's held hawala to the customer.
       const txHash = await issue(o.customer as Hex, BigInt(o.usdtAmount));
       // The sync loop links the Issued event → SETTLED; this call records intent.
       await ramp.confirmOrder(o.id, { as: address, txHash, auth: await sign.confirm(o.id, txHash) });
@@ -271,10 +274,14 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
           {o.direction === "on-ramp" && o.status === "FIAT_CLAIMED" && (
             <>
               <p className="text-xs text-warning-ink">{t("verifyManual")}</p>
-              <IssueCostSummary desk={address} amount={BigInt(o.usdtAmount)} />
+              {short ? (
+                <p className="text-xs text-danger" data-testid="order-short">
+                  {tv("counterShort", { held: `\u2066${formatUsdt(held)} USDT\u2069`, amount: `\u2066${formatUsdt(BigInt(o.usdtAmount) - held)} USDT\u2069` })}
+                </p>
+              ) : null}
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || short}
                 onClick={confirmIssue}
                 className="rounded-pill bg-primary px-xl py-sm text-sm font-bold text-primary-foreground disabled:opacity-50"
               >

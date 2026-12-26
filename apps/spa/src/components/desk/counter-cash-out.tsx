@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useAccount, usePublicClient } from "wagmi";
 import { QrCode } from "@/components/notes/qr-code";
 import { Card, Row, TxStatus, Msg, inputCls, btnCls, btn2Cls } from "@/components/v1d-ui";
@@ -14,7 +14,7 @@ import { privateGet } from "@/lib/indexer";
 import { useRampSession } from "@/lib/ramp-auth";
 import { CheckCode } from "@/components/check-code";
 import { iouAbi, poolAbi, trancheIdOf } from "@/lib/v1d/abi";
-import { formatUsdt, hasCap, headroomAfterRedeem, parseUsdt, redeemQuote } from "@/lib/v1d/desk-math";
+import { formatUsdt, hasCap, headroomAfterRedeem, parseUsdt, redeemLockedUntil, redeemQuote } from "@/lib/v1d/desk-math";
 import { short, useTx, useV1 } from "@/lib/v1d/use-v1d";
 
 type HistoryRow = { txHash: string; blockTime: number; direction: "in" | "out"; counterparty: string; trancheId: string; amount: string };
@@ -48,12 +48,12 @@ export function DeskPayCode() {
 }
 
 /**
- * Desk redeem: IOU of the desk's OWN tranche that customers paid back at the
- * counter is redeemed through ReservePool.redeem(desk, amount). The pool burns
- * it straight from the desk's balance (no approval needed), lowers outstanding
- * AND backing by `amount`, sends 0.9% (rounded down) to the InsuranceFund and
- * pays the desk the rest in USDT. With a sarraf cap set, its headroom
- * (cap − outstanding) comes back.
+ * Desk redeem (optional): hawala of the desk's OWN tranche that it holds —
+ * deposited or paid back by customers — is redeemed through
+ * ReservePool.redeem(desk, amount). The pool burns it straight from the desk's
+ * balance (no approval needed), sends 0.9% (rounded down) to the InsuranceFund
+ * and pays the desk the rest in USDT. The only way USDT comes back. Locked for
+ * 24h after the desk's last deposit.
  */
 export function CounterCashOut() {
   const t = useTranslations("v1g2");
@@ -64,6 +64,7 @@ export function CounterCashOut() {
   const tx = useTx();
   const s = useSarrafState().data;
   const [amt, setAmt] = useState("");
+  const locale = useLocale();
 
   const onHand = useQuery({
     queryKey: ["v1g2-onhand", address],
@@ -90,7 +91,7 @@ export function CounterCashOut() {
   const amount = parseUsdt(amt);
   const q = redeemQuote(amount);
   const over = amount > held;
-  const outstandingAfter = s ? (s.outstanding > amount ? s.outstanding - amount : 0n) : undefined;
+  const lockedUntil = s ? redeemLockedUntil(s.lastDepositAt, s.now) : 0;
 
   async function redeem() {
     const h = await tx.send({ address: a.reservePool, abi: poolAbi, functionName: "redeem", args: [address!, amount] });
@@ -107,7 +108,6 @@ export function CounterCashOut() {
     <Card title={t("redeemTitle")} hint={t("redeemHint")}>
       <div data-testid="desk-redeem">
         <Row label={t("onHand")} value={<span data-testid="desk-onhand">{formatUsdt(held)} USDT</span>} />
-        {s ? <Row label={t("outstandingNow")} value={<span data-testid="desk-outstanding">{formatUsdt(s.outstanding)} USDT</span>} /> : null}
 
         <div className="mt-sm">
           <p className="mb-xs text-xs font-medium text-muted">{t("recentIn")}</p>
@@ -149,21 +149,21 @@ export function CounterCashOut() {
             <Row label={t("fee")} value={<span data-testid="desk-redeem-fee">−{formatUsdt(q.fee)} USDT</span>} />
             <p className="text-[11px] text-muted">{t("feeTo")}</p>
             <Row label={t("net")} value={<span data-testid="desk-redeem-net" className="font-bold">{formatUsdt(q.net)} USDT</span>} />
-            {s && outstandingAfter !== undefined ? (
-              <>
-                <Row label={t("outstandingAfter")} value={`${formatUsdt(outstandingAfter)} USDT`} />
-                {hasCap(s.cap) ? <Row label={t("headroomAfter")} value={`${formatUsdt(headroomAfterRedeem(s.cap, s.outstanding, amount))} USDT`} /> : null}
-              </>
-            ) : null}
-            <p className="mt-xs text-[11px] text-muted">{t("backingNote")}</p>
+            {!over ? <Row label={t("afterRedeem")} value={`${formatUsdt(held - amount)} USDT`} /> : null}
+            {s && hasCap(s.cap) ? <Row label={t("headroomAfter")} value={`${formatUsdt(headroomAfterRedeem(s.cap, s.supply, amount))} USDT`} /> : null}
           </div>
         ) : null}
         {over ? <div className="mt-sm"><Msg tone="danger">{t("overBalance")}</Msg></div> : null}
+        {lockedUntil ? (
+          <div className="mt-sm" data-testid="desk-redeem-locked">
+            <Msg>{t("redeemLocked", { time: `\u2068${new Date(lockedUntil * 1000).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" })}\u2069` })}</Msg>
+          </div>
+        ) : null}
 
         <button
           type="button"
           className={`${btnCls} mt-md`}
-          disabled={amount === 0n || over || tx.state.status === "pending"}
+          disabled={amount === 0n || over || !!lockedUntil || tx.state.status === "pending"}
           onClick={redeem}
         >
           {t("redeemCta", { amount: formatUsdt(q.amount), net: formatUsdt(q.net) })}

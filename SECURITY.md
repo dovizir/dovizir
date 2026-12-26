@@ -3,7 +3,8 @@
 ## Status
 Dovizir v1 is early software. **Nothing limits what a bug or a stolen account can cost.** In plain words:
 
-- **No balance, sarraf or total limits by default.** Wallet balances, a sarraf's issuance (bounded only by its backing) and the total held in the pooled reserve are all unlimited. The maintainer can set wallet and sarraf caps later in `ProtocolGuard`; `deposit()` has no cap at all.
+- **No balance, sarraf or total limits by default.** Wallet balances, a sarraf's hawala (one per USDT it deposited) and the total held in the pooled reserve are all unlimited. The maintainer can set wallet and sarraf caps later in `ProtocolGuard`; the sarraf cap applies at `deposit()` (and migration), the wallet cap never blocks a deposit.
+- **A certified sarraf can skip its own 24 h redeem wait through a member it controls:** deposit, give the hawala to that member, and the member redeems at once, at the usual 0.9%. The wait stops uncertified depositors completely (they cannot move their hawala), but for a certified sarraf it is a speed bump, not a guarantee: it can move the certification floor for a short time at the price of the fee.
 - **The contracts are not audited.**
 - **The pause lasts at most 72 hours** (then a 7-day cooldown) and **cannot fix a bug:** the contracts are immutable.
 - **Tether can freeze the reserve** (the USDT held by the pool).

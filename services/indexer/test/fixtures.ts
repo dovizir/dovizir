@@ -30,7 +30,8 @@ function ev(
 
 /**
  * Reproduces demo-loop.sh at fixture scale:
- *   deposit 1,000,000e6 → issue 1,000e6 to A → A sends 400e6 to B → B redeems 400e6.
+ *   deposit 1,000,000e6 (minted to the sarraf) → 1,000e6 sent to A → A sends 400e6 to B
+ *   → B redeems 400e6.
  * Redeem fee = 400e6 * 90 / 10000 = 3_600_000 (3.60 mUSDT).
  */
 export function demoLoopEvents(): IndexedEvent[] {
@@ -42,12 +43,19 @@ export function demoLoopEvents(): IndexedEvent[] {
   const FEE = "3600000";
   return [
     ev("reservePool", "Deposited", { sarraf: SARRAF, amount: DEPOSIT }),
+    ev("iouToken", "TransferSingle", {
+      operator: SARRAF,
+      from: "0x0000000000000000000000000000000000000000",
+      to: SARRAF,
+      id: TRANCHE,
+      value: DEPOSIT,
+    }),
     ev("sarrafRegistry", "Certified", { sarraf: SARRAF }),
     ev("memberRegistry", "MemberAdded", { member: MEMBER_A, sarraf: SARRAF }),
     ev("reservePool", "Issued", { sarraf: SARRAF, to: MEMBER_A, amount: ISSUE }),
     ev("iouToken", "TransferSingle", {
       operator: SARRAF,
-      from: "0x0000000000000000000000000000000000000000",
+      from: SARRAF,
       to: MEMBER_A,
       id: TRANCHE,
       value: ISSUE,

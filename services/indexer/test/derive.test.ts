@@ -16,57 +16,17 @@ describe("tranche identity", () => {
   });
 });
 
-describe("coverage (backing / outstanding)", () => {
-  it("nets deposit − redeem for backing and issue − redeem for outstanding", () => {
+describe("tranche supply (== USDT held)", () => {
+  it("nets deposit − redeem; handing out changes nothing", () => {
     const events = demoLoopEvents();
-    const b = d.sarrafBacking(events, SARRAF);
     // 1,000,000e6 deposited − 400e6 redeemed
-    expect(b.backing).toBe(999_600_000_000n);
-    // 1,000e6 issued − 400e6 redeemed
-    expect(b.outstanding).toBe(600_000_000n);
+    expect(d.sarrafSupply(events, SARRAF)).toBe(999_600_000_000n);
+    // 1,000e6 sent to A
+    expect(d.heldBySarraf(events, SARRAF)).toBe(999_000_000_000n);
   });
 
-  it("coverage ratio = backing / outstanding", () => {
-    const b = { backing: 999_600_000_000n, outstanding: 600_000_000n };
-    expect(d.coverageRatio(b)).toBeCloseTo(1666, 0);
-    expect(d.coverageBps(b)).toBe(16_660_000);
-  });
-
-  it("exactly-funded tranche is coverage 1.0", () => {
-    expect(d.coverageRatio({ backing: 1000n, outstanding: 1000n })).toBe(1);
-    expect(d.coverageBps({ backing: 1000n, outstanding: 1000n })).toBe(10_000);
-  });
-
-  it("zero outstanding with backing reads as fully covered, not NaN", () => {
-    expect(d.coverageRatio({ backing: 5n, outstanding: 0n })).toBe(Infinity);
-    expect(d.coverageRatio({ backing: 0n, outstanding: 0n })).toBe(1);
-  });
-});
-
-describe("computed creditRateBps (advisory, clamped ≤ 2000)", () => {
-  it("clamps a hugely over-collateralised tranche to the 20% cap", () => {
-    expect(d.creditRateBps({ backing: 999_600_000_000n, outstanding: 600_000_000n })).toBe(
-      d.CREDIT_RATE_CAP_BPS,
-    );
-  });
-
-  it("scales with headroom below the cap", () => {
-    // backing 1000, outstanding 900 → free 100/1000 = 1000 bps (10%)
-    expect(d.creditRateBps({ backing: 1000n, outstanding: 900n })).toBe(1000);
-    // backing 1000, outstanding 950 → 500 bps (5%)
-    expect(d.creditRateBps({ backing: 1000n, outstanding: 950n })).toBe(500);
-  });
-
-  it("floors at 0 when fully utilised or under-collateralised", () => {
-    expect(d.creditRateBps({ backing: 1000n, outstanding: 1000n })).toBe(0);
-    expect(d.creditRateBps({ backing: 1000n, outstanding: 1200n })).toBe(0);
-    expect(d.creditRateBps({ backing: 0n, outstanding: 0n })).toBe(0);
-  });
-
-  it("never exceeds the cap for any headroom", () => {
-    for (const out of [0n, 1n, 100n, 799n, 800n]) {
-      expect(d.creditRateBps({ backing: 1000n, outstanding: out })).toBeLessThanOrEqual(2000);
-    }
+  it("is zero for an unrelated sarraf", () => {
+    expect(d.sarrafSupply(demoLoopEvents(), SARRAF_2)).toBe(0n);
   });
 });
 
@@ -94,7 +54,8 @@ describe("sarraf P&L (act-2 yardstick)", () => {
   it("attributes fees, redemption volume and spread to the sarraf", () => {
     const pnl = d.sarrafPnl(demoLoopEvents(), SARRAF);
     expect(pnl.depositVolume).toBe("1000000000000");
-    expect(pnl.issuedVolume).toBe("1000000000");
+    expect(pnl.sentVolume).toBe("1000000000");
+    expect(pnl.returnedVolume).toBe("0");
     expect(pnl.redemptionVolume).toBe("400000000");
     expect(pnl.feesGenerated).toBe("3600000"); // 3.60 mUSDT
     expect(pnl.feeSplit).toEqual({ maintenance: "1800000", overseeing: "1800000" });
@@ -226,8 +187,7 @@ describe("certification floor + TWAB hysteresis bands", () => {
 describe("network stats", () => {
   it("aggregates totals, fees and the sarraf/member counts", () => {
     const s = d.networkStats(demoLoopEvents());
-    expect(s.totalBacking).toBe("999600000000");
-    expect(s.totalOutstanding).toBe("600000000");
+    expect(s.totalSupply).toBe("999600000000");
     expect(s.totalFees).toBe("3600000");
     expect(s.sarrafCount).toBe(1);
     expect(s.memberCount).toBe(2);

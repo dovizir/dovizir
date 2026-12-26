@@ -73,9 +73,9 @@
     "request": "Yatırma talep et",
     "requested": "Talep sarrafınıza gönderildi. Sarraf ihraç ettiğinde bakiyeniz güncellenir.",
     "howItWorksTitle": "Nasıl çalışır",
-    "howItWorks": "Sarrafınıza nakit veya USDT verirsiniz. Sarraf teminatı zincir üstünde yatırır ve size aynı tutarda Dovizir havalesi düzenler — her zaman tam teminatlı, teminatından asla fazla değil.",
+    "howItWorks": "Sarrafınıza nakit veya USDT verirsiniz. O da kendi hesabından size havale gönderir; her havale, onun için rezerve bir USDT konduğu için vardır.",
     "onchainTitle": "Doğrudan zincir üstü yatırma",
-    "onchainHint": "Sarraflar için: USDT teminatını doğrudan rezerv havuzuna yatırın.",
+    "onchainHint": "Sarraflar için: USDT yatırın ve aynı tutarda havale alın.",
     "approveAndDeposit": "Onayla ve yatır"
   },
   "redeem": {
@@ -197,16 +197,12 @@
   },
   "desk": {
     "title": "Sarraf masası",
-    "subtitle": "Teminat, ihraç ve üye yönetimi",
-    "comingSoon": "Teminat yatırın, üyelerinize ihraç edin ve diliminizi buradan takip edin.",
+    "subtitle": "Havale, para yatırma ve üye yönetimi",
+    "comingSoon": "USDT yatırın, üyelere havale gönderin ve buradan izleyin.",
     "indexerOffline": "Dizinleyiciye ulaşılamıyor",
     "indexerOfflineHint": "Masa, canlı durumu dizinleyiciden okur. Onu başlatın (services/indexer) ve NEXT_PUBLIC_INDEXER_URL değerini ayarlayın.",
     "connectPrompt": "Sarraf cüzdanınızı bağlayın",
     "syncedBlock": "Eşitlenen blok",
-    "backing": "Teminat",
-    "outstanding": "Dolaşımdaki",
-    "coverage": "Karşılama",
-    "coverageHint": "teminat ÷ dolaşımdaki",
     "feesEarned": "Kazanılan komisyon",
     "feesToFund": "Sigorta fonuna aktarıldı",
     "certification": "Onay durumu",
@@ -218,12 +214,9 @@
     "twab": "7 günlük TWAB",
     "floor": "Taban",
     "exitFloor": "Çıkış (%90)",
-    "creditRate": "Hesaplanan kredi oranı",
-    "creditRateDormant": "Danışma niteliğinde · act-3'e kadar pasif (zincir üstü oracle yok)",
     "yardstick": "Ölçüt — Kâr/Zarar",
     "yardstickTag": "act-2 kârlılık verileri",
     "depositVolume": "Yatırma hacmi",
-    "issuedVolume": "İhraç hacmi",
     "redemptionVolume": "Bozdurma hacmi",
     "spread": "Makas",
     "claimsPaid": "Ödenen hasarlar",
@@ -253,7 +246,11 @@
     "insuranceBonds": "Yönetilen teminatlar",
     "insuranceShops": "{count} dükkân",
     "insuranceExposure": "Güncel kapsam riski",
-    "showMembers": "Üyeleri göster"
+    "showMembers": "Üyeleri göster",
+    "supply": "Toplam havale",
+    "held": "Havaleniz",
+    "withCustomers": "Müşterilerde",
+    "sentVolume": "Gönderim hacmi"
   },
   "deskRamp": {
     "nav": {
@@ -316,8 +313,8 @@
       "bankPlaceholder": "Banka / kart numarası, hesap adı",
       "saveBank": "Bilgileri paylaş",
       "customerBank": "Müşteri banka bilgileri",
-      "confirmIssue": "Onayla ve ihraç et",
-      "issuing": "Zincir üstünde ihraç ediliyor…",
+      "confirmIssue": "Onayla ve gönder",
+      "issuing": "Zincir üstünde gönderiliyor…",
       "confirmPayOut": "Ödeme dekontunu onayla",
       "reject": "Reddet",
       "settled": "Tamamlandı",
@@ -699,14 +696,11 @@
     "adminGasNote": "Yönetici değişiklikleri bu hesaptan ödenir; içinde biraz {coin} bulundurun.",
     "approve": "Onayla",
     "dismiss": "Kapat",
-    "backing": "Teminatım",
-    "outstanding": "Dolaşımdaki",
     "sarrafCap": "Sarraf limitim",
-    "headroom": "Kalan limit",
     "badAddress": "Bu geçerli bir hesap adresi değil.",
     "badKey": "Yeni cihaz anahtarı x ve y olmalı; her biri 0x ve ardından 64 onaltılık karakter.",
     "becomeTitle": "Sarraf olun",
-    "becomeHint": "Teminat olarak USDT yatırın. 7 günlük ortalama teminatınız tabana ulaştığında değerlendirme yaptırıp onaylı sarraf olabilirsiniz.",
+    "becomeHint": "USDT yatırın ve hesabınızda aynı tutarda havale alın. 7 günlük ortalaması tabana ulaşınca değerlendirme yapıp onay alabilirsiniz.",
     "noGasNote": "Onaylanmadan önce işlemlerinizin ağ ücreti KARŞILANMAZ. Bu hesapta biraz {coin} bulundurun.",
     "noGasNoteMin": "Onaylanmadan önce işlemlerinizin ağ ücreti KARŞILANMAZ. İlk yatırmanızdan önce bu hesapta en az {min} bulundurun.",
     "lowGasWarning": "Bu hesapta yalnızca {balance} var. Yatırmadan önce en az {min} ekleyin, yoksa işlem başarısız olur.",
@@ -726,12 +720,12 @@
     "dashboard": "Pano",
     "defaultSarrafCap": "Varsayılan sarraf limiti",
     "defaultWalletCap": "Varsayılan cüzdan limiti",
-    "depositBacking": "Teminat yatır",
+    "depositBacking": "USDT yatır",
     "evalCooldown": "Son 24 saat içinde değerlendirme yaptınız. Daha sonra tekrar deneyin.",
     "evaluate": "Değerlendir",
     "idChecked": "Kimlik kontrol edildi",
-    "ledgerHint": "Teminatınız ve ihraç ettikleriniz.",
-    "ledgerTitle": "Dolaşım ve defter",
+    "ledgerHint": "Rezervdeki her USDT bir havaledir: ya sizde ya da bir müşteride.",
+    "ledgerTitle": "Havaleniz",
     "loading": "Yükleniyor…",
     "memberCount": "Üyeler",
     "membersHint": "Masanıza katılmak isteyenler. Onaylamak onları zincire üye olarak ekler.",
@@ -742,7 +736,7 @@
     "noRequests": "Bekleyen istek yok.",
     "notAuthorised": "Yetkiniz yok",
     "notChosen": "Bu hesap sizi kurtarıcı olarak seçmedi, bu yüzden onu kurtaramazsınız.",
-    "notYetEligible": "7 günlük ortalama teminatınız hâlâ tabanın altında.",
+    "notYetEligible": "7 günlük ortalamanız henüz tabanın altında.",
     "notYourMember": "Bu hesap üyelerinizden biri değil.",
     "orTwoFields": "Ya da iki parçayı ayrı ayrı girin:",
     "overrideCap": "Özel limit (USDT)",
@@ -776,7 +770,7 @@
     "startRecovery": "Kurtarmayı başlat (72 saat bekleme)",
     "steps": "Gönderilen tamamlama adımı",
     "timeLeft": "Kalan süre",
-    "twabExplain": "Çubuk, 7 günlük ortalama teminatınızı onay tabanıyla karşılaştırır.",
+    "twabExplain": "Çubuk, toplam havalenizin 7 günlük ortalamasını onay tabanına göre gösterir.",
     "twabNow": "7 günlük ortalama / taban",
     "txDone": "Tamamlandı",
     "txFailed": "Başarısız",
@@ -788,9 +782,9 @@
     "you": "Siz",
     "yourEth": "{coin} bakiyeniz",
     "counterTitle": "Gişe: para yatırma",
-    "counterHint": "Müşteri size nakit verir; siz aynı tutarı onun hesabına ihraç edersiniz.",
+    "counterHint": "Müşteri size nakit verir; siz de havalenizden aynı tutarı onun hesabına gönderirsiniz.",
     "counterAmount": "Tutar (USDT)",
-    "counterIssue": "Müşteriye ihraç et",
+    "counterIssue": "Müşteriye gönder",
     "counterOutTitle": "Gişe: para çekme",
     "counterOutHint": "Müşteri telefonundan masanıza öder (@kullanıcı adınız veya adresiniz); ödeme gelince nakdi teslim edin.",
     "connectBrowserWallet": "Tarayıcı / donanım cüzdanı kullan",
@@ -800,7 +794,14 @@
     "revokeConfirm": "@{handle} kalıcı olarak kaldırılsın mı?",
     "revoked": "Kullanıcı adı kaldırıldı.",
     "revokeFailed": "Kaldırılamadı. Yalnızca kendi üyenizin kullanıcı adı.",
-    "accountCode": "Üyenin yeni telefonu için hesap kodu"
+    "accountCode": "Üyenin yeni telefonu için hesap kodu",
+    "yourHawala": "Havaleniz",
+    "withCustomers": "Müşterilerde",
+    "totalHawala": "Toplam havale (= rezervdeki USDT)",
+    "capRoom": "Limitinizde kalan pay",
+    "addTitle": "Daha fazla havale alın",
+    "addHint": "USDT yatırın, aynı tutarda havale hesabınıza gelsin. En erken son yatırmanızdan 24 saat sonra USDT'ye çevirebilirsiniz.",
+    "counterShort": "Elinizde {held} var. Bunu göndermek için {amount} daha yatırın."
   },
   "v1g1": {
     "balanceIrr": "≈ {amount}",
@@ -829,10 +830,9 @@
     "payDeskTitle": "Müşteri masaya öder",
     "payDeskHint": "Bu kodu gösterin. Müşteri kodu tarar ya da @kullanıcı adınızı yazar ve telefonundan öder.",
     "noHandle": "Bu masanın @kullanıcı adı yok. Müşteriler ödemek için kodu tarar.",
-    "redeemTitle": "USDT'ye çevir",
-    "redeemHint": "Müşterilerin size geri ödediği havale kendi diliminizden geri alınır. Dolaşımdaki tutarınız azalır.",
-    "onHand": "Elinizdeki kendi havaleniz",
-    "outstandingNow": "Şu an dolaşımda",
+    "redeemTitle": "USDT'ye çevir (isteğe bağlı)",
+    "redeemHint": "Elinizdeki havale sıradaki müşteri için sizde kalabilir ya da onu USDT'ye çevirebilirsiniz.",
+    "onHand": "Havaleniz",
     "recentIn": "Gişeye son ödemeler",
     "noRecentIn": "Henüz ödeme yok.",
     "amount": "Tutar (USDT)",
@@ -840,9 +840,7 @@
     "fee": "Komisyon (%0,9)",
     "feeTo": "Sigorta fonuna gider; denetim ve bakım arasında yarı yarıya bölünür.",
     "net": "Alacağınız",
-    "outstandingAfter": "Sonra dolaşımda",
     "headroomAfter": "Sonra kalan limit",
-    "backingNote": "Teminatınız da aynı tutarda düşer. Yeniden ihraç için tekrar USDT yatırın.",
     "overBalance": "Kendi masanızdan elinizde tuttuğunuz havaleden fazla.",
     "redeemCta": "{amount} USDT geri al, {net} teslim al",
     "indexerDown": "Dizinleyiciye ulaşılamıyor. Geri geldiğinde burada görünecek.",
@@ -851,17 +849,15 @@
     "feesGenerated": "Havalenizden doğan geri alım komisyonları",
     "overseeing": "Denetim payı",
     "maintenance": "Bakım payı",
-    "issuedTotal": "Toplam ihraç",
     "redeemedTotal": "Toplam geri alım",
-    "circulationTitle": "Dolaşımdaki havale, sahibine göre",
-    "circulationHint": "Havalenizi şu an kimler tutuyor. Toplamı dolaşımdaki tutarınıza eşittir.",
+    "circulationTitle": "Müşterilerde",
+    "circulationHint": "Masanızın havalesi şu an kimde.",
     "circulationEmpty": "Şu an kimse havalenizi tutmuyor.",
     "you": "Siz (masa)",
     "notMember": "üyeniz değil",
-    "historyTitle": "İhraç ve geri alım geçmişi",
+    "historyTitle": "Geçmiş",
     "historyEmpty": "Henüz hareket yok.",
-    "kindDeposit": "Teminat yatırıldı",
-    "kindIssue": "İhraç edildi",
+    "kindDeposit": "Yatırma",
     "kindRedeem": "Geri alındı",
     "kindMigrateIn": "Başka masadan taşındı",
     "kindMigrateOut": "Başka masaya taşındı",
@@ -880,7 +876,13 @@
     "noMembersYet": "Henüz üye yok.",
     "orderFee": "Geri alırken komisyon (%0,9)",
     "orderNet": "Size net USDT",
-    "manualKyc": "Belgeler doğrulandı (seviye 1)"
+    "manualKyc": "Belgeler doğrulandı (seviye 1)",
+    "sentTotal": "Müşterilere toplam gönderilen",
+    "returnedTotal": "Size toplam geri dönen",
+    "afterRedeem": "Sonrasında havaleniz",
+    "redeemLocked": "24 saatten kısa süre önce yatırdınız. {time} tarihinden itibaren çevirebilirsiniz.",
+    "kindSent": "Müşteriye gönderildi",
+    "kindReturned": "Size geri döndü"
   },
   "v1g3": {
     "allTitle": "Tüm sarraflar",
@@ -890,17 +892,15 @@
     "empty": "Henüz sarraf yok.",
     "colName": "Sarraf",
     "colCertified": "Onaylı",
-    "colBacking": "Teminat",
-    "colOutstanding": "Dolaşımdaki",
     "colCap": "Limit",
-    "colHeadroom": "Kalan limit",
+    "colHeadroom": "Limitte kalan",
     "colFees": "Komisyonlar",
     "colListed": "Listede",
     "unnamed": "(profil yok)",
     "yes": "Evet",
     "no": "Hayır",
     "edit": "Düzenle",
-    "unitNote": "Tutarlar USDT cinsindendir. Kalan limit = teminat eksi dolaşımdaki; limit belirlenmişse daha az olabilir.",
+    "unitNote": "Tutarlar USDT cinsindendir. Bir masanın havalesi her zaman rezervin onun için tuttuğu USDT'ye eşittir.",
     "profileTitle": "Sarraf profili",
     "profileHint": "Görünen ad, logo ve listeleme. Her değişikliği bakımcı cüzdanıyla imzalarsınız; marka yalnızca sarraf onaylı ve listede olduğu sürece görünür.",
     "address": "Sarraf adresi",
@@ -918,7 +918,8 @@
     "saved": "Kaydedildi.",
     "payMethod": "Müşterinin ödeme yöntemi",
     "payCard": "Karttan karta",
-    "payTransfer": "Banka transferi (EFT)"
+    "payTransfer": "Banka transferi (EFT)",
+    "colSupply": "Havale (= USDT)"
   },
   "v1ui": {
     "handleOrAddress": "@kullanıcı adı / 0x…"
@@ -1160,15 +1161,14 @@
     "pausedUntil": "{time} tarihine kadar duraklatıldı",
     "pauseNext": "Sonraki duraklatma",
     "canPause": "Şimdi",
-    "tvl": "Kilitli değer (teminat)",
-    "outstanding": "Dolaşımdaki havale",
+    "tvl": "Rezervdeki USDT (= tüm havale)",
     "certified": "Onaylı sarraflar",
     "floor": "Onay tabanı",
     "nearFloor": "Tabana yakın",
     "nearFloorNone": "Yok",
     "colUse": "Kullanım",
     "uncertified": "onaysız",
-    "unitNote": "Tutarlar USDT cinsinden. Kullanım = dolaşımdaki havale ÷ tavan. Limit belirlenmişse gösterilir.",
+    "unitNote": "Tutarlar USDT cinsindendir. Kullanım = havale ÷ limit; limit belirlenmişse gösterilir.",
     "band": {
       "certified": "Tabanın üstünde",
       "at-risk": "Histerezis bandında",
@@ -1182,7 +1182,8 @@
     "durDh": "{d} g {h} sa",
     "durHm": "{h} sa {m} dk",
     "explorer": "Gezginde aç",
-    "unnamed": "Adsız"
+    "unnamed": "Adsız",
+    "colHawala": "Havale"
   },
   "v1help": {
     "center": {
@@ -1212,15 +1213,15 @@
       "gasHint": "Onay alana kadar ağ ücretlerini kendiniz ödersiniz. Burada biraz {coin} tutun. Şu an {balance} var.",
       "gasSponsored": "Artık gerek yok: ağ ücretlerinizi artık Dovizir ödüyor.",
       "gasAction": "Adresim",
-      "backing": "Teminat yatırıldı",
-      "backingHint": "Aşağıdan USDT yatırın. Düzenlediğiniz her dijital doların arkasında bu teminat durur.",
+      "backing": "USDT yatırıldı",
+      "backingHint": "Aşağıdan USDT yatırın. Müşterilere vermek için aynı tutarda havale alırsınız.",
       "backingAction": "Yatır",
       "certified": "Onaylı",
       "certWaiting": "7 günlük ortalamanız büyüyor. {eta} sonra değerlendirme yapabilirsiniz.",
       "certCooldown": "Kısa süre önce değerlendirme yaptınız. {eta} sonra tekrar yapabilirsiniz.",
       "certReady": "7 günlük ortalamanız tabana ulaştı. Aşağıdaki Değerlendir düğmesine dokunun.",
-      "certShort": "Teminatınız {floor} USDT tabanının altında. Uygun olmak için daha fazla yatırın.",
-      "certNoBacking": "Önce teminat yatırın. 7 günlük bekleme ondan sonra başlar.",
+      "certShort": "Havaleniz {floor} USDT tabanının altında. Uygun olmak için daha fazla yatırın.",
+      "certNoBacking": "Önce USDT yatırın. Sonra 7 günlük bekleme başlar.",
       "certAction": "Değerlendir",
       "rates": "Kurlar yayımlandı",
       "ratesHint": "Müşteriler fiyatları görsün diye alış ve satış kurlarınızı girin.",
@@ -1253,12 +1254,12 @@
       "start": {
         "title": "Masanızla ilk adımlar",
         "summary": "Yeni hesaptan ilk müşterinize hizmet etmeye kadar adımlar.",
-        "body": "Masanız telefonunuzda çalışır. Şifre yok, not alınacak gizli kelime listesi de yok: anahtarınız telefonunuzun parmak izi, yüz tanıma veya ekran kilididir.\n\n1. **Hesabınızı oluşturun.** Uygulamayı açın, Davetsiz devam et düğmesine dokunun ve cüzdanınızı oluşturun. Sonra masayı açın.\n2. **Ağ ücretleri için CELO ekleyin.** Masanız onay alana kadar küçük ağ ücretlerini kendiniz, CELO ile (Celo ağının parası) ödersiniz. Ana Celo ağında masa hesabınızda en az 1.5 CELO tutun. Hesap adresiniz Gişe sayfasında görünür.\n3. **Teminat olarak USDT yatırın.** Müşterilere verdiğiniz her dijital doların arkasında duran para budur.\n4. **Onayı bekleyin.** Teminatınız 7 gün yerinde kalmalı. Sonra Değerlendir düğmesine dokunun.\n5. **Kurlarınızı yayımlayın**; böylece müşteriler fiyatları kendi para birimlerinde görür.\n6. **Müşterileri davet edin**; davet bağlantınızı veya QR kodunuzu kullanın.\n7. **İlk üyenizi onaylayın**; bunu Üyeler sayfasında yaparsınız.\n\nPanonuzdaki kontrol listesi siz ilerledikçe bu adımları kendiliğinden işaretler."
+        "body": "Masanız telefonunuzda çalışır. Şifre yok, not alınacak gizli kelime listesi de yok: anahtarınız telefonunuzun parmak izi, yüz tanıma veya ekran kilididir.\n\n1. **Hesabınızı oluşturun.** Uygulamayı açın, Davetsiz devam et düğmesine dokunun ve cüzdanınızı oluşturun. Sonra masayı açın.\n2. **Ağ ücretleri için CELO ekleyin.** Masanız onay alana kadar küçük ağ ücretlerini kendiniz, CELO ile (Celo ağının parası) ödersiniz. Ana Celo ağında masa hesabınızda en az 1.5 CELO tutun. Hesap adresiniz Gişe sayfasında görünür.\n3. **USDT yatırın.** Aynı tutarda havale (dijital dolar) masa hesabınıza gelir. Müşterilere verdiğiniz budur.\n4. **Onayı bekleyin.** Teminatınız 7 gün yerinde kalmalı. Sonra Değerlendir düğmesine dokunun.\n5. **Kurlarınızı yayımlayın**; böylece müşteriler fiyatları kendi para birimlerinde görür.\n6. **Müşterileri davet edin**; davet bağlantınızı veya QR kodunuzu kullanın.\n7. **İlk üyenizi onaylayın**; bunu Üyeler sayfasında yaparsınız.\n\nPanonuzdaki kontrol listesi siz ilerledikçe bu adımları kendiliğinden işaretler."
       },
       "backing": {
-        "title": "Teminat ve 7 günlük bekleme",
-        "summary": "Neden USDT yatırırsınız ve onay neden bir hafta sürer.",
-        "body": "**Teminat**, Celo ağındaki Dovizir sözleşmesine yatırdığınız USDT'dir. USDT, ABD dolarını takip eden ve yaygın kullanılan bir dijital paradır. Bir müşteriye düzenlediğiniz her dijital dolar, birebir teminatınızla karşılanmalıdır. Hiçbir zaman teminatınızdan fazlasını düzenleyemezsiniz.\n\n**Neden 7 gün?** Onay, tek bir ana değil, son 7 gündeki ortalama teminatınıza bakar. Böylece kimse büyük görünmek için birkaç dakikalığına borç para alamaz. Teminatınızı yerinde tutun, ortalama gün gün yükselir.\n\n**Taban.** Onay almak için 7 günlük ortalamanızın tabana ulaşması gerekir. Taban, tüm masaların toplam teminatının beşte biridir ve hiçbir zaman 1.000.000 USDT'yi geçmez. Kendi yatırdığınız para da bu toplama girer, yani yatırdığınızda taban biraz yükselir. Taban hiçbir zaman 1.000 USDT'nin altına da inmez: toplam teminat henüz azken, 7 günlük ortalamanızın en az 1.000 USDT olması gerekir.\n\n**Değerlendir.** Panonuzdaki çubuk tabana ulaşınca Değerlendir düğmesine dokunun. 24 saatte bir değerlendirme yapabilirsiniz.\n\n**Onaylı kalmak.** Ortalamanız daha sonra art arda üç değerlendirmede tabanın 90%'ının (ya da daha yüksekse 900 USDT'nin) altına düşerse masanız onayını kaybeder. O zaman yeniden onay alana kadar yeni dijital dolar düzenleyemez ve yeni üye onaylayamazsınız. Bu değerlendirmeyi masanız için Dovizir de çalıştırabilir; başka hiç kimse çalıştıramaz. Sizin 24 saatlik beklemenizi kullanır; bu yüzden onay kaybını hızlandıramaz.\n\n**Teminatı geri almak.** Düzenlediğiniz dijital doların gerektirdiğinin üzerindeki teminat (fazlanız) hesabınıza geri dönebilir: panonuzda **Fazla teminatı çek**'e dokunun. Geri alımdaki aynı 0.9% komisyon, yukarı yuvarlanarak alınır ve sigorta fonuna gider. Son yatırmanızdan 24 saat sonra çekebilirsiniz, ancak sistem duraklatılmışken çekemezsiniz. Onaylı olduğunuz sürece teminatınız tabanda veya üzerinde (ve en az 1.000 USDT) kalmalıdır; yalnızca üzerindeki kısım çekilebilir.\n\n**Limit.** Varsayılan olarak sarraf limiti yoktur. Dovizir bir limit belirleyebilir; o zaman ne kadar düzenleyebileceğiniz bununla da sınırlanır. Bu durumda panonuz limiti ve altında kalan payı gösterir."
+        "title": "Yatırma ve 7 günlük bekleme",
+        "summary": "Yatırma size ne verir ve onay neden bir hafta sürer.",
+        "body": "**Yatırma**, Celo ağındaki Dovizir sözleşmesine koyduğunuz USDT'dir. USDT, ABD dolarını takip eden ve yaygın kullanılan bir dijital paradır. Yatırdığınız her USDT için masa hesabınızda bir havale (dijital dolar) oluşur. Havale oluşturmanın başka yolu yoktur ve sahipsiz havale olmaz: önce sahibi sizsiniz, sonra verdiğiniz müşteri.\n\n**Neden 7 gün?** Onay, tek bir ana değil, toplam havalenizin (sizde olan ve başkalarında olan) son 7 gündeki ortalamasına bakar. Böylece kimse büyük görünmek için birkaç dakikalığına borç para alamaz. Yerinde tutun, ortalama gün gün yükselir.\n\n**Taban.** Onay almak için 7 günlük ortalamanızın tabana ulaşması gerekir. Taban, tüm masaların toplam havalesinin beşte biridir ve hiçbir zaman 1.000.000 USDT'yi geçmez. Kendi yatırdığınız para da bu toplama girer, yani yatırdığınızda taban biraz yükselir. Taban hiçbir zaman 1.000 USDT'nin altına da inmez: toplam henüz azken, 7 günlük ortalamanızın en az 1.000 USDT olması gerekir.\n\n**Değerlendir.** Panonuzdaki çubuk tabana ulaşınca Değerlendir düğmesine dokunun. 24 saatte bir değerlendirme yapabilirsiniz.\n\n**Onaylı kalmak.** Ortalamanız daha sonra art arda üç değerlendirmede tabanın 90%'ının (ya da daha yüksekse 900 USDT'nin) altına düşerse masanız onayını kaybeder. O zaman yeniden onay alana kadar müşterilere havale veremez ve yeni üye onaylayamazsınız. Bu değerlendirmeyi masanız için Dovizir de çalıştırabilir; başka hiç kimse çalıştıramaz. Sizin 24 saatlik beklemenizi kullanır; bu yüzden onay kaybını hızlandıramaz.\n\n**USDT'yi geri almak.** Tek yol, elinizdeki havaleyi çevirmektir: Gişe sayfasındaki **USDT'ye çevir (isteğe bağlı)**. Ücreti 0.9%'dur ve sigorta fonuna gider. En erken son yatırmanızdan 24 saat sonra çevirebilirsiniz; sistem duraklatılmışken çeviremezsiniz. Onaylıyken hiçbir tutar kilitli kalmaz, ama onayınız 7 günlük ortalamanıza bağlıdır.\n\n**Limit.** Varsayılan olarak sarraf limiti yoktur. Dovizir bir limit belirleyebilir; o zaman ne kadar yatırabileceğiniz bununla sınırlanır. Bu durumda panonuz limiti ve altında kalan payı gösterir."
       },
       "invite": {
         "title": "İlk müşterilerinizi davet etmek",
@@ -1267,13 +1268,13 @@
       },
       "counter": {
         "title": "Gişede para yatırma ve para çekme",
-        "summary": "Müşteri nakit verir, siz düzenlersiniz; müşteri size öder, siz nakit verirsiniz.",
-        "body": "**Para yatırma: müşteri size nakit verir.**\n\n1. Nakdi alın.\n2. **Gişe** sayfasını açın. Müşterinin @kullanıcı adını veya adresini ve USDT cinsinden tutarı girin.\n3. **Müşteriye ihraç et** düğmesine dokunun. Dijital dolarlar müşterinin cüzdanına gelir.\n\nYalnızca kendi üyelerinize düzenleyebilirsiniz; teminatınızın (ya da belirlenmişse limitinizin) izin verdiğinden fazlasını asla düzenleyemezsiniz.\n\n**Para çekme: müşteri nakit ister.**\n\n1. Gişe sayfasında ödeme kodunuzu gösterin. Müşteri kodu tarar ya da @kullanıcı adınızı yazar ve telefonundan size öder.\n2. Ödeme Gişeye son ödemeler listesinde görünene kadar bekleyin. Sonra nakdi teslim edin.\n\n**Dijital doları yeniden USDT'ye çevirmek.** Müşterilerin size ödediği para masa hesabınızda kalır. **USDT'ye çevir** bölümünden bunu yeniden USDT'ye çevirebilirsiniz: 0.9% sigorta fonuna gider, kalanı size gelir. Dolaşımdaki tutarınız ve teminatınız aynı miktarda düşer. Daha fazla düzenlemek için yeniden USDT yatırın."
+        "summary": "Müşteri nakit verir, siz havale gönderirsiniz; müşteri size öder, siz nakit verirsiniz.",
+        "body": "**Para yatırma: müşteri size nakit verir.**\n\n1. Nakdi alın.\n2. **Gişe** sayfasını açın. Müşterinin @kullanıcı adını veya adresini ve USDT cinsinden tutarı girin.\n3. **Müşteriye gönder** düğmesine dokunun. Dijital dolarlar hesabınızdan müşterinin cüzdanına geçer.\n\nYalnızca kendi üyelerinize ve yalnızca elinizde olan kadar gönderebilirsiniz. Daha fazlası için panodan USDT yatırın.\n\n**Para çekme: müşteri nakit ister.**\n\n1. Gişe sayfasında ödeme kodunuzu gösterin. Müşteri kodu tarar ya da @kullanıcı adınızı yazar ve telefonundan size öder.\n2. Ödeme Gişeye son ödemeler listesinde görünene kadar bekleyin. Sonra nakdi teslim edin.\n\n**Müşterilerin size ödediği** para masa hesabınızda sizin havaleniz olarak kalır. Sıradaki müşteriye verin ya da USDT istiyorsanız **USDT'ye çevir (isteğe bağlı)** bölümünü kullanın: 0.9% sigorta fonuna gider, kalanı size gelir."
       },
       "remote": {
         "title": "Banka havalesiyle uzaktan talepler",
         "summary": "Teklif, kabul, banka bilgileri, dekont, onay.",
-        "body": "Gişenizde olmayan müşteriler banka havalesiyle para yatırabilir veya çekebilir. Her talep aynı adımlardan geçer ve ikiniz de talebin hangi aşamada olduğunu görürsünüz.\n\n**Uzaktan para yatırma: müşteri size bankadan öder.**\n\n1. Müşteri teklif ister. İstek **Teklif talepleri** kutunuza düşer.\n2. Fiyat, yayımladığınız kurdan otomatik doldurulur; isterseniz talebin büyüklüğüne göre değiştirin. **İmzala ve teklif gönder** düğmesine dokunun. Teklif, belirlediğiniz süre boyunca geçerlidir.\n3. Müşteri kabul edince **Talepler** sayfasını açın ve banka veya kart bilgilerinizi paylaşın.\n4. Müşteri parayı gönderir ve banka dekontunu yükler.\n5. Anlaşılan tutarın gerçekten geldiğini kendi banka hesabınızda kontrol edin. Ancak ondan sonra **Onayla ve ihraç et** düğmesine dokunun. Dijital dolarlar müşteriye gider.\n\n**Uzaktan para çekme: siz müşteriye bankadan ödersiniz.**\n\n1. Müşteri teklif ister ve banka bilgilerini verir. Teklif talepleri kutusundan bir teklif gönderin. Önerilen fiyat, USDT'ye çevirirken sizin ödediğiniz 0.9% komisyondan sonra kalan tutar üzerinden hesaplanır.\n2. Müşteri kabul eder ve size dijital doları gönderir.\n3. Anlaşılan tutarı müşterinin hesabına ödeyin, sonra ödeme dekontunuzu **Talepler** sayfasına yükleyin. Talep kapanır.\n\n**Asla yalnızca dekont resmine bakarak onaylamayın.** Dekontlar sahte olabilir. Her zaman banka hesabınızı kontrol edin."
+        "body": "Gişenizde olmayan müşteriler banka havalesiyle para yatırabilir veya çekebilir. Her talep aynı adımlardan geçer ve ikiniz de talebin hangi aşamada olduğunu görürsünüz.\n\n**Uzaktan para yatırma: müşteri size bankadan öder.**\n\n1. Müşteri teklif ister. İstek **Teklif talepleri** kutunuza düşer.\n2. Fiyat, yayımladığınız kurdan otomatik doldurulur; isterseniz talebin büyüklüğüne göre değiştirin. **İmzala ve teklif gönder** düğmesine dokunun. Teklif, belirlediğiniz süre boyunca geçerlidir.\n3. Müşteri kabul edince **Talepler** sayfasını açın ve banka veya kart bilgilerinizi paylaşın.\n4. Müşteri parayı gönderir ve banka dekontunu yükler.\n5. Anlaşılan tutarın gerçekten geldiğini kendi banka hesabınızda kontrol edin. Ancak ondan sonra **Onayla ve gönder** düğmesine dokunun. Dijital dolarlar hesabınızdan müşteriye gider.\n\n**Uzaktan para çekme: siz müşteriye bankadan ödersiniz.**\n\n1. Müşteri teklif ister ve banka bilgilerini verir. Teklif talepleri kutusundan bir teklif gönderin. Önerilen fiyat, USDT'ye çevirirken sizin ödediğiniz 0.9% komisyondan sonra kalan tutar üzerinden hesaplanır.\n2. Müşteri kabul eder ve size dijital doları gönderir.\n3. Anlaşılan tutarı müşterinin hesabına ödeyin, sonra ödeme dekontunuzu **Talepler** sayfasına yükleyin. Talep kapanır.\n\n**Asla yalnızca dekont resmine bakarak onaylamayın.** Dekontlar sahte olabilir. Her zaman banka hesabınızı kontrol edin."
       },
       "rates": {
         "title": "Kurlarınızı belirlemek",
@@ -1292,18 +1293,18 @@
       },
       "fees": {
         "title": "Komisyon: 0.9% ve nereye gittiği",
-        "summary": "Geri çevirmede bir komisyon; ağ büyüyünce ihraçta da küçük bir ücret.",
-        "body": "Müşteriler tek bir komisyonla karşılaşır: dijital dolar her yeniden USDT'ye çevrildiğinde **0.9%**. Hesaplar arasında para göndermek ve ödemek ücretsizdir.\n\n- Komisyon masanıza değil, Celo ağındaki bir sözleşme olan **sigorta fonuna** gider.\n- Bir masa fazla teminatı çektiğinde de aynı 0.9% (yukarı yuvarlanarak) alınır.\n- Fon iki eşit yarıya bölünür: biri sistemin **denetimi**, diğeri **bakımı** için.\n- Müşterilerin gişede size ödediği parayı USDT'ye çevirdiğinizde 0.9%'u siz ödersiniz. Bunu nakit çekme fiyatınıza katabilirsiniz.\n- Uzaktan para çekmede önerilen teklif, komisyonu müşterinin tutarından zaten düşer.\n\nKazancınız, bugün olduğu gibi alış ve satış kurlarınız arasındaki farktan gelir. Masanız onaylı olduğu sürece masanızın ve üyelerinizin ağ ücretlerini Dovizir öder, ancak masa hesabında bir miktar CELO bulundurun, çünkü onayını kaybeden bir masa ücretlerini yine kendisi öder.\n\n**İhraç ücreti (yalnızca masalar).** Tüm ağın bugüne kadarki toplam ihracı 10,000,000 USDT'yi aşana kadar ihraç ücretsizdir. Sonrasında her ihracın en fazla **0.1%** kadarı, tutara ek olarak serbest teminatınızdan alınır; müşteriniz tutarın tamamını alır. Eşiği aşan ihraç yine ücretsizdir. İlk 182 günde onaylanmış ve eşikten önce kendisi 100,000 USDT'den fazla ihraç yapmış bir masa, sonraki 182 gün ücret ödemez. Müşterilerin başka masadan taşınması ihraç sayılmaz. Gişe sayfası ilerlemeyi, oranı ve durumunuzu gösterir."
+        "summary": "Geri çevirmede bir komisyon; ağ büyüyünce yatırmada da küçük bir ücret.",
+        "body": "Müşteriler tek bir komisyonla karşılaşır: dijital dolar her yeniden USDT'ye çevrildiğinde **0.9%**. Hesaplar arasında para göndermek ve ödemek ücretsizdir.\n\n- Komisyon masanıza değil, Celo ağındaki bir sözleşme olan **sigorta fonuna** gider.\n- Fon iki eşit yarıya bölünür: biri sistemin **denetimi**, diğeri **bakımı** için.\n- Müşterilerin gişede size ödediği parayı USDT'ye çevirdiğinizde 0.9%'u siz ödersiniz. Bunu nakit çekme fiyatınıza katabilirsiniz.\n- Uzaktan para çekmede önerilen teklif, komisyonu müşterinin tutarından zaten düşer.\n\nKazancınız, bugün olduğu gibi alış ve satış kurlarınız arasındaki farktan gelir. Masanız onaylı olduğu sürece masanızın ve üyelerinizin ağ ücretlerini Dovizir öder, ancak masa hesabında bir miktar CELO bulundurun, çünkü onayını kaybeden bir masa ücretlerini yine kendisi öder.\n\n**İhraç ücreti (yalnızca masalar).** Tüm ağın bugüne kadarki toplam ihracı 10,000,000 USDT'yi aşana kadar yatırma ücretsizdir. Sonrasında her yatırmadan en fazla **0.1%** kesilir ve kalanı için havale alırsınız; müşterilere vermek ücretsizdir. Eşiği aşan yatırma yine ücretsizdir. İlk 182 günde onaylanmış ve eşikten önce kendisi 100,000 USDT'den fazla yatırmış bir masa, sonraki 182 gün ücret ödemez. Müşterilerin başka masadan taşınması yatırma sayılmaz ve ücretsizdir. Gişe sayfası ilerlemeyi, oranı, durumunuzu ve her yatırmadan önce ne alacağınızı gösterir."
       },
       "security": {
         "title": "Masanızı güvende tutmak",
         "summary": "Telefonunuz masanızın anahtarıdır.",
-        "body": "Telefonunuz masanızın ve teminatınızın anahtarıdır. Ona kasanızın anahtarı gibi davranın.\n\n- **Telefonunuzu kilitleyin**; güçlü bir PIN, parmak izi veya yüz tanıma kullanın. Telefonunuzun kilidini açabilen herkes masanızı kullanabilir.\n- **Kilidi açık telefonunuzu asla** bir müşteriye veya yabancıya vermeyin.\n- **İkinci bir cihaz ekleyin.** Güvenlik bölümündeki Cihaz ekle ile ikinci bir telefon veya tablet masa hesabınızı kullanabilir. Kendi hesabınızı başka hiçbir masa kurtaramaz, bu yüzden telefonunuzu kaybederseniz yedeğiniz ikinci cihazdır.\n- **Yalnızca kendi başlattığınız işlemi imzalayın.** Telefonunuz parmak izinizi veya yüzünüzü istediğinde bir şey imzalıyordur. Bunu yalnızca uygulamada az önce başlattığınız bir işlem için yapın.\n- **Uygulamayı yer imlerinizden açın**, mesajlardaki bağlantılardan değil.\n\n**Asla istemeyeceğimiz şeyler.** Dovizir sizden asla PIN'inizi, parmak izinizi veya telefonunuza gelen bir kodu istemez. Masanızı “doğrulamak” veya “kilidini açmak” için USDT ya da dijital dolar göndermenizi asla istemeyiz; başkası adına üye onaylamanızı veya kurtarma başlatmanızı da asla istemeyiz. Gizli kelime listesi yoktur: biri sizden böyle bir liste yazmanızı isterse bu bir dolandırıcılıktır."
+        "body": "Telefonunuz masanızın ve paranızın anahtarıdır. Ona kasanızın anahtarı gibi davranın.\n\n- **Telefonunuzu kilitleyin**; güçlü bir PIN, parmak izi veya yüz tanıma kullanın. Telefonunuzun kilidini açabilen herkes masanızı kullanabilir.\n- **Kilidi açık telefonunuzu asla** bir müşteriye veya yabancıya vermeyin.\n- **İkinci bir cihaz ekleyin.** Güvenlik bölümündeki Cihaz ekle ile ikinci bir telefon veya tablet masa hesabınızı kullanabilir. Kendi hesabınızı başka hiçbir masa kurtaramaz, bu yüzden telefonunuzu kaybederseniz yedeğiniz ikinci cihazdır.\n- **Yalnızca kendi başlattığınız işlemi imzalayın.** Telefonunuz parmak izinizi veya yüzünüzü istediğinde bir şey imzalıyordur. Bunu yalnızca uygulamada az önce başlattığınız bir işlem için yapın.\n- **Uygulamayı yer imlerinizden açın**, mesajlardaki bağlantılardan değil.\n\n**Asla istemeyeceğimiz şeyler.** Dovizir sizden asla PIN'inizi, parmak izinizi veya telefonunuza gelen bir kodu istemez. Masanızı “doğrulamak” veya “kilidini açmak” için USDT ya da dijital dolar göndermenizi asla istemeyiz; başkası adına üye onaylamanızı veya kurtarma başlatmanızı da asla istemeyiz. Gizli kelime listesi yoktur: biri sizden böyle bir liste yazmanızı isterse bu bir dolandırıcılıktır."
       },
       "disappears": {
         "title": "Dovizir ortadan kaybolursa ne olur?",
-        "summary": "Teminatınız bizde değil, sözleşmede durur.",
-        "body": "Teminatınızı Dovizir tutmaz. Herkese açık Celo ağındaki bir sözleşmede durur ve Dovizir'den hiç kimse onu hareket ettiremez.\n\n- Her dijital dolar, teminatınız üzerinde bir alacaktır. Elinde dijital dolar olan herkes, bu uygulama ve sunucularımız olmadan, aynı 0.9% komisyonla doğrudan sözleşmeden USDT'ye çevirebilir.\n- Dovizir acil bir durumda sistemi duraklatabilir, ama her seferinde en fazla 72 saat; sonra yeniden duraklatabilmek için 7 gün beklemek zorundadır. Parayı daha uzun süre donduramaz.\n- Limitler yalnızca içeri giren parayı sınırlar. Kimsenin para göndermesini veya USDT'ye çevirmesini asla engellemez.\n- Sözleşme kodu yayımlandıktan sonra değiştirilemez.\n- Uygulama ve sunucusu yalnızca işleri kolaylaştırır: defterinizi gösterir, teklifleri ve dekontları taşır, kurları listeler. Ortadan kalksalar bile para ve kurallar blokzincirde kalır.\n\nBir masa onayını kaybederse üyeleri bakiyelerini birebir, kendilerini kabul eden başka bir onaylı masaya taşıyabilir."
+        "summary": "USDT'niz bizde değil, sözleşmede durur.",
+        "body": "Yatırdığınız USDT'yi Dovizir tutmaz. Herkese açık Celo ağındaki bir sözleşmede durur ve Dovizir'den hiç kimse onu hareket ettiremez.\n\n- Her havale o USDT üzerinde bir alacaktır. Elinde havale olan herkes, bu uygulama ve sunucularımız olmadan, aynı 0.9% komisyonla doğrudan sözleşmeden USDT'ye çevirebilir.\n- Dovizir acil bir durumda sistemi duraklatabilir, ama her seferinde en fazla 72 saat; sonra yeniden duraklatabilmek için 7 gün beklemek zorundadır. Parayı daha uzun süre donduramaz.\n- Limitler yalnızca içeri giren parayı sınırlar. Kimsenin para göndermesini veya USDT'ye çevirmesini asla engellemez.\n- Sözleşme kodu yayımlandıktan sonra değiştirilemez.\n- Uygulama ve sunucusu yalnızca işleri kolaylaştırır: defterinizi gösterir, teklifleri ve dekontları taşır, kurları listeler. Ortadan kalksalar bile para ve kurallar blokzincirde kalır.\n\nBir masa onayını kaybederse üyeleri bakiyelerini birebir, kendilerini kabul eden başka bir onaylı masaya taşıyabilir."
       },
       "shopCashIn": {
         "title": "Dükkânlarınızda nakit yatırma",
@@ -1354,25 +1355,9 @@
       }
     }
   },
-  "v1wx": {
-    "title": "Fazla teminatı çek",
-    "hint": "Çıkardığınız havalelerin üzerindeki teminat hesabınıza geri dönebilir. Geri alımdaki aynı %0,9 komisyon sigorta fonuna gider.",
-    "excess": "Fazla teminat",
-    "available": "Şu an çekilebilir",
-    "amount": "Tutar (USDT)",
-    "max": "Tümü",
-    "fee": "Komisyon (%0,9)",
-    "net": "Size kalan",
-    "submit": "Fazla teminatı çek",
-    "certifiedLimit": "Onaylı olduğunuz sürece teminatınız tabanın altına inemez; yalnızca tabanın üzerindeki kısım çekilebilir.",
-    "locked": "Teminat, son yatırmanızdan 24 saat sonra çekilebilir.",
-    "paused": "Çekimler şu an durduruldu. Daha sonra tekrar deneyin.",
-    "tooMuch": "Bu, şu an çekebileceğinizden fazla.",
-    "kindWithdraw": "Fazla teminat çekildi"
-  },
   "v1ef": {
     "lowStreak": "Art arda düşük değerlendirme",
-    "lowStreakHint": "Bir masayı yalnızca kendisi ve Dovizir, günde bir kez değerlendirebilir. Art arda üç düşük değerlendirme (7 günlük ortalama teminat tabanın %90'ının altında) onayı sona erdirir.",
+    "lowStreakHint": "Bir masayı yalnızca kendisi ve Dovizir, günde bir kez değerlendirebilir. Art arda üç düşük değerlendirme (7 günlük ortalama havale tabanın %90'ının altında) onayı sona erdirir.",
     "acceptTitle": "Kapanan masaların müşterilerini kabul et",
     "acceptHint": "Başka bir masa onayını kaybettiğinde, müşterileri havalelerini komisyonsuz olarak size taşıyabilir. Onları kabul etmek için bunu açın.",
     "accepting": "Kabul ediyor",
@@ -1605,23 +1590,19 @@
   },
   "fee": {
     "title": "İhraç ücreti",
-    "hint": "Tüm Dovizir ağının toplam ihracı {volume} tutarını aşana kadar ihraç ücretsizdir. Sonrasında her ihracın en fazla {ceiling} kadarı teminatınızdan alınır. Müşteriniz tutarın tamamını alır.",
+    "hint": "Tüm Dovizir ağında ihraç {volume} tutarını aşana kadar yatırma ücretsizdir. Sonrasında her yatırmadan en fazla {ceiling} ücret kesilir ve kalanı için havale alırsınız. Havaleyi müşterilere göndermek ücretsizdir.",
     "notActive": "Şu an ücret yok. Ağ bu eşiği aşınca {rate} olacak.",
-    "active": "Her ihraçtan alınan ücret {rate}.",
+    "active": "Ücret, her yatırmanın {rate} kadarıdır.",
     "activeExempt": "Ağ ücreti {rate}. Siz şu an ödemiyorsunuz.",
     "progress": "Tüm ağın ihracı",
     "exExempt": "Erken katılımcı: {date} tarihine kadar ücret ödemezsiniz.",
     "exQualified": "Erken katılımcı: koşulları sağlıyorsunuz. Ücret başladıktan sonra 182 gün ödemezsiniz.",
     "exEnded": "Erken katılımcı döneminiz {date} tarihinde bitti.",
     "exNone": "Bu gişenin erken katılımcı muafiyeti yok.",
-    "exEarning": "Erken katılımcı muafiyeti: ücret başlamadan önce kendiniz {volume} üzerinde ihraç yapın. Şu ana kadar: {issued}.",
-    "exEarningUncertified": "Erken katılımcı muafiyeti: {date} tarihine kadar onaylanın ve ücret başlamadan önce {volume} üzerinde ihraç yapın. Şu ana kadar: {issued}.",
-    "costAmount": "Müşterinin aldığı",
+    "exEarning": "Erken katılımcı muafiyeti: ücret başlamadan önce kendiniz {volume} üzerinde yatırın. Şu ana kadar: {issued}.",
+    "exEarningUncertified": "Erken katılımcı muafiyeti: {date} tarihine kadar onaylanın ve ücret başlamadan önce {volume} üzerinde yatırın. Şu ana kadar: {issued}.",
     "costFee": "Ücret ({rate})",
-    "costNeeded": "Serbest teminatınızdan düşen",
-    "costFree": "Şu anki serbest teminat",
-    "costShort": "İhraçtan önce {amount} daha yatırın.",
-    "costCrossing": "Bu ihraç ağı eşiğin üzerine çıkarıyor. Kendisi hâlâ ücretsiz.",
+    "costCrossing": "Bu yatırma ağı eşiğin üzerine çıkarıyor. Yine de ücretsizdir.",
     "loading": "Ücret okunuyor…",
     "unreadable": "Ücret okunamadı.",
     "ledgerPaid": "Ödediğiniz ihraç ücretleri",
@@ -1640,6 +1621,8 @@
     "opsEnded": "Muafiyet bitti",
     "opsNotYet": "Henüz sağlamıyor",
     "opsPays": "Ödüyor",
-    "opsPayoutHint": "Ücretleri çekmek için {fn} ile ödeme önerin. 7 gün bekler."
+    "opsPayoutHint": "Ücretleri çekmek için {fn} ile ödeme önerin. 7 gün bekler.",
+    "costPay": "Yatırdığınız",
+    "costGet": "Aldığınız (havale)"
   }
 }

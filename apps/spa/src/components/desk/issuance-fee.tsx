@@ -14,14 +14,14 @@ import {
   activationPercent,
   bpsPercent,
   exemption,
-  issueCost,
+  depositQuote,
   payingBps,
   type FeeState,
 } from "@/lib/v1d/issuance-fee";
 
-export type DeskFee = FeeState & { backing: bigint; outstanding: bigint };
+export type DeskFee = FeeState;
 
-/** Network fee state plus, for `desk`, its standing and free backing. */
+/** Network fee state plus, for `desk`, its standing. */
 export function useDeskFee(desk: Hex | undefined) {
   const a = useV1();
   const pc = usePublicClient();
@@ -31,7 +31,7 @@ export function useDeskFee(desk: Hex | undefined) {
     refetchInterval: 10_000,
     queryFn: async () => {
       const pool = { address: a.reservePool, abi: poolAbi } as const;
-      const [totalIssued, activatedAt, deployedAt, rateBps, issuedBeforeFee, firstCertifiedAt, backing, outstanding] =
+      const [totalIssued, activatedAt, deployedAt, rateBps, issuedBeforeFee, firstCertifiedAt] =
         await Promise.all([
           pc!.readContract({ ...pool, functionName: "totalIssued" }),
           pc!.readContract({ ...pool, functionName: "feeActivatedAt" }),
@@ -39,8 +39,6 @@ export function useDeskFee(desk: Hex | undefined) {
           pc!.readContract({ address: a.protocolGuard, abi: guardAbi, functionName: "issuanceFeeBps" }),
           pc!.readContract({ ...pool, functionName: "issuedBeforeFee", args: [desk!] }),
           pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "firstCertifiedAt", args: [desk!] }),
-          pc!.readContract({ ...pool, functionName: "backingOf", args: [desk!] }),
-          pc!.readContract({ ...pool, functionName: "outstandingOf", args: [desk!] }),
         ]);
       return {
         totalIssued,
@@ -49,8 +47,6 @@ export function useDeskFee(desk: Hex | undefined) {
         rateBps,
         issuedBeforeFee,
         firstCertifiedAt: Number(firstCertifiedAt),
-        backing,
-        outstanding,
       };
     },
   });
@@ -123,32 +119,23 @@ export function IssuanceFeeCard({ desk }: { desk: Hex | undefined }) {
   );
 }
 
-/** Shown before an issue is confirmed: the fee and what the deposit must cover. */
-export function IssueCostSummary({ desk, amount }: { desk: Hex | undefined; amount: bigint }) {
+/** Shown before a deposit: what is paid in, the fee, and the hawala received. */
+export function DepositCostSummary({ desk, amount }: { desk: Hex | undefined; amount: bigint }) {
   const t = useTranslations("fee");
   const q = useDeskFee(desk);
   if (!desk || amount <= 0n) return null;
   if (!q.data) return <p className="text-xs text-muted">{q.isError ? t("unreadable") : t("loading")}</p>;
   const s = q.data;
   const bps = payingBps(s, nowS());
-  const c = issueCost(amount, bps, s.backing, s.outstanding);
+  const c = depositQuote(amount, bps);
   return (
-    <div className="rounded-md bg-surface-alt p-md text-xs" data-testid="issue-cost">
-      <Line label={t("costAmount")} value={`${num(amount)} USDT`} />
+    <div className="mt-sm rounded-md bg-surface-alt p-md text-xs" data-testid="deposit-cost">
+      <Line label={t("costPay")} value={`${num(amount)} USDT`} />
       <Line label={t("costFee", { rate: iso(`${bpsPercent(bps)}%`) })} value={`${num(c.fee)} USDT`} />
-      <Line label={t("costNeeded")} value={`${num(c.needed)} USDT`} strong />
-      <Line label={t("costFree")} value={`${num(c.free)} USDT`} />
-      {c.shortfall > 0n ? <div className="mt-sm"><Msg tone="danger">{t("costShort", { amount: usdt(c.shortfall) })}</Msg></div> : null}
+      <Line label={t("costGet")} value={`${num(c.minted)} USDT`} strong />
       {s.activatedAt === 0 && s.totalIssued + amount > FEE_ACTIVATION_VOLUME ? (
         <p className="mt-sm text-muted">{t("costCrossing")}</p>
       ) : null}
     </div>
   );
-}
-
-/** True only when the chain says this issue cannot fit; unknown never blocks. */
-export function useIssueShort(desk: Hex | undefined, amount: bigint): boolean {
-  const q = useDeskFee(desk);
-  if (!q.data || amount <= 0n) return false;
-  return issueCost(amount, payingBps(q.data, nowS()), q.data.backing, q.data.outstanding).shortfall > 0n;
 }

@@ -145,7 +145,7 @@ try {
   console.log("  " + sh("fund.sh", deskAddr, "1.5", String(dep + 10_000)));
   await desk.goto(`${BASE}/desk`);
   await desk.getByPlaceholder("0.00").first().fill(String(dep));
-  await desk.getByRole("button", { name: "Deposit backing" }).click();
+  await desk.getByRole("button", { name: "Deposit USDT" }).click();
   const backingAbi = parseAbi(["function backingOf(address) view returns (uint256)"]);
   await until(async () => (await pub.readContract({ address: DEP.reservePool, abi: backingAbi, functionName: "backingOf", args: [deskAddr] })) > 0n, "deposit");
   console.log("  " + sh("warp.sh", "twab"));
@@ -199,7 +199,7 @@ try {
   await desk.goto(`${BASE}/desk/counter`);
   await desk.getByPlaceholder("@handle / 0x…").fill(shopAddr);
   await desk.getByPlaceholder("0.00").fill("200");
-  await desk.getByRole("button", { name: "Issue to customer" }).click();
+  await desk.getByRole("button", { name: "Send to customer" }).click();
   await until(async () => (await balance(shopAddr)) >= 200_000_000n, "issue to the shop");
   ok(`shop ${shopAddr} (tier 2, 200 USDT) · customer ${custAddr}`);
 

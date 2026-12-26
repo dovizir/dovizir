@@ -307,7 +307,6 @@ function Protocol({ d }: { d: OpsPayload }) {
         <Line label={t("pauseNext")}>{p.pause.canPause ? t("canPause") : f.when(p.pause.cooldownEndsAt)}</Line>
       ) : null}
       <Line label={t("tvl")}>{f.usdt(p.tvl)}</Line>
-      <Line label={t("outstanding")}>{f.usdt(p.outstanding)}</Line>
       <Line label={t("certified")}><Ltr>{p.certifiedCount}</Ltr></Line>
       <Line label={t("floor")}>{f.usdt(p.floor)}</Line>
       <Line label={t("nearFloor")} level={near.size ? "warn" : "ok"}>
@@ -319,7 +318,7 @@ function Protocol({ d }: { d: OpsPayload }) {
             <thead>
               <tr className="text-muted">
                 <th className="py-xs text-start font-medium">{t("colSarraf")}</th>
-                <th className="px-xs py-xs text-end font-medium">{t("outstanding")}</th>
+                <th className="px-xs py-xs text-end font-medium">{t("colHawala")}</th>
                 <th className="py-xs text-end font-medium">{t("colUse")}</th>
               </tr>
             </thead>
@@ -337,7 +336,7 @@ function Protocol({ d }: { d: OpsPayload }) {
                       {f.addr(s.sarraf)}
                     </td>
                     <td className="px-xs py-xs text-end">
-                      <Ltr>{fmt6(BigInt(s.outstanding))}</Ltr>
+                      <Ltr>{fmt6(BigInt(s.supply))}</Ltr>
                       {hasCap(BigInt(s.cap)) ? <div className="text-muted"><Ltr>/ {fmt6(BigInt(s.cap))}</Ltr></div> : null}
                     </td>
                     <td className="py-xs text-end">
