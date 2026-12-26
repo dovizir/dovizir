@@ -11,16 +11,18 @@ import {MemberRegistry} from "../src/MemberRegistry.sol";
 import {InsuranceFund, IUsdtLike} from "../src/InsuranceFund.sol";
 import {ReservePool, IUsdt} from "../src/ReservePool.sol";
 import {KycRegistry} from "../src/KycRegistry.sol";
-import {HandleRegistry} from "../src/HandleRegistry.sol";
 import {RecoveryModule} from "../src/RecoveryModule.sol";
 import {FeeTreasury} from "../src/FeeTreasury.sol";
 import {ProtocolGuard} from "../src/ProtocolGuard.sol";
+import {CourierRelay, ICourierIou} from "../src/CourierRelay.sol";
 import {DovizirPaymaster, IEntryPointV06, IMembership, ICertification, IRecoveryRequests} from "../src/DovizirPaymaster.sol";
 import {IIouToken} from "dovizir-acceptance/interfaces/IDovizir.sol";
 
+/// @dev Handles are deliberately NOT on chain: a public handle → address registry
+/// would expose every member's wallet, so the indexer holds them (directory.ts).
 /// @title DeployV1 — the v1 guard-railed deploy (no NoteVault, Escrow or PurchaseInsurance)
 /// @notice Deploys the v1 stack and wires it: the IOU token, the registries, the
-/// insurance fund and reserve pool, the KYC / handle / recovery modules, the
+/// insurance fund and reserve pool, the KYC / recovery modules, the
 /// ProtocolGuard (caps + bounded pause) and the DovizirPaymaster (maintainer
 /// sponsors member gas). Every `noteVault` / `vault` slot that the v1 contracts
 /// require is pointed at the burn address DEAD: v1 has no vault, so nothing can
@@ -133,11 +135,11 @@ contract DeployV1 is Script {
         InsuranceFund fund;
         ReservePool pool;
         KycRegistry kycRegistry;
-        HandleRegistry handleRegistry;
         RecoveryModule recoveryModule;
         ProtocolGuard guard;
         DovizirPaymaster paymaster;
         FeeTreasury treasury;
+        CourierRelay courier;
     }
 
     // ------------------------------------------------------------------ deploy
@@ -165,41 +167,20 @@ contract DeployV1 is Script {
 
         // 2. Modules that depend only on the registries.
         v.kycRegistry = new KycRegistry(v.memberRegistry, v.sarrafRegistry);
-        v.handleRegistry = new HandleRegistry(v.memberRegistry);
         v.recoveryModule = new RecoveryModule(v.memberRegistry);
 
         // 3. Guard rails.
         v.guard = new ProtocolGuard(maintainer, v.sarrafRegistry, walletCap, sarrafCap);
 
-        // 4. Paymaster: the maintainer sponsors member gas for these targets only.
-        address[] memory targets = new address[](7);
-        targets[0] = address(v.iou);
-        targets[1] = address(v.pool);
-        targets[2] = address(v.memberRegistry);
-        targets[3] = address(v.sarrafRegistry);
-        targets[4] = address(v.kycRegistry);
-        targets[5] = address(v.handleRegistry);
-        targets[6] = address(v.recoveryModule);
-        v.paymaster = new DovizirPaymaster(
-            DovizirPaymaster.Config({
-                entryPoint: IEntryPointV06(entryPoint),
-                owner: maintainer,
-                accountFactory: cbFactory,
-                members: IMembership(address(v.memberRegistry)),
-                sarrafs: ICertification(address(v.sarrafRegistry)),
-                recovery: IRecoveryRequests(address(v.recoveryModule)),
-                usdt: usdt,
-                opsPerDay: opsPerDay,
-                sarrafOpsPerDay: sarrafOpsPerDay,
-                maxCostPerOp: maxCostPerOp,
-                maxPreVerificationGas: maxPreVerificationGas,
-                maxVerificationGasLimit: maxVerificationGasLimit,
-                maxCallGasLimit: maxCallGasLimit,
-                maxFeePerGas: maxFeePerGas,
-                maxPriorityFeePerGas: maxPriorityFeePerGas
-            }),
-            targets
-        );
+        // 4. Courier relay (v1.1 offline notes) and the ONE paymaster. The relay
+        //    is an opt-in IouToken operator: it holds nothing and moves nothing
+        //    until a payer approves it, which the app only offers behind
+        //    NEXT_PUBLIC_FEATURE_COURIER. Shipping it now lets courier relays be
+        //    one more call path of the v1 paymaster (one deposit, one quota
+        //    system, one bundler reputation) instead of a second paymaster
+        //    later. docs/design/courier-mode.md "One paymaster".
+        v.courier = new CourierRelay(ICourierIou(address(v.iou)), v.cbFactory);
+        v.paymaster = paymasterFor(v, address(v.courier));
 
         // 5. Wiring. v1 has no NoteVault: DEAD fills the IouToken vault slot; the
         //    fund's payer slot is the FeeTreasury.
@@ -212,6 +193,40 @@ contract DeployV1 is Script {
         v.iou.initGuard(address(v.guard));
         v.pool.initGuard(address(v.guard));
         v.pool.initFeeTreasury(address(v.treasury));
+    }
+
+    /// The paymaster policy for a deployed stack, sponsoring `courier` (0 = no
+    /// courier path). One function for DeployV1 and DeployCourier, so a
+    /// replacement paymaster can never drift from v1 in caps or quotas.
+    function paymasterFor(V1 memory v, address courier) public returns (DovizirPaymaster) {
+        address[] memory targets = new address[](6);
+        targets[0] = address(v.iou);
+        targets[1] = address(v.pool);
+        targets[2] = address(v.memberRegistry);
+        targets[3] = address(v.sarrafRegistry);
+        targets[4] = address(v.kycRegistry);
+        targets[5] = address(v.recoveryModule);
+        return new DovizirPaymaster(
+            DovizirPaymaster.Config({
+                entryPoint: IEntryPointV06(v.entryPoint),
+                owner: v.maintainer,
+                accountFactory: v.cbFactory,
+                members: IMembership(address(v.memberRegistry)),
+                sarrafs: ICertification(address(v.sarrafRegistry)),
+                recovery: IRecoveryRequests(address(v.recoveryModule)),
+                usdt: v.usdt,
+                opsPerDay: opsPerDay,
+                sarrafOpsPerDay: sarrafOpsPerDay,
+                maxCostPerOp: maxCostPerOp,
+                maxPreVerificationGas: maxPreVerificationGas,
+                maxVerificationGasLimit: maxVerificationGasLimit,
+                maxCallGasLimit: maxCallGasLimit,
+                maxFeePerGas: maxFeePerGas,
+                maxPriorityFeePerGas: maxPriorityFeePerGas,
+                courier: courier
+            }),
+            targets
+        );
     }
 
     // --------------------------------------------------------------------- run
@@ -284,11 +299,11 @@ contract DeployV1 is Script {
         console2.log("insuranceFund  ", address(v.fund));
         console2.log("reservePool    ", address(v.pool));
         console2.log("kycRegistry    ", address(v.kycRegistry));
-        console2.log("handleRegistry ", address(v.handleRegistry));
         console2.log("recoveryModule ", address(v.recoveryModule));
         console2.log("protocolGuard  ", address(v.guard));
         console2.log("paymaster      ", address(v.paymaster));
         console2.log("feeTreasury    ", address(v.treasury));
+        console2.log("courierRelay   ", address(v.courier));
         console2.log("entryPoint     ", v.entryPoint);
         console2.log("cbFactory      ", v.cbFactory);
         console2.log("maintainer     ", v.maintainer);
@@ -308,11 +323,11 @@ contract DeployV1 is Script {
         vm.serializeAddress(obj, "insuranceFund", address(v.fund));
         vm.serializeAddress(obj, "reservePool", address(v.pool));
         vm.serializeAddress(obj, "kycRegistry", address(v.kycRegistry));
-        vm.serializeAddress(obj, "handleRegistry", address(v.handleRegistry));
         vm.serializeAddress(obj, "recoveryModule", address(v.recoveryModule));
         vm.serializeAddress(obj, "protocolGuard", address(v.guard));
         vm.serializeAddress(obj, "paymaster", address(v.paymaster));
         vm.serializeAddress(obj, "feeTreasury", address(v.treasury));
+        vm.serializeAddress(obj, "courierRelay", address(v.courier));
         vm.serializeAddress(obj, "entryPoint", v.entryPoint);
         vm.serializeAddress(obj, "cbFactory", v.cbFactory);
         string memory json = vm.serializeAddress(obj, "maintainer", v.maintainer);
@@ -329,11 +344,13 @@ contract DeployV1 is Script {
         env = string.concat(env, _line("INSURANCE_FUND", address(v.fund)));
         env = string.concat(env, _line("RESERVE_POOL", address(v.pool)));
         env = string.concat(env, _line("KYC_REGISTRY", address(v.kycRegistry)));
-        env = string.concat(env, _line("HANDLE_REGISTRY", address(v.handleRegistry)));
         env = string.concat(env, _line("RECOVERY_MODULE", address(v.recoveryModule)));
         env = string.concat(env, _line("PROTOCOL_GUARD", address(v.guard)));
         env = string.concat(env, _line("PAYMASTER", address(v.paymaster)));
         env = string.concat(env, _line("FEE_TREASURY", address(v.treasury)));
+        // The relay's address only. The feature flag is NEVER written by a
+        // script: turning courier mode on is a deliberate, manual app-env step.
+        env = string.concat(env, _line("COURIER_RELAY", address(v.courier)));
         env = string.concat(env, _line("ENTRYPOINT", v.entryPoint));
         env = string.concat(env, _line("CB_FACTORY", v.cbFactory));
         env = string.concat(env, _line("MAINTAINER", v.maintainer));

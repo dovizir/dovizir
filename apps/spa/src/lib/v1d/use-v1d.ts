@@ -6,6 +6,7 @@ import { isAddress, type Abi, type Hex } from "viem";
 import { buildDeskAccessTypedData, getChainId, getProtocolGuard } from "@dovizir/sdk";
 import { useAddresses } from "@/lib/hooks/use-addresses";
 import { INDEXER_URL } from "@/lib/indexer";
+import { scrub } from "@/lib/directory";
 import type { JoinRow } from "@/lib/v1h/verify-join";
 
 export const fmt6 = (v: bigint) =>
@@ -45,7 +46,7 @@ export function useTx() {
       return hash;
     } catch (e) {
       const msg = (e as { shortMessage?: string; message?: string }).shortMessage ?? (e as Error).message;
-      setState({ status: "error", error: msg.slice(0, 240) });
+      setState({ status: "error", error: scrub(msg).slice(0, 240) });
       return undefined;
     }
   }

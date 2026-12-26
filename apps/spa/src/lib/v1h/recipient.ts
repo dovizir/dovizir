@@ -1,8 +1,8 @@
 /**
  * "Is this who you think it is?" for payments: first-time recipients, and ones
  * that LOOK like somebody already paid (a1i-shop for ali-shop, or an address
- * with the same ends). Handles are [a-z0-9-] on chain (HandleRegistry), so
- * ASCII confusables are the whole set.
+ * with the same ends). Handles are [a-z0-9-], so ASCII
+ * confusables are the whole set. The addresses stay on this device, unshown.
  */
 export interface Paid {
   address: string;

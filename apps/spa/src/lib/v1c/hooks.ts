@@ -5,8 +5,7 @@ import { zeroAddress } from "viem";
 import { useEffect } from "react";
 import { setSponsoredPin } from "@/lib/embedded/account";
 import { useAddresses } from "@/lib/hooks/use-addresses";
-import { handleRegistryAbi, memberReadAbi, recoveryModuleAbi } from "./abis";
-import { isAddr } from "./pay-link";
+import { memberReadAbi, recoveryModuleAbi } from "./abis";
 import { useDovizirWallet } from "@/lib/embedded/use-wallet";
 // @ts-expect-error — plain-JS module, tested standalone (sponsor-check.test.mjs)
 import { checkSponsor } from "@/lib/onboarding/sponsor-check.mjs";
@@ -54,38 +53,6 @@ export function useMySarraf() {
     if (q.data) setSponsoredPin(q.data !== zeroAddress);
   }, [q.data]);
   return q.data && q.data !== zeroAddress ? q.data : undefined;
-}
-
-export function useMyHandle() {
-  const { address } = useAccount();
-  const { addresses } = useAddresses();
-  const q = useReadContract({
-    address: addresses.handleRegistry,
-    abi: handleRegistryAbi,
-    functionName: "handleOf",
-    args: address ? [address] : undefined,
-    query: { enabled: !!address && addresses.handleRegistry !== zeroAddress },
-  });
-  return { handle: q.data || "", loading: q.isLoading, refetch: q.refetch, enabled: addresses.handleRegistry !== zeroAddress };
-}
-
-/** Resolve "0x…" or "@handle" to an address. state: idle | resolving | found | notFound */
-export function useResolveTarget(input: string) {
-  const { addresses } = useAddresses();
-  const v = input.trim();
-  const isHandle = v.startsWith("@") && v.length > 1;
-  const q = useReadContract({
-    address: addresses.handleRegistry,
-    abi: handleRegistryAbi,
-    functionName: "resolve",
-    args: [v.slice(1).toLowerCase()],
-    query: { enabled: isHandle && addresses.handleRegistry !== zeroAddress },
-  });
-  if (isAddr(v)) return { state: "found" as const, address: v };
-  if (!isHandle) return { state: "idle" as const, address: undefined };
-  if (q.isLoading) return { state: "resolving" as const, address: undefined };
-  if (!q.data || q.data === zeroAddress) return { state: "notFound" as const, address: undefined };
-  return { state: "found" as const, address: q.data };
 }
 
 /** A recovery pending on THIS account (not yet started executing). */

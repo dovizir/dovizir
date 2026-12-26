@@ -8,7 +8,7 @@ import { formatFiatAmount } from "@/lib/fiat-amount";
 import { useMyRate } from "@/lib/hooks/use-my-rate";
 import { fiatEquivalent, formatLocaleNumber } from "@/lib/ramp";
 import { useAccount } from "wagmi";
-import { formatIou } from "@dovizir/sdk";
+import { formatIou, isCourierEnabled } from "@dovizir/sdk";
 import { UnitMark } from "@/components/unit-mark";
 import { NotDeployedBanner } from "@/components/not-deployed-banner";
 import { useActivity, useIouBalance } from "@/lib/hooks";
@@ -34,11 +34,12 @@ export default function HomePage() {
   const tCommon = useTranslations("common");
   const tRamp = useTranslations("ramp.nav");
   const { isConnected } = useAccount();
-  const { total, isLoading } = useIouBalance();
+  const { total, isLoading, reservedTotal } = useIouBalance();
   const tG = useTranslations("v1g1");
   const locale = useLocale();
   const tO = useTranslations("v1orders");
   const tCashIn = useTranslations("cashin");
+  const tC = useTranslations("v11courier");
   // Local-currency equivalent at the own sarraf's posted buy rate (what they pay per
   // unit). No posted rate, or nothing held → no figure at all, never a 0.
   const myRate = useMyRate(defaultFiat(locale));
@@ -107,6 +108,11 @@ export default function HomePage() {
               <UnitMark onBrand />
             </span>
           </p>
+          {reservedTotal > 0n && (
+            <p data-testid="balance-reserved" className="mt-xs text-xs font-medium opacity-90">
+              {tC("reservedHint", { amount: formatIou(reservedTotal) })}
+            </p>
+          )}
           {local !== null && (
             <p
               data-testid="balance-irr"
@@ -191,6 +197,16 @@ export default function HomePage() {
         </Link>
       ) : null}
 
+      {isCourierEnabled() && (
+        <Link
+          href="/courier"
+          data-testid="home-courier"
+          className="rounded-md border border-primary bg-surface p-lg text-center text-sm font-medium text-primary shadow-sm"
+        >
+          {tC("navCourier")}
+        </Link>
+      )}
+
       {/* v1: every transfer is sponsored — no daily "friendly transfer" quota card. */}
 
       <section>
@@ -209,7 +225,7 @@ export default function HomePage() {
           <ul className="divide-y divide-border rounded-md bg-surface shadow-sm">
             {items.map((item) => (
               <li
-                key={`${item.txHash}-${item.direction}`}
+                key={`${item.key}-${item.direction}`}
                 className="flex items-center justify-between gap-md p-lg"
               >
                 <div>
@@ -218,15 +234,18 @@ export default function HomePage() {
                       ? t("activityReceived")
                       : t("activitySent")}
                   </p>
-                  {/* Issue (cash-in) and redeem move value from/to the zero
-                      address: name them instead of printing 0x0000…. */}
-                  {/^0x0{40}$/i.test(item.counterparty) ? (
-                    <p className="text-xs text-muted">
-                      {item.direction === "in" ? t("activityIssued") : t("activityRedeemed")}
-                    </p>
-                  ) : (
-                    <p className="text-xs text-muted" dir="ltr">
-                      {item.counterparty.slice(0, 6)}…{item.counterparty.slice(-4)}
+                  {/* Issue (cash-in) and redeem are not a person: name what happened. */}
+                  {item.party && (
+                    <p className="text-xs text-muted" dir="auto" data-testid="activity-party">
+                      {item.party.kind === "protocol" ? (
+                        item.direction === "in" ? t("activityIssued") : t("activityRedeemed")
+                      ) : item.party.kind === "sarraf" ? (
+                        item.party.name ?? <span dir="ltr">{item.party.handle ? `@${item.party.handle}` : item.party.slug}</span>
+                      ) : item.party.handle ? (
+                        <span dir="ltr">@{item.party.handle}</span>
+                      ) : (
+                        t("activityMember")
+                      )}
                     </p>
                   )}
                 </div>

@@ -24,9 +24,10 @@ export type ContractName =
   | "recoveryModule"
   | "feeTreasury"
   | "protocolGuard"
-  | "handleRegistry"
   | "paymaster"
-  | "entryPoint";
+  | "entryPoint"
+  // v1.1 courier notes (GET /courier/:addr). Optional like the ops sources.
+  | "courierRelay";
 
 /** A backing-change checkpoint used by the TWAB integral. */
 export interface Checkpoint {

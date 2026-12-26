@@ -70,6 +70,11 @@ export BUNDLER_MAX_INFLIGHT_PER_SENDER="${BUNDLER_MAX_INFLIGHT_PER_SENDER:-4}"
 export BUNDLER_PENALTY_LADDER_MIN="${BUNDLER_PENALTY_LADDER_MIN:-10,60,1440}"
 export BUNDLER_BREAKER_REVERTS="${BUNDLER_BREAKER_REVERTS:-5}"
 export BUNDLER_BREAKER_WINDOW_MIN="${BUNDLER_BREAKER_WINDOW_MIN:-30}"
+# v1.1 courier (inert until courier is enabled): bundler-guard refuses a relay op whose
+# note validBefore is less than this many seconds away (an op included after the note
+# expired reverts the whole bundle with AA32 on our executor). 0 turns it off.
+# COURIER_RELAY, if unset, is read from the paymaster's courier(); none = check off.
+export BUNDLER_COURIER_EXPIRY_MARGIN_S="${BUNDLER_COURIER_EXPIRY_MARGIN_S:-120}"
 # health.mjs's state file (the cron line's default); the guard reads its reverted bundles.
 export HEALTH_STATE="${HEALTH_STATE:-$PROD_LOGS/health-state.json}"
 # health.mjs fast-burn rule (rc3): alert when the executor's balance DROPS by more

@@ -160,7 +160,7 @@ export const ramp = {
       `/orders/${id}/receipt`,
       { method: "POST", body: JSON.stringify(body) },
     ),
-  reportIouSent: (id: string, body: { as: string; auth: RampAuth; txHash: string }) =>
+  reportIouSent: (id: string, body: { as: string; auth: RampAuth; txHash?: string }) =>
     req<OrderRecord>(`/orders/${id}/iou-sent`, { method: "POST", body: JSON.stringify(body) }),
   confirmOrder: (id: string, body: { as: string; auth: RampAuth; txHash?: string }) =>
     req<{ order: OrderRecord }>(`/orders/${id}/confirm`, {

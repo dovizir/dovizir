@@ -34,6 +34,9 @@ export interface CashInOrder {
   sarraf: string;
   shop: string;
   customer: string | null;
+  /** @handles for the screen; the addresses above only build the transfer. */
+  shopHandle?: string | null;
+  customerHandle?: string | null;
   amount: string;
   fiat: string;
   sellRate: string;
@@ -66,6 +69,7 @@ export interface CashInMe {
 
 export interface CashInShop {
   shop: string;
+  shopHandle?: string | null;
   sarraf: string;
   enabled: boolean;
   suspended: boolean;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { HelpLink } from "@/components/help/help-link";
 import { useTranslations } from "next-intl";
 import { QrCode } from "@/components/notes/qr-code";
@@ -13,6 +13,8 @@ import { V1hDevices } from "@/components/v1h-devices";
 import { deviceCode } from "@/lib/v1h/confirm-code";
 import { PushToggle } from "@/components/push-toggle";
 import { V1cRecoveryChoice } from "@/components/v1c-recovery-choice";
+import { V1cOwnAddress } from "@/components/v1c-own-address";
+import { V1cScanner } from "@/components/v1c-scanner";
 
 const card = "flex flex-col gap-md rounded-lg bg-surface p-xl shadow-card";
 const btn = "rounded-pill bg-primary py-md text-sm font-bold text-primary-foreground disabled:opacity-50";
@@ -24,6 +26,11 @@ export default function SecurityPage() {
   const [creating, setCreating] = useState(false);
   const [createFailed, setCreateFailed] = useState(false);
   const [linkAddr, setLinkAddr] = useState("");
+  const [scanning, setScanning] = useState(false);
+  const onScan = useCallback((text: string) => {
+    setLinkAddr(text.trim());
+    setScanning(false);
+  }, []);
   const [linkState, setLinkState] = useState<"idle" | "busy" | "notyet" | "error">("idle");
   async function link() {
     setLinkState("busy");
@@ -79,9 +86,15 @@ export default function SecurityPage() {
                 dir="ltr"
                 value={linkAddr}
                 onChange={(e) => setLinkAddr(e.target.value)}
-                placeholder="0x…"
                 className="w-full rounded-md border border-border bg-surface-alt px-lg py-md text-xs text-foreground outline-none focus:border-focus"
               />
+              {scanning ? (
+                <V1cScanner onResult={onScan} onClose={() => setScanning(false)} />
+              ) : (
+                <button type="button" onClick={() => setScanning(true)} className="rounded-pill border border-primary py-sm text-sm font-medium text-primary">
+                  {t("scanQr")}
+                </button>
+              )}
               {linkState === "notyet" && <p className="text-sm text-danger">{t("linkNotYet")}</p>}
               {linkState === "error" && <p className="text-sm text-danger">{t("requestFailed")}</p>}
               <button type="button" className={btn} onClick={link}
@@ -104,6 +117,8 @@ export default function SecurityPage() {
       </section>
 
       <V1leaveSection />
+
+      <V1cOwnAddress />
     </div>
   );
 }

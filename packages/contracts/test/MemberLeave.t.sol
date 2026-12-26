@@ -5,7 +5,6 @@ import {ArmBase} from "./ArmBase.sol";
 import {MemberRegistry} from "../src/MemberRegistry.sol";
 import {RecoveryModule} from "../src/RecoveryModule.sol";
 import {KycRegistry} from "../src/KycRegistry.sol";
-import {HandleRegistry} from "../src/HandleRegistry.sol";
 import {
     DovizirPaymaster,
     UserOperation,
@@ -21,7 +20,6 @@ import {MockSmartAccount} from "./RecoveryModule.t.sol";
 contract MemberLeaveTest is ArmBase {
     RecoveryModule internal rec;
     KycRegistry internal kyc;
-    HandleRegistry internal handles;
     DovizirPaymaster internal pm;
     MockSmartAccount internal acct;
     address internal sarrafC;
@@ -39,7 +37,6 @@ contract MemberLeaveTest is ArmBase {
         rec = new RecoveryModule(registry);
         registry.initRecovery(address(rec));
         kyc = new KycRegistry(registry, sarrafRegistry);
-        handles = new HandleRegistry(registry);
         address[] memory targets = new address[](2);
         targets[0] = address(rec);
         targets[1] = address(registry);
@@ -59,7 +56,8 @@ contract MemberLeaveTest is ArmBase {
                 maxVerificationGasLimit: 1_500_000,
                 maxCallGasLimit: 1_000_000,
                 maxFeePerGas: 0.5 gwei,
-                maxPriorityFeePerGas: 0.01 gwei
+                maxPriorityFeePerGas: 0.01 gwei,
+                courier: address(0)
             }),
             targets
         );
@@ -261,17 +259,6 @@ contract MemberLeaveTest is ArmBase {
         vm.prank(sarrafB);
         registry.addMember(address(acct));
         assertEq(kyc.tierOf(address(acct)), 0, "new sarraf starts from 0");
-    }
-
-    function test_leave_handleStopsResolving_resumesOnRejoin() public {
-        vm.prank(address(acct));
-        handles.claim("ali-shop");
-        _leave(sarrafB);
-        assertEq(handles.resolve("ali-shop"), address(0), "no payments while sponsorless");
-        assertEq(handles.handleOf(address(acct)), "ali-shop", "still the member's");
-        vm.prank(sarrafB);
-        registry.addMember(address(acct));
-        assertEq(handles.resolve("ali-shop"), address(acct));
     }
 
     function test_leave_iouStaysRedeemableAtIssuer() public {

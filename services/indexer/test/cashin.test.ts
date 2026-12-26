@@ -71,6 +71,7 @@ function setup(opts: Options = {}) {
     tierOf: async (a) => chain.tier.get(a.toLowerCase()) ?? 0,
     head: async () => chain.head,
     notify: (account, type) => void pushed.push(`${type}:${account}`),
+    handleOf: (a) => (a === lo(shop) ? "corner-shop" : a === lo(cust) ? "sara" : null),
   });
   for (const s of [sarraf, sarraf2]) {
     upsertIndicativeRate(db, {
@@ -154,6 +155,17 @@ function setup(opts: Options = {}) {
 }
 
 const code = (r: { json: () => any }) => r.json().code;
+
+describe("shop cash-in: people by @handle", () => {
+  it("orders name the shop and the customer, for the screens", async () => {
+    const s = setup();
+    expect((await s.enable()).statusCode).toBeLessThan(300);
+    const o = (await s.create(shop, 10, cust)).json();
+    expect(o).toMatchObject({ shopHandle: "corner-shop", customerHandle: "sara" });
+    expect((await s.get(`/cashin/orders/${o.id}`, cust)).json()).toMatchObject({ shopHandle: "corner-shop" });
+    expect((await s.get("/cashin/orders?role=customer", cust)).json().orders[0]).toMatchObject({ customerHandle: "sara" });
+  });
+});
 
 describe("shop cash-in: flag", () => {
   it.each([{}, { FEATURE_SHOP_CASH_IN: "0" }, { FEATURE_SHOP_CASH_IN: "" }, { FEATURE_SHOP_CASH_IN: "false" }])(

@@ -1,5 +1,6 @@
 "use client";
 
+import { sarrafSlug } from "@dovizir/sdk";
 import { useQuery } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
@@ -90,7 +91,7 @@ export function useNowSec(everyMs = 1000): number {
   return now;
 }
 
-/** The desk's certified name and logo, else a short address. */
+/** The desk's certified name and logo, else its slug. */
 export function DeskTag({ sarraf }: { sarraf: string }) {
   const profile = useQuery({
     queryKey: ["sarraf-profile", sarraf],
@@ -106,7 +107,7 @@ export function DeskTag({ sarraf }: { sarraf: string }) {
         <span className="truncate font-medium text-foreground">{profile.name}</span>
       ) : (
         <span dir="ltr" className="font-mono">
-          {sarraf.slice(0, 6)}…{sarraf.slice(-4)}
+          {sarrafSlug(sarraf)}
         </span>
       )}
     </span>

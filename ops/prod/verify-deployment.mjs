@@ -36,7 +36,7 @@ if (TETHER[chainId]) ok(getAddress(d.usdt) === getAddress(TETHER[chainId]), `bac
 
 console.log("code present");
 for (const k of ["usdt", "iouToken", "sarrafRegistry", "memberRegistry", "insuranceFund", "reservePool", "kycRegistry",
-  "handleRegistry", "recoveryModule", "protocolGuard", "paymaster", "entryPoint", "cbFactory", "feeTreasury"]) {
+  "recoveryModule", "protocolGuard", "paymaster", "entryPoint", "cbFactory", "feeTreasury"]) {
   if (!d[k]) { ok(k === "feeTreasury" ? true : false, `${k} listed`); continue; }
   ok((await pub.getCode({ address: d[k] }))?.length > 2, `${k} ${d[k]}`);
 }
@@ -97,7 +97,6 @@ const active = await pool("feeActivatedAt() view returns (uint64)");
 ok((active !== 0n) === (issued > 10_000_000_000_000n), `fee ${active ? "active" : "not active"} at ${issued / 1_000_000n} USDT issued`);
 
 console.log("accounts");
-ok(eq(await r(d.handleRegistry, "memberRegistry() view returns (address)"), d.memberRegistry), "HandleRegistry.memberRegistry");
 ok(eq(await r(d.recoveryModule, "memberRegistry() view returns (address)"), d.memberRegistry), "RecoveryModule.memberRegistry");
 // Unset, leave() reverts and the deployer could still wire any module (one-time slot).
 ok(eq(await r(d.memberRegistry, "recovery() view returns (address)"), d.recoveryModule), "MemberRegistry.recovery = RecoveryModule");
@@ -112,11 +111,20 @@ ok(eq(await r(P, "members() view returns (address)"), d.memberRegistry), "Paymas
 ok(eq(await r(P, "sarrafs() view returns (address)"), d.sarrafRegistry), "Paymaster.sarrafs");
 ok(eq(await r(P, "recovery() view returns (address)"), d.recoveryModule), "Paymaster.recovery");
 ok(eq(await r(P, "usdt() view returns (address)"), d.usdt), "Paymaster.usdt");
-for (const k of ["iouToken", "reservePool", "memberRegistry", "sarrafRegistry", "kycRegistry", "handleRegistry", "recoveryModule"])
+for (const k of ["iouToken", "reservePool", "memberRegistry", "sarrafRegistry", "kycRegistry", "recoveryModule"])
   ok(await r(P, "isTarget(address) view returns (bool)", [d[k]]), `target: ${k}`);
 ok(!(await r(P, "isTarget(address) view returns (bool)", [d.usdt])), "USDT is NOT a general target");
 for (const k of ["insuranceFund", "protocolGuard", "paymaster"])
   ok(!(await r(P, "isTarget(address) view returns (bool)", [d[k]])), `not a target: ${k}`);
+// v1.1 courier notes: DeployV1 wires its relay into this one paymaster (a
+// call path, never a plain target). Absent from pre-RC1 deployment files.
+if (d.courierRelay) {
+  ok((await pub.getCode({ address: d.courierRelay }))?.length > 2, `courierRelay ${d.courierRelay}`);
+  ok(eq(await r(P, "courier() view returns (address)"), d.courierRelay), "Paymaster.courier = CourierRelay");
+  ok(!(await r(P, "isTarget(address) view returns (bool)", [d.courierRelay])), "CourierRelay is NOT a plain target");
+  ok(eq(await r(d.courierRelay, "iou() view returns (address)"), d.iouToken), "CourierRelay.iou = IouToken");
+  ok(eq(await r(d.courierRelay, "accountFactory() view returns (address)"), d.cbFactory), "CourierRelay 6492 factory = Coinbase factory");
+} else console.log("  · no courierRelay in the deployment file (pre-RC1 stack: script/DeployCourier.s.sol)");
 const dep = await r(P, "getDeposit() view returns (uint256)");
 const [, , , , info] = [0, 0, 0, 0, await pub.readContract({ address: d.entryPoint, abi: parseAbi(["function getDepositInfo(address) view returns ((uint112 deposit, bool staked, uint112 stake, uint32 unstakeDelaySec, uint48 withdrawTime))"]), functionName: "getDepositInfo", args: [P] })];
 console.log(`  · deposit ${Number(dep) / 1e18} ${SYM}, stake ${Number(info.stake) / 1e18} ${SYM}, unstake delay ${info.unstakeDelaySec}s`);

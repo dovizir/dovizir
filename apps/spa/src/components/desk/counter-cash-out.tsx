@@ -7,10 +7,12 @@ import { useAccount, usePublicClient } from "wagmi";
 import { QrCode } from "@/components/notes/qr-code";
 import { Card, Row, TxStatus, Msg, inputCls, btnCls, btn2Cls } from "@/components/v1d-ui";
 import { useSarrafState } from "@/components/v1d-ledger";
-import { useMyHandle } from "@/lib/v1c/hooks";
+import { useMe } from "@/lib/directory";
+import { sarrafSlug } from "@dovizir/sdk";
 import { buildPayLink } from "@/lib/v1c/pay-link";
 import { privateGet } from "@/lib/indexer";
 import { useRampSession } from "@/lib/ramp-auth";
+import { CheckCode } from "@/components/check-code";
 import { iouAbi, poolAbi, trancheIdOf } from "@/lib/v1d/abi";
 import { formatUsdt, hasCap, headroomAfterRedeem, parseUsdt, redeemQuote } from "@/lib/v1d/desk-math";
 import { short, useTx, useV1 } from "@/lib/v1d/use-v1d";
@@ -20,10 +22,11 @@ type HistoryRow = { txHash: string; blockTime: number; direction: "in" | "out"; 
 /** The desk's own pay code: the customer scans it (or types the @handle) and pays the desk. */
 export function DeskPayCode() {
   const t = useTranslations("v1g2");
+  const tc = useTranslations("v1c");
   const { address } = useAccount();
-  const { handle } = useMyHandle();
+  const { handle } = useMe();
   if (!address) return null;
-  const to = handle ? `@${handle}` : address;
+  const to = handle ? `@${handle}` : sarrafSlug(address);
   return (
     <Card title={t("payDeskTitle")} hint={t("payDeskHint")}>
       <div className="flex flex-col items-center gap-sm text-center" data-testid="desk-pay-code">
@@ -33,6 +36,11 @@ export function DeskPayCode() {
         ) : (
           <p className="text-xs text-muted">{t("noHandle")}</p>
         )}
+        {/* The customer's confirmation shows this number: they compare the two. */}
+        <p className="text-sm text-foreground">
+          <span className="block text-xs text-muted">{tc("yourCheckCode")}</span>
+          <CheckCode address={address} testid="desk-check-code" />
+        </p>
         <p className="break-all font-mono text-xs text-muted" dir="ltr">{address}</p>
       </div>
     </Card>

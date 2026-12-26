@@ -48,7 +48,7 @@ import {
 } from "@dovizir/sdk";
 import type { DB } from "./db.js";
 import type { Notifier } from "./push.js";
-import { consumeOnce, initAuthSchema, verifierOf, verifySigned } from "./auth.js";
+import { consumeOnce, wasUsed, initAuthSchema, verifierOf, verifySigned } from "./auth.js";
 import { tokenBucket } from "./rate-limit.js";
 import {
   ManualFiatVerifier,
@@ -156,7 +156,7 @@ const receiptBody = z.object({
 const iouSentBody = z.object({
   as: address.optional(),
   auth: rampAuth,
-  txHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+  txHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
 });
 
 const confirmBody = z.object({
@@ -200,7 +200,8 @@ export const OPEN_RFQ_WINDOW_SECONDS = 3600;
  * of 30, refilling 1 every 5 s. A sign-in costs 2, so one IP can hold at most
  * ~195 live sessions (30-min TTL) instead of filling the 200k session cap.
  */
-export const SESSION_RATE = { burst: 30, perSecond: 0.2 };
+/** Every payment by @handle needs a session, and many customers share one carrier IP. */
+export const SESSION_RATE = { burst: 60, perSecond: 0.5 };
 
 /** How long a receipt read URL stays valid. */
 export const RECEIPT_URL_TTL_SECONDS = 300;
@@ -225,7 +226,9 @@ export function registerRampRoutes(
      * `amount` IOU from `from` (customer) to `to` (sarraf). null = verified,
      * else the reason. Absent = IOU reports are refused (503).
      */
-    verifyIouTransfer?: (q: { txHash: string; from: string; to: string; amount: bigint }) => Promise<string | null>;
+    /** Indexed transfers matching an off-ramp order, newest first. */
+  findIouTransfers?: (q: { from: string; to: string; amount: bigint; since: number }) => string[];
+  verifyIouTransfer?: (q: { txHash: string; from: string; to: string; amount: bigint }) => Promise<string | null>;
     /** Test seam: map capacity for sessions / receipt links. */
     mapCap?: number;
     /** Web push (push.ts). Fire-and-forget: payloads carry a type + id only. */
@@ -535,6 +538,13 @@ export function registerRampRoutes(
 
   // ------------------------------------------------------------ orders
 
+  /** Only the sarraf sees transaction hashes. */
+  function forParty<T extends { sarraf: string; issueTx?: unknown; redeemTx?: unknown }>(o: T, who: string): T {
+    if (who === o.sarraf) return o;
+    const { issueTx: _i, redeemTx: _r, ...rest } = o;
+    return rest as T;
+  }
+
   // Accepting a quote is the CUSTOMER's act: it needs the customer's read
   // session (nobody accepts in someone else's name), and a certified sarraf.
   app.post("/orders", async (req, reply) => {
@@ -575,7 +585,7 @@ export function registerRampRoutes(
       updatedAt: ts,
     });
     notify(quote.sarraf, "desk-accepted", id);
-    return reply.code(201).send(getOrder(db, id));
+    return reply.code(201).send(forParty(getOrder(db, id)!, who));
   });
 
   app.get("/orders", async (req, reply) => {
@@ -587,7 +597,8 @@ export function registerRampRoutes(
     const seen = new Set<string>();
     const orders = scope.filters
       .flatMap((f) => listOrders(db, { ...f, status: q.status as never }))
-      .filter((o) => (seen.has(o.id) ? false : (seen.add(o.id), true)));
+      .filter((o) => (seen.has(o.id) ? false : (seen.add(o.id), true)))
+      .map((o) => forParty(o, who));
     return { orders };
   });
 
@@ -599,7 +610,7 @@ export function registerRampRoutes(
     if (!order) return reply.code(404).send({ error: "order not found" });
     if (who !== order.sarraf && who !== order.customer) return reply.code(403).send({ error: "not a party to this order" });
     const quote = getFirmQuote(db, order.quoteId);
-    return { order, quote };
+    return { order: forParty(order, who), quote };
   });
 
   app.post("/orders/:id/bank", async (req, reply) => {
@@ -620,7 +631,7 @@ export function registerRampRoutes(
     if (!Object.keys(patch).length) return reply.code(400).send({ error: "nothing to set for this party" });
     const updated = updateOrder(db, id, patch, now());
     if (patch.sarrafBank) notify(order.customer, "bank", id);
-    return updated;
+    return forParty(updated!, who);
   });
 
   app.post("/orders/:id/receipt", async (req, reply) => {
@@ -672,7 +683,7 @@ export function registerRampRoutes(
     // On-ramp: the desk has a receipt to check. Off-ramp: the payout receipt settles the order.
     if (order.direction === "on-ramp") notify(order.sarraf, "desk-receipt", id);
     else if (nextStatus === "SETTLED") notify(order.customer, "settled", id);
-    return reply.code(201).send({ order: updated, receipt: { id: receipt.id, hash }, verification: verdict });
+    return reply.code(201).send({ order: forParty(updated!, who), receipt: { id: receipt.id, hash }, verification: verdict });
   });
 
   app.post("/orders/:id/iou-sent", async (req, reply) => {
@@ -681,9 +692,8 @@ export function registerRampRoutes(
     if (!order) return reply.code(404).send({ error: "order not found" });
     const parsed = iouSentBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    const auth = await authorize(
-      parsed.data.auth, parsed.data.as, id, "iou-sent", parsed.data.txHash.toLowerCase(), [order.customer], true,
-    );
+    const reported = parsed.data.txHash?.toLowerCase() ?? "";
+    const auth = await authorize(parsed.data.auth, parsed.data.as, id, "iou-sent", reported, [order.customer], true);
     if (!auth.ok) {
       const error = auth.code === 403 ? "only the customer reports the IOU send" : auth.error;
       return reply.code(auth.code).send({ error });
@@ -698,18 +708,29 @@ export function registerRampRoutes(
     // The hash must be a mined, successful transfer of the order amount from
     // the customer to the sarraf: a made-up hash never gets fiat paid out.
     if (!deps.verifyIouTransfer) return reply.code(503).send({ error: "IOU transfer verification unavailable" });
-    const txHash = parsed.data.txHash.toLowerCase();
-    const bad = await deps.verifyIouTransfer({ txHash, from: order.customer, to: order.sarraf, amount: BigInt(order.usdtAmount) });
+    const amount = BigInt(order.usdtAmount);
+    const txKeyOf = (h: string) =>
+      ({ domain: { name: "iou-sent-tx" }, types: { Tx: [{ name: "h", type: "string" }] }, primaryType: "Tx", message: { h } }) as const;
+    // No hash (a member never handles one): the newest matching transfer the
+    // indexer has seen that no other order claimed.
+    const txHash =
+      reported ||
+      (deps
+        .findIouTransfers?.({ from: order.customer, to: order.sarraf, amount, since: order.createdAt - 60 })
+        .find((h) => !wasUsed(db, txKeyOf(h.toLowerCase())))
+        ?.toLowerCase() ??
+        "");
+    if (!txHash) return reply.code(422).send({ error: "no matching transfer seen yet; try again in a moment" });
+    const bad = await deps.verifyIouTransfer({ txHash, from: order.customer, to: order.sarraf, amount });
     if (bad) return reply.code(422).send({ error: bad });
     // Re-check after the await (no await from here on), and one tx pays one order.
     const fresh = getOrder(db, id)!;
     if (fresh.status !== order.status) return reply.code(409).send({ error: "order changed, reload" });
-    const txKey = { domain: { name: "iou-sent-tx" }, types: { Tx: [{ name: "h", type: "string" }] }, primaryType: "Tx", message: { h: txHash } };
-    if (!consumeOnce(db, txKey, 4_102_444_800 /* 2100-01-01 */, now()))
+    if (!consumeOnce(db, txKeyOf(txHash), 4_102_444_800 /* 2100-01-01 */, now()))
       return reply.code(409).send({ error: "this transaction was already reported for an order" });
-    const sent = updateOrder(db, id, { status: nextStatus as never, redeemTx: parsed.data.txHash }, now());
+    const sent = updateOrder(db, id, { status: nextStatus as never, redeemTx: txHash }, now());
     notify(order.sarraf, "desk-iou", id);
-    return sent;
+    return forParty(sent!, order.customer);
   });
 
   app.post("/orders/:id/confirm", async (req, reply) => {
@@ -768,7 +789,7 @@ export function registerRampRoutes(
     // Tell the other side (the one who did not reject).
     if (auth.party === order.sarraf) notify(order.customer, "rejected", id);
     else notify(order.sarraf, "desk-rejected", id);
-    return rejected;
+    return forParty(rejected!, auth.party);
   });
 
   // --------------------------------------------------------- receipt blob

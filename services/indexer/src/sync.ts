@@ -13,6 +13,7 @@ import {
   memberRegistryAbi,
   noteVaultAbi,
   escrowAbi,
+  courierRelayAbi,
 } from "@dovizir/sdk";
 import type { IndexerConfig } from "./config.js";
 import { makeClient } from "./config.js";
@@ -34,7 +35,6 @@ import { pruneReorgedRecoveryAlerts, recordRecoveryEvents } from "./recovery-ale
 import { redact } from "./redact.js";
 import {
   feeTreasuryEvents,
-  handleRegistryEvents,
   paymasterEvents,
   protocolGuardEvents,
   recoveryModuleEvents,
@@ -67,6 +67,7 @@ export function buildSources(cfg: IndexerConfig): Source[] {
     ["memberRegistry", cfg.addresses.memberRegistry, memberRegistryAbi],
     ["noteVault", cfg.addresses.noteVault, noteVaultAbi],
     ["escrow", cfg.addresses.escrow, escrowAbi],
+    ["courierRelay", cfg.addresses.courierRelay, courierRelayAbi],
   ];
   const ZERO = "0x0000000000000000000000000000000000000000";
   const a = cfg.addresses;
@@ -76,7 +77,6 @@ export function buildSources(cfg: IndexerConfig): Source[] {
     ["recoveryModule", a.recoveryModule, recoveryModuleEvents],
     ["feeTreasury", a.feeTreasury, feeTreasuryEvents],
     ["protocolGuard", live(a.protocolGuard) ? a.protocolGuard : cfg.protocolGuard, protocolGuardEvents],
-    ["handleRegistry", a.handleRegistry, handleRegistryEvents],
     ["paymaster", a.paymaster, paymasterEvents],
   ];
   const out: Source[] = [...specs, ...ops]

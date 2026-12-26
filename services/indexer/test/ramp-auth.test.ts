@@ -41,6 +41,7 @@ interface SetupOpts {
   certified?: Set<string>;
   verifyIouTransfer?: (q: IouCheck) => Promise<string | null>;
   mapCap?: number;
+  findIouTransfers?: (q: { from: string; to: string; amount: bigint; since: number }) => string[];
 }
 
 function setup(
@@ -59,6 +60,7 @@ function setup(
     sessionRate: opts.sessionRate,
     isCertified: (a) => certified.has(a.toLowerCase()),
     verifyIouTransfer: opts.verifyIouTransfer,
+    findIouTransfers: opts.findIouTransfers,
     mapCap: opts.mapCap,
   });
 
@@ -469,12 +471,12 @@ describe("session minting is rate limited per IP", () => {
   it("the default budget allows a burst of real sign-ins, then refuses", async () => {
     const { app } = setup();
     let ok = 0;
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 70; i++) {
       const r = await app.inject({ method: "POST", url: "/session/challenge", remoteAddress: "192.0.2.1" });
       if (r.statusCode === 200) ok++;
       else expect(r.statusCode).toBe(429);
     }
-    expect(ok).toBe(30);
+    expect(ok).toBe(60);
   });
 });
 
@@ -628,6 +630,25 @@ describe("off-ramp IOU report is verified on-chain", () => {
     // Customer reject after IOU_SENT: refused; the sarraf still may.
     expect((await app.inject({ method: "POST", url: `/orders/${id}/reject`, payload: { auth: await auth(customer, id, "reject", "") } })).statusCode).toBe(403);
     expect((await app.inject({ method: "POST", url: `/orders/${id}/reject`, payload: { auth: await auth(sarraf, id, "reject", "") } })).statusCode).toBe(200);
+  });
+
+  it("a member reports without a hash: the indexed transfer is found, each pays one order, and the customer never sees it", async () => {
+    let indexed: string[] = [];
+    let tries = 0;
+    const { app, order, db } = setup(undefined, undefined, {
+      verifyIouTransfer: async () => null,
+      findIouTransfers: () => indexed,
+    });
+    const report = async (oid: string) =>
+      app.inject({ method: "POST", url: `/orders/${oid}/iou-sent`, payload: { auth: await auth(customer, oid, "iou-sent", "", { expiresAt: NOW + 300 - ++tries }) } });
+    const id = await order("off-ramp");
+    expect((await report(id)).statusCode).toBe(422); // nothing seen yet
+    indexed = [TX];
+    const ok = await report(id);
+    expect(ok.json()).toMatchObject({ status: "IOU_SENT" });
+    expect(ok.body).not.toContain(TX);
+    expect((db.prepare("SELECT redeem_tx AS t FROM ramp_orders WHERE id = ?").get(id) as { t: string }).t).toBe(TX);
+    expect((await report(await order("off-ramp"))).statusCode).toBe(422); // already used
   });
 
   it("without a verifier IOU reports are refused", async () => {

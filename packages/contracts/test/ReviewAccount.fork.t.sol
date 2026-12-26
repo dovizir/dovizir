@@ -194,26 +194,4 @@ contract ReviewAccountForkTest is Test {
         v.recoveryModule.initiate(acct, bytes32(uint256(0xa)), bytes32(uint256(0xb)));
         vm.stopPrank();
     }
-
-    /// F6: the orphan is fixed (resolves to nobody); handle burn by a sybil
-    /// claim+release is KNOWN, LOW, accepted for v1 (reserved names = v1.1).
-    function test_F6_orphanStopsResolving_burnIsKnown() public {
-        if (!forked) { vm.skip(true); return; }
-        address squatter = makeAddr("squatter");
-        vm.prank(sarraf2);
-        v.memberRegistry.addMember(squatter);
-        vm.startPrank(squatter);
-        v.handleRegistry.claim("some-shop");
-        v.handleRegistry.release();
-        vm.stopPrank();
-        assertTrue(v.handleRegistry.retired(keccak256("some-shop")), "known: burned forever");
-        address m = makeAddr("m");
-        vm.prank(sarraf);
-        v.memberRegistry.addMember(m);
-        vm.prank(m);
-        v.handleRegistry.claim("bank-melli");
-        vm.prank(sarraf);
-        v.memberRegistry.removeMember(m);
-        assertEq(v.handleRegistry.resolve("bank-melli"), address(0), "orphan no longer takes payments");
-    }
 }

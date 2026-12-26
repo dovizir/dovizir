@@ -83,6 +83,9 @@ export interface MembersDeps {
   sarrafOf?: (member: string) => Promise<string | null>;
   /** Web push (push.ts), fire-and-forget. */
   notify?: Notifier;
+  /** Read-session holder; without one the shop mark is not readable. */
+  reader?: (req: { headers: Record<string, unknown> }) => string | null;
+  maintainer?: () => Promise<string | null>;
 }
 
 /** At most one "new join request" push per desk per this many seconds. */
@@ -171,11 +174,17 @@ export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): 
     return reply.code(201).send({ ok: true, member, sarraf, shop: m.shop });
   });
 
-  /** Public read. A mark counts only while the member still banks with the marking sarraf. */
+  /** For the member, its sarraf and the maintainer. A mark counts only while
+   *  the member still banks with the marking sarraf. */
   app.get("/members/:addr/shop", async (req, reply) => {
     const p = address.safeParse((req.params as { addr: string }).addr);
     if (!p.success) return reply.code(400).send({ error: "bad address" });
     const member = p.data.toLowerCase();
+    const who = deps.reader?.(req) ?? null;
+    if (!who) return reply.code(401).send({ error: "sign in first" });
+    const m = await deps.maintainer?.().catch(() => null);
+    if (who !== member && who !== (await homeOf(member)) && who !== m?.toLowerCase())
+      return reply.code(403).send({ error: "not yours to read" });
     const row = db.prepare(`SELECT sarraf, shop FROM shop_marks WHERE member = ?`).get(member) as
       | { sarraf: string; shop: number }
       | undefined;
@@ -203,7 +212,7 @@ export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): 
       db.prepare(`DELETE FROM join_requests WHERE account = ? AND sarraf = ?`).run(b.data.dismiss.toLowerCase(), sarraf);
     const rows = db
       .prepare(`SELECT account, name, issued_at AS issuedAt, signature, created_at AS createdAt FROM join_requests WHERE sarraf = ? ORDER BY created_at`)
-      .all(sarraf);
+      .all(sarraf) as { account: string }[];
     return { requests: rows };
   });
 }

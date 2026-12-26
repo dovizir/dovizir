@@ -1,5 +1,6 @@
 "use client";
 
+import { sarrafSlug } from "@dovizir/sdk";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
@@ -37,7 +38,7 @@ export function SarrafLine({
         <span className="font-medium text-foreground">{name}</span>
       ) : (
         <span dir="ltr" className="font-mono">
-          {sarraf.slice(0, 6)}…{sarraf.slice(-4)}
+          {sarrafSlug(sarraf)}
         </span>
       )}
       <span className="rounded-pill bg-surface-alt px-sm">{fiatUnit(fiat, locale)}</span>

@@ -9,6 +9,10 @@ import { openDb, upsertEvents } from "../src/db.js";
 import { initRampSchema } from "../src/ramp-store.js";
 import { registerRampRoutes } from "../src/ramp-routes.js";
 import { registerPrivateReads } from "../src/private-reads.js";
+import { claimHandle, initDirectorySchema } from "../src/directory.js";
+import { partyOf } from "../src/labels.js";
+import { membersOf } from "../src/derive.js";
+import { allEvents, type DB } from "../src/db.js";
 import type { IndexedEvent } from "../src/types.js";
 
 const CHAIN = 31337;
@@ -27,10 +31,17 @@ const ev = (contract: IndexedEvent["contract"], event: string, args: Record<stri
 });
 const tranche = BigInt(sarraf.address).toString();
 
+function deps(db: DB) {
+  initDirectorySchema(db);
+  const isSarraf = (a: string) => membersOf(allEvents(db), a).length > 0 || a.toLowerCase() === lc(sarraf.address);
+  return { isSarraf, partyOf: (a: string) => partyOf({ db, isSarraf, sarrafName: () => "Golestan" }, a), now: () => NOW };
+}
+
 function setup(o: { maintainer?: () => Promise<string | null> } = {}) {
   const db = openDb(":memory:");
   initRampSchema(db);
   upsertEvents(db, [
+    ev("reservePool", "Deposited", { sarraf: lc(sarraf.address), amount: "9000000" }, 1),
     ev("memberRegistry", "MemberAdded", { member: lc(member.address), sarraf: lc(sarraf.address) }, 1),
     ev("iouToken", "TransferSingle", { operator: ZERO, from: ZERO, to: lc(member.address), id: tranche, value: "5000000" }, 2),
     ev("iouToken", "TransferSingle", { operator: ZERO, from: lc(member.address), to: lc(otherSarraf.address), id: tranche, value: "1000000" }, 3),
@@ -38,7 +49,7 @@ function setup(o: { maintainer?: () => Promise<string | null> } = {}) {
   const app = Fastify();
   const chain = { verifyTypedData: (x: any) => verifyTypedData(x) }; // eslint-disable-line @typescript-eslint/no-explicit-any
   const { reader } = registerRampRoutes(app, { db, chainId: CHAIN, guard: GUARD, chain, now: () => NOW, isCertified: () => true });
-  registerPrivateReads(app, { db, reader, maintainer: o.maintainer ?? (async () => maintainer.address) });
+  registerPrivateReads(app, { db, reader, ...deps(db), maintainer: o.maintainer ?? (async () => maintainer.address) });
   return app;
 }
 
@@ -52,10 +63,10 @@ async function login(app: ReturnType<typeof setup>, signer: PrivateKeyAccount) {
   return { authorization: `Bearer ${r.json().token}` };
 }
 
-const paths = (m: string, s: string) => [`/member/${m}`, `/member/${m}/activity`, `/sarraf/${s}/activity`];
+const paths = (m: string, s: string) => [`/member/${m}`, `/member/${m}/activity`, `/sarraf/${s}/activity`, `/courier/${m}`];
 
 describe("private reads: who may read whose history", () => {
-  it("no session: 401 on all three; a bad address is still 400", async () => {
+  it("no session: 401 on all of them; a bad address is still 400", async () => {
     const app = setup();
     for (const url of paths(member.address, sarraf.address)) expect((await app.inject({ url })).statusCode, url).toBe(401);
     expect((await app.inject({ url: "/member/0x1234" })).statusCode).toBe(400);
@@ -68,6 +79,9 @@ describe("private reads: who may read whose history", () => {
     const own = await app.inject({ url: `/member/${member.address}/activity`, headers: h });
     expect(own.statusCode).toBe(200);
     expect(own.json().transfers.map((t: { direction: string }) => t.direction)).toEqual(["out", "in"]);
+    // v1.1 offline-note history is the account's own, not even the home sarraf's.
+    expect((await app.inject({ url: `/courier/${member.address}`, headers: h })).statusCode).toBe(200);
+    expect((await app.inject({ url: `/courier/${otherSarraf.address}`, headers: h })).statusCode).toBe(403);
     expect((await app.inject({ url: `/member/${member.address}`, headers: h })).statusCode).toBe(200);
     expect((await app.inject({ url: `/member/${otherSarraf.address}/activity`, headers: h })).statusCode).toBe(403);
     expect((await app.inject({ url: `/sarraf/${sarraf.address}/activity`, headers: h })).statusCode).toBe(403);
@@ -109,8 +123,51 @@ describe("private reads: who may read whose history", () => {
     const app2 = Fastify();
     const chain = { verifyTypedData: (x: any) => verifyTypedData(x) }; // eslint-disable-line @typescript-eslint/no-explicit-any
     const { reader } = registerRampRoutes(app2, { db: db2, chainId: CHAIN, guard: GUARD, chain, now: () => NOW, isCertified: () => true });
-    registerPrivateReads(app2, { db: db2, reader, maintainer: async () => maintainer.address });
+    registerPrivateReads(app2, { db: db2, reader, ...deps(db2), maintainer: async () => maintainer.address });
     const h2 = await login(app2, sarraf);
     expect((await app2.inject({ url: `/member/${member.address}`, headers: h2 })).statusCode).toBe(403);
+  });
+});
+
+describe("addresses and transactions are for the sarraf and the maintainer only", () => {
+  const ADDRESS_OR_HASH = /0x[0-9a-fA-F]{40}/;
+
+  it("a member's own history names the other side and carries no address or hash", async () => {
+    const app = setup();
+    const h = await login(app, member);
+    const activity = (await app.inject({ url: `/member/${member.address}/activity`, headers: h })).json();
+    expect(JSON.stringify(activity.transfers)).not.toMatch(ADDRESS_OR_HASH);
+    expect(activity.transfers.map((t: { party: { kind: string } }) => t.party.kind)).toEqual(["member", "protocol"]);
+    const view = (await app.inject({ url: `/member/${member.address}`, headers: h })).json();
+    expect(JSON.stringify(view.history)).not.toMatch(ADDRESS_OR_HASH);
+  });
+
+  it("the member's sarraf still sees both", async () => {
+    const app = setup();
+    const h = await login(app, sarraf);
+    const activity = (await app.inject({ url: `/member/${member.address}/activity`, headers: h })).json();
+    expect(activity.transfers[0]).toMatchObject({ counterparty: lc(otherSarraf.address), txHash: expect.stringMatching(/^0x/) });
+  });
+
+  it("the other side's @handle is shown", async () => {
+    const db = openDb(":memory:");
+    const d = deps(db);
+    claimHandle(db, otherSarraf.address, "bahar-shop", NOW);
+    expect(d.partyOf(otherSarraf.address)).toEqual({ kind: "member", handle: "bahar-shop" });
+  });
+
+  it("public books list no member addresses; the desk itself and the maintainer get them", async () => {
+    const app = setup();
+    for (const url of [`/sarraf/${sarraf.address}`, "/snapshot"]) {
+      const anon = (await app.inject({ url })).body;
+      expect(anon.toLowerCase(), url).not.toContain(lc(member.address));
+      for (const who of [sarraf, maintainer]) {
+        const full = (await app.inject({ url, headers: await login(app, who) })).body;
+        expect(full.toLowerCase(), url).toContain(lc(member.address));
+      }
+      const stranger = (await app.inject({ url, headers: await login(app, otherSarraf) })).body;
+      expect(stranger.toLowerCase(), url).not.toContain(lc(member.address));
+    }
+    expect((await app.inject({ url: `/sarraf/${sarraf.address}` })).json().memberCount).toBe(1);
   });
 });
