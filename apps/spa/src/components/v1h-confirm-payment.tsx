@@ -4,13 +4,15 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { formatIou } from "@dovizir/sdk";
 import { FullScreen } from "@/components/v1h-full-screen";
-import { formatCode, type Recipient } from "@/lib/directory";
+import { CheckCode } from "@/components/check-code";
+import { type Recipient } from "@/lib/directory";
 import { checkRecipient, loadPaid, type Paid } from "@/lib/v1h/recipient";
 
 /**
  * Every payment passes here, however the recipient was filled in (typed, link,
  * QR): @handle, the recipient's sarraf and the six-digit check code their own
- * Receive screen shows, with warnings for a first payment and for look-alikes
+ * Receive screen shows (computed here from the address about to be signed),
+ * with warnings for a first payment and for look-alikes
  * of people already paid. No address: the handle is who they are.
  */
 export function V1hConfirmPayment({ me, recipient, amount, memo, onCancel, onConfirm }: {
@@ -62,15 +64,13 @@ export function V1hConfirmPayment({ me, recipient, amount, memo, onCancel, onCon
             ) : t("noSarraf")}
           </dd>
         </div>
-        {recipient.code && (
-          <div>
-            <dt className="text-xs text-muted">{t("checkCode")}</dt>
-            <dd data-testid="confirm-code" className="font-mono text-2xl font-bold tracking-widest text-foreground">
-              <bdi dir="ltr">{formatCode(recipient.code)}</bdi>
-            </dd>
-            <dd className="mt-xs text-xs text-muted">{t("checkCodeHint")}</dd>
-          </div>
-        )}
+        <div>
+          <dt className="text-xs text-muted">{t("checkCode")}</dt>
+          <dd>
+            <CheckCode address={recipient.account} testid="confirm-code" />
+          </dd>
+          <dd className="mt-xs text-xs text-muted">{t("checkCodeHint")}</dd>
+        </div>
         {memo && (
           <div>
             <dt className="text-xs text-muted">{t("payMemo")}</dt>

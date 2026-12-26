@@ -15,12 +15,12 @@ import { useAccountInput } from "@/lib/v1d/use-account-input";
 import { MemberKycPanel } from "@/components/desk/member-kyc";
 import { InviteCard } from "@/components/desk/invite-card";
 import { RevokeHandle } from "@/components/desk/revoke-handle";
-import { formatCode } from "@/lib/directory";
+import { CheckCode } from "@/components/check-code";
 import { HelpLink } from "@/components/help/help-link";
 import { getChainId, getProtocolGuard } from "@dovizir/sdk";
 import { verifyJoinRequest, type JoinRow } from "@/lib/v1h/verify-join";
 
-type Req = JoinRow & { account: Hex; createdAt: number; verified: boolean; code?: string | null };
+type Req = JoinRow & { account: Hex; createdAt: number; verified: boolean };
 
 function RequestRow({ r, onDone, dismiss }: { r: Req; onDone: () => void; dismiss: (a: string) => Promise<unknown> }) {
   const t = useTranslations("v1d");
@@ -63,13 +63,12 @@ function RequestRow({ r, onDone, dismiss }: { r: Req; onDone: () => void; dismis
           <button className={btn2Cls} disabled={tx.state.status === "pending"} onClick={() => dismiss(r.account).then(onDone)}>{t("dismiss")}</button>
         </div>
       </div>
-      {r.verified && r.code ? (
+      {r.verified ? (
+        // From the address this button adds (its signature was just checked).
         <p className="mt-xs text-xs text-muted">
           {th("checkJoinCode")}{" "}
-          <span dir="ltr" data-testid="join-code" className="font-mono text-base font-bold text-foreground">{formatCode(r.code)}</span>
+          <CheckCode address={r.account} testid="join-code" className="text-base" />
         </p>
-      ) : r.verified ? (
-        null
       ) : (
         <p role="alert" data-testid="join-unverified" className="mt-xs rounded-md bg-danger/10 p-md text-xs font-semibold text-danger">{th("unverified")}</p>
       )}

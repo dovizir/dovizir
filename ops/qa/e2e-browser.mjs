@@ -434,9 +434,11 @@ try {
   step("6. the customer sees the balance and pays 20 USDT back to the desk (cash-out)");
   // The link on the desk's own pay code: its slug, not its address.
   const deskPay = sarrafSlug(deskAddr);
+  // The number on the desk's own phone, to compare with the customer's confirmation.
   await desk.goto(`${BASE}/desk/counter`);
   const deskQr = await desk.getByTestId("desk-pay-code").locator("[data-payload]").getAttribute("data-payload");
   if (deskQr !== `${origin}/pay?to=${deskPay}`) throw new Error(`desk pay code carries ${deskQr}`);
+  const deskCode = (await desk.getByTestId("desk-check-code").textContent()).trim();
   await cust.goto(`${BASE}/pay?to=${deskPay}&amount=20`);
   await shot(cust, "customer-pay");
   // An address with the same ends as one "already paid" must be called out.
@@ -449,7 +451,10 @@ try {
     await cust.getByTestId("lookalike-warning").waitFor();
     await cust.getByTestId("first-time").waitFor();
     const code = (await cust.getByTestId("confirm-code").textContent()).trim();
-    if (!/^\d{3} \d{3}$/.test(code)) throw new Error(`confirmation code ${code}`);
+    // Persian screens show Persian digits; the number is the desk's own.
+    if (!/^([0-9]{3} [0-9]{3}|[۰-۹]{3} [۰-۹]{3})$/.test(code)) throw new Error(`confirmation code ${code}`);
+    const ascii = code.replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+    if (ascii !== deskCode) throw new Error(`check codes differ: desk phone ${deskCode}, customer ${code}`);
     await cust.getByTestId("confirm-sarraf").waitFor();
   });
   console.log("  ✓ a pay link stops at the confirmation: sarraf, check code, first time, look-alike warning; no address");

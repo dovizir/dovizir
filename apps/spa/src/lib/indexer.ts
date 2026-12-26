@@ -106,7 +106,7 @@ export async function joinRequest(body: {
     body: JSON.stringify(body),
   });
   if (!res.ok) throw new Error(`join: ${res.status}`);
-  return (await res.json()) as { ok: true; code?: string | null };
+  return (await res.json()) as { ok: true };
 }
 
 export const indexer = {

@@ -136,7 +136,7 @@ export function retireHandle(db: DB, account: string, handle: string, by: string
   );
 }
 
-// ------------------------------------------------------- pay tokens and codes
+// ------------------------------------------------------------------ pay tokens
 
 export function createPayToken(db: DB, account: string, now: number): { token: string; expiresAt: number } {
   const who = account.toLowerCase();
@@ -157,16 +157,6 @@ export function accountOfToken(db: DB, token: string, now: number): string | nul
     | { account: string }
     | undefined;
   return row?.account ?? null;
-}
-
-/**
- * The six digits payer and payee compare. Keyed with the pepper, so seeing one
- * (a screen, a sticker) does not let anyone find the address behind it by
- * hashing every address on chain.
- */
-export function checkCode(pepper: string, account: string): string {
-  const mac = createHmac("sha256", pepper).update(`check-code:${account.toLowerCase()}`).digest();
-  return (mac.readUInt32BE(0) % 1_000_000).toString().padStart(6, "0");
 }
 
 // ------------------------------------------------------------------ rate limit

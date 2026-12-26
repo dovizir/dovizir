@@ -18,7 +18,7 @@ function app() {
   const db = openDb(":memory:");
   initMembersSchema(db);
   const a = Fastify();
-  registerMembersRoutes(a, { db, chainId: CHAIN, guard: GUARD, chain: { verifyTypedData: (x: any) => verifyTypedData(x) }, now: () => NOW, codeOf: () => "123456" });
+  registerMembersRoutes(a, { db, chainId: CHAIN, guard: GUARD, chain: { verifyTypedData: (x: any) => verifyTypedData(x) }, now: () => NOW });
   return a;
 }
 const join = async (signer = user, name = "Sara") => {
@@ -37,11 +37,11 @@ describe("join queue", () => {
     const a = app();
     const sent = await a.inject({ method: "POST", url: "/members/join", payload: await join() });
     expect(sent.statusCode).toBe(201);
-    expect(sent.json()).toEqual({ ok: true, code: "123456" }); // newcomer and desk compare it
+    expect(sent.json()).toEqual({ ok: true }); // no server-made check code
     const q = await a.inject({ method: "POST", url: "/members/queue", payload: await access() });
     expect(q.statusCode).toBe(200);
     // The desk gets the signature back and checks it itself (SPA verify-join).
-    expect(q.json().requests).toEqual([{ account: user.address.toLowerCase(), name: "Sara", createdAt: NOW, issuedAt: NOW, signature: expect.stringMatching(/^0x[0-9a-f]{130}$/), code: "123456" }]);
+    expect(q.json().requests).toEqual([{ account: user.address.toLowerCase(), name: "Sara", createdAt: NOW, issuedAt: NOW, signature: expect.stringMatching(/^0x[0-9a-f]{130}$/) }]);
     const d = await a.inject({ method: "POST", url: "/members/queue", payload: { ...(await access()), dismiss: user.address } });
     expect(d.json().requests).toEqual([]);
   });

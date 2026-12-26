@@ -1465,7 +1465,7 @@
     "lookupFailed": "Could not check the recipient. Cancel and try again.",
     "unverified": "Signature check failed: this request was not signed by this account. Do not add it.",
     "checkCode": "Check code",
-    "checkCodeHint": "Ask them to open Receive: their phone must show the same number.",
+    "checkCodeHint": "Ask them to open Receive: their phone must show the same number. If it differs, do not pay.",
     "checkJoinCode": "Ask them to read out their check code. It must be:"
   },
   "cashin": {

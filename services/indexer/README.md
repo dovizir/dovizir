@@ -43,7 +43,7 @@ pnpm start          # API on :4000, background sync loop
 | `PAGE_SIZE`       | `5000`                      | `getLogs` window                                   |
 | `DB_PATH`         | `services/indexer/indexer.db` | SQLite file                                       |
 | `PORT`            | `4000`                      | API port                                           |
-| `DIRECTORY_PEPPER` | unset                      | keys phone/email hashes and payment check codes; unset = both off |
+| `DIRECTORY_PEPPER` | unset                      | keys phone/email hashes; unset = phone/email off |
 | `DIRECTORY_ADMIN_TOKEN` | unset                 | operator registration of a phone/email             |
 
 ## Sync model
@@ -120,7 +120,7 @@ maintainer do. The chain stays public; this governs what the service hands out. 
 | GET    | `/sarraf/:addr/pnl`  | act-2 yardstick P&L only                                   |
 | GET    | `/member/:addr[/activity]` | session: balances, history. A member reads the other side by name only; its sarraf and the maintainer get addresses and hashes |
 | GET    | `/members/:addr/shop` | session: the member, its sarraf or the maintainer         |
-| GET    | `/directory/me`      | session: own @handle and check code                        |
+| GET    | `/directory/me`      | session: own @handle                                       |
 | POST   | `/directory/handle`  | claim / release / revoke, signed by the wallet (`HandleAction`) |
 | POST   | `/directory/token`   | session: a 15-minute opaque pay target                     |
 | POST   | `/directory/resolve` | session of a member or sarraf, rate-limited per account and IP: `{q}` = @handle, ~token, sarraf slug, phone or email |

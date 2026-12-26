@@ -18,7 +18,6 @@ import { registerDirectoryRoutes } from "../src/directory-routes.js";
 import {
   accountOfContact,
   accountOfHandle,
-  checkCode,
   claimHandle,
   retireHandle,
   createPayToken,
@@ -135,13 +134,12 @@ describe("handles", () => {
     const s = setup();
     const { res, payload } = await handleAction(s, ali, ali.address, "ali-shop");
     expect(res.statusCode).toBe(201);
-    expect(res.json()).toEqual({ handle: "ali-shop", code: checkCode(SECRET, ali.address) });
+    expect(res.json()).toEqual({ handle: "ali-shop" });
     const hit = await resolve(s, "@ALI-shop");
     expect(hit.json()).toEqual({
       account: lc(ali.address),
       handle: "ali-shop",
       sarraf: { slug: sarrafSlug(sarraf.address), name: "Golestan" },
-      code: checkCode(SECRET, ali.address),
     });
     // the signature is single-use
     const replay = await s.app.inject({ method: "POST", url: "/directory/handle", payload });
@@ -270,13 +268,7 @@ describe("who may resolve, and how much", () => {
   });
 });
 
-describe("check code and slug", () => {
-  it("six digits, keyed by the pepper, so a code does not give the address away", () => {
-    expect(checkCode(SECRET, ali.address)).toMatch(/^\d{6}$/);
-    expect(checkCode(SECRET, ali.address)).toBe(checkCode(SECRET, lc(ali.address)));
-    expect(checkCode(SECRET, ali.address)).not.toBe(checkCode("other", ali.address));
-  });
-
+describe("slug", () => {
   it("an invite slug resolves to its sarraf; anything else is 404", async () => {
     const s = setup();
     const hit = await s.app.inject({ url: `/sarraf-slug/${sarrafSlug(sarraf.address)}` });
@@ -284,9 +276,9 @@ describe("check code and slug", () => {
     expect((await s.app.inject({ url: `/sarraf-slug/${sarrafSlug(ali.address)}` })).statusCode).toBe(404);
   });
 
-  it("without a pepper handles still work; contacts and codes are off", async () => {
+  it("without a pepper handles still work; contacts are off", async () => {
     const s = setup({ pepper: "" });
-    expect((await handleAction(s, ali, ali.address, "ali-shop")).res.json()).toEqual({ handle: "ali-shop", code: null });
+    expect((await handleAction(s, ali, ali.address, "ali-shop")).res.json()).toEqual({ handle: "ali-shop" });
     expect((await resolve(s, "+989123456789")).statusCode).toBe(404);
   });
 });

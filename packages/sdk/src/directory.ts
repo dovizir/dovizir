@@ -7,7 +7,7 @@
  * claims are signed messages the indexer stores, and only signed-in members
  * and sarrafs may resolve them.
  */
-import { keccak256, toBytes, type Address } from "viem";
+import { encodePacked, keccak256, toBytes, type Address } from "viem";
 import { deploymentDomain } from "./domain";
 
 export const DIRECTORY_DOMAIN_NAME = "Dovizir Directory";
@@ -64,4 +64,30 @@ export const PAY_TOKEN_TTL_SECONDS = 900;
  */
 export function sarrafSlug(address: string): string {
   return `s-${keccak256(toBytes(address.toLowerCase())).slice(2, 14)}`;
+}
+
+export const CHECK_CODE_TAG = "Dovizir payment check code v1";
+
+/**
+ * The six digits payer and payee compare aloud. BOTH phones compute it from the
+ * account itself (the payer from the address it is about to sign, the payee
+ * from its own), so no server can hand out a matching code for a swapped
+ * recipient. Domain-separated by a fixed tag and the chain id.
+ *
+ * Limits: it is a public function, so someone who already knows every address
+ * can narrow down whose code they saw; and six digits are few enough that an
+ * attacker who sets out to do it can generate an address with the same code. It
+ * catches a wrong or swapped recipient; it is not proof of identity.
+ */
+export function paymentCheckCode(chainId: number, account: string): string {
+  const hash = keccak256(
+    encodePacked(["string", "uint256", "address"], [CHECK_CODE_TAG, BigInt(chainId), account.toLowerCase() as Address]),
+  );
+  return (BigInt(hash) % 1_000_000n).toString().padStart(6, "0");
+}
+
+/** "482913" → "482 913"; in Persian digits for the Persian, Dari and Pashto screens. */
+export function formatCheckCode(code: string, locale = "en"): string {
+  const grouped = `${code.slice(0, 3)} ${code.slice(3)}`;
+  return /^(fa|ps)(-|$)/.test(locale) ? grouped.replace(/\d/g, (d) => String.fromCharCode(0x06f0 + Number(d))) : grouped;
 }

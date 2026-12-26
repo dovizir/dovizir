@@ -10,7 +10,8 @@ import { AmountField } from "@/components/amount-field";
 import { indexer } from "@/lib/indexer";
 import { getJoinedSarraf } from "@/lib/embedded/account";
 import { useMySarraf } from "@/lib/v1c/hooks";
-import { formatCode, useMe, usePayToken } from "@/lib/directory";
+import { CheckCode } from "@/components/check-code";
+import { useMe, usePayToken } from "@/lib/directory";
 import { buildPayLink } from "@/lib/v1c/pay-link";
 
 /** Shown to people, so "%40shop" reads "@shop" (the QR and the copy keep the encoded link). */
@@ -47,20 +48,22 @@ export default function ReceivePage() {
     setAsked(true);
     await me.show().catch(() => undefined); // declined or offline: the button stays
   };
+  // Needs no sign-in: this phone works it out from its own address.
+  const checkCode = (
+    <p className="text-sm text-foreground">
+      <span className="block text-xs text-muted">{t("yourCheckCode")}</span>
+      <CheckCode address={address} testid="my-check-code" />
+    </p>
+  );
   const needCode = (
     <section className="flex flex-col items-center gap-md rounded-lg bg-surface p-xl text-center shadow-card" data-testid="receive-locked">
+      {checkCode}
       <p className="text-sm text-muted">{t("showCodeHint")}</p>
       {(me.error || token.isError) && <p className="text-sm text-danger">{t("lookup_unavailable")}</p>}
       <button type="button" onClick={show} className="rounded-pill bg-primary px-xl py-md text-sm font-bold text-primary-foreground">
         {t("showCode")}
       </button>
     </section>
-  );
-  const checkCode = me.code && (
-    <p className="text-sm text-foreground">
-      <span className="block text-xs text-muted">{t("yourCheckCode")}</span>
-      <span dir="ltr" data-testid="my-check-code" className="font-mono text-2xl font-bold tracking-widest">{formatCode(me.code)}</span>
-    </p>
   );
   const link =
     mode === "invoice" ? buildPayLink({ to, amount, memo: memo.trim() }) : buildPayLink({ to });

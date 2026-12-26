@@ -1465,7 +1465,7 @@
     "lookupFailed": "Alıcı kontrol edilemedi. İptal edip tekrar deneyin.",
     "unverified": "İmza doğrulanamadı: bu isteği bu hesap imzalamamış. Eklemeyin.",
     "checkCode": "Kontrol kodu",
-    "checkCodeHint": "Al ekranını açmasını isteyin: telefonunda aynı sayı görünmeli.",
+    "checkCodeHint": "Al ekranını açmasını isteyin: telefonunda aynı sayı görünmeli. Farklıysa ödemeyin.",
     "checkJoinCode": "Kontrol kodunu okumasını isteyin. Şu olmalı:"
   },
   "cashin": {

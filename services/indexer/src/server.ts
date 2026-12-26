@@ -36,7 +36,7 @@ import { registerRecoveryHistory } from "./recovery-history.js";
 import { registerPrivateReads } from "./private-reads.js";
 import { certStatus, certifiedSarrafs } from "./derive.js";
 import { loadProfiles, profileFor } from "./profiles.js";
-import { checkCode, handleOfAccount, initDirectorySchema } from "./directory.js";
+import { handleOfAccount, initDirectorySchema } from "./directory.js";
 import { registerDirectoryRoutes } from "./directory-routes.js";
 import { partyOf } from "./labels.js";
 import { buildSources, runSyncLoop } from "./sync.js";
@@ -140,7 +140,7 @@ async function main() {
   }
 
   const now = () => Math.floor(Date.now() / 1000);
-  // Keys contact hashes and check codes; lives only in the environment.
+  // Keys contact hashes; lives only in the environment.
   const pepper = process.env.DIRECTORY_PEPPER ?? "";
   const profilesPath = process.env.SARRAF_PROFILES_PATH ?? "./sarraf-profiles.json";
   const chainClient = makeClient(cfg.rpcUrl);
@@ -276,7 +276,6 @@ async function main() {
     notify,
     reader,
     maintainer: () => maintainer(),
-    codeOf: (account) => (pepper ? checkCode(pepper, account) : null),
     chainId: cfg.chainId,
     guard: cfg.protocolGuard,
     chain: chainClient,
@@ -321,9 +320,9 @@ async function main() {
   registerPrivateReads(app, { db, reader, maintainer, isSarraf, partyOf: (a) => partyOf(labels, a) });
 
   // Handles, pay tokens and phone/email, all off chain (directory-routes.ts).
-  // No DIRECTORY_PEPPER: no contacts, no check codes (never a hardcoded
+  // No DIRECTORY_PEPPER: no contacts (never a hardcoded
   // default, which would make hashes crackable).
-  if (!pepper) console.warn("[indexer] DIRECTORY_PEPPER unset: phone/email lookup and payment check codes are off");
+  if (!pepper) console.warn("[indexer] DIRECTORY_PEPPER unset: phone/email lookup is off");
   registerDirectoryRoutes(app, {
     db,
     chainId: cfg.chainId,

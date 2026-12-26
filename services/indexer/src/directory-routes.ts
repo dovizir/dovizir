@@ -1,7 +1,7 @@
 /**
  * The directory API: handles, pay targets and contact lookup, all OFF chain.
  *
- *   GET  /directory/me        own handle + check code           (session)
+ *   GET  /directory/me        own handle                        (session)
  *   POST /directory/handle    claim / release / revoke          (wallet signature)
  *   POST /directory/token     15-minute opaque pay target       (session)
  *   POST /directory/resolve   { q: @handle | ~token | phone | email }
@@ -30,7 +30,6 @@ import {
   accountOfContact,
   accountOfHandle,
   accountOfToken,
-  checkCode,
   claimHandle,
   createPayToken,
   handleOfAccount,
@@ -70,7 +69,7 @@ export interface DirectoryDeps {
   sarrafs: () => string[];
   /** Certified profile name, or null. */
   sarrafName: (sarraf: string) => string | null;
-  /** DIRECTORY_PEPPER: keys contact hashes and check codes. "" = contacts off. */
+  /** DIRECTORY_PEPPER: keys contact hashes. "" = contacts off. */
   pepper: string;
   adminToken?: string;
 }
@@ -81,7 +80,6 @@ export function registerDirectoryRoutes(app: FastifyInstance, deps: DirectoryDep
   initAuthSchema(db);
 
   const signIn = { error: "sign in first" };
-  const code = (account: string) => (deps.pepper ? checkCode(deps.pepper, account) : null);
   const sponsor = async (account: string): Promise<string | null> => {
     const s = (await deps.sarrafOf(account)).toLowerCase();
     return s === ZERO ? null : s;
@@ -92,7 +90,7 @@ export function registerDirectoryRoutes(app: FastifyInstance, deps: DirectoryDep
   app.get("/directory/me", async (req, reply) => {
     const who = deps.reader(req);
     if (!who) return reply.code(401).send(signIn);
-    return { handle: handleOfAccount(db, who), code: code(who) };
+    return { handle: handleOfAccount(db, who) };
   });
 
   app.post("/directory/handle", async (req, reply) => {
@@ -128,11 +126,11 @@ export function registerDirectoryRoutes(app: FastifyInstance, deps: DirectoryDep
       if (!isValidHandle(a.handle)) return reply.code(400).send({ error: "invalid handle" });
       const r = claimHandle(db, account, a.handle, now());
       if (r !== "ok") return reply.code(409).send({ error: r, handle: handleOfAccount(db, account) });
-      return reply.code(201).send({ handle: a.handle, code: code(account) });
+      return reply.code(201).send({ handle: a.handle });
     }
     // release / revoke retire exactly the handle that was signed for.
     if (!retireHandle(db, account, a.handle, signer, now())) return reply.code(404).send({ error: "no such handle" });
-    return { handle: null, code: code(account) };
+    return { handle: null };
   });
 
   app.post("/directory/token", async (req, reply) => {
@@ -179,7 +177,6 @@ export function registerDirectoryRoutes(app: FastifyInstance, deps: DirectoryDep
       account,
       handle: handleOfAccount(db, account),
       sarraf: view(home ?? (deps.isSarraf(account) ? account : null)),
-      code: code(account),
     };
   });
 

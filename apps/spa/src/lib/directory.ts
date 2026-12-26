@@ -27,8 +27,6 @@ export interface Recipient {
   account: `0x${string}`;
   handle: string | null;
   sarraf: { slug: string; name: string | null } | null;
-  /** Six digits both phones can compare. */
-  code: string | null;
 }
 
 export type DirectoryProblem = "notFound" | "limited" | "forbidden" | "taken" | "unavailable";
@@ -85,7 +83,6 @@ export function useResolve() {
 
 interface Me {
   handle: string | null;
-  code: string | null;
 }
 
 const cacheKey = (a: string) => `dovizir.me.${a.toLowerCase()}`;
@@ -114,7 +111,7 @@ export function rememberMe(account: string, me: Me) {
 }
 
 /**
- * Own @handle and check code. Never starts a sign-in by itself: it reads the
+ * Own @handle. Never starts a sign-in by itself: it reads the
  * device's copy, refreshes it while a read session is live, and `show()` (a
  * tap) signs in.
  */
@@ -143,7 +140,6 @@ export function useMe() {
   const me = q.data ?? cachedMe(address);
   return {
     handle: me?.handle ?? null,
-    code: me?.code ?? null,
     /** False = this device has not been told yet. */
     known: !!me,
     error: q.isError,
@@ -199,9 +195,6 @@ export function useSarrafBySlug(slug: string | null) {
 
 /** What a sarraf is called: its certified name, else its slug. Never its address. */
 export const sarrafLabel = (address: string, name?: string | null) => name || sarrafSlug(address);
-
-/** "482913" → "482 913". */
-export const formatCode = (code: string) => `${code.slice(0, 3)} ${code.slice(3)}`;
 
 /** Wallet and RPC errors quote addresses, hashes and calldata: cut them out. */
 export const scrub = (text: string) => text.replace(/0x[0-9a-fA-F]{8,}/g, "…");

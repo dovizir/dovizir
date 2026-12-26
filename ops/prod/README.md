@@ -112,7 +112,7 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
    `stack.sh` refuses key files that are not mode 600/400 and hands the keys and the RPC to Alto via
    `ALTO_*` environment variables, never on the command line (argv is visible to every user through `ps`).
    `env.sh` generates `indexer-secrets.env` (directory pepper + admin token) on first run:
-   **back it up off the box**; losing the pepper orphans the phone/email directory and changes every payment check code.
+   **back it up off the box**; losing the pepper orphans the phone/email directory.
    **Web push (VAPID) keys** go into the same file: on its first start the indexer (`PUSH_SECRETS_FILE`, set by
    `stack.sh`) appends `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` there (mode 600) and reuses them on every later start;
    `VAPID_SUBJECT` is `PROD_ORIGIN`. Back them up with the pepper. Losing or rotating them is not dangerous (no funds,

@@ -86,8 +86,6 @@ export interface MembersDeps {
   /** Read-session holder; without one the shop mark is not readable. */
   reader?: (req: { headers: Record<string, unknown> }) => string | null;
   maintainer?: () => Promise<string | null>;
-  /** The check code of an account (directory.ts): newcomer and desk compare it. */
-  codeOf?: (account: string) => string | null;
 }
 
 /** At most one "new join request" push per desk per this many seconds. */
@@ -134,7 +132,7 @@ export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): 
     } catch {
       /* best effort */
     }
-    return reply.code(201).send({ ok: true, code: deps.codeOf?.(r.account) ?? null });
+    return reply.code(201).send({ ok: true });
   });
 
   const homeOf = async (member: string): Promise<string | null> => {
@@ -215,6 +213,6 @@ export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): 
     const rows = db
       .prepare(`SELECT account, name, issued_at AS issuedAt, signature, created_at AS createdAt FROM join_requests WHERE sarraf = ? ORDER BY created_at`)
       .all(sarraf) as { account: string }[];
-    return { requests: rows.map((r) => ({ ...r, code: deps.codeOf?.(r.account) ?? null })) };
+    return { requests: rows };
   });
 }
