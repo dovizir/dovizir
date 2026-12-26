@@ -151,8 +151,8 @@ contract SarrafRegistry is ISarrafRegistry {
     }
 
     /// @notice Audit D-B: the maintainer may evaluate a CERTIFIED sarraf, so a
-    /// sarraf that has drained its backing (issue-to-self + redeem cycles at
-    /// 0.9%, or plain redemptions) cannot stay certified just by never
+    /// sarraf whose hawala has been redeemed away (by it or its customers)
+    /// cannot stay certified just by never
     /// evaluating itself. Runs the exact check evaluate() runs, against the
     /// sarraf's own 24h cooldown (this call uses up the sarraf's slot, and vice
     /// versa), so it can never speed up the 3-evaluation exit. It can never

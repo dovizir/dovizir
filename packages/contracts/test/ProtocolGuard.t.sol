@@ -13,7 +13,7 @@ contract ProtocolGuardTest is ArmBase {
     address internal shop = makeAddr("shop");
 
     uint256 constant WALLET_CAP = 2_000e6;
-    uint256 constant SARRAF_CAP = 100_000e6;
+    uint256 constant SARRAF_CAP = 10_000_000e6;
 
     function setUp() public override {
         super.setUp();
@@ -100,9 +100,12 @@ contract ProtocolGuardTest is ArmBase {
     }
 
     function test_certifiedSarraf_isExemptFromWalletCap() public {
-        _addMember(sarrafA, sarrafA);
-        _issueBacked(sarrafA, sarrafA, 50_000e6);
-        assertEq(iou.balanceOf(sarrafA, _id(sarrafA)), 50_000e6);
+        // holds far more than the cap, and still takes returned hawala
+        _issueBacked(sarrafA, memberA1, WALLET_CAP);
+        uint256 held = iou.balanceOf(sarrafA, _id(sarrafA));
+        vm.prank(memberA1);
+        iou.safeTransferFrom(memberA1, sarrafA, _id(sarrafA), WALLET_CAP, "");
+        assertEq(iou.balanceOf(sarrafA, _id(sarrafA)), held + WALLET_CAP);
     }
 
     /// Sending OUT of an over-cap wallet (cap lowered later) always works —
@@ -120,27 +123,32 @@ contract ProtocolGuardTest is ArmBase {
 
     // ---------------------------------------------------------- sarraf cap
 
+    /// The sarraf cap binds where hawala is created (deposit); handing out
+    /// what the sarraf already holds is not stopped by it.
     function test_sarrafIssuanceCap() public {
-        // 50 wallets x 2k = 100k fills the sarraf cap exactly
-        for (uint256 i; i < 50; ++i) {
-            address m = address(uint160(0x10000 + i));
-            _addMember(sarrafA, m);
-            _issueBacked(sarrafA, m, WALLET_CAP);
-        }
-        assertEq(pool.outstandingOf(sarrafA), SARRAF_CAP);
-        address extra = makeAddr("extra");
-        _addMember(sarrafA, extra);
-        vm.prank(sarrafA);
+        uint256 supply = pool.outstandingOf(sarrafA);
+        vm.prank(maintainer);
+        guard.setDefaultSarrafCap(supply + 1e6);
+        _deposit(sarrafA, 1e6); // fills it exactly
+        usdt.mint(sarrafA, 1);
+        vm.startPrank(sarrafA);
+        usdt.approve(address(pool), 1);
         vm.expectRevert(bytes("Guard: sarraf cap"));
-        pool.issue(extra, 1);
+        pool.deposit(1);
+        pool.issue(memberA1, 1_000e6);
+        vm.stopPrank();
     }
 
     function test_sarrafCap_override() public {
         vm.prank(maintainer);
-        guard.setSarrafCap(sarrafA, 10e6);
-        vm.prank(sarrafA);
+        guard.setSarrafCap(sarrafA, 10e6); // below what it already has
+        usdt.mint(sarrafA, 1);
+        vm.startPrank(sarrafA);
+        usdt.approve(address(pool), 1);
         vm.expectRevert(bytes("Guard: sarraf cap"));
-        pool.issue(memberA1, 11e6);
+        pool.deposit(1);
+        pool.issue(memberA1, 11e6); // already-minted hawala still moves
+        vm.stopPrank();
     }
 
     // --------------------------------------------------------- admin auth

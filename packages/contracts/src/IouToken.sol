@@ -25,10 +25,19 @@ interface IERC1155Receiver {
 ///    and NoteVault), wired exactly once via {init};
 ///  - `transferWithAuthorization` verifies an EIP-712 signature under the frozen
 ///    AuthLib domain (name "Dovizir IOU", version "1") and is relayable by
-///    anyone (courier mode) with a one-time nonce per signer.
+///    anyone (courier mode) with a one-time nonce per signer;
+///  - a tranche's OWN sarraf can move it only through {ReservePool.checkHandOut}
+///    (certified, to its own member) — single, batch, operator, authorization
+///    and pool hand-out alike. Everyone else's transfers are unrestricted.
 /// ERC-1155 core is implemented self-contained (no external deps): balance /
 /// approval bookkeeping, safe transfer receiver checks, ERC-165.
 /// v1 guard hook (see ProtocolGuard). View-only: it can veto, never move funds.
+/// ReservePool's rule for a sarraf moving its own tranche: reverts unless the
+/// sarraf is certified and the recipient is its member.
+interface IHandOutGate {
+    function checkHandOut(address sarraf, address to) external view;
+}
+
 interface IProtocolGuardHook {
     function checkInflow(address to, uint256 newTotal) external view;
     function checkOutflow() external view;
@@ -94,6 +103,11 @@ contract IouToken is IIouToken {
         if (address(guard) != address(0)) guard.checkInflow(to, _totalBalance[to]);
     }
 
+    /// @dev Tranche id == uint160(sarraf): the sender is moving its own paper.
+    function _gateHandOut(address from, address to, uint256 id) internal view {
+        if (from != to && from == address(uint160(id))) IHandOutGate(reservePool).checkHandOut(from, to);
+    }
+
     function _guardOutflow() internal view {
         if (address(guard) != address(0)) guard.checkOutflow();
     }
@@ -110,7 +124,9 @@ contract IouToken is IIouToken {
         require(to != address(0), "IouToken: mint to zero");
         _balances[trancheId][to] += amount;
         _totalBalance[to] += amount;
-        _guardInflow(to);
+        // A sarraf receiving its own tranche (a deposit) is never stopped by a
+        // wallet cap; the pool's checkIssue covers pause and the sarraf cap.
+        if (to != address(uint160(trancheId))) _guardInflow(to);
         emit TransferSingle(msg.sender, address(0), to, trancheId, amount);
         _checkReceiver(msg.sender, address(0), to, trancheId, amount, "");
     }
@@ -124,6 +140,14 @@ contract IouToken is IIouToken {
             _totalBalance[from] -= amount; // >= tranche balance >= amount
         }
         emit TransferSingle(msg.sender, from, address(0), trancheId, amount);
+    }
+
+    /// @notice Pool-only: moves `sarraf`'s own tranche out of its wallet (the
+    /// desk's "send to customer", {ReservePool.issue}). The hand-out rule, the
+    /// wallet cap and the pause apply as on any transfer.
+    function handOut(address sarraf, address to, uint256 amount) external {
+        require(msg.sender == reservePool, "IouToken: not authorized");
+        _safeTransfer(msg.sender, sarraf, to, uint256(uint160(sarraf)), amount, "");
     }
 
     // -------------------------------------------------- EIP-3009 authorizations
@@ -214,6 +238,7 @@ contract IouToken is IIouToken {
         require(to != address(0), "IouToken: transfer to zero");
         _guardOutflow();
         for (uint256 i; i < ids.length; ++i) {
+            _gateHandOut(from, to, ids[i]);
             uint256 bal = _balances[ids[i]][from];
             require(bal >= amounts[i], "IouToken: insufficient balance");
             unchecked {
@@ -251,6 +276,7 @@ contract IouToken is IIouToken {
     ) internal {
         require(to != address(0), "IouToken: transfer to zero");
         _guardOutflow();
+        _gateHandOut(from, to, id);
         uint256 bal = _balances[id][from];
         require(bal >= amount, "IouToken: insufficient balance");
         unchecked {

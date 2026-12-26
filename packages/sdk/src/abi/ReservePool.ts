@@ -112,7 +112,7 @@ export const reservePoolAbi = [
   },
   {
     "type": "function",
-    "name": "WITHDRAW_LOCK",
+    "name": "REDEEM_LOCK",
     "inputs": [],
     "outputs": [
       {
@@ -140,6 +140,24 @@ export const reservePoolAbi = [
         "internalType": "uint256"
       }
     ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "checkHandOut",
+    "inputs": [
+      {
+        "name": "sarraf",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "to",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [],
     "stateMutability": "view"
   },
   {
@@ -535,57 +553,6 @@ export const reservePoolAbi = [
     "stateMutability": "view"
   },
   {
-    "type": "function",
-    "name": "withdrawExcess",
-    "inputs": [
-      {
-        "name": "amount",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "withdrawFee",
-    "inputs": [
-      {
-        "name": "amount",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "pure"
-  },
-  {
-    "type": "function",
-    "name": "withdrawableExcessOf",
-    "inputs": [
-      {
-        "name": "sarraf",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
     "type": "event",
     "name": "Deposited",
     "inputs": [
@@ -597,31 +564,6 @@ export const reservePoolAbi = [
       },
       {
         "name": "amount",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "ExcessWithdrawn",
-    "inputs": [
-      {
-        "name": "sarraf",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "amount",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      },
-      {
-        "name": "fee",
         "type": "uint256",
         "indexed": false,
         "internalType": "uint256"
@@ -648,12 +590,6 @@ export const reservePoolAbi = [
     "inputs": [
       {
         "name": "sarraf",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "to",
         "type": "address",
         "indexed": true,
         "internalType": "address"

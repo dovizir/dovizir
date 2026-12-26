@@ -36,6 +36,21 @@ contract PurchaseInsuranceTest is ArmBase {
         ins = new PurchaseInsurance(
             IIou1155(address(iou)), sarrafRegistry, maintainer, adjudicator
         );
+        // NOT DEPLOYABLE AS IS (see the contract): a sarraf may only move its
+        // own tranche to its members, so it cannot post a bond. The mechanism
+        // below is tested with that rule switched off; the rule's effect here
+        // is pinned by test_registerShop_sarrafCannotPostItsOwnTranche.
+        vm.mockCall(address(pool), abi.encodeWithSelector(pool.checkHandOut.selector), "");
+    }
+
+    function test_registerShop_sarrafCannotPostItsOwnTranche() public {
+        _giveIou(sarrafA, shopA, 1e6);
+        vm.clearMockedCalls();
+        vm.startPrank(sarrafA);
+        iou.setApprovalForAll(address(ins), true);
+        vm.expectRevert(bytes("ReservePool: not your member"));
+        ins.registerShop(shopA, BOND, 10_000);
+        vm.stopPrank();
     }
 
     // ------------------------------------------------------------- helpers
@@ -43,7 +58,7 @@ contract PurchaseInsuranceTest is ArmBase {
     /// A sarraf posts a bond in their OWN paper -- exactly how a shop owner
     /// funds it in practice: local currency across the counter, IOU issued.
     function _registerShop(address sarraf, address shop, uint256 bond, uint32 trustBps) internal {
-        _giveIou(sarraf, sarraf, bond);
+        _deposit(sarraf, bond); // minted to the sarraf itself
         vm.startPrank(sarraf);
         iou.setApprovalForAll(address(ins), true);
         ins.registerShop(shop, bond, trustBps);

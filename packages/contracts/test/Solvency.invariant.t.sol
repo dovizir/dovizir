@@ -68,7 +68,7 @@ contract SolvencyHandler is Test {
 
     function opIssue(uint256 memberSeed, uint256 amount) external {
         address member = members[memberSeed % members.length];
-        uint256 headroom = pool.backingOf(sarraf) - pool.outstandingOf(sarraf);
+        uint256 headroom = iou.balanceOf(sarraf, uint256(uint160(sarraf))); // held
         if (headroom == 0) return;
         amount = bound(amount, 1, headroom);
         vm.prank(sarraf);
@@ -216,6 +216,8 @@ contract SolvencyInvariantTest is ArmBase {
             total += vault.lockedOf(memberList[i]);
         }
         total += iou.balanceOf(recipient1, _id(sarrafA));
+        total += iou.balanceOf(sarrafA, _id(sarrafA));
         assertEq(total, pool.outstandingOf(sarrafA), "holdings identity");
+        assertEq(total, pool.backingOf(sarrafA), "USDT backing == hawala supply");
     }
 }

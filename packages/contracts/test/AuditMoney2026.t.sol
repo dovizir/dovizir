@@ -83,6 +83,8 @@ contract AuditMoney2026Test is Test {
         vm.prank(sarraf);
         v.pool.issue(sarraf, 10_000e6);
         vm.prank(sarraf);
+        v.memberRegistry.addMember(attacker); // hand-outs go to members only
+        vm.prank(sarraf);
         vm.expectRevert("Guard: wallet cap");
         v.iou.safeTransferFrom(sarraf, attacker, uint256(uint160(sarraf)), 10_000e6, "");
     }
@@ -130,23 +132,21 @@ contract AuditMoney2026Test is Test {
 
     // ------------------------------------------- DECISION (documented, unfixed)
 
-    /// D-A (decided: option 1, withdrawExcess at the 0.9% fee). Formerly
-    /// test_DECISION_excessBacking_lockedForNonCertifiedDepositor: a depositor
-    /// that never certifies is no longer stranded; it gets its backing back,
-    /// minus the same fee a redeem pays, booked into the InsuranceFund.
-    function test_DA_excessBacking_withdrawableByNonCertifiedDepositor() public {
+    /// D-A, superseded: there is no excess backing. A depositor that never
+    /// certifies holds its own hawala and redeems it, at the usual 0.9%, once
+    /// its 24h wait is over.
+    function test_DA_nonCertifiedDepositor_redeemsItsOwnHawala() public {
         _deposit(sarraf, 50_000e6);
         _deposit(makeAddr("whale"), 1_000_000e6); // floor jumps to $210k
         vm.warp(block.timestamp + 7 days);
         vm.prank(sarraf);
         v.sarrafRegistry.evaluate();
         assertFalse(v.sarrafRegistry.isCertified(sarraf));
-        assertEq(v.pool.backingOf(sarraf), 50_000e6, "excess before");
-        assertEq(v.pool.withdrawableExcessOf(sarraf), 50_000e6, "all of it is withdrawable");
+        assertEq(v.iou.balanceOf(sarraf, uint256(uint160(sarraf))), 50_000e6);
 
         uint256 fundBefore = v.fund.totalReserves();
         vm.prank(sarraf);
-        v.pool.withdrawExcess(50_000e6);
+        v.pool.redeem(sarraf, 50_000e6);
         assertEq(usdt.balanceOf(sarraf), 50_000e6 - 450e6, "net of 0.9%");
         assertEq(v.fund.totalReserves() - fundBefore, 450e6, "fee booked in the fund");
         assertEq(usdt.balanceOf(address(v.fund)), 450e6, "fee held by the fund");
