@@ -63,7 +63,7 @@ cleanup() {
 trap cleanup EXIT
 
 echo "== 1. fork Celo mainnet → $RPC (block time 1 s)"
-anvil --fork-url "$FORK_URL" --port "$APORT" --celo --block-time 1 --silent > "$T/anvil.log" 2>&1 & ANVIL_PID=$!
+anvil --fork-url "$FORK_URL" --port "$APORT" --block-time 1 --silent > "$T/anvil.log" 2>&1 & ANVIL_PID=$!
 for _ in $(seq 60); do cast chain-id --rpc-url "$RPC" >/dev/null 2>&1 && break; sleep 1; done
 [ "$(cast chain-id --rpc-url "$RPC")" = 42220 ] || { echo "fork is not chain 42220"; exit 1; }
 cast block-number --rpc-url "$RPC" > "$PROD_HOME/deployments/42220.startblock"
