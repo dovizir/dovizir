@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// verify-deployment.mjs <deployments/<chainId>.json> [rpcUrl]
+// verify-deployment.mjs <deployments/<chainId>.json> [rpcUrl]   (or RPC_URL=…)
 // The go/no-go gate after a v1 deployment: reads the chain and checks EVERY
 // wiring invariant DeployV1 is supposed to establish. Exits non-zero on any
 // failure. Run it on qa after deploy-v1.sh and on Celo before announcing.
@@ -12,7 +12,8 @@ const { createPublicClient, http, parseAbi, getAddress } = require("viem");
 const [file, rpcArg] = process.argv.slice(2);
 if (!file) { console.error("usage: verify-deployment.mjs <deployments/<chainId>.json> [rpcUrl]"); process.exit(2); }
 const d = JSON.parse(readFileSync(file, "utf8"));
-const rpc = rpcArg ?? process.env.RPC_URL ?? "http://127.0.0.1:8645";
+const rpc = rpcArg ?? process.env.RPC_URL; // no default: a local port may be another chain
+if (!rpc) { console.error("verify-deployment: pass rpcUrl or set RPC_URL"); process.exit(2); }
 // viem errors quote the RPC URL, API key included: not into a terminal log.
 process.on("uncaughtException", (e) => { console.error(redact(e?.stack ?? String(e), [rpc])); process.exit(1); });
 const pub = createPublicClient({ transport: http(rpc) });

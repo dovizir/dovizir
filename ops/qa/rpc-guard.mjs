@@ -180,7 +180,8 @@ export function hideUpstream(text, upstream) {
 
 function serve() {
   const port = Number(process.env.GUARD_PORT ?? 8545);
-  const upstream = process.env.UPSTREAM ?? "http://127.0.0.1:8645";
+  const upstream = process.env.UPSTREAM; // no default: never proxy a chain by guess
+  if (!upstream) { console.error("rpc-guard: UPSTREAM is required"); process.exit(1); }
   const MAX = 1 << 20;
   // Rate limits (off unless set; production sets them in ops/prod/env.sh).
   // Calls in a batch count individually. Per-IP limits are generous because

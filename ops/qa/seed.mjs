@@ -8,6 +8,8 @@
  *     carver holds hawala, the double-spend insurance fund holds reserves.
  *
  * Only for a DEV chain: it time-warps and signs with public anvil keys.
+ *   ANVIL_RPC=http://127.0.0.1:<port> QA_HOME=<state dir> node ops/qa/seed.mjs
+ * (ops/qa/env.sh exports both for the qa stack.)
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -19,11 +21,13 @@ const REPO = resolve(here, "../..");
 // ops/ is not a workspace package: borrow viem from the indexer's deps.
 const req = createRequire(`${REPO}/services/indexer/package.json`);
 const load = (m) => import(pathToFileURL(req.resolve(m)).href);
-const { createPublicClient, createTestClient, createWalletClient, http, keccak256, toBytes } = await load("viem");
+const { createPublicClient, createTestClient, createWalletClient, http, keccak256, parseAbi, toBytes } = await load("viem");
 const { privateKeyToAccount } = await load("viem/accounts");
-const RPC = process.env.ANVIL_RPC ?? "http://127.0.0.1:8645";
+// No default for either: a guessed port or home is some other stack's live chain.
+const RPC = process.env.ANVIL_RPC;
 const CHAIN_ID = Number(process.env.CHAIN_ID ?? 31337);
-const QA_HOME = process.env.QA_HOME ?? resolve(process.env.HOME, "dovizir-qa");
+const QA_HOME = process.env.QA_HOME;
+if (!RPC || !QA_HOME) throw new Error("seed.mjs: set ANVIL_RPC and QA_HOME (your own dev chain and its state dir)");
 if (CHAIN_ID !== 31337) throw new Error(`seed.mjs refuses chain ${CHAIN_ID}: dev chain only`);
 
 const dep = JSON.parse(readFileSync(`${QA_HOME}/deployments/${CHAIN_ID}.json`, "utf8"));
@@ -80,7 +84,16 @@ async function main() {
     await pub.waitForTransactionReceipt({ hash });
     console.log("   ✓ sarraf's network-fee tank filled");
   }
-  await testc.setBalance({ address: dep.tankSwap, value: 1000n * 10n ** 18n });
+  // Put in with stock(), never a bare balance (see MockTankSwap.stocked).
+  const swapAbi = parseAbi(["function stocked() view returns (uint256)", "function stock() payable"]);
+  // null: a mock deployed before stock() existed, already holding its coin.
+  const stocked = await read(dep.tankSwap, swapAbi, "stocked").catch(() => null);
+  if (stocked === 0n) {
+    await testc.setBalance({ address: A.sarraf.address, value: 2000n * 10n ** 18n });
+    const w = createWalletClient({ account: A.sarraf, chain, transport: http(RPC) });
+    const hash = await w.writeContract({ address: dep.tankSwap, abi: swapAbi, functionName: "stock", value: 1000n * 10n ** 18n });
+    await pub.waitForTransactionReceipt({ hash });
+  }
 
   // The sarraf issues out of its own hawala. After deploy-v1.sh it is already
   // certified with less than steps 3 and 4 issue, so deposit what is missing.

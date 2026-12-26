@@ -12,6 +12,10 @@ contract MockTankSwap {
 
     MockUsdt public immutable usdt;
     address public immutable paymaster;
+    /// The coin this mock has to sell (put in with {stock}). {sellCelo} buys
+    /// only what arrived ON TOP of it: without this a desk's "take it all back"
+    /// sold the whole stock and was paid for it.
+    uint256 public stocked;
 
     constructor(MockUsdt usdt_, address paymaster_) {
         require(block.chainid == 31337 || block.chainid == 11142220, "MockTankSwap: test chains only");
@@ -20,6 +24,14 @@ contract MockTankSwap {
     }
 
     receive() external payable {}
+
+    function stock() external payable {
+        stocked += msg.value;
+    }
+
+    function _sold(uint256 out) internal {
+        stocked = stocked > out ? stocked - out : 0;
+    }
 
     function quoteUsdtToCelo(uint256 usdtIn) public pure returns (uint256) {
         return usdtIn * CELO_PER_USDT_UNIT;
@@ -35,6 +47,7 @@ contract MockTankSwap {
         usdt.transferFrom(msg.sender, address(this), usdtIn);
         (bool ok,) = recipient.call{value: out}("");
         require(ok, "MockTankSwap: send failed");
+        _sold(out);
     }
 
     function topUp(uint256 usdtIn, uint256 minOut, address sarraf) external returns (uint256 out) {
@@ -43,11 +56,13 @@ contract MockTankSwap {
         usdt.transferFrom(msg.sender, address(this), usdtIn);
         (bool ok,) = paymaster.call{value: out}(abi.encodeWithSignature("depositFor(address)", sarraf));
         require(ok, "MockTankSwap: deposit failed");
+        _sold(out);
     }
 
     function sellCelo(uint256 minOut, address to) external returns (uint256 out) {
-        out = quoteCeloToUsdt(address(this).balance);
+        out = quoteCeloToUsdt(address(this).balance - stocked);
         require(out >= minOut, "MockTankSwap: below minimum");
+        stocked = address(this).balance;
         usdt.mint(to, out);
     }
 }

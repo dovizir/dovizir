@@ -25,3 +25,7 @@ base_sepolia = "${BASE_SEPOLIA_RPC_URL}"
 #   FOUNDRY_PROFILE=fork FORK_RPC=https://forno.celo.org forge test --match-path 'test/*.fork.t.sol'
 [profile.fork]
 evm_version = "cancun"
+# Celo's native CELO is an ERC-20 whose transfers go through a precompile at
+# 0xfd. Without this the call hits an empty account, "succeeds" and moves
+# nothing: every swap to CELO then looks short ("swap below minimum").
+celo = true
