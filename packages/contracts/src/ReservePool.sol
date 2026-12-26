@@ -11,6 +11,11 @@ interface IUsdt {
     function transferFrom(address from, address to, uint256 amount) external returns (bool);
 }
 
+/// Pool-only move of a sarraf's own tranche (see {IouToken.handOut}).
+interface IIouHandOut {
+    function handOut(address sarraf, address to, uint256 amount) external;
+}
+
 /// @title ReservePool — one number per tranche: USDT held == hawala supply
 /// @notice Implements the frozen IReservePool. There is no backing separate
 /// from hawala and no hawala without an owner: each sarraf's USDT in this pool
@@ -40,11 +45,6 @@ interface IUsdt {
 ///    No issuance fee and no issuance volume: supply is unchanged. A sarraf
 ///    cannot migrate its own tranche (it redeems it, subject to the lock).
 /// v1 guard hook (see ProtocolGuard). View-only: it can veto, never move funds.
-/// Pool-only move of a sarraf's own tranche (see {IouToken.handOut}).
-interface IIouHandOut {
-    function handOut(address sarraf, address to, uint256 amount) external;
-}
-
 interface IPoolGuardHook {
     function checkIssue(address sarraf, uint256 newOutstanding) external view;
     function checkRedeem() external view;

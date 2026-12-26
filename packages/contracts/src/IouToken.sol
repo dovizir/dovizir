@@ -18,6 +18,12 @@ interface IERC1155Receiver {
     ) external returns (bytes4);
 }
 
+/// ReservePool's rule for a sarraf moving its own tranche: reverts unless the
+/// sarraf is certified and the recipient is its member.
+interface IHandOutGate {
+    function checkHandOut(address sarraf, address to) external view;
+}
+
 /// @title IouToken — issuer-tranched ERC-1155 IOU with EIP-3009-style authorizations
 /// @notice One fungible token id per Sarraf (`id = uint256(uint160(sarraf))`),
 /// implementing the frozen IIouToken interface:
@@ -32,12 +38,6 @@ interface IERC1155Receiver {
 /// ERC-1155 core is implemented self-contained (no external deps): balance /
 /// approval bookkeeping, safe transfer receiver checks, ERC-165.
 /// v1 guard hook (see ProtocolGuard). View-only: it can veto, never move funds.
-/// ReservePool's rule for a sarraf moving its own tranche: reverts unless the
-/// sarraf is certified and the recipient is its member.
-interface IHandOutGate {
-    function checkHandOut(address sarraf, address to) external view;
-}
-
 interface IProtocolGuardHook {
     function checkInflow(address to, uint256 newTotal) external view;
     function checkOutflow() external view;
