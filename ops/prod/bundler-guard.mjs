@@ -11,7 +11,9 @@
  * bundler's simulation, then fails on-chain, and the whole handleOps reverts
  * on OUR executor's gas, for free and forever. This guard admits only the
  * entities whose validation we know:
- *   - paymaster: none (self-paid) or exactly DovizirPaymaster;
+ *   - paymaster: none (self-paid), exactly DovizirPaymaster, or DovizirPaymaster
+ *     with a USDT top-up (canonical Fuel, no calls, token signature by the same
+ *     account owner as the op);
  *   - sender: a Coinbase Smart Wallet, i.e. initCode through the CB factory, or
  *     deployed code equal to the CB ERC-1967 proxy with the CB implementation
  *     in its implementation slot (an account that upgraded itself is refused);
@@ -108,6 +110,32 @@ const err = (id, message, code = -32601) => ({ jsonrpc: "2.0", id: id ?? null, e
 const lower = (x) => (typeof x === "string" ? x.toLowerCase() : "");
 const isHex = (x) => typeof x === "string" && /^0x([0-9a-fA-F]{2})*$/.test(x);
 
+const FUEL = [{ type: "tuple", components: [
+  { name: "usdtAmount", type: "uint256" }, { name: "minCeloOut", type: "uint256" },
+  { name: "validBefore", type: "uint256" }, { name: "nonce", type: "bytes32" }, { name: "signature", type: "bytes" },
+] }];
+/** executeBatch([]): the only call data a top-up may carry. */
+const NO_CALLS = "0x34fcd5be" + "20".padStart(64, "0") + "0".repeat(64);
+
+/** A USDT top-up: the paymaster's address then exactly abi.encode(Fuel). The
+ *  token's signature check runs the account's code during validation, so it
+ *  must name the SAME owner as the op, whose kind {checkSigner} restricts. */
+export function checkFuel(op, paymaster) {
+  const pmd = lower(op.paymasterAndData);
+  if (pmd.length > 4096 || pmd.slice(0, 42) !== lower(paymaster)) return false;
+  const data = "0x" + pmd.slice(42);
+  if (!isHex(data) || lower(op.callData) !== NO_CALLS) return false;
+  try {
+    const [fuel] = decodeAbiParameters(FUEL, data);
+    if (lower(encodeAbiParameters(FUEL, [fuel])) !== data) return false;
+    const inner = decodeWrapper(fuel.signature);
+    const outer = decodeWrapper(op.signature);
+    return !!inner && !!outer && inner.ownerIndex === outer.ownerIndex;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The static part of the policy (no chain reads). → null if acceptable so far,
  * else the refusal message. `needsCode` tells whether the sender's deployed
@@ -120,7 +148,7 @@ export function checkSendStatic(params, paymaster) {
   if (!op || typeof op !== "object" || Array.isArray(op)) return { refusal: "bad user operation" };
   if (op.eip7702Auth !== undefined && op.eip7702Auth !== null) return { refusal: "EIP-7702 user operations are not allowed on this bundler" };
   const pmd = lower(op.paymasterAndData ?? "0x");
-  if (pmd !== "0x" && pmd !== lower(paymaster)) return { refusal: "paymaster not allowed on this bundler" };
+  if (pmd !== "0x" && pmd !== lower(paymaster) && !checkFuel(op, paymaster)) return { refusal: "paymaster not allowed on this bundler" };
   const init = lower(op.initCode ?? "0x");
   if (init !== "0x") {
     if (init.slice(0, 42) !== CB_FACTORY) return { refusal: "account factory not allowed on this bundler" };

@@ -6,7 +6,7 @@ import http from "node:http";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import {
-  CB_FACTORY, CB_IMPLEMENTATION, CB_PROXY_CODE, ENTRYPOINT_V06, EXECUTE_WITHOUT_CHAIN_ID, checkSendStatic, cswUserOpHash,
+  CB_FACTORY, CB_IMPLEMENTATION, CB_PROXY_CODE, ENTRYPOINT_V06, EXECUTE_WITHOUT_CHAIN_ID, checkSendStatic, checkFuel, cswUserOpHash,
   decodeWrapper, guardBody, guardCall, initCodeOwners, laneNeeds, laneOf, scrubResponse, upstreamUrl,
 } from "./bundler-guard.mjs";
 import { makeBook } from "./bundler-book.mjs";
@@ -60,6 +60,22 @@ test("sponsored by DovizirPaymaster, deployed CB account, passkey owner: forward
 
 test("self-paid CB account (the app's fallback) is allowed", async () => {
   assert.equal(await guardCall(send(base({ paymasterAndData: "0x" })), ctx()), null);
+});
+
+test("a USDT top-up passes only in its exact shape, signed by the op's own owner", () => {
+  const fuelData = (sig) => encodeAbiParameters(
+    [{ type: "tuple", components: [{ type: "uint256" }, { type: "uint256" }, { type: "uint256" }, { type: "bytes32" }, { type: "bytes" }] }],
+    [[5_000_000n, 1n, 2n, "0x" + "22".repeat(32), sig]],
+  ).slice(2);
+  const none = "0x34fcd5be" + "20".padStart(64, "0") + "0".repeat(64);
+  const inner = wrap(0, "0x" + "11".repeat(65));
+  const op = (o = {}) => base({ callData: none, paymasterAndData: PM + fuelData(inner), ...o });
+  assert.equal(checkFuel(op(), PM), true);
+  assert.equal(checkFuel(op({ callData: "0x" }), PM), false); // calls
+  assert.equal(checkFuel(op({ paymasterAndData: PM + fuelData(wrap(1, "0x11")) }), PM), false); // another owner
+  assert.equal(checkFuel(op({ paymasterAndData: PM + fuelData("0x1234") }), PM), false); // not a wrapper
+  assert.equal(checkFuel(op({ paymasterAndData: PM + fuelData(inner) + "00".repeat(32) }), PM), false); // trailing bytes
+  assert.equal(checkFuel(op({ paymasterAndData: "0x" + "11".repeat(20) + fuelData(inner) }), PM), false);
 });
 
 test("another paymaster, or paymaster data appended, is refused", async () => {

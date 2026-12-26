@@ -7,6 +7,7 @@ import { PersonaSwitcher } from "@/components/persona-switcher";
 import { JoinCapture } from "@/components/join-capture";
 import { HelpIndexLink } from "@/components/help/help-link";
 import { WordsBanner } from "@/components/recovery/words";
+import { MemberTankNotice } from "@/components/tank/notice";
 
 /** Consumer shell: wordmark header, content column, bottom navigation. */
 export default function ConsumerLayout() {
@@ -33,6 +34,7 @@ export default function ConsumerLayout() {
       </header>
       <main className="mx-auto flex max-w-[28rem] flex-col gap-lg px-lg py-xl pb-[96px]">
         <WordsBanner href="/recovery" />
+        <MemberTankNotice />
         <div><Outlet /></div>
       </main>
       <BottomNav />

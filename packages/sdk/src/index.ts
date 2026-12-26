@@ -13,3 +13,4 @@ export * from "./domain";
 export * from "./cashin";
 export * from "./directory";
 export * from "./recovery";
+export * from "./tank";

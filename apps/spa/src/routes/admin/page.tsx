@@ -368,7 +368,7 @@ export default function AdminPage() {
         pc!.readContract({ address: a.protocolGuard, abi: guardAbi, functionName: "pausedUntil" }),
         pc!.readContract({ address: a.protocolGuard, abi: guardAbi, functionName: "defaultWalletCap" }),
         pc!.readContract({ address: a.protocolGuard, abi: guardAbi, functionName: "defaultSarrafCap" }),
-        pc!.readContract({ address: a.paymaster, abi: paymasterAbi, functionName: "getDeposit" }),
+        pc!.readContract({ address: a.paymaster, abi: paymasterAbi, functionName: "maintainerFund" }),
         pc!.getBalance({ address: address! }),
       ]);
       return { maintainer, paused, until: Number(until), dw, ds, deposit, eth };

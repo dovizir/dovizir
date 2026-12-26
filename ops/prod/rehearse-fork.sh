@@ -63,7 +63,7 @@ cleanup() {
 trap cleanup EXIT
 
 echo "== 1. fork Celo mainnet → $RPC (block time 1 s)"
-anvil --fork-url "$FORK_URL" --port "$APORT" --block-time 1 --silent > "$T/anvil.log" 2>&1 & ANVIL_PID=$!
+anvil --fork-url "$FORK_URL" --port "$APORT" --celo --block-time 1 --silent > "$T/anvil.log" 2>&1 & ANVIL_PID=$!
 for _ in $(seq 60); do cast chain-id --rpc-url "$RPC" >/dev/null 2>&1 && break; sleep 1; done
 [ "$(cast chain-id --rpc-url "$RPC")" = 42220 ] || { echo "fork is not chain 42220"; exit 1; }
 cast block-number --rpc-url "$RPC" > "$PROD_HOME/deployments/42220.startblock"
@@ -80,7 +80,12 @@ echo "   paymaster $(dep paymaster) · usdt $(dep usdt)"
 echo "== 3. maintainer stake + deposit; sarraf certified with REAL USDT"
 PM=$(dep paymaster); POOL=$(dep reservePool); REG=$(dep sarrafRegistry)
 cast send "$PM" "addStake(uint32)" 86400 --value 100ether --private-key "$MAINTAINER_KEY" --rpc-url "$RPC" >/dev/null
-cast send "$PM" "deposit()" --value 2000ether --private-key "$MAINTAINER_KEY" --rpc-url "$RPC" >/dev/null
+cast send "$PM" "deposit()" --value 100ether --private-key "$MAINTAINER_KEY" --rpc-url "$RPC" >/dev/null
+# The sarraf's own tank pays its members' gas. (anvil's public dev addresses
+# carry EIP-7702 code on real Celo: clear the sarraf's on the fork first.)
+cast rpc anvil_setCode "$(cast wallet address "$SARRAF_KEY")" 0x --rpc-url "$RPC" >/dev/null
+cast rpc anvil_setBalance "$(cast wallet address "$SARRAF_KEY")" 0x3635C9ADC5DEA00000 --rpc-url "$RPC" >/dev/null
+cast send "$PM" "depositFor(address)" "$(cast wallet address "$SARRAF_KEY")" --value 500ether --private-key "$SARRAF_KEY" --rpc-url "$RPC" >/dev/null
 cast rpc anvil_impersonateAccount "$MESH" --rpc-url "$RPC" >/dev/null
 cast rpc anvil_setBalance "$MESH" 0x56BC75E2D63100000 --rpc-url "$RPC" >/dev/null
 # FORK CHEAT: this sarraf is a plain dev key, which can never register recovery

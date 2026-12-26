@@ -53,6 +53,14 @@ else
   echo "   paymaster deposit: $(cast from-wei "$(cast call "$PM" "getDeposit()(uint256)" --rpc-url "$RPC" | cut -d' ' -f1)") ETH"
 fi
 
+# The qa sarraf pays its members' gas from its tank; MockTankSwap (dev chains
+# only) sells ETH for mock USDT, so it needs some to sell.
+PM=$(dep paymaster)
+if [ "$(cast call "$PM" "tankOf(address)(uint256)" "$SARRAF" --rpc-url "$RPC" | cut -d' ' -f1)" = 0 ]; then
+  cast send "$PM" "depositFor(address)" "$SARRAF" --value 5ether --private-key "$DEPLOYER_KEY" --rpc-url "$RPC" >/dev/null
+fi
+cast rpc anvil_setBalance "$(dep tankSwap)" 0x3635C9ADC5DEA00000 --rpc-url "$RPC" >/dev/null
+
 echo "== 4. tooling seed: certify the qa sarraf $SARRAF"
 REG=$(dep sarrafRegistry); POOL=$(dep reservePool); USDT=$(dep usdt)
 if [ "$(cast call "$REG" "isCertified(address)(bool)" "$SARRAF" --rpc-url "$RPC")" = "true" ]; then

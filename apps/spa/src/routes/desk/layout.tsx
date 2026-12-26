@@ -4,6 +4,7 @@ import { ConnectButton } from "@/components/connect-button";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { PersonaSwitcher } from "@/components/persona-switcher";
 import { DeskNav } from "@/components/desk/desk-nav";
+import { DeskTankNotice } from "@/components/tank/notice";
 import { V1cRecoveryBanner } from "@/components/v1c-recovery-banner";
 import { WordsBanner, WordsStep } from "@/components/recovery/words";
 
@@ -41,6 +42,7 @@ export default function DeskLayout() {
           {/* A recovery pending on the DESK's own account, on every desk screen. */}
           <V1cRecoveryBanner />
           <WordsBanner href="/desk/account-recovery" />
+          <DeskTankNotice />
           <WordsStep audience="desk" />
           <div><Outlet /></div>
         </main>

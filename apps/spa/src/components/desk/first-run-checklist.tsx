@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useAccount, usePublicClient } from "wagmi";
 import Link from "next/link";
-import { getChain } from "@dovizir/sdk";
+import { useTank } from "@/lib/tank/use-tank";
 import { useSarrafState } from "@/components/v1d-ledger";
 import { useBackupState } from "@/lib/recovery/state";
 import { registryAbi } from "@/lib/v1d/abi";
@@ -18,7 +18,6 @@ import {
   deskChecklist,
   dismissChecklist,
   etaParts,
-  formatNative,
   gasDetail,
   isChecklistDismissed,
   wasInviteShared,
@@ -39,7 +38,7 @@ const STEP_HELP: Record<StepId, string> = {
 };
 
 const STEP_ACTION: Partial<Record<StepId, string>> = {
-  gas: "/desk/counter",
+  gas: "#fuel",
   words: "/desk/account-recovery#words",
   backing: "#become",
   certified: "#become",
@@ -64,16 +63,9 @@ function useChecklistInput(): ChecklistInput | null {
   const a = useV1();
   const s = useSarrafState().data;
   const now = useNowSeconds();
-  const chain = getChain();
+  const tank = useTank(address).data;
   const hasWords = useBackupState().data?.hasWords;
 
-  const native = useQuery({
-    queryKey: ["help-native", address],
-    enabled: !!address && !!pc,
-    refetchInterval: 30_000,
-    retry: 1,
-    queryFn: () => pc!.getBalance({ address: address! }),
-  });
   const twabWin = useQuery({
     queryKey: ["help-twab-window", a.sarrafRegistry],
     enabled: !!pc,
@@ -102,8 +94,7 @@ function useChecklistInput(): ChecklistInput | null {
   if (!address || !s) return null;
   return {
     address,
-    nativeBalance: native.data,
-    chainId: chain.id,
+    payments: tank?.payments,
     hasWords: hasWords === true,
     certified: s.certified,
     backing: s.supply,
@@ -136,7 +127,6 @@ export function FirstRunChecklist() {
   const steps = deskChecklist(input);
   const complete = checklistComplete(steps);
   const done = steps.filter((s) => s.status === "done").length;
-  const coin = getChain().nativeCurrency.symbol;
 
   const eta = (secs: number) => {
     const p = etaParts(secs);
@@ -152,13 +142,7 @@ export function FirstRunChecklist() {
       case "gas": {
         const g = gasDetail(input!);
         if (!g) return null;
-        if (g.kind === "sponsored") return t("gasSponsored");
-        // LTR isolates (LRI…PDI) keep "1.5 CELO" in order inside RTL sentences;
-        // in gasHintMin the pair spans "{min} {coin}".
-        const balance = `⁦${formatNative(g.balance)} ${coin}⁩`;
-        return g.min !== undefined
-          ? t("gasHintMin", { min: `⁦${formatNative(g.min)}`, coin: `${coin}⁩`, balance })
-          : t("gasHint", { coin, balance });
+        return g.kind === "ok" ? t("gasHintOk", { n: g.payments }) : t("gasHint");
       }
       case "words":
         return status === "done" ? null : t("wordsHint");
@@ -211,15 +195,13 @@ export function FirstRunChecklist() {
             action &&
             s.status !== "done" &&
             s.status !== "locked" &&
-            !(s.id === "certified" && certDetail(input).kind !== "ready") &&
-            !(s.id === "gas" && gasDetail(input)?.kind === "sponsored");
+            !(s.id === "certified" && certDetail(input).kind !== "ready");
           return (
             <li key={s.id} className="flex items-start gap-md py-sm" data-step={s.id} data-status={s.status}>
               <Mark status={s.status} />
               <div className="min-w-0 flex-1">
                 <p className={`text-sm font-medium ${s.status === "done" ? "text-muted line-through" : "text-foreground"}`}>
-                  {/* the title names CELO; on another chain (qa anvil) say that chain's coin */}
-                  {s.id === "gas" ? t("gas").replace("CELO", coin) : t(s.id)}
+                  {t(s.id)}
                 </p>
                 {h ? <p className="mt-[2px] text-xs text-muted">{h}</p> : null}
                 <div className="mt-xs flex flex-wrap items-center gap-md text-xs">

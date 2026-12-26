@@ -50,7 +50,7 @@ import { initMembersSchema, registerMembersRoutes } from "./members.js";
 import { registerAdminRoutes } from "./admin-routes.js";
 import { registerOpsRoutes } from "./ops.js";
 import { redactErrorReplies, redactProcessOutput } from "./redact.js";
-import { entryPointViews, insuranceFundViews, issuanceViews, usdtBalanceView } from "./ops-abi.js";
+import { paymasterViews, entryPointViews, insuranceFundViews, issuanceViews, usdtBalanceView } from "./ops-abi.js";
 import { parseAbi, parseEventLogs } from "viem";
 import {
   createPushService,
@@ -395,7 +395,8 @@ async function main() {
       },
       paymasterInfo: async () => {
         const i = await chainClient.readContract({ address: A.entryPoint, abi: entryPointViews, functionName: "getDepositInfo", args: [A.paymaster] });
-        return { deposit: i.deposit, staked: i.staked, stake: i.stake, unstakeDelaySec: Number(i.unstakeDelaySec), withdrawTime: Number(i.withdrawTime) };
+        const fund = await chainClient.readContract({ address: A.paymaster, abi: paymasterViews, functionName: "maintainerFund" });
+        return { deposit: fund, staked: i.staked, stake: i.stake, unstakeDelaySec: Number(i.unstakeDelaySec), withdrawTime: Number(i.withdrawTime) };
       },
       balance: (a) => chainClient.getBalance({ address: a as `0x${string}` }),
       fund: async () => {

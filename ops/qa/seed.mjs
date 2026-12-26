@@ -72,6 +72,16 @@ async function main() {
     console.log("   ✓ صرافی گلستان certified");
   } else console.log("   · sarraf already certified");
 
+  // The sarraf's tank pays its members' gas; the dev-chain swap needs coin to sell.
+  const paymasterAbi = abi("DovizirPaymaster");
+  if ((await read(dep.paymaster, paymasterAbi, "tankOf", [A.sarraf.address])) === 0n) {
+    const w = createWalletClient({ account: A.sarraf, chain, transport: http(RPC) });
+    const hash = await w.writeContract({ address: dep.paymaster, abi: paymasterAbi, functionName: "depositFor", args: [A.sarraf.address], value: 5n * 10n ** 18n });
+    await pub.waitForTransactionReceipt({ hash });
+    console.log("   ✓ sarraf's network-fee tank filled");
+  }
+  await testc.setBalance({ address: dep.tankSwap, value: 1000n * 10n ** 18n });
+
   // 2. Members.
   for (const name of ["carver", "seller1", "seller2", "redeemer"]) {
     if (!(await read(dep.memberRegistry, memregAbi, "isMember", [A[name].address]))) {

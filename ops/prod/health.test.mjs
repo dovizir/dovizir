@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  DAY, HANDLE_OPS, addGas, backingNotices, balanceBurnPerDay, balanceDropWithin, bundleSummary, burnPerDay, classifyExecutorTx, depositDays, emptyState,
+  DAY, HANDLE_OPS, tankNotices, addGas, backingNotices, balanceBurnPerDay, balanceDropWithin, bundleSummary, burnPerDay, classifyExecutorTx, depositDays, emptyState,
   eventNotices, flushAlerts, loadState, noteBundles, pruneSeen, ranges, redact, sampleBalance, saveState, scanExecutorTxs,
 } from "./health-lib.mjs";
 
@@ -313,4 +313,15 @@ test("a drained certified desk alerts once per episode, pointing at the runbook"
   assert.equal(backingNotices(desk(1n), t).length, 1); // a new episode
   assert.deepEqual(backingNotices(desk(1n, false), t), []); // decertified: done
   assert.deepEqual(t.lowBacking, {});
+});
+
+test("an empty tank is noticed once per episode", () => {
+  const state = {};
+  const desk = (tank) => [{ address: "0x" + "ab".repeat(20), tank }];
+  const opts = { min: 100n, sym: "CELO", fmt: String };
+  assert.equal(tankNotices(desk(500n), state, opts).length, 0);
+  assert.equal(tankNotices(desk(5n), state, opts).length, 1);
+  assert.equal(tankNotices(desk(5n), state, opts).length, 0);
+  assert.equal(tankNotices(desk(500n), state, opts).length, 0);
+  assert.equal(tankNotices(desk(0n), state, opts).length, 1);
 });

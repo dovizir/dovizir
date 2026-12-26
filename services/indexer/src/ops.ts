@@ -128,7 +128,8 @@ export interface OpsChain {
   head(): Promise<bigint>;
   /** Unix seconds of the latest block: the clock every "time left" uses. */
   headTime?(): Promise<number>;
-  /** EntryPoint.getDepositInfo(paymaster). */
+  /** The paymaster's stake (EntryPoint.getDepositInfo); `deposit` is the
+   *  MAINTAINER's own balance in it (maintainerFund), not the sarrafs' tanks. */
   paymasterInfo(): Promise<{ deposit: bigint; staked: boolean; stake: bigint; unstakeDelaySec: number; withdrawTime: number }>;
   balance(address: string): Promise<bigint>;
   fund(): Promise<{ total: bigint; overseeing: bigint; maintenance: bigint }>;
@@ -298,8 +299,12 @@ export function opsFromEvents(
   const perSarraf = [...per.values()].sort((a, b) => (BigInt(b.d7.gas) > BigInt(a.d7.gas) ? 1 : BigInt(b.d7.gas) < BigInt(a.d7.gas) ? -1 : 0));
   // Burn rate: the faster of the 7-day average and the last 24h, so a sudden
   // burst (someone draining the deposit) shows up today, not in a week.
-  const avg7 = BigInt(d7.gas) / 7n;
-  const burnPerDay = BigInt(d1.gas) > avg7 ? BigInt(d1.gas) : avg7;
+  // Only what the maintainer pays itself (vetoes, account security) drains its
+  // balance; sarrafs pay the rest from their tanks.
+  const own = per.get(ZERO);
+  const own1 = BigInt(own?.d1.gas ?? 0);
+  const avg7 = BigInt(own?.d7.gas ?? 0) / 7n;
+  const burnPerDay = own1 > avg7 ? own1 : avg7;
 
   // ---- protocol ----
   const floor = certificationFloor(events);

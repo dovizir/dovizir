@@ -90,13 +90,18 @@ trap cleanup EXIT
 fail() { echo "   ✗ $*"; exit 1; }
 
 echo "== 1. fork Celo mainnet → $RPC (block time 1 s, base fee held at 200 gwei)"
-anvil --fork-url "$FORK_URL" --port "$APORT" --block-time 1 --base-fee "$BASE_FEE" --silent > "$T/anvil.log" 2>&1 & ANVIL_PID=$!
+anvil --fork-url "$FORK_URL" --port "$APORT" --celo --block-time 1 --base-fee "$BASE_FEE" --silent > "$T/anvil.log" 2>&1 & ANVIL_PID=$!
 for _ in $(seq 90); do cast chain-id --rpc-url "$RPC" >/dev/null 2>&1 && break; sleep 1; done
 [ "$(cast chain-id --rpc-url "$RPC")" = 42220 ] || fail "fork is not chain 42220"
 # Celo's base fee does not decay on empty blocks the way anvil's EIP-1559 does.
 ( while kill -0 "$ANVIL_PID" 2>/dev/null; do
     cast rpc anvil_setNextBlockBaseFeePerGas "$BASE_FEE" --rpc-url "$RPC" >/dev/null 2>&1; sleep 0.4
   done ) & PIN_PID=$!
+
+# anvil's public dev addresses carry code on real Celo: clear it on the fork.
+for k in "$DEPLOYER_KEY" "${MAINTAINER_KEY:-$DEPLOYER_KEY}"; do
+  cast rpc anvil_setCode "$(cast wallet address "$k")" 0x --rpc-url "$RPC" >/dev/null
+done
 
 echo "== 2. deploy-mainnet.sh (throwaway keystore; typed confirmation piped in)"
 PW="$T/keystore/password"; ( umask 077; openssl rand -hex 16 > "$PW" )
