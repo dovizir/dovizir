@@ -198,6 +198,8 @@ contract FinalReviewDesk is Test {
         DeployV1 d = new DeployV1();
         MockUsdt usdt = new MockUsdt();
         DeployV1.V1 memory v = d.deploy(address(d), maintainer, address(usdt));
+        // Plain-key actors can never register words: assumed (HoldingLimit.t.sol tests the limit).
+        vm.mockCall(address(v.recoveryModule), abi.encodeWithSignature("hasRecoveryWords(address)"), abi.encode(true));
         address desk = makeAddr("desk");
         usdt.mint(desk, 1_000e6);
         vm.startPrank(desk);

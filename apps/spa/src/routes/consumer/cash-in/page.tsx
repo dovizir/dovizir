@@ -11,6 +11,8 @@ import { useAccount } from "wagmi";
 import { useRampAuth, useRampSession } from "@/lib/ramp-auth";
 import { formatIou, parseIou } from "@dovizir/sdk";
 import { AmountField } from "@/components/amount-field";
+import { RecipientBlockedNote } from "@/components/recovery/holding-note";
+import { useRecipientBlocked } from "@/lib/recovery/state";
 import { NotDeployedBanner } from "@/components/not-deployed-banner";
 import { NoSarraf, PayMethodPicker, SarrafLine } from "@/components/v1g1-ramp-bits";
 import { useMyRate } from "@/lib/hooks/use-my-rate";
@@ -60,6 +62,8 @@ function CashInInner() {
   const [orderId, setOrderId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Before any money changes hands: could this account receive the amount at all?
+  const selfBlocked = useRecipientBlocked(address, amount ? parseIouSafe(amount) : 0n);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const rfq = useQuery({
@@ -162,6 +166,7 @@ function CashInInner() {
         <section className="rounded-lg bg-surface p-xl shadow-card">
           <SarrafLine sarraf={sarraf} source={my.source} fiat={fiat} resetHref="/cash-in" />
           <AmountField value={amount} onChange={setAmount} id="cashin-amount" />
+          {selfBlocked && <RecipientBlockedNote self />}
           {suggested !== null ? (
             <p className="mt-sm text-xs text-muted">
               {t("indicativeQuote", { fiat: formatFiatAmount(suggested, fiat, locale, { approx: true }) })}
@@ -182,7 +187,7 @@ function CashInInner() {
           {!quote ? (
             <button
               type="button"
-              disabled={!isConnected || !amount || busy || !!rfqId}
+              disabled={!isConnected || !amount || busy || !!rfqId || selfBlocked}
               onClick={requestQuote}
               className="mt-lg w-full rounded-pill bg-primary py-md text-sm font-bold text-primary-foreground disabled:opacity-50"
             >

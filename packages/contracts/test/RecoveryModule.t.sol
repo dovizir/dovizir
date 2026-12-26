@@ -44,6 +44,17 @@ contract MockSmartAccount {
     function ownerAtIndex(uint256 i) external view returns (bytes memory) { return _owners[i]; }
     function isOwnerPublicKey(bytes32 x, bytes32 y) external view returns (bool) { return _isOwner[abi.encode(x, y)]; }
     function isOwnerBytes(bytes memory o) external view returns (bool) { return _isOwner[o]; }
+    function isOwnerAddress(address a) external view returns (bool) { return _isOwner[abi.encode(a)]; }
+    function onERC1155Received(address, address, uint256, uint256, bytes calldata) external pure returns (bytes4) {
+        return 0xf23a6e61;
+    }
+    function onERC1155BatchReceived(address, address, uint256[] calldata, uint256[] calldata, bytes calldata)
+        external
+        pure
+        returns (bytes4)
+    {
+        return 0xbc197c81;
+    }
 
     function execute(address, uint256, bytes calldata) external onlyOwner { executed++; }
 }
@@ -56,7 +67,7 @@ contract RecoveryModuleTest is ArmBase {
 
     function setUp() public override {
         super.setUp();
-        rec = new RecoveryModule(registry);
+        rec = new RecoveryModule(registry, address(this), address(0));
         bytes[] memory owners = new bytes[](3);
         owners[0] = abi.encode(OLD_X, OLD_Y);              // phone passkey
         owners[1] = abi.encode(bytes32(uint256(0xC1)), bytes32(uint256(0xC2))); // 2nd device

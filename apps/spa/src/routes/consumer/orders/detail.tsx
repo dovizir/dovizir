@@ -1,5 +1,7 @@
 "use client";
 
+import { RecipientBlockedNote } from "@/components/recovery/holding-note";
+import { useRecipientBlocked } from "@/lib/recovery/state";
 import { scrub } from "@/lib/directory";
 import { FiatAmount } from "@/components/fiat-amount";
 import Link from "next/link";
@@ -115,6 +117,7 @@ export function OrderDetailPage() {
     retry: 1,
   });
   const o = q.data?.order;
+  const blocked = useRecipientBlocked(o && o.direction === "off-ramp" ? (o.sarraf as `0x${string}`) : null, o ? BigInt(o.usdtAmount) : 0n);
 
   async function run(fn: () => Promise<unknown>) {
     setError(null);
@@ -208,9 +211,10 @@ export function OrderDetailPage() {
           )}
           {actions.includes("sendIou") && (
             <>
+              {blocked && <RecipientBlockedNote />}
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || blocked}
                 onClick={() =>
                   run(async () => {
                     const hash = await sendDirect(o.sarraf as Hex, BigInt(o.usdtAmount));

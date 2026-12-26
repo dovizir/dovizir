@@ -34,6 +34,8 @@ contract AuditMoney2026Test is Test {
         usdt = new MockUsdt();
         dep = new DeployV1();
         v = dep.deploy(address(this), maintainer, address(usdt));
+        // Plain-key actors can never register words: assumed (HoldingLimit.t.sol tests the limit).
+        vm.mockCall(address(v.recoveryModule), abi.encodeWithSignature("hasRecoveryWords(address)"), abi.encode(true));
     }
 
     function _deposit(address who, uint256 amount) internal {

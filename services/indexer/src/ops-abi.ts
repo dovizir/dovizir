@@ -10,6 +10,11 @@ export const recoveryModuleEvents = parseAbi([
   "event RecoveryCancelled(address indexed account)",
   "event RecoveryProgress(address indexed account, uint256 cursor, uint256 nextOwnerIndex)",
   "event RecoveryExecuted(address indexed account, bytes32 x, bytes32 y)",
+  "event DovizirRecovererChanged(address indexed recoverer)",
+  "event DovizirRecoverySet(address indexed account, bool on)",
+  "event DovizirRecoveryInitiated(address indexed account, address indexed recoverer, bytes32 x, bytes32 y, uint64 readyAt)",
+  "event DovizirRecoveryCancelled(address indexed account)",
+  "event BackupKeySet(address indexed account, uint8 kind, address indexed key)",
 ]);
 
 export const feeTreasuryEvents = parseAbi([

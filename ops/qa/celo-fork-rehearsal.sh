@@ -63,6 +63,11 @@ cast send "$PM" "addStake(uint32)" 86400 --value 100ether --private-key "$MAINTA
 cast send "$PM" "deposit()" --value 2000ether --private-key "$MAINTAINER_KEY" --rpc-url "$RPC" >/dev/null
 cast rpc anvil_impersonateAccount "$MESH" --rpc-url "$RPC" >/dev/null
 cast rpc anvil_setBalance "$MESH" 0x56BC75E2D63100000 --rpc-url "$RPC" >/dev/null
+# FORK CHEAT: this sarraf is a plain dev key, which can never register recovery
+# words, so it is written into IouToken.holdingExempt (storage slot 8) directly.
+IOU=$(dep iouToken)
+cast rpc anvil_setStorageAt "$IOU" "$(cast index address "$SARRAF" 8)" 0x0000000000000000000000000000000000000000000000000000000000000001 --rpc-url "$RPC" >/dev/null
+[ "$(cast call "$IOU" 'holdingExempt(address)(bool)' "$SARRAF" --rpc-url "$RPC")" = true ] || { echo "exemption cheat failed (storage layout moved?)"; exit 1; }
 cast send "$USDT" "transfer(address,uint256)" "$SARRAF" 50000000000 --from "$MESH" --unlocked --rpc-url "$RPC" >/dev/null
 cast rpc anvil_stopImpersonatingAccount "$MESH" --rpc-url "$RPC" >/dev/null
 POOL=$(dep reservePool); REG=$(dep sarrafRegistry)

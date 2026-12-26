@@ -33,6 +33,11 @@ export BUNDLER_EXECUTOR_KEY=0xdbda1821b80551c9d65939329250298aa3472ba22feea921c0
 export BUNDLER_UTILITY_KEY=0x2a871d0798f97d79848a013d4936a73bf4cc922c825d33c1cf7073dff6d409c6  # #9
 export ENTRYPOINT_V06=0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789
 export QA_SARRAF_ADDRESS=0x70997970C51812dc3A010C7d01b50e0d17dc79C8 # address of SARRAF_KEY
+# Dovizir phone + email recovery: its own signer (anvil #3, PUBLIC) and the dev
+# code sender, which writes every code to a file. Never possible on Celo mainnet.
+export RECOVERY_KEY=0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6 # #3
+export RECOVERY_CODE_SENDER="${RECOVERY_CODE_SENDER:-dev}"
+export RECOVERY_DEV_OUTBOX="${RECOVERY_DEV_OUTBOX:-$QA_HOME/recovery-outbox.jsonl}"
 
 if [ "$QA_TARGET" = celo-sepolia ]; then
   # Celo's public testnet: no anvil, no cheat codes, real 1 s blocks and fees.

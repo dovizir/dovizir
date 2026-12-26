@@ -141,6 +141,9 @@ describe("the paid RPC URL never leaves the process", () => {
       MEMBER_REGISTRY_ADDRESS: A(4),
       INSURANCE_FUND_ADDRESS: A(5),
       PAYMASTER_ADDRESS: A(6),
+      RECOVERY_MODULE_ADDRESS: A(3),
+      RECOVERY_CODE_SENDER: "dev",
+      RECOVERY_DEV_OUTBOX: join(dir, "outbox.jsonl"),
       ENTRYPOINT_ADDRESS: A(7),
       BUNDLER_EXECUTOR_ADDRESS: A(8),
       BUNDLER_UTILITY_ADDRESS: A(9),
@@ -249,6 +252,20 @@ describe("the paid RPC URL never leaves the process", () => {
         await call("POST", "/directory/handle", { action: { ...msg, issuedAt: String(msg.issuedAt) }, signature });
       }
       await call("POST", "/serials", { serial: word("2"), payload: "x" });
+      // account recovery
+      const who = { phone: "+989120000000", email: "a@example.com" };
+      const codes = { challenge: "00", ...who, phoneCode: "000000", emailCode: "000000" };
+      await call("GET", `/recovery/by-key/${C}`);
+      await call("GET", "/recovery/dovizir/config");
+      await call("GET", "/recovery/dovizir/contacts", undefined, C);
+      await call("POST", "/recovery/dovizir/contacts/start", { account: C, issuedAt: ts, signature: `0x${"11".repeat(65)}`, ...who });
+      await call("POST", "/recovery/dovizir/contacts/confirm", codes);
+      await call("POST", "/recovery/dovizir/contacts/remove", { account: C, issuedAt: ts, signature: `0x${"11".repeat(65)}` });
+      await call("POST", "/recovery/dovizir/start", who);
+      await call("POST", "/recovery/dovizir/request", { ...codes, x: word("1"), y: word("2") });
+      await call("GET", "/recovery/dovizir/status");
+      await call("GET", "/recovery/dovizir/queue", undefined, maintainer.address);
+      await call("POST", "/recovery/dovizir/reject", { id: "nope" }, maintainer.address);
       await postRate();
       const r2 = await rfq("on-ramp");
       await quote(r2.json?.id ?? "nope", "on-ramp");

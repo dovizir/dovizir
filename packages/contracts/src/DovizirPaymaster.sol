@@ -35,16 +35,8 @@ interface ICertification {
 }
 
 interface IRecoveryRequests {
-    struct Request {
-        bytes32 x;
-        bytes32 y;
-        uint64 readyAt;
-        address initiatedBy;
-        uint64 cursor;
-        bool started;
-    }
-
-    function requestOf(address account) external view returns (Request memory);
+    /// readyAt of the account's latest vetoable recovery request (0 = none).
+    function vetoableReadyAt(address account) external view returns (uint64);
 }
 
 /// @title DovizirPaymaster — the maintainer sponsors every member's gas (v1)
@@ -85,6 +77,9 @@ contract DovizirPaymaster {
     bytes4 internal constant EXECUTE_BATCH = 0x34fcd5be; // executeBatch((address,uint256,bytes)[])
     // Owner management on Coinbase Smart Wallet — the only self-calls sponsored.
     bytes4 internal constant ADD_OWNER_PUBLIC_KEY = 0x29565e3b;
+    // Address owners are sponsored only next to the backup-key proof.
+    bytes4 internal constant ADD_OWNER_ADDRESS = 0x0f0f3f24; // addOwnerAddress(address)
+    bytes4 internal constant SET_BACKUP_KEY = bytes4(keccak256("setBackupKey(uint8,address,bytes)"));
     bytes4 internal constant REMOVE_OWNER_AT_INDEX = 0x89625b57;
     bytes4 internal constant REMOVE_LAST_OWNER = 0xb8197367;
     bytes4 internal constant RECOVERY_CANCEL = 0x4c33fe94; // cancel(address)
@@ -285,8 +280,7 @@ contract DovizirPaymaster {
         (address target, uint256 value, bytes memory data) = abi.decode(callData[4:], (address, uint256, bytes));
         if (target != address(recovery) || value != 0) return 0;
         if (keccak256(data) != keccak256(abi.encodeWithSelector(RECOVERY_CANCEL, sender))) return 0;
-        IRecoveryRequests.Request memory r = recovery.requestOf(sender);
-        return r.started ? 0 : r.readyAt;
+        return recovery.vetoableReadyAt(sender);
     }
 
     function _checkCalls(address sender, bytes calldata callData, bool certified) internal view {
@@ -299,10 +293,43 @@ contract DovizirPaymaster {
             Call[] memory calls = abi.decode(callData[4:], (Call[]));
             require(calls.length > 0, "Paymaster: empty batch");
             for (uint256 i; i < calls.length; ++i) {
-                _checkCall(sender, calls[i].target, calls[i].value, calls[i].data, certified);
+                if (_isAddressOwnerAdd(sender, calls[i])) {
+                    require(_provesBackupKey(calls, _argument(calls[i].data)), "Paymaster: target not allowed");
+                } else {
+                    _checkCall(sender, calls[i].target, calls[i].value, calls[i].data, certified);
+                }
             }
         } else {
             revert("Paymaster: unsupported call");
+        }
+    }
+
+    function _isAddressOwnerAdd(address sender, Call memory c) internal pure returns (bool) {
+        return c.target == sender && c.value == 0 && c.data.length == 36 && bytes4(c.data) == ADD_OWNER_ADDRESS;
+    }
+
+    /// An address owner is sponsored only when the same atomic batch registers
+    /// it as a backup key, which makes the RecoveryModule check that the key
+    /// itself signed for this account: so no contract (ERC-1271) owner and no
+    /// stranger's address is added at the maintainer's cost (review F2).
+    function _provesBackupKey(Call[] memory calls, bytes32 key) internal view returns (bool) {
+        for (uint256 i; i < calls.length; ++i) {
+            bytes memory d = calls[i].data;
+            if (calls[i].target == address(recovery) && d.length >= 68 && bytes4(d) == SET_BACKUP_KEY) {
+                bytes32 k;
+                assembly {
+                    k := mload(add(d, 68)) // skip length, selector and kind
+                }
+                if (k == key) return true;
+            }
+        }
+        return false;
+    }
+
+    /// The first argument of a call.
+    function _argument(bytes memory d) internal pure returns (bytes32 word) {
+        assembly {
+            word := mload(add(d, 36))
         }
     }
 

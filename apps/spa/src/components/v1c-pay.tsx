@@ -6,6 +6,8 @@ import { useTranslations } from "next-intl";
 import { useAccount, useWriteContract } from "wagmi";
 import { formatIou, iouTokenAbi, parseIou, trancheId } from "@dovizir/sdk";
 import { AmountField } from "@/components/amount-field";
+import { RecipientBlockedNote } from "@/components/recovery/holding-note";
+import { useRecipientBlocked } from "@/lib/recovery/state";
 import { V1cScanner } from "@/components/v1c-scanner";
 import { V1hConfirmPayment } from "@/components/v1h-confirm-payment";
 import { useAddresses } from "@/lib/hooks/use-addresses";
@@ -48,6 +50,7 @@ export function V1cPay({ initial }: { initial: { to: string; amount: string; mem
     }
   })();
   const insufficient = amt > total;
+  const blocked = useRecipientBlocked(confirming?.recipient.account, confirming?.amount ?? 0n);
   const named = target.kind !== "empty" && target.kind !== "invalid";
   const canPay = isConnected && named && amt > 0n && !insufficient && status !== "busy" && status !== "looking";
 
@@ -153,6 +156,7 @@ export function V1cPay({ initial }: { initial: { to: string; amount: string; mem
         </p>
       )}
       {status === "error" && <p className="text-sm text-danger">{t("payFailed")}</p>}
+      {blocked && <RecipientBlockedNote />}
       <button
         type="button"
         onClick={review}
@@ -161,7 +165,7 @@ export function V1cPay({ initial }: { initial: { to: string; amount: string; mem
       >
         {status === "busy" || status === "looking" ? "…" : t("payNow")}
       </button>
-      {confirming && address && (
+      {confirming && address && !blocked && (
         <V1hConfirmPayment me={address} {...confirming} memo={memo} onCancel={() => setConfirming(null)} onConfirm={pay} />
       )}
     </section>

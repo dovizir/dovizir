@@ -576,9 +576,9 @@
     },
     "create": {
       "title": "Create your wallet",
-      "subtitle": "No recovery codes. No passwords. Your fingerprint or face unlocks your wallet on this device.",
+      "subtitle": "No passwords. Your fingerprint or face unlocks your wallet on this device.",
       "pointDevice": "Keys stay in your phone's secure chip",
-      "pointNothing": "Nothing to write down or remember",
+      "pointNothing": "Later: write down 12 recovery words. Until then you can hold less than 1,000.",
       "pointFree": "Free to create — Dovizir covers the network fees",
       "cta": "Create my wallet",
       "creating": "Waiting for your device…",
@@ -661,14 +661,14 @@
     "haveAccount": "Already have an account? Add this phone",
     "recoveryChoiceTitle": "Recovery by your sarraf",
     "recoveryChoiceOn": "On. After 72 hours your sarraf ({sarraf}) can move your account to a new device. If you do not cancel in time, they control your money.",
-    "recoveryChoiceOff": "Off. If you lose this phone, nobody can recover your account. Turn it on to let your sarraf help.",
+    "recoveryChoiceOff": "Off. Your sarraf cannot recover your account. Turn it on to let your sarraf help.",
     "recoveryTurnOff": "Turn off recovery",
     "recoveryTurnOn": "Turn on recovery by my sarraf",
     "recoveryOffConfirmTitle": "Turn off recovery?",
-    "recoveryOffConfirmBody": "If you lose this phone, no one can recover your account or the money in it, not even your sarraf. You can turn recovery back on at any time.",
+    "recoveryOffConfirmBody": "Your sarraf will no longer be able to recover your account. If you have no other way back and lose this phone, the money is gone. You can turn it back on at any time.",
     "recoveryOffConfirm": "Turn off",
     "recoveryPromptTitle": "Recovery is switched off",
-    "recoveryPromptBody": "Leaving your previous sarraf switched recovery off. If you lose this phone now, nobody can recover your account. You can switch it on for your sarraf.",
+    "recoveryPromptBody": "Leaving your previous sarraf switched recovery by sarraf off. You can switch it on for your new sarraf.",
     "recoveryPromptCta": "Set up recovery",
     "recoveryPromptDismiss": "Not now",
     "payToPlaceholder": "@handle",
@@ -1080,6 +1080,10 @@
       "deskCashin": {
         "title": "Shop cash-in needs you",
         "body": "A cash-in needs your check."
+      },
+      "recoveryContacts": {
+        "title": "Recovery phone or email changed",
+        "body": "If this wasn't you, open Recovery and turn it off."
       }
     }
   },
@@ -1235,7 +1239,10 @@
       "memberAction": "Members",
       "etaDays": "about {days} d {hours} h",
       "etaHours": "about {hours} h",
-      "etaMinutes": "under an hour"
+      "etaMinutes": "under an hour",
+      "words": "12 recovery words written down",
+      "wordsHint": "Required. Without them your desk cannot hold 1,000, so it cannot be certified.",
+      "wordsAction": "Write them down"
     },
     "invite": {
       "title": "Invite customers",
@@ -1254,7 +1261,7 @@
       "start": {
         "title": "Getting started with your desk",
         "summary": "The steps from a new account to serving your first customer.",
-        "body": "Your desk runs on your phone. There is no password and no list of secret words to write down: your phone's fingerprint, face or screen lock is your key.\n\n1. **Create your account.** Open the app, tap Continue without an invite and create your wallet. Then open the desk.\n2. **Add CELO for network fees.** Until your desk is certified, you pay the small network fees yourself, in CELO (the coin of the Celo network). On the main Celo network keep at least 1.5 CELO in your desk account. Your account address is shown on the Counter page.\n3. **Deposit USDT.** The same amount of hawala (digital dollars) lands in your desk account. That is what you give to customers.\n4. **Wait for certification.** Your backing must stay in place for 7 days. Then tap Evaluate.\n5. **Post your rates**, so customers see prices in their own currency.\n6. **Invite customers** with your invite link or QR code.\n7. **Approve your first member** in Members.\n\nThe checklist on your dashboard ticks these steps off by itself as you go."
+        "body": "Your desk runs on your phone. There is no password: your phone's fingerprint, face or screen lock is your key. You also write down 12 recovery words, so you can get back in if the phone is lost.\n\n1. **Create your account.** Open the app, tap Continue without an invite and create your wallet. Then open the desk.\n2. **Add CELO for network fees.** Until your desk is certified, you pay the small network fees yourself, in CELO (the coin of the Celo network). On the main Celo network keep at least 1.5 CELO in your desk account. Your account address is shown on the Counter page.\n3. **Write down your 12 recovery words** (Recovery page). Without them your desk cannot hold 1,000, so it cannot be certified.\n4. **Deposit USDT.** The same amount of hawala (digital dollars) lands in your desk account. That is what you give to customers.\n5. **Wait for certification.** Your backing must stay in place for 7 days. Then tap Evaluate.\n6. **Post your rates**, so customers see prices in their own currency.\n7. **Invite customers** with your invite link or QR code.\n8. **Approve your first member** in Members.\n\nThe checklist on your dashboard ticks these steps off by itself as you go."
       },
       "backing": {
         "title": "Depositing and the 7-day wait",
@@ -1289,7 +1296,7 @@
       "recovery": {
         "title": "When a customer loses their phone",
         "summary": "Move their account to a new phone, with a 72-hour safety wait.",
-        "body": "A customer's wallet lives on their phone. If they lose it, you can move their account to a new phone. They keep the same account, the same balance and the same @handle.\n\n1. On the new phone, the customer opens **Security** and taps **Create a key on this phone**. A key code appears.\n2. Open **Recovery**. Enter the customer's @handle or account address, then scan or paste the key code from the new phone.\n3. Tap **Start recovery (72-hour wait)**.\n4. For 72 hours the customer's other devices show a warning and can cancel it. You can also withdraw the request.\n5. After 72 hours, tap **Complete recovery**. On the new phone the customer opens Security, scans the account code on your Recovery page and taps **Use my account on this phone**.\n\n**Your responsibility.** A recovery hands an account to a new phone. Before you start one, check the person's identity face to face, as carefully as for a large cash payout. Never start a recovery because of a phone call or a message. The 72-hour wait lets the real owner stop a mistake, but only if they still have another device.\n\nRecovery works only for your own members who switched it on for you themselves. The app never does this for them: they choose it after you approve them, or later under Security. It means that if they do not cancel within 72 hours, you control their money, so treat it that way. It is for a lost phone: if a thief has the phone unlocked, recovery may not help."
+        "body": "A customer's wallet lives on their phone. If they lose it, you can move their account to a new phone. They keep the same account, the same balance and the same @handle.\n\n1. On the new phone, the customer opens **Recovery** and taps **Create a key on this phone**. A key code appears.\n2. Open **Recovery**. Enter the customer's @handle or account address, then scan or paste the key code from the new phone.\n3. Tap **Start recovery (72-hour wait)**.\n4. For 72 hours the customer's other devices show a warning and can cancel it. You can also withdraw the request.\n5. After 72 hours, tap **Complete recovery**. On the new phone the customer opens Security, scans the account code on your Recovery page and taps **Use my account on this phone**.\n\n**Your responsibility.** A recovery hands an account to a new phone. Before you start one, check the person's identity face to face, as carefully as for a large cash payout. Never start a recovery because of a phone call or a message. The 72-hour wait lets the real owner stop a mistake, but only if they still have another device.\n\nRecovery works only for your own members who switched it on for you themselves. The app never does this for them: they choose it after you approve them, or later under Recovery. It means that if they do not cancel within 72 hours, you control their money, so treat it that way. It is for a lost phone: if a thief has the phone unlocked, recovery may not help."
       },
       "fees": {
         "title": "Fees: the 0.9% and where it goes",
@@ -1299,12 +1306,12 @@
       "security": {
         "title": "Keeping your desk safe",
         "summary": "Your phone is the key to your desk.",
-        "body": "Your phone is the key to your desk and your money. Treat it like the key to your safe.\n\n- **Lock your phone** with a strong PIN, fingerprint or face. Anyone who can unlock your phone can use your desk.\n- **Never hand your unlocked phone** to a customer or a stranger.\n- **Add a second device.** Under Security, Add a device lets a second phone or tablet use your desk account. No other desk can recover your own account, so a second device is your backup if you lose your phone.\n- **Sign only what you started.** When your phone asks for your fingerprint or face, it is signing something. Do it only for an action you just started in the app.\n- **Open the app from your bookmark**, not from links in messages.\n\n**What we will never ask.** Dovizir will never ask for your PIN, your fingerprint or a code from your phone. We will never ask you to send USDT or digital dollars to \"verify\" or \"unlock\" your desk, and never ask you to approve a member or start a recovery for someone else. There is no secret word list: if anyone asks you to type one, it is a scam."
+        "body": "Your phone is the key to your desk and your money. Treat it like the key to your safe.\n\n- **Lock your phone** with a strong PIN, fingerprint or face. Anyone who can unlock your phone can use your desk.\n- **Never hand your unlocked phone** to a customer or a stranger.\n- **Have a way back.** Write down your 12 recovery words and keep the paper safe. Under Recovery you can also add a second device, a hardware wallet, or recovery by phone and email. No other desk can recover your own account.\n- **Sign only what you started.** When your phone asks for your fingerprint or face, it is signing something. Do it only for an action you just started in the app.\n- **Open the app from your bookmark**, not from links in messages.\n\n**What we will never ask.** Dovizir will never ask for your PIN, your fingerprint, your 12 words or a one-time code. We will never ask you to send USDT or digital dollars to \"verify\" or \"unlock\" your desk, and never ask you to approve a member or start a recovery for someone else. If anyone asks you for your words or a code, it is a scam."
       },
       "disappears": {
         "title": "What if Dovizir disappears?",
         "summary": "Your USDT is in the contract, not with us.",
-        "body": "The USDT you deposit is not held by Dovizir. It sits in a contract on the public Celo network, and no one at Dovizir can move it.\n\n- Every hawala is a claim on that USDT. Anyone who holds one can redeem it for USDT straight from the contract, at the same 0.9% fee, without this app and without our servers.\n- Dovizir can pause the system in an emergency, but for at most 72 hours at a time, and then must wait 7 days before it can pause again. It cannot freeze money for longer.\n- Limits (caps) only limit money coming in. They never stop anyone from sending or redeeming.\n- The contract code cannot be changed after it is deployed.\n- The app and its server only make things easier: they show your book, carry quotes and receipts, and list rates. If they go away, the money and the rules stay on the blockchain.\n\nIf a desk loses certification, its members can move their balance one for one to another certified desk that accepts them."
+        "body": "The USDT you deposit is not held by Dovizir. It sits in a contract on the public Celo network, and no one at Dovizir can move it.\n\n- Every hawala is a claim on that USDT. Anyone who holds one can redeem it for USDT straight from the contract, at the same 0.9% fee, without this app and without our servers.\n- Dovizir can pause the system in an emergency, but for at most 72 hours at a time, and then must wait 7 days before it can pause again. It cannot freeze money for longer.\n- Limits (caps) only limit money coming in. They never stop anyone from sending or redeeming.\n- The contract code cannot be changed after it is deployed.\n- The app and its server only make things easier: they show your book, carry quotes and receipts, and list rates. If they go away, the money and the rules stay on the blockchain.\n\nIf a desk loses certification, its members can move their balance one for one to another certified desk that accepts them.\n\nOne exception you choose yourself: if you switch on recovery by Dovizir (phone and email), Dovizir can move your account to a new phone after 7 days unless you cancel. It is off unless you turn it on."
       },
       "shopCashIn": {
         "title": "Cash-in at your shops",
@@ -1321,7 +1328,7 @@
       "join": {
         "title": "Joining a sarraf",
         "summary": "From an invite link to your own wallet.",
-        "body": "1. Get the invite link or QR code from your sarraf, in person or from someone you trust.\n2. Open it. Check the sarraf's name and the **Certified** badge, then tap **Join with this sarraf**.\n3. Tap **Create my wallet**. Your phone asks for your fingerprint, face or screen lock. There are no passwords and nothing to write down.\n4. Type your name and tap **Send request**. If you are at the desk, the sarraf can scan the code on your screen instead.\n5. When the sarraf approves you, the page updates by itself. Then choose an **@handle**, a short name people can use to pay you.\n\nYour sarraf may ask to see your ID before approving you.\n\n**Leaving your sarraf.** Open **Security** and tap **Leave this sarraf** under Your sarraf. Your balance stays in your wallet and can still be cashed out at that sarraf. Until another sarraf adds you, your @handle does not receive payments and free transactions stop. Your identity check no longer counts, and account recovery is switched off (a recovery in progress is cancelled). For 72 hours, only the sarraf you name can add you."
+        "body": "1. Get the invite link or QR code from your sarraf, in person or from someone you trust.\n2. Open it. Check the sarraf's name and the **Certified** badge, then tap **Join with this sarraf**.\n3. Tap **Create my wallet**. Your phone asks for your fingerprint, face or screen lock. There is no password. After your sarraf approves you, write down your 12 recovery words: until then your account can hold less than 1,000.\n4. Type your name and tap **Send request**. If you are at the desk, the sarraf can scan the code on your screen instead.\n5. When the sarraf approves you, the page updates by itself. Then choose an **@handle**, a short name people can use to pay you.\n\nYour sarraf may ask to see your ID before approving you.\n\n**Leaving your sarraf.** Open **Security** and tap **Leave this sarraf** under Your sarraf. Your balance stays in your wallet and can still be cashed out at that sarraf. Until another sarraf adds you, your @handle does not receive payments and free transactions stop. Your identity check no longer counts, and account recovery is switched off (a recovery in progress is cancelled). For 72 hours, only the sarraf you name can add you."
       },
       "pay": {
         "title": "Paying and receiving",
@@ -1341,12 +1348,12 @@
       "lostPhone": {
         "title": "Lost your phone?",
         "summary": "Your sarraf can move your account to a new phone.",
-        "body": "You keep the same balance and the same @handle.\n\n1. On the new phone, open the app, go to **Security** and tap **Create a key on this phone**.\n2. Take the new phone to your sarraf. They check your ID and start a recovery with your key.\n3. The recovery completes after **72 hours**. This wait protects you: if someone else tries to take your account, your other devices show a warning and you can tap **Cancel — this wasn't me**.\n4. When it is done, open Security on the new phone, scan the account code your sarraf shows you and tap **Use my account on this phone**.\n\n**Better: add a second device now.** Under Security, Add a device lets your other phone or tablet use the same account. Then losing one phone is not a problem.\n\nIf you see a recovery warning and did not ask for one, cancel it at once and call your sarraf.\n\n**This works only if you switched recovery on.** The app asks you once, after your sarraf approves you, and you can change it under Security. With it on, your sarraf can move your account to a new device after 72 hours; if you do not cancel in time, they control your money. Turn on alerts so you see the warning."
+        "body": "Choose one way back. Set them up **before** you lose the phone, under Recovery.\n\n- **12 recovery words:** on the new phone open Recovery, type them, and you are back at once.\n- **A spare device:** show the new phone's code on your other device and add it.\n- **Your sarraf:** they check your ID and start a recovery. It takes **72 hours**.\n- **Phone and email:** only if you switched it on. Enter both codes, Dovizir reviews the request, and it takes **7 days**.\n\nA recovery by your sarraf or Dovizir removes your other keys, so write new words afterwards. If you see a recovery warning you did not ask for, cancel it at once."
       },
       "safety": {
         "title": "Safety and scams",
         "summary": "How to spot fake desks and fake requests.",
-        "body": "- **Join only through a link or QR code you got from your sarraf in person**, or from someone you trust. Fake desk links exist.\n- **Look for Certified.** When you open an invite, the app shows whether the desk is certified, and warns you if it is not. If you see that warning, do not join and do not send money. A cash-in or cash-out link that points to an uncertified desk is ignored, and the app uses your own sarraf instead.\n- **Nobody from Dovizir will ever** ask for your PIN, your fingerprint or a code from your phone, or ask you to send money to \"unlock\", \"verify\" or \"upgrade\" your wallet.\n- **There is no secret word list to steal.** Your key stays in your phone's secure chip. If anyone asks you to type a list of words, it is a scam.\n- **Keep your phone locked**, and do not let others use it unlocked.\n- **A recovery warning you did not expect?** Tap Cancel and call your sarraf.\n- **The app says a different sarraf added you?** Recovery was not switched on for them. Leave that sarraf under **Security** and join the one you chose.\n- **Payments cannot be reversed.** Check the @handle before you pay."
+        "body": "- **Join only through a link or QR code you got from your sarraf in person**, or from someone you trust. Fake desk links exist.\n- **Look for Certified.** When you open an invite, the app shows whether the desk is certified, and warns you if it is not. If you see that warning, do not join and do not send money. A cash-in or cash-out link that points to an uncertified desk is ignored, and the app uses your own sarraf instead.\n- **Your 12 words are your money.** Keep the paper at home. Nobody from Dovizir and no sarraf will ever ask for them. Type them only on your own new phone, in the app, to get back in.\n- **There is no secret word list to steal.** Your key stays in your phone's secure chip. If anyone asks you to type a list of words, it is a scam.\n- **Keep your phone locked**, and do not let others use it unlocked.\n- **A recovery warning you did not expect?** Tap Cancel and call your sarraf.\n- **The app says a different sarraf added you?** Recovery was not switched on for them. Leave that sarraf under **Security** and join the one you chose.\n- **Payments cannot be reversed.** Check the @handle before you pay."
       },
       "shopCashIn": {
         "title": "Buying hawala with cash at a shop",
@@ -1425,7 +1432,7 @@
     "consentOnTitle": "If you turn it on",
     "consentOnBody": "After 72 hours your sarraf can move your account to a new device. If you do not cancel in time, they control your money.",
     "consentOffTitle": "If you keep it off",
-    "consentOffBody": "Nobody can move your account. But if you lose this phone and have no second device, your money is lost for good.",
+    "consentOffBody": "Your sarraf cannot move your account. If you lose this phone, you need another way back: your 12 words, a spare device or phone and email recovery.",
     "consentLater": "You can change this at any time under Security.",
     "consentTurnOn": "Turn on recovery",
     "consentKeepOff": "Keep it off",
@@ -1624,5 +1631,120 @@
     "opsPayoutHint": "To pay fees out, propose a payout with {fn}. It waits 7 days.",
     "costPay": "You deposit",
     "costGet": "You receive (hawala)"
+  },
+  "recovery": {
+    "title": "Recovery",
+    "intro": "If you lose this phone, these are the ways back in. Read each risk before you switch one on. Whatever can get in has full control of your money.",
+    "lostIntro": "Get back into an account you already have. Choose the way you set up before.",
+    "recoveryRemoves": "A recovery by your sarraf or by Dovizir removes every other key: the 12 words, a hardware wallet and spare devices. Set them up again afterwards.",
+    "lostToggle": "This is a new phone: get into another account",
+    "linkHint": "12 words, spare device, sarraf, phone and email: see what is on and the risk of each.",
+    "myRecovery": "My recovery",
+    "on": "On",
+    "off": "Off",
+    "risk": "The risk:",
+    "failed": "That did not work. Please try again.",
+    "wrongCode": "Wrong or expired code.",
+    "limited": "Too many tries. Wait and try again.",
+    "needsSarraf": "You can do this once your sarraf approves you.",
+    "needsPasskey": "This needs a passkey wallet on this phone.",
+    "spareTitle": "A spare device",
+    "spareWhat": "A second phone or tablet that can use this account.",
+    "spareRisk": "Whoever unlocks that device can spend all your money. Keep it as safe as this phone, at home, not in the same bag.",
+    "spareManage": "Add or see devices",
+    "manageInCard": "Change it in its own section on this page.",
+    "wordsTitle": "Twelve recovery words",
+    "wordsRequired": "Required. Without them this account can hold less than 1,000 only.",
+    "wordsWhat": "You write down 12 English words on paper. On a new phone, they bring your account back at once.",
+    "wordsRisk": "Anyone who reads them can take all your money, at once, from anywhere. Nobody can undo it. If you lose the paper, they cannot be shown again.",
+    "wordsStart": "Write down my 12 words",
+    "later": "Later",
+    "wordsShowTitle": "Write these words on paper, in order",
+    "wordsShowWarn": "They are shown only once. No photo, no screenshot, no message. Dovizir and your sarraf will never ask for them.",
+    "wordsWrote": "I wrote them down",
+    "wordsCheckTitle": "Check your paper",
+    "wordN": "Word {n}",
+    "wordsWrong": "That does not match your paper.",
+    "wordsSave": "Turn on recovery words",
+    "wordsBack": "Show the words again",
+    "wordsReplace": "Make new words",
+    "wordsRemove": "Remove the words",
+    "wordsRemoveBlocked": "You hold 1,000 or more, so the words cannot be removed here. Send or redeem first.",
+    "wordsRemoveConfirm": "The words on your paper will stop working, and this account will only be able to hold less than 1,000.",
+    "cancel": "Cancel",
+    "removedByRecovery": "A recovery removed it. Set it up again.",
+    "bannerTitle": "Write down your 12 recovery words",
+    "bannerBody": "Until you do, this account can hold less than 1,000.",
+    "bannerCta": "Do it now",
+    "limitSelf": "You cannot hold 1,000 or more until you write down your recovery words.",
+    "limitOther": "This person cannot receive this much yet. They need to write down their recovery words first.",
+    "sarrafTitle": "Your sarraf",
+    "sarrafWhat": "Your sarraf checks you in person and moves your account to your new phone.",
+    "sarrafRisk": "After 72 hours your sarraf can move your account. If you do not cancel in time, they control your money.",
+    "sarrafDesk": "A sarraf's own account cannot be recovered by another sarraf.",
+    "dovizirTitle": "Dovizir, by phone and email",
+    "dovizirWhat": "Dovizir checks a code on both your phone and your email, then a person reviews it. 7 days later your new phone takes over.",
+    "dovizirRisk": "Someone who takes over BOTH your phone number (SIM swap) and your email, or Dovizir itself if dishonest or hacked, can start taking your account. Your only defence is to cancel within 7 days.",
+    "dovizirAck": "I understand that Dovizir, or someone who controls my phone number and email, could take my account if I do not cancel within 7 days.",
+    "dovizirUnavailable": "Not offered yet: there is no SMS or email service here.",
+    "turnOn": "Turn on",
+    "turnOff": "Turn off",
+    "changeContacts": "Change phone or email",
+    "done": "Done.",
+    "phone": "Phone number (with + and country code)",
+    "email": "Email",
+    "phoneCode": "Code from the SMS",
+    "emailCode": "Code from the email",
+    "sendCodes": "Send the codes",
+    "confirmCodes": "Confirm and turn on",
+    "hardwareTitle": "A hardware wallet (sarrafs)",
+    "hardwareWhat": "A device such as a Ledger or Trezor becomes a key to the desk account.",
+    "hardwareRisk": "Whoever holds it and knows its PIN, or has its backup words, controls the desk account at once. Keep its own backup words safe.",
+    "hardwareDeskOnly": "Sarrafs set it up on the desk's own recovery page.",
+    "hardwareAddress": "Hardware wallet:",
+    "hardwareNoWallet": "No wallet found in this browser. Use a computer with your wallet's browser extension.",
+    "hardwareConnect": "Connect the hardware wallet",
+    "hardwareAck": "This is my own hardware wallet, and nobody else asked me to add it.",
+    "hardwareAdd": "Sign and add it",
+    "lostWordsTitle": "Use my 12 words",
+    "lostWarn": "Type them only here, on your own new phone. Nobody from Dovizir and no sarraf will ever ask you to.",
+    "lostWordsLabel": "The 12 words, separated by spaces",
+    "lostBadWords": "These are not valid recovery words. Check the spelling and order.",
+    "lostFind": "Find my account",
+    "lostNotFound": "No account found. If you kept your account code, paste it here.",
+    "lostRemoveOld": "Remove the lost phone and all other devices",
+    "lostTake": "Use my account on this phone",
+    "lostDovizirTitle": "Use my phone and email",
+    "codesMaybe": "If these are set up for recovery, a code was sent to each.",
+    "lostRequest": "Send the recovery request",
+    "again": "Start again",
+    "stateReview": "Waiting for Dovizir to review it.",
+    "stateStarted": "Started. Your account moves to this phone after {when}, unless it is cancelled.",
+    "stateDone": "Ready.",
+    "stateRejected": "Dovizir rejected this request.",
+    "stateCancelled": "It was cancelled.",
+    "newPhoneCode": "If Dovizir asks, the code of this phone is:",
+    "lostHardwareTitle": "Use my hardware wallet",
+    "lostHardwareHint": "The hardware wallet pays a small network fee in CELO.",
+    "lostHardwareGo": "Add this phone with the hardware wallet",
+    "pendingDovizir": "A Dovizir recovery of your account is waiting. It can complete after {when}. If this was not you, cancel now.",
+    "adminTab": "Recovery",
+    "adminTitle": "Recovery requests",
+    "adminHint": "The server only proves both codes were entered. Check the person some other way before you sign.",
+    "adminSigner": "Recovery wallet",
+    "adminNotSigner": "Connect the recovery wallet to sign. Any other wallet can only look and reject.",
+    "adminEmpty": "No requests.",
+    "adminAccount": "Account",
+    "adminFiled": "Filed",
+    "adminContactsSet": "Contacts set",
+    "adminCode": "Code of the new phone",
+    "adminSarraf": "Sarraf",
+    "adminAlsoSarraf": "The sarraf also has a request pending, ready {when}. Ask why before signing.",
+    "adminOptedOut": "The account has this recovery switched off.",
+    "adminStarted": "Signed. It can complete after {when}.",
+    "adminComplete": "Complete the recovery",
+    "adminCheck": "I checked this person by another way than these codes.",
+    "adminStart": "Sign: start the 7-day recovery",
+    "adminReject": "Reject"
   }
 }

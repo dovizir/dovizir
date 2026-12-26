@@ -48,6 +48,8 @@ contract VetoAppShapeForkTest is Test {
         usdt = new MockUsdt();
         dep = new DeployV1();
         v = dep.deploy(address(dep), maintainer, address(usdt));
+        // Plain-key actors can never register words: assumed (HoldingLimit.t.sol tests the limit).
+        vm.mockCall(address(v.recoveryModule), abi.encodeWithSignature("hasRecoveryWords(address)"), abi.encode(true));
         vm.deal(maintainer, 100 ether);
         vm.startPrank(maintainer);
         v.paymaster.deposit{value: 50 ether}();

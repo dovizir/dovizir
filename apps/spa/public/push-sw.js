@@ -32,6 +32,7 @@
     joined: "joined",
     recovery: "recovery",
     "device-added": "device",
+    "recovery-contacts": "recoveryContacts",
     cashin: "cashin",
     "desk-cashin": "deskCashin",
   };
@@ -64,9 +65,11 @@
         return "/";
       case "recovery":
         // Straight to the cancel button (V1cRecoveryBanner focuses it).
-        return "/security#cancel-recovery";
+        return "/recovery#cancel-recovery";
       case "device-added":
-        return "/security#devices";
+        return "/recovery#devices";
+      case "recovery-contacts":
+        return "/recovery#dovizir";
       default:
         return "/";
     }
@@ -118,7 +121,7 @@
       lang: typeof s.locale === "string" ? s.locale : "fa",
       tag: key + (id ? ":" + id : ""),
       url: routeFor(data),
-      urgent: key === "recovery" || key === "device",
+      urgent: key === "recovery" || key === "device" || key === "recoveryContacts",
     };
   }
 

@@ -43,11 +43,22 @@ interface IProtocolGuardHook {
     function checkOutflow() external view;
 }
 
+/// The RecoveryModule's answer: has this account registered recovery words whose
+/// key is STILL one of its owners?
+interface IHoldingGate {
+    function hasRecoveryWords(address account) external view returns (bool);
+}
+
 contract IouToken is IIouToken {
     // ------------------------------------------------------------- constants
     /// secp256k1 group order / 2 — reject malleable high-s signatures.
     uint256 internal constant _SECP256K1_HALF_N =
         0x7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF5D576E7357A4501DDFE92F46681B20A0;
+
+    /// An account without recovery words holds strictly less than this, summed
+    /// across all tranches (maintainer requirement; not a ProtocolGuard cap,
+    /// and no key can change or waive it).
+    uint256 public constant NO_WORDS_LIMIT = 1_000e6;
 
     // --------------------------------------------------------------- storage
     address public immutable deployer;
@@ -63,6 +74,10 @@ contract IouToken is IIouToken {
     mapping(address => uint256) internal _totalBalance;
     /// v1: optional guard rails (caps + bounded pause). Zero = unguarded.
     IProtocolGuardHook public guard;
+    /// v1: answers {NO_WORDS_LIMIT}'s question. Zero = no limit (unwired system).
+    IHoldingGate public holdingGate;
+    /// Protocol contracts that hold hawala for others (set once, with the gate).
+    mapping(address => bool) public holdingExempt;
 
     // ---------------------------------------------------------------- events
     event TransferSingle(
@@ -92,6 +107,32 @@ contract IouToken is IIouToken {
         require(address(guard) == address(0), "IouToken: guard already set");
         require(guard_ != address(0), "IouToken: zero address");
         guard = IProtocolGuardHook(guard_);
+    }
+
+    /// @notice v1: one-time wiring of the no-words holding limit. `exempt` are
+    /// protocol contracts that receive hawala; the pool and vault always are.
+    function initHoldingGate(address gate, address[] calldata exempt) external {
+        require(msg.sender == deployer, "IouToken: only deployer");
+        require(address(holdingGate) == address(0), "IouToken: gate already set");
+        require(gate != address(0), "IouToken: zero address");
+        holdingGate = IHoldingGate(gate);
+        for (uint256 i; i < exempt.length; ++i) holdingExempt[exempt[i]] = true;
+    }
+
+    /// @notice Whether `account` may hold `total` hawala. It asks about the
+    /// words only from {NO_WORDS_LIMIT} up, so smaller moves cost no call.
+    function canHold(address account, uint256 total) public view returns (bool) {
+        return total < NO_WORDS_LIMIT || address(holdingGate) == address(0) || account == reservePool
+            || account == noteVault || holdingExempt[account] || holdingGate.hasRecoveryWords(account);
+    }
+
+    /// @notice Whether `to` may receive `amount` more (for apps, before sending).
+    function canReceive(address to, uint256 amount) external view returns (bool) {
+        return canHold(to, _totalBalance[to] + amount);
+    }
+
+    function _checkHolding(address to) internal view {
+        require(canHold(to, _totalBalance[to]), "IouToken: recovery words needed");
     }
 
     /// @notice A wallet's balance summed across every tranche.
@@ -127,6 +168,8 @@ contract IouToken is IIouToken {
         // A sarraf receiving its own tranche (a deposit) is never stopped by a
         // wallet cap; the pool's checkIssue covers pause and the sarraf cap.
         if (to != address(uint160(trancheId))) _guardInflow(to);
+        // Unlike a cap, this one also stops a sarraf's own deposit.
+        _checkHolding(to);
         emit TransferSingle(msg.sender, address(0), to, trancheId, amount);
         _checkReceiver(msg.sender, address(0), to, trancheId, amount, "");
     }
@@ -249,6 +292,7 @@ contract IouToken is IIouToken {
             _totalBalance[to] += amounts[i];
         }
         _guardInflow(to);
+        _checkHolding(to);
         emit TransferBatch(msg.sender, from, to, ids, amounts);
         if (to.code.length > 0) {
             require(
@@ -286,6 +330,7 @@ contract IouToken is IIouToken {
         _balances[id][to] += amount;
         _totalBalance[to] += amount;
         _guardInflow(to);
+        _checkHolding(to);
         emit TransferSingle(operator, from, to, id, amount);
         _checkReceiver(operator, from, to, id, amount, data);
     }

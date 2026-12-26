@@ -36,7 +36,10 @@ if [ -f "$QA_DEPLOYMENTS/$CHAIN_ID.json" ] && [ "$(cast code "$(dep iouToken)" -
   echo "== 2. v1 already deployed on this chain"
 else
   echo "== 2. DeployV1"
+  # The qa sarraf is a plain key (no smart account, so never any recovery words):
+  # exempt from the no-words limit on this dev chain only.
   (cd "$C" && PRIVATE_KEY="$DEPLOYER_KEY" MAINTAINER="$MAINTAINER" \
+     RECOVERY_SIGNER="$(cast wallet address --private-key "$RECOVERY_KEY")" DEV_WORDS_EXEMPT="$SARRAF" \
      forge script script/DeployV1.s.sol:DeployV1 --rpc-url "$RPC" --broadcast \
      >"$QA_LOGS/deploy.log" 2>&1) || { tail -20 "$QA_LOGS/deploy.log"; exit 1; }
   cp "$C/deployments/$CHAIN_ID.json" "$C/deployments/$CHAIN_ID.env" "$QA_DEPLOYMENTS/"
@@ -44,6 +47,7 @@ else
 
   echo "== 3. maintainer stakes + funds the paymaster"
   PM=$(dep paymaster)
+  cast send "$(cast wallet address --private-key "$RECOVERY_KEY")" --value 1ether --private-key "$DEPLOYER_KEY" --rpc-url "$RPC" >/dev/null
   cast send "$PM" "addStake(uint32)" 86400 --value 1ether --private-key "$MAINTAINER_KEY" --rpc-url "$RPC" >/dev/null
   cast send "$PM" "deposit()" --value 10ether --private-key "$MAINTAINER_KEY" --rpc-url "$RPC" >/dev/null
   echo "   paymaster deposit: $(cast from-wei "$(cast call "$PM" "getDeposit()(uint256)" --rpc-url "$RPC" | cut -d' ' -f1)") ETH"

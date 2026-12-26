@@ -34,7 +34,7 @@ contract MemberLeaveTest is ArmBase {
 
     function setUp() public override {
         super.setUp();
-        rec = new RecoveryModule(registry);
+        rec = new RecoveryModule(registry, address(this), address(0));
         registry.initRecovery(address(rec));
         kyc = new KycRegistry(registry, sarrafRegistry);
         address[] memory targets = new address[](2);

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { useAccount, useConnect, useDisconnect, usePublicClient, useSignTypedData } from "wagmi";
+import { useAccount, useConnect, useDisconnect, usePublicClient, useReadContract, useSignTypedData } from "wagmi";
 import { formatEther, isAddress, parseUnits, type Hex } from "viem";
 import { Card, Row, TxStatus, Msg, inputCls, btnCls, btn2Cls } from "@/components/v1d-ui";
 import { guardAbi, paymasterAbi, poolAbi, registryAbi } from "@/lib/v1d/abi";
@@ -12,9 +12,10 @@ import { indexer, indexerAdmin, logoUrl, saveSarrafProfile } from "@/lib/indexer
 import { fileToBase64 } from "@/lib/ramp";
 import { hasCap } from "@/lib/v1d/desk-math";
 import { sha256Base64 } from "@/lib/ramp-auth";
-import { buildSarrafProfileUpdateTypedData, getChain, getChainId } from "@dovizir/sdk";
+import { buildSarrafProfileUpdateTypedData, getChain, getChainId, recoveryModuleAbi } from "@dovizir/sdk";
 import { useSearchParams } from "react-router-dom";
 import { OpsDashboard } from "./ops";
+import { RecoveryReview } from "./recovery";
 import { useFeeDate } from "@/components/desk/issuance-fee";
 import { FEE_ACTIVATION_VOLUME, bpsPercent } from "@/lib/v1d/issuance-fee";
 
@@ -350,7 +351,11 @@ export default function AdminPage() {
   const to = useTranslations("v1ops");
   const [editing, setEditing] = useState<Editing | null>(null);
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") === "ops" ? "ops" : "console";
+  const tab = params.get("tab") === "ops" ? "ops" : params.get("tab") === "recovery" ? "recovery" : "console";
+  const tr = useTranslations("recovery");
+  // The dedicated recovery wallet may open the review queue, and nothing else.
+  const signer = useReadContract({ address: a.recoveryModule, abi: recoveryModuleAbi, functionName: "dovizirRecoverer" });
+  const isSigner = !!address && signer.data?.toLowerCase() === address.toLowerCase();
 
   const data = useQuery({
     queryKey: ["v1d-admin", address],
@@ -380,6 +385,13 @@ export default function AdminPage() {
     );
   if (data.isLoading) return <p className="text-sm text-muted">{t("loading")}</p>;
   const d = data.data;
+  if (isSigner && d && d.maintainer.toLowerCase() !== address.toLowerCase())
+    return (
+      <div className="flex flex-col gap-lg">
+        <RecoveryReview />
+        <BrowserWalletConnect />
+      </div>
+    );
   if (!d || d.maintainer.toLowerCase() !== address.toLowerCase())
     return (
       <div className="flex flex-col gap-md">
@@ -394,15 +406,23 @@ export default function AdminPage() {
 
   const tabs = (
     <div role="tablist" className="flex gap-xs border-b border-border">
-      {(["console", "ops"] as const).map((k) => (
+      {(["console", "ops", "recovery"] as const).map((k) => (
         <button key={k} type="button" role="tab" aria-selected={tab === k} data-testid={`admin-tab-${k}`}
           className={`-mb-px border-b-2 px-md py-sm text-sm font-medium ${tab === k ? "border-primary text-primary" : "border-transparent text-muted"}`}
-          onClick={() => setParams(k === "ops" ? { tab: "ops" } : {}, { replace: true })}>
-          {to(k === "ops" ? "tabOps" : "tabConsole")}
+          onClick={() => setParams(k === "console" ? {} : { tab: k }, { replace: true })}>
+          {k === "recovery" ? tr("adminTab") : to(k === "ops" ? "tabOps" : "tabConsole")}
         </button>
       ))}
     </div>
   );
+
+  if (tab === "recovery")
+    return (
+      <div className="flex flex-col gap-lg">
+        {tabs}
+        <RecoveryReview />
+      </div>
+    );
 
   if (tab === "ops")
     return (

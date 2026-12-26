@@ -6,8 +6,9 @@
  * out-of-band alert channel is still an open decision.
  *
  * Schedule, per RecoveryInitiated log: an alert at once, then reminders at
- * +24h and +60h, while the request is still pending (no RecoveryCancelled /
- * RecoveryExecuted, and no newer initiation, for the account).
+ * +24h and +60h (Dovizir's 7-day requests: +24h, +3d, +5d, +6.5d), while the
+ * request is still pending (not cancelled or executed, and no newer initiation
+ * of the same kind for the account).
  *
  * Durable: the schedule lives in sqlite (recovery_alerts), written by the sync
  * loop from chain events. A stage is marked sent only AFTER a delivery
@@ -21,6 +22,8 @@ import type { PushService } from "./push.js";
 
 /** Offsets from the initiation (seconds): now, ~24h, ~60h. */
 export const RECOVERY_ALERT_STAGES_S = [0, 24 * 3600, 60 * 3600];
+export const DOVIZIR_ALERT_STAGES_S = [0, 24 * 3600, 72 * 3600, 120 * 3600, 156 * 3600];
+const stagesOf = (kind: string | undefined) => (kind === "dovizir" ? DOVIZIR_ALERT_STAGES_S : RECOVERY_ALERT_STAGES_S);
 /** Retry a stage whose every device failed transiently (FCM unreachable) after this long. */
 export const RECOVERY_ALERT_RETRY_S = 600;
 /** Past readyAt + this, a never-closed request is stale (resync safety): no more alerts. */
@@ -40,6 +43,9 @@ export function initRecoveryAlertSchema(db: DB): void {
     );
     CREATE INDEX IF NOT EXISTS recovery_alerts_open ON recovery_alerts(closed, account);
   `);
+  const cols = db.prepare(`PRAGMA table_info(recovery_alerts)`).all() as { name: string }[];
+  if (!cols.some((c) => c.name === "kind"))
+    db.exec(`ALTER TABLE recovery_alerts ADD COLUMN kind TEXT NOT NULL DEFAULT 'sarraf'`);
 }
 
 /**
@@ -50,24 +56,30 @@ export function recordRecoveryEvents(db: DB, batch: IndexedEvent[]): void {
   if (!batch.some((e) => e.contract === "recoveryModule")) return;
   initRecoveryAlertSchema(db); // sync-cli and tests may not have created it
   const insert = db.prepare(
-    `INSERT OR IGNORE INTO recovery_alerts (id, account, block, initiated_at, ready_at) VALUES (?, ?, ?, ?, ?)`,
+    `INSERT OR IGNORE INTO recovery_alerts (id, account, block, initiated_at, ready_at, kind) VALUES (?, ?, ?, ?, ?, ?)`,
   );
-  // A cancel/execute closes every request of the account at or before its block;
-  // a new initiation supersedes older ones (the contract keeps one request per account).
+  // An execute closes every request of the account, a cancel those of its kind;
+  // a new initiation supersedes older ones (one request per account and kind).
   const closeUpTo = db.prepare(`UPDATE recovery_alerts SET closed = 1 WHERE account = ? AND block <= ? AND closed = 0`);
-  const supersede = db.prepare(`UPDATE recovery_alerts SET closed = 1 WHERE account = ? AND block < ? AND closed = 0`);
+  const closeKind = db.prepare(
+    `UPDATE recovery_alerts SET closed = 1 WHERE account = ? AND block <= ? AND kind = ? AND closed = 0`,
+  );
+  const supersede = db.prepare(
+    `UPDATE recovery_alerts SET closed = 1 WHERE account = ? AND block < ? AND kind = ? AND closed = 0`,
+  );
   const sorted = batch
     .filter((e) => e.contract === "recoveryModule" && e.args.account)
     .sort((a, b) => a.blockNumber - b.blockNumber || a.logIndex - b.logIndex);
   db.transaction(() => {
     for (const e of sorted) {
       const account = e.args.account.toLowerCase();
-      if (e.event === "RecoveryInitiated") {
-        insert.run(`${e.txHash}:${e.logIndex}`, account, e.blockNumber, e.blockTime, Number(e.args.readyAt ?? 0));
-        supersede.run(account, e.blockNumber);
-      } else if (e.event === "RecoveryCancelled" || e.event === "RecoveryExecuted") {
-        closeUpTo.run(account, e.blockNumber);
-      }
+      if (e.event === "RecoveryInitiated" || e.event === "DovizirRecoveryInitiated") {
+        const kind = e.event === "RecoveryInitiated" ? "sarraf" : "dovizir";
+        insert.run(`${e.txHash}:${e.logIndex}`, account, e.blockNumber, e.blockTime, Number(e.args.readyAt ?? 0), kind);
+        supersede.run(account, e.blockNumber, kind);
+      } else if (e.event === "RecoveryCancelled") closeKind.run(account, e.blockNumber, "sarraf");
+      else if (e.event === "DovizirRecoveryCancelled") closeKind.run(account, e.blockNumber, "dovizir");
+      else if (e.event === "RecoveryExecuted") closeUpTo.run(account, e.blockNumber);
     }
   })();
 }
@@ -82,7 +94,8 @@ export function pruneReorgedRecoveryAlerts(db: DB, fromBlock: number): number {
   return db
     .prepare(
       `DELETE FROM recovery_alerts WHERE block >= ? AND NOT EXISTS (
-         SELECT 1 FROM events e WHERE e.contract = 'recoveryModule' AND e.event = 'RecoveryInitiated'
+         SELECT 1 FROM events e WHERE e.contract = 'recoveryModule'
+           AND e.event IN ('RecoveryInitiated', 'DovizirRecoveryInitiated')
            AND (e.tx_hash || ':' || e.log_index) = recovery_alerts.id)`,
     )
     .run(fromBlock).changes;
@@ -92,7 +105,10 @@ export function pruneReorgedRecoveryAlerts(db: DB, fromBlock: number): number {
 function stillOnChain(db: DB, id: string): boolean {
   const i = id.lastIndexOf(":");
   return !!db
-    .prepare(`SELECT 1 FROM events WHERE tx_hash = ? AND log_index = ? AND contract = 'recoveryModule' AND event = 'RecoveryInitiated'`)
+    .prepare(
+      `SELECT 1 FROM events WHERE tx_hash = ? AND log_index = ? AND contract = 'recoveryModule'
+         AND event IN ('RecoveryInitiated', 'DovizirRecoveryInitiated')`,
+    )
     .get(id.slice(0, i), Number(id.slice(i + 1)));
 }
 
@@ -102,13 +118,14 @@ interface Row {
   initiated_at: number;
   ready_at: number;
   stage_sent: number;
+  kind?: string;
 }
 
 /** The highest stage due at `now` that was not sent yet, or -1. Catch-up sends one alert, not three. */
-export function dueStage(r: Pick<Row, "initiated_at" | "ready_at" | "stage_sent">, now: number): number {
+export function dueStage(r: Pick<Row, "initiated_at" | "ready_at" | "stage_sent" | "kind">, now: number): number {
   if (r.ready_at && now > r.ready_at + RECOVERY_ALERT_GRACE_S) return -1;
   let k = -1;
-  RECOVERY_ALERT_STAGES_S.forEach((off, i) => {
+  stagesOf(r.kind).forEach((off, i) => {
     if (now >= r.initiated_at + off) k = i;
   });
   return k > r.stage_sent ? k : -1;
@@ -129,10 +146,10 @@ export function createRecoveryAlerter(o: {
       try {
         rows = o.db
           .prepare(
-            `SELECT id, account, initiated_at, ready_at, stage_sent FROM recovery_alerts
+            `SELECT id, account, initiated_at, ready_at, stage_sent, kind FROM recovery_alerts
              WHERE closed = 0 AND next_try <= ? AND stage_sent < ?`,
           )
-          .all(now(), RECOVERY_ALERT_STAGES_S.length - 1) as Row[];
+          .all(now(), DOVIZIR_ALERT_STAGES_S.length - 1) as Row[];
       } catch {
         return;
       }

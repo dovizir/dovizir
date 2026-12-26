@@ -51,6 +51,11 @@ ops/qa/stack.sh restart indexer
 A crontab `@reboot` entry runs `stack.sh start`. The September stack ran under
 nohup and died with the next reboot.
 
+## Account recovery e2e (`e2e-recovery.mjs`)
+Runs every recovery path in a browser with virtual passkeys against a **fresh local anvil stack** (31337): use your own `QA_HOME` and ports, never the live qa ones (`env.sh` honours `QA_HOME`, `ANVIL_PORT`, `GUARD_PORT`, `INDEXER_PORT`, `BUNDLER_PORT`, `PUBLIC_ORIGIN`). qa uses the dev code sender (`RECOVERY_CODE_SENDER=dev`, codes in `$RECOVERY_DEV_OUTBOX`) and anvil #3 as the recovery signer. The chain's state accumulates (the certification floor rises), so deploy `--fresh` before each run.
+
+The qa sarraf is a plain key, so `deploy-v1.sh` exempts it from the no-words limit (`DEV_WORDS_EXEMPT`, refused on real chains).
+
 ## Why the RPC guard exists
 
 Anvil exposes cheat methods (`anvil_reset`, `evm_increaseTime`, `anvil_setBalance`),
