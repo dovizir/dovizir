@@ -44,6 +44,10 @@ export function initAuthSchema(db: DB): void {
  * Synchronous, so two concurrent requests that both passed the (async)
  * signature check still race on the PRIMARY KEY and only one wins.
  */
+export function wasUsed(db: DB, typed: Record<string, unknown>): boolean {
+  return !!db.prepare("SELECT 1 FROM used_authorisations WHERE digest = ?").get(hashTypedData(typed as never));
+}
+
 export function consumeOnce(db: DB, typed: Record<string, unknown>, expiresAt: number, now: number): boolean {
   const digest = hashTypedData(typed as never);
   db.prepare("DELETE FROM used_authorisations WHERE expires_at < ?").run(now);

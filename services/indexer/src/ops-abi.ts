@@ -40,11 +40,6 @@ export const issuanceViews = parseAbi([
 ]);
 export const usdtBalanceView = parseAbi(["function balanceOf(address) view returns (uint256)"]);
 
-export const handleRegistryEvents = parseAbi([
-  "event HandleClaimed(address indexed account, string handle)",
-  "event HandleReleased(address indexed account, string handle, address indexed by)",
-]);
-
 export const paymasterEvents = parseAbi([
   "event Sponsored(address indexed sender, address indexed sarraf, uint256 actualGasCost)",
 ]);

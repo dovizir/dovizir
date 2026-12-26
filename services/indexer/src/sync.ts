@@ -34,7 +34,6 @@ import { pruneReorgedRecoveryAlerts, recordRecoveryEvents } from "./recovery-ale
 import { redact } from "./redact.js";
 import {
   feeTreasuryEvents,
-  handleRegistryEvents,
   paymasterEvents,
   protocolGuardEvents,
   recoveryModuleEvents,
@@ -76,7 +75,6 @@ export function buildSources(cfg: IndexerConfig): Source[] {
     ["recoveryModule", a.recoveryModule, recoveryModuleEvents],
     ["feeTreasury", a.feeTreasury, feeTreasuryEvents],
     ["protocolGuard", live(a.protocolGuard) ? a.protocolGuard : cfg.protocolGuard, protocolGuardEvents],
-    ["handleRegistry", a.handleRegistry, handleRegistryEvents],
     ["paymaster", a.paymaster, paymasterEvents],
   ];
   const out: Source[] = [...specs, ...ops]

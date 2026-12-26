@@ -1,36 +1,27 @@
 /**
- * The contact directory (Phase 3 / G6) — phone or email to wallet, without
- * ever holding either in a readable form.
+ * The directory: who a @handle, phone number, email or short-lived pay token
+ * points to. OFF chain on purpose (a public handle → wallet registry would
+ * expose every member's balance and history), so THIS SQLite database is the
+ * only copy: ops/prod/backup.sh carries it, and it must never be deleted to
+ * force a resync.
  *
- * This is the one service that touches the privacy promise ("your wallet sits
- * behind your phone number"), so its design is defensive by default:
- *
- *  - Identifiers are stored as an HMAC-SHA256 under a server-side pepper.
- *    A KEYED hash, not a plain salted one: with a public salt an attacker who
- *    steals the database can brute-force phone numbers offline in minutes —
- *    the identifier space is small. With the pepper held outside the DB, the
- *    stolen file alone resolves nothing. The same property means a lookup only
- *    works for someone who already KNOWS the identifier; the store cannot be
- *    enumerated in either direction.
- *  - A miss returns null, exactly like a never-registered identifier.
- *  - Lookups are rate-limited per requester, and MISSES COUNT: if only hits
- *    consumed the budget, scanning unknown numbers would be free — which is
- *    precisely the enumeration attack the limit exists to stop.
- *  - Transfers by raw wallet address never consult this module, so the
- *    directory failing degrades contact-picker convenience, never payment.
- *
- * In the target architecture each sarraf holds their own customers' mappings
- * and the maintainer only routes. With the pilot's single sarraf this IS the
- * sarraf-side store; the router seam arrives with the second sarraf.
+ *  - Phone numbers and emails are stored as HMAC-SHA256 under a server-side
+ *    pepper held outside the DB (DIRECTORY_PEPPER). A keyed hash, not a salted
+ *    one: the identifier space is small, so a stolen file must resolve nothing.
+ *  - Handles are unique, one per account, and RETIRED forever on release or
+ *    revocation: a printed sticker may stop working, but can never start
+ *    paying someone else.
+ *  - Lookups are rate-limited per account and per IP, and misses count.
  */
-import { createHmac } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
+import { PAY_TOKEN_TTL_SECONDS } from "@dovizir/sdk";
 import type { DB } from "./db.js";
 
-/** Lookups per requester per rolling minute. Generous for a human contact
- *  picker, hostile to a scan: enumerating 10k numbers takes a week. */
-export const RATE_LIMIT_PER_MINUTE = 60;
-
-const WINDOW_MS = 60_000;
+/** Lookups per signed-in account and per client IP, per minute and per day. */
+export const LOOKUP_LIMITS = {
+  account: { minute: 30, day: 500 },
+  ip: { minute: 60, day: 2_000 },
+};
 
 export function initDirectorySchema(db: DB): void {
   db.exec(`
@@ -45,8 +36,23 @@ export function initDirectorySchema(db: DB): void {
     );
     CREATE INDEX IF NOT EXISTS directory_lookups_by_requester
       ON directory_lookups (requester, at);
+    CREATE TABLE IF NOT EXISTS handles (
+      handle     TEXT PRIMARY KEY,
+      account    TEXT NOT NULL,
+      claimed_at INTEGER NOT NULL,
+      retired_at INTEGER,            -- set = retired forever
+      retired_by TEXT
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS handles_active ON handles (account) WHERE retired_at IS NULL;
+    CREATE TABLE IF NOT EXISTS pay_tokens (
+      token      TEXT PRIMARY KEY,
+      account    TEXT NOT NULL,
+      expires_at INTEGER NOT NULL
+    );
   `);
 }
+
+// ------------------------------------------------------------------ contacts
 
 /**
  * One canonical spelling per identifier, or "+98 912..." and "0098912..."
@@ -62,13 +68,18 @@ export function normalizeIdentifier(raw: string): string {
   return digits;
 }
 
+/** An email or an international phone number (never a @handle or a bare handle). */
+export function looksLikeContact(raw: string): boolean {
+  const s = raw.trim();
+  if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s)) return true;
+  return /^(\+|00)\d{7,15}$/.test(s.replace(/[\s\-().]/g, ""));
+}
+
 function idHash(pepper: string, identifier: string): string {
   return createHmac("sha256", pepper).update(normalizeIdentifier(identifier)).digest("hex");
 }
 
-/** Sarraf-side registration (desk-authenticated in the pilot; OTP-verified
- *  self-serve arrives with the onboarding flow). Re-registering an identifier
- *  moves it — that is the device-change path. */
+/** Re-registering an identifier moves it: that is the device-change path. */
 export function registerContact(db: DB, pepper: string, identifier: string, wallet: string): void {
   db.prepare(
     `INSERT INTO directory (id_hash, wallet, updated_at) VALUES (?, ?, 0)
@@ -76,30 +87,96 @@ export function registerContact(db: DB, pepper: string, identifier: string, wall
   ).run(idHash(pepper, identifier), wallet.toLowerCase());
 }
 
-/**
- * Resolve an identifier for `requester`. Throws on rate-limit; otherwise the
- * result for "registered elsewhere", "never registered" and "wrong pepper" is
- * the same null — a miss carries no information.
- */
-export function resolveContact(
-  db: DB,
-  pepper: string,
-  identifier: string,
-  requester: string,
-  now: number,
-): { wallet: string } | null {
-  const windowStart = now - WINDOW_MS;
-  const { n } = db
-    .prepare(`SELECT COUNT(*) AS n FROM directory_lookups WHERE requester = ? AND at > ?`)
-    .get(requester, windowStart) as { n: number };
-  if (n >= RATE_LIMIT_PER_MINUTE) throw new Error("directory: rate limited");
+export function accountOfContact(db: DB, pepper: string, identifier: string): string | null {
+  const row = db.prepare(`SELECT wallet FROM directory WHERE id_hash = ?`).get(idHash(pepper, identifier)) as
+    | { wallet: string }
+    | undefined;
+  return row?.wallet ?? null;
+}
 
-  // Record BEFORE resolving, so misses spend budget too (see module doc).
-  db.prepare(`INSERT INTO directory_lookups (requester, at) VALUES (?, ?)`).run(requester, now);
-  db.prepare(`DELETE FROM directory_lookups WHERE at <= ?`).run(windowStart);
+// ------------------------------------------------------------------ handles
 
+export function handleOfAccount(db: DB, account: string): string | null {
   const row = db
-    .prepare(`SELECT wallet FROM directory WHERE id_hash = ?`)
-    .get(idHash(pepper, identifier)) as { wallet: string } | undefined;
-  return row ? { wallet: row.wallet } : null;
+    .prepare(`SELECT handle FROM handles WHERE account = ? AND retired_at IS NULL`)
+    .get(account.toLowerCase()) as { handle: string } | undefined;
+  return row?.handle ?? null;
+}
+
+export function accountOfHandle(db: DB, handle: string): string | null {
+  const row = db.prepare(`SELECT account FROM handles WHERE handle = ? AND retired_at IS NULL`).get(handle) as
+    | { account: string }
+    | undefined;
+  return row?.account ?? null;
+}
+
+/** Every active handle, account → handle (ops dashboard). */
+export function activeHandles(db: DB): Map<string, string> {
+  const rows = db.prepare(`SELECT account, handle FROM handles WHERE retired_at IS NULL`).all() as {
+    account: string;
+    handle: string;
+  }[];
+  return new Map(rows.map((r) => [r.account, r.handle]));
+}
+
+/** The caller has checked validity, membership and the signature. */
+export function claimHandle(db: DB, account: string, handle: string, now: number): "ok" | "has-handle" | "unavailable" {
+  if (handleOfAccount(db, account)) return "has-handle";
+  const r = db
+    .prepare(`INSERT OR IGNORE INTO handles (handle, account, claimed_at) VALUES (?, ?, ?)`)
+    .run(handle, account.toLowerCase(), now);
+  return r.changes === 1 ? "ok" : "unavailable";
+}
+
+export function retireHandle(db: DB, account: string, handle: string, by: string, now: number): boolean {
+  return (
+    db
+      .prepare(`UPDATE handles SET retired_at = ?, retired_by = ? WHERE handle = ? AND account = ? AND retired_at IS NULL`)
+      .run(now, by.toLowerCase(), handle, account.toLowerCase()).changes === 1
+  );
+}
+
+// ------------------------------------------------------------------ pay tokens
+
+export function createPayToken(db: DB, account: string, now: number): { token: string; expiresAt: number } {
+  const who = account.toLowerCase();
+  const token = `~${randomBytes(16).toString("base64url")}`;
+  const expiresAt = now + PAY_TOKEN_TTL_SECONDS;
+  db.prepare(`DELETE FROM pay_tokens WHERE expires_at <= ?`).run(now);
+  // A few live tokens per account at most: the oldest go first.
+  db.prepare(
+    `DELETE FROM pay_tokens WHERE account = ? AND token NOT IN
+       (SELECT token FROM pay_tokens WHERE account = ? ORDER BY expires_at DESC LIMIT 4)`,
+  ).run(who, who);
+  db.prepare(`INSERT INTO pay_tokens (token, account, expires_at) VALUES (?, ?, ?)`).run(token, who, expiresAt);
+  return { token, expiresAt };
+}
+
+export function accountOfToken(db: DB, token: string, now: number): string | null {
+  const row = db.prepare(`SELECT account FROM pay_tokens WHERE token = ? AND expires_at > ?`).get(token, now) as
+    | { account: string }
+    | undefined;
+  return row?.account ?? null;
+}
+
+// ------------------------------------------------------------------ rate limit
+
+/** Spend one lookup for (account, ip); false once any window is used up. */
+export function spendLookup(db: DB, account: string, ip: string, now: number): boolean {
+  const count = db.prepare(`SELECT COUNT(*) AS n FROM directory_lookups WHERE requester = ? AND at > ?`);
+  const add = db.prepare(`INSERT INTO directory_lookups (requester, at) VALUES (?, ?)`);
+  const keys = [
+    [`a:${account.toLowerCase()}`, LOOKUP_LIMITS.account],
+    [`i:${ip}`, LOOKUP_LIMITS.ip],
+  ] as const;
+  return db.transaction(() => {
+    db.prepare(`DELETE FROM directory_lookups WHERE at <= ?`).run(now - 86_400);
+    for (const [key, limit] of keys) {
+      const minute = (count.get(key, now - 60) as { n: number }).n;
+      const day = (count.get(key, now - 86_400) as { n: number }).n;
+      if (minute >= limit.minute || day >= limit.day) return false;
+    }
+    for (const [key] of keys) add.run(key, now);
+    return true;
+  })();
 }

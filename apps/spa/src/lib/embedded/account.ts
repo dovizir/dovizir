@@ -2,6 +2,7 @@
 
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import type { Hex } from "viem";
+import { SARRAF_SLUG_RE } from "@dovizir/sdk";
 
 /**
  * Embedded wallet key material (PoC stepping stone).
@@ -76,15 +77,16 @@ export function setSponsoredPin(sponsored: boolean): void {
 }
 
 /**
- * ?sarraf=0x… from an entry link: the sarraf the user is about to join.
+ * ?sarraf=<slug> from an entry link: the sarraf the user is about to join
+ * (old links carry its address). `resolve` turns a slug into the sarraf.
  * Ignored once the account is a member: otherwise any link from another
  * certified sarraf made the app call the member's REAL sarraf an intruder and
  * walk them into leaving it for the link's sarraf (which then gets recovery).
  * After leaving, links work again; the leave form sets its choice directly.
  */
-export function captureJoinSarraf(search: string): void {
+export async function captureJoinSarraf(search: string, resolve: (slug: string) => Promise<Hex | null>): Promise<void> {
   const param = new URLSearchParams(search).get("sarraf");
-  if (!param || !/^0x[0-9a-fA-F]{40}$/.test(param)) return;
-  if (ls()?.getItem(SPONSORED_STORAGE)) return;
-  setJoinedSarraf(param as Hex);
+  if (!param || ls()?.getItem(SPONSORED_STORAGE)) return;
+  const address = /^0x[0-9a-fA-F]{40}$/.test(param) ? (param as Hex) : SARRAF_SLUG_RE.test(param) ? await resolve(param) : null;
+  if (address && !ls()?.getItem(SPONSORED_STORAGE)) setJoinedSarraf(address);
 }

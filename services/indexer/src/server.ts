@@ -5,8 +5,9 @@
  * Endpoints:
  *   GET  /health                 liveness + sync cursor
  *   GET  /stats                  network totals
- *   GET  /snapshot               desk payload (stats + every sarraf book)
- *   GET  /sarraf/:addr           coverage + cert + members + computed credit + pnl
+ *   GET  /snapshot               stats + every sarraf book (member lists: own / maintainer)
+ *   GET  /sarraf/:addr           coverage + cert + computed credit + pnl (members: own / maintainer)
+ *   *    /directory/*            handles, pay tokens, phone/email (directory-routes.ts)
  *   GET  /sarraf/:addr/pnl       act-2 yardstick P&L only
  *   GET  /sarraf/:addr/activity  desk ledger (read session: the sarraf / maintainer)
  *   GET  /member/:addr           balance, sponsor, tx history (read session: self / home sarraf / maintainer)
@@ -35,18 +36,16 @@ import { registerRecoveryHistory } from "./recovery-history.js";
 import { registerPrivateReads } from "./private-reads.js";
 import { certStatus, certifiedSarrafs } from "./derive.js";
 import { loadProfiles, profileFor } from "./profiles.js";
-import {
-  initDirectorySchema,
-  registerContact,
-  resolveContact,
-} from "./directory.js";
+import { handleOfAccount, initDirectorySchema } from "./directory.js";
+import { registerDirectoryRoutes } from "./directory-routes.js";
+import { partyOf } from "./labels.js";
 import { buildSources, runSyncLoop } from "./sync.js";
-import { sarrafView, snapshot } from "./store.js";
-import { networkStats, sarrafPnl } from "./derive.js";
+import { knownSarrafs, membersOf, networkStats, sarrafPnl } from "./derive.js";
 import { initRampSchema } from "./ramp-store.js";
 import { initP2pSchema } from "./p2p-store.js";
 import { mountCashIn } from "./cashin-mount.js";
 import { registerTradeRoutes } from "./trade-routes.js";
+import { findTransfers } from "./activity.js";
 import { initMembersSchema, registerMembersRoutes } from "./members.js";
 import { registerAdminRoutes } from "./admin-routes.js";
 import { registerOpsRoutes } from "./ops.js";
@@ -141,6 +140,8 @@ async function main() {
   }
 
   const now = () => Math.floor(Date.now() / 1000);
+  // Keys contact hashes; lives only in the environment.
+  const pepper = process.env.DIRECTORY_PEPPER ?? "";
   const profilesPath = process.env.SARRAF_PROFILES_PATH ?? "./sarraf-profiles.json";
   const chainClient = makeClient(cfg.rpcUrl);
 
@@ -153,14 +154,6 @@ async function main() {
   }));
 
   app.get("/stats", async () => networkStats(allEvents(db)));
-
-  app.get("/snapshot", async () => snapshot(db, now()));
-
-  app.get("/sarraf/:addr", async (req, reply) => {
-    const parsed = addr.safeParse((req.params as { addr: string }).addr);
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    return sarrafView(allEvents(db), parsed.data, now());
-  });
 
   app.get("/sarraf/:addr/pnl", async (req, reply) => {
     const parsed = addr.safeParse((req.params as { addr: string }).addr);
@@ -194,48 +187,6 @@ async function main() {
         name: profiles[address]?.name ?? null,
       })),
     };
-  });
-
-  // ---- contact directory (Phase 3 / G6) --------------------------------
-  // The pepper lives ONLY in the environment. Unset => the directory answers
-  // 503 rather than silently running with a hardcoded key — a default pepper
-  // would make every deployment's hashes mutually crackable.
-  const DIR_PEPPER = process.env.DIRECTORY_PEPPER ?? "";
-  const DIR_ADMIN = process.env.DIRECTORY_ADMIN_TOKEN ?? "";
-  initDirectorySchema(db);
-
-  app.post("/directory/register", async (req, reply) => {
-    if (!DIR_PEPPER || !DIR_ADMIN) return reply.code(503).send({ error: "directory not configured" });
-    // Registration re-points an identifier at a wallet, so an open endpoint
-    // would let anyone hijack a phone number. Desk-held token in the pilot;
-    // OTP-verified self-serve replaces this with the onboarding flow.
-    if (req.headers["x-directory-admin"] !== DIR_ADMIN) {
-      return reply.code(401).send({ error: "unauthorized" });
-    }
-    const body = z
-      .object({ identifier: z.string().min(3).max(200), wallet: addr })
-      .safeParse(req.body);
-    if (!body.success) return reply.code(400).send({ error: body.error.message });
-    registerContact(db, DIR_PEPPER, body.data.identifier, body.data.wallet);
-    return reply.code(201).send({ ok: true });
-  });
-
-  app.get("/directory/resolve", async (req, reply) => {
-    if (!DIR_PEPPER) return reply.code(503).send({ error: "directory not configured" });
-    const q = z
-      .object({ id: z.string().min(3).max(200) })
-      .safeParse(req.query);
-    if (!q.success) return reply.code(400).send({ error: q.error.message });
-    // Rate-limit key: the caller's network identity. A spoofable body field
-    // would let a scanner mint fresh requesters per call.
-    const requester = req.ip;
-    try {
-      const hit = resolveContact(db, DIR_PEPPER, q.data.id, requester, now() * 1000);
-      return { wallet: hit?.wallet ?? null };
-    } catch (e) {
-      if (String(e).includes("rate limited")) return reply.code(429).send({ error: "rate limited" });
-      throw e;
-    }
   });
 
   // Fiat-ramp product layer: rates, RFQ, on/off-ramp orders + receipt evidence.
@@ -281,9 +232,17 @@ async function main() {
     chain: chainClient,
     isCertified,
     verifyIouTransfer,
+    findIouTransfers: (q) => findTransfers(db, q),
     p2p: process.env.INDEXER_ENABLE_P2P === "1",
     notify,
   });
+  const sarrafOf = async (account: string): Promise<string> =>
+    chainClient.readContract({
+      address: cfg.addresses.memberRegistry,
+      abi: memberRegistryAbi,
+      functionName: "sarrafOf",
+      args: [account as `0x${string}`],
+    });
   // Off unless FEATURE_SHOP_CASH_IN=1: its routes do not exist (404).
   cashInReconcile = mountCashIn(app, process.env, {
     db,
@@ -293,13 +252,8 @@ async function main() {
     reader,
     isCertified,
     notify,
-    sarrafOf: async (account) =>
-      chainClient.readContract({
-        address: cfg.addresses.memberRegistry,
-        abi: memberRegistryAbi,
-        functionName: "sarrafOf",
-        args: [account as `0x${string}`],
-      }),
+    sarrafOf,
+    handleOf: (account) => handleOfAccount(db, account),
     tierOf: async (account) =>
       Number(
         await chainClient.readContract({
@@ -320,6 +274,8 @@ async function main() {
   registerMembersRoutes(app, {
     db,
     notify,
+    reader,
+    maintainer: () => maintainer(),
     chainId: cfg.chainId,
     guard: cfg.protocolGuard,
     chain: chainClient,
@@ -354,9 +310,33 @@ async function main() {
     maintainer,
   });
 
-  // Per-person history (/member/:addr[/activity], /sarraf/:addr/activity):
-  // read session; self, the member's home sarraf, or the maintainer.
-  registerPrivateReads(app, { db, reader, maintainer });
+  // Per-person history and member lists (private-reads.ts).
+  const isSarraf = (account: string) =>
+    isCertified(account) || membersOf(certCache!.events, account).length > 0;
+  const sarrafName = (sarraf: string) =>
+    profileFor(loadProfiles(profilesPath), sarraf, isCertified(sarraf))?.name ?? null;
+  initDirectorySchema(db);
+  const labels = { db, isSarraf, sarrafName };
+  registerPrivateReads(app, { db, reader, maintainer, isSarraf, partyOf: (a) => partyOf(labels, a) });
+
+  // Handles, pay tokens and phone/email, all off chain (directory-routes.ts).
+  // No DIRECTORY_PEPPER: no contacts (never a hardcoded
+  // default, which would make hashes crackable).
+  if (!pepper) console.warn("[indexer] DIRECTORY_PEPPER unset: phone/email lookup is off");
+  registerDirectoryRoutes(app, {
+    db,
+    chainId: cfg.chainId,
+    guard: cfg.protocolGuard,
+    chain: chainClient,
+    reader,
+    sarrafOf,
+    isSarraf,
+    maintainer,
+    sarrafName,
+    sarrafs: () => [...knownSarrafs(allEvents(db)), ...Object.keys(loadProfiles(profilesPath))],
+    pepper,
+    adminToken: process.env.DIRECTORY_ADMIN_TOKEN,
+  });
 
   // Operations dashboard: maintainer read session only (ops.ts).
   const A = cfg.addresses;

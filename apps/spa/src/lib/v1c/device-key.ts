@@ -9,7 +9,7 @@ export function splitPublicKey(publicKey: string): { x: `0x${string}`; y: `0x${s
   return { x: `0x${xy.slice(0, 64)}`, y: `0x${xy.slice(64)}` };
 }
 
-export const encodeDeviceKey = (k: { x: string; y: string }) => `dvzkey:${k.x}:${k.y}`;
+export const encodeDeviceKey = (k: { x: string; y: string }) => `dvzkey:${k.x.replace(/^0x/, "")}:${k.y.replace(/^0x/, "")}`;
 
 /** Accepts dvzkey:x:y, "x y", "x,y", or one 128-hex blob. Returns null if not a P-256 point shape. */
 export function parseDeviceKey(raw: string): { x: `0x${string}`; y: `0x${string}` } | null {

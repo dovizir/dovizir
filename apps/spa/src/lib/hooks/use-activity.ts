@@ -3,17 +3,25 @@
 import { useQuery } from "@tanstack/react-query";
 import { useAccount, usePublicClient } from "wagmi";
 import { parseAbiItem } from "viem";
-import { ZERO_ADDRESS, type Hex } from "@dovizir/sdk";
+import { ZERO_ADDRESS } from "@dovizir/sdk";
 import { useAddresses } from "./use-addresses";
 import { privateGet } from "../indexer";
 import { rampSessionFor } from "../ramp-session";
 import { loadActivity } from "./activity-source";
 
+/** The other side, by name (indexer labels.ts). Never an address. */
+export type ActivityParty =
+  | { kind: "protocol" }
+  | { kind: "sarraf"; name: string | null; slug: string; handle: string | null }
+  | { kind: "member"; handle: string | null };
+
 export interface ActivityItem {
+  /** Stable row key. */
+  key: string;
   direction: "in" | "out";
-  counterparty: Hex;
+  /** Absent on the no-sign-in glance, which has nobody to ask. */
+  party?: ActivityParty;
   amount: bigint;
-  txHash: Hex;
   blockNumber: bigint;
 }
 
@@ -30,10 +38,10 @@ const CHUNK_BLOCKS = 2_000n;
 
 /** Wire shape of GET /member/:addr/activity (bigints as strings). */
 interface IndexerTransfer {
+  ref: string;
   direction: "in" | "out";
-  counterparty: Hex;
+  party: ActivityParty;
   amount: string;
-  txHash: Hex;
   blockNumber: number;
 }
 
@@ -63,10 +71,10 @@ export function useActivity(limit = 10) {
             `/member/${address}/activity?limit=${limit}`,
           );
           return transfers.map((t) => ({
+            key: t.ref,
             direction: t.direction,
-            counterparty: t.counterparty,
+            party: t.party,
             amount: BigInt(t.amount),
-            txHash: t.txHash,
             blockNumber: BigInt(t.blockNumber),
           }));
         },
@@ -87,11 +95,12 @@ export function useActivity(limit = 10) {
             .filter((log) => log.args.value && log.args.value > 0n)
             .map((log): ActivityItem => {
               const isIncoming = log.args.to?.toLowerCase() === address.toLowerCase();
+              const other = (isIncoming ? log.args.from : log.args.to) ?? ZERO_ADDRESS;
               return {
+                key: `${log.transactionHash}-${log.logIndex}`,
                 direction: isIncoming ? "in" : "out",
-                counterparty: (isIncoming ? log.args.from : log.args.to) ?? ZERO_ADDRESS,
+                party: other === ZERO_ADDRESS ? { kind: "protocol" } : undefined,
                 amount: log.args.value ?? 0n,
-                txHash: log.transactionHash,
                 blockNumber: log.blockNumber,
               };
             })

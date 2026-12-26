@@ -344,6 +344,18 @@ to the webhook, **once** per episode (again only after the desk recovered and fe
 plan the second and third call yourself, 24h apart. The `desk backing` line in `health.log` shows the current count.
 
 ## 4. Backups
+
+**Handles live only in the indexer database** (and the phone/email hashes). They are not on chain, so a resync cannot
+rebuild them: never delete `indexer-<chain>.db` to "reindex". `backup.sh` carries them with everything else; restore
+the **newest** backup. A backup older than a handle's release or revocation brings that handle back to its old owner
+and forgets its retirement, so after restoring, redo the revocations made since the backup. Handles claimed since the
+backup are free again and must be claimed again; payers who paid them are warned if a handle now names another account.
+
+**If the indexer is down:** balances still show (read from chain) and nothing moves by itself. Nobody can be paid by
+@handle, phone, email or code, claim a handle, or see names in their history (there is no address fallback for
+members, on purpose). Cash-in/out orders and joining also need the indexer. Recovery and adding a device do not:
+they use the account address from Security, Advanced, or the desk's Recovery page.
+
 `backup.sh` (cron above) takes a consistent online copy of the indexer DB daily (`indexer-<ts>.db.gz`), plus the
 sarraf branding, which is **not** in the DB: the profile store `sarraf-profiles.json` and the `sarraf-logos/` dir
 (`files-<ts>.tar.gz`). Copy `~/dovizir-prod/backups` **and** `~/.dovizir-prod/indexer-secrets.env` (pepper, admin token, VAPID keys) off the box. The

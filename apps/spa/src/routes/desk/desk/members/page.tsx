@@ -14,6 +14,8 @@ import { short, useDeskQueue, useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { useAccountInput } from "@/lib/v1d/use-account-input";
 import { MemberKycPanel } from "@/components/desk/member-kyc";
 import { InviteCard } from "@/components/desk/invite-card";
+import { RevokeHandle } from "@/components/desk/revoke-handle";
+import { CheckCode } from "@/components/check-code";
 import { HelpLink } from "@/components/help/help-link";
 import { getChainId, getProtocolGuard } from "@dovizir/sdk";
 import { verifyJoinRequest, type JoinRow } from "@/lib/v1h/verify-join";
@@ -62,7 +64,11 @@ function RequestRow({ r, onDone, dismiss }: { r: Req; onDone: () => void; dismis
         </div>
       </div>
       {r.verified ? (
-        <p className="mt-xs text-xs text-muted">{th("checkAddress")}</p>
+        // From the address this button adds (its signature was just checked).
+        <p className="mt-xs text-xs text-muted">
+          {th("checkJoinCode")}{" "}
+          <CheckCode address={r.account} testid="join-code" className="text-base" />
+        </p>
       ) : (
         <p role="alert" data-testid="join-unverified" className="mt-xs rounded-md bg-danger/10 p-md text-xs font-semibold text-danger">{th("unverified")}</p>
       )}
@@ -112,7 +118,7 @@ export default function MembersPage() {
     enabled: !!address,
     retry: 0,
     queryFn: async () => {
-      const r = await fetch(`${INDEXER_URL}/sarraf/${address}`);
+      const r = await fetch(`${INDEXER_URL}/sarraf/${address}`); // the count is public
       return ((await r.json()) as { memberCount: number }).memberCount;
     },
   });
@@ -188,6 +194,8 @@ export default function MembersPage() {
       </Card>
 
       <MemberKycPanel />
+
+      <RevokeHandle />
     </div>
   );
 }

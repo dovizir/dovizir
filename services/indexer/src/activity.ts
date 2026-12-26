@@ -5,6 +5,7 @@
  * Served as GET /sarraf/:addr/activity.
  */
 import * as d from "./derive.js";
+import type { DB } from "./db.js";
 import type { IndexedEvent } from "./types.js";
 
 export type ActivityKind =
@@ -152,4 +153,24 @@ export function holderActivity(events: IndexedEvent[], holder: string, limit = 2
   }
   rows.sort((a, b) => b.blockNumber - a.blockNumber || 0);
   return rows.slice(0, Math.max(1, Math.min(limit, 100)));
+}
+
+/**
+ * Transactions that moved exactly `amount` from `from` to `to` since `since`,
+ * newest first. A customer who sent their hawala but whose app lost the hash
+ * reports "sent" without one: members never handle transaction hashes.
+ */
+export function findTransfers(db: DB, q: { from: string; to: string; amount: bigint; since: number }): string[] {
+  const rows = db
+    .prepare(
+      `SELECT tx_hash, args FROM events WHERE contract = 'iouToken' AND event = 'TransferSingle'
+       AND block_time >= ? ORDER BY block_number DESC, log_index DESC`,
+    )
+    .all(q.since) as { tx_hash: string; args: string }[];
+  return rows
+    .filter((r) => {
+      const a = JSON.parse(r.args) as Record<string, string>;
+      return lc(a.from) === lc(q.from) && lc(a.to) === lc(q.to) && BigInt(a.value ?? "0") === q.amount;
+    })
+    .map((r) => r.tx_hash);
 }

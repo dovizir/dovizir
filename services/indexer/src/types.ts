@@ -24,7 +24,6 @@ export type ContractName =
   | "recoveryModule"
   | "feeTreasury"
   | "protocolGuard"
-  | "handleRegistry"
   | "paymaster"
   | "entryPoint";
 

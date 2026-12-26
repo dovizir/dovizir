@@ -3,13 +3,15 @@
 import { useQuery } from "@tanstack/react-query";
 import { pickSarraf, ramp, type IndicativeRateRecord, type SarrafSource } from "@/lib/ramp";
 import { indexer } from "@/lib/indexer";
+import { SARRAF_SLUG_RE } from "@dovizir/sdk";
+import { useSarrafBySlug } from "@/lib/directory";
 import { useSarraf } from "./use-sarraf";
 
 /**
  * The sarraf a member's money surfaces talk to, and that sarraf's posted
  * indicative rate for `fiat` (from the indexer's /rates board).
  *
- * `override` is the `?sarraf=` picked on /rates; without one it is the
+ * `override` is the `?sarraf=` picked on /rates (its slug); without one it is the
  * member's own sponsoring sarraf. `rate` is null when nothing is posted —
  * callers then show no fiat figure at all (never a 0).
  *
@@ -19,7 +21,9 @@ import { useSarraf } from "./use-sarraf";
  */
 export function useMyRate(fiat = "IRR", override?: string | null) {
   const own = useSarraf();
-  const wanted = pickSarraf(override, null).sarraf;
+  const slug = override && SARRAF_SLUG_RE.test(override) ? override : null;
+  const bySlug = useSarrafBySlug(slug);
+  const wanted = pickSarraf(slug ? bySlug.data?.address : override, null).sarraf;
   const cert = useQuery<boolean>({
     queryKey: ["sarraf-certified", wanted.toLowerCase()],
     enabled: !!wanted,
@@ -46,9 +50,9 @@ export function useMyRate(fiat = "IRR", override?: string | null) {
     sarraf,
     source: source as SarrafSource,
     /** A `?sarraf=` was given but is not a certified sarraf (or could not be checked). */
-    overrideRejected: !!wanted && cert.isFetched && !overrideOk,
+    overrideRejected: (!!slug && bySlug.isError) || (!!wanted && cert.isFetched && !overrideOk),
     /** Still finding out who the member's sarraf is (or whether the override is certified). */
-    sarrafLoading: (source === "none" && own.isLoading) || (!!wanted && cert.isLoading),
+    sarrafLoading: (source === "none" && own.isLoading) || (!!slug && bySlug.isLoading) || (!!wanted && cert.isLoading),
     rate: q.data ?? null,
     rateLoading: !!sarraf && q.isLoading,
   };

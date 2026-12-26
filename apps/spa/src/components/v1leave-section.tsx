@@ -9,12 +9,15 @@ import { useAddresses } from "@/lib/hooks/use-addresses";
 import { memberLeaveAbi } from "@/lib/v1c/abis";
 import { useSponsorCheck } from "@/lib/v1c/hooks";
 import { setJoinedSarraf } from "@/lib/embedded/account";
+import { sarrafSlug } from "@dovizir/sdk";
+import { useSarrafBySlug } from "@/lib/directory";
 // @ts-expect-error — plain-JS module, tested standalone (sponsor-check.test.mjs)
 import { confirmMatches } from "@/lib/onboarding/sponsor-check.mjs";
 import { useSarrafLabel } from "@/components/v1leave-sponsor-warning";
 
 const card = "flex flex-col gap-md rounded-lg bg-surface p-xl shadow-card";
-const isAddr = (v: string) => /^0x[0-9a-fA-F]{40}$/.test(v);
+/** The slug in what was typed: a bare slug or a whole invite link. */
+const slugIn = (v: string) => /(?:^|sarraf=)(s-[0-9a-f]{12})(?![0-9a-f])/.exec(v.trim())?.[1] ?? null;
 
 /**
  * "Leave this sarraf" (MemberRegistry.leave). Strong confirmation: the
@@ -31,10 +34,12 @@ export function V1leaveSection() {
   const { writeContractAsync } = useWriteContract();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [next, setNext] = useState(status === "mismatch" && invited ? invited : "");
+  const [next, setNext] = useState(status === "mismatch" && invited ? sarrafSlug(invited) : "");
   const [typed, setTyped] = useState("");
   const [state, setState] = useState<"idle" | "busy" | "done" | "error">("idle");
 
+  const nextSlug = slugIn(next);
+  const found = useSarrafBySlug(nextSlug);
   if (addresses.memberRegistry === zeroAddress || !address) return null;
   if (state === "done") {
     return (
@@ -53,14 +58,14 @@ export function V1leaveSection() {
     );
   }
 
-  const nextTrim = next.trim();
-  const nextOk = nextTrim === "" || (isAddr(nextTrim) && nextTrim.toLowerCase() !== sponsor.toLowerCase());
+  const nextAddress = next.trim() === "" ? zeroAddress : nextSlug ? found.data?.address : undefined;
+  const nextOk = !!nextAddress && nextAddress.toLowerCase() !== sponsor.toLowerCase();
   const confirmed = confirmMatches(typed, t("confirmWord"));
 
   async function leave() {
     setState("busy");
     try {
-      const nextSarraf = (nextTrim === "" ? zeroAddress : nextTrim) as Hex;
+      const nextSarraf = nextAddress as Hex;
       await writeContractAsync({ address: addresses.memberRegistry, abi: memberLeaveAbi, functionName: "leave", args: [nextSarraf] });
       // The next sarraf is now the one this device "joined": its approval
       // (not the old sponsor's) is what the recovery opt-in will follow.
@@ -101,10 +106,10 @@ export function V1leaveSection() {
             dir="ltr"
             value={next}
             onChange={(e) => setNext(e.target.value)}
-            placeholder="0x…"
+            placeholder="s-…"
             className="w-full rounded-md border border-border bg-surface-alt px-lg py-md text-xs text-foreground outline-none focus:border-focus"
           />
-          {!nextOk && <p className="text-xs text-danger">{t("nextInvalid")}</p>}
+          {!nextOk && !found.isLoading && <p className="text-xs text-danger">{t("nextInvalid")}</p>}
           <label htmlFor="leave-confirm" className="text-sm font-medium text-muted">
             {t("typeToConfirm", { word: t("confirmWord") })}
           </label>

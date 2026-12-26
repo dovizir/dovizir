@@ -19,7 +19,7 @@ const REPO = resolve(here, "../..");
 // ops/ is not a workspace package: borrow viem from the indexer's deps.
 const req = createRequire(`${REPO}/services/indexer/package.json`);
 const load = (m) => import(pathToFileURL(req.resolve(m)).href);
-const { createPublicClient, createTestClient, createWalletClient, http } = await load("viem");
+const { createPublicClient, createTestClient, createWalletClient, http, keccak256, toBytes } = await load("viem");
 const { privateKeyToAccount } = await load("viem/accounts");
 const RPC = process.env.ANVIL_RPC ?? "http://127.0.0.1:8645";
 const CHAIN_ID = Number(process.env.CHAIN_ID ?? 31337);
@@ -102,6 +102,6 @@ async function main() {
 
   console.log(`   backing   ${usd(await read(dep.reservePool, poolAbi, "backingOf", [A.sarraf.address]))} USDT`);
   console.log(`   insurance ${usd(await read(dep.insuranceFund, fundAbi, "totalReserves"))} USDT reserves`);
-  console.log(`   invite    ${process.env.PUBLIC_ORIGIN ?? "https://qa.dovizir.com"}/?sarraf=${A.sarraf.address}`);
+  console.log(`   invite    ${process.env.PUBLIC_ORIGIN ?? "https://qa.dovizir.com"}/welcome?sarraf=s-${keccak256(toBytes(A.sarraf.address.toLowerCase())).slice(2, 14)}`); // SDK sarrafSlug
 }
 main().catch((e) => { console.error(e.shortMessage ?? e); process.exit(1); });

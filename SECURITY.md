@@ -15,7 +15,7 @@ Dovizir v1 is early software. **Nothing limits what a bug or a stolen account ca
 - **We aim to** acknowledge within 72 hours, agree a fix timeline with you, and publish the fix and an advisory once users are safe.
 
 ## Scope
-- The v1 contracts in `packages/contracts/src/`: `ProtocolGuard`, `HandleRegistry`, `RecoveryModule`, `DovizirPaymaster`, `FeeTreasury`, and the v1 hooks in `IouToken` and `ReservePool`.
+- The v1 contracts in `packages/contracts/src/`: `ProtocolGuard`, `RecoveryModule`, `DovizirPaymaster`, `FeeTreasury`, and the v1 hooks in `IouToken` and `ReservePool`.
 - The app's signing paths:
   - passkey accounts and device linking (`apps/spa/src/lib/embedded/`);
   - sponsored operations (`packages/sdk/src/sponsor.ts`);

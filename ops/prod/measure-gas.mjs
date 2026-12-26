@@ -104,7 +104,6 @@ async function measure(label, account, calls) {
 }
 
 const abi = {
-  claim: parseAbi(["function claim(string)"]),
   setRecoverer: parseAbi(["function setRecoverer(address)"]),
   cancel: parseAbi(["function cancel(address)"]),
   leave: parseAbi(["function leave(address)"]),
@@ -117,15 +116,15 @@ const A = passkey(), B = passkey();
 const acctA = await toCoinbaseSmartAccount({ client: pub, owners: [A.owner, dep.recoveryModule], version: "1.1" });
 const acctB = await toCoinbaseSmartAccount({ client: pub, owners: [B.owner, dep.recoveryModule], version: "1.1" });
 for (const a of [acctA, acctB]) await sendDesk(dep.memberRegistry, ["function addMember(address)"], "addMember", [a.address]);
-const handle = (a) => `m-${a.address.slice(2, 10).toLowerCase()}`;
-
-// 1. The app's real first op: deploy + [setRecoverer(invite sarraf), claim @handle].
-await measure("first op: deploy + setRecoverer + claim handle", acctA, [
+// 1. The app's real first op: deploy + setRecoverer(invite sarraf). (@handles
+// are off chain: claiming one is a signature, not an operation.)
+await measure("first op: deploy + setRecoverer", acctA, [
   call(dep.recoveryModule, abi.setRecoverer, "setRecoverer", [sarraf.address]),
-  call(dep.handleRegistry, abi.claim, "claim", [handle(acctA)]),
 ]);
-// 1b. First op without the opt-in (deploy + claim only).
-await measure("first op: deploy + claim handle", acctB, [call(dep.handleRegistry, abi.claim, "claim", [handle(acctB)])]);
+// 1b. acctB is deployed by its own first op, so step 2's transfer goes to a live account.
+await measure("first op: deploy + setRecoverer (second account)", acctB, [
+  call(dep.recoveryModule, abi.setRecoverer, "setRecoverer", [sarraf.address]),
+]);
 
 // 2. A pay transfer (IouToken.safeTransferFrom A → B), after the desk issues to A.
 await sendDesk(dep.reservePool, ["function issue(address,uint256)"], "issue", [acctA.address, 100_000_000n]);
