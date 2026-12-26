@@ -1792,6 +1792,7 @@
     "tronFallback": "Tether’in zincirler arası transfer sayfasını açın, Tron’dan Celo’ya seçin ve alıcı olarak bu adresi yapıştırın:",
     "tronBridgeLink": "Resmi köprüyü aç",
     "copy": "Adresi kopyala",
-    "copied": "Kopyalandı"
+    "copied": "Kopyalandı",
+    "wordsNeedFuel": "Önce ağ ücreti bakiyenize ekleme yapın (ana panelde), sonra kelimeleri yazın."
   }
 }

@@ -35,7 +35,7 @@ pnpm install --frozen-lockfile
 `ops/prod/README.md` is the runbook. Its launch checklist (section 5) is the go/no-go list.
 
 # Chain
-**Celo** mainnet (chainId 42220) in production. The backing token is Tether's own USDT on Celo; Celo has a direct route to Tron through Tether's USDT0 Legacy Mesh. Rehearsals use a local Celo fork (`ops/qa/celo-fork-rehearsal.sh`) or Celo Sepolia (11142220). Staging runs on the qa anvil (31337). Customers never need gas: every write is sponsored. See `ops/prod/README.md`.
+**Celo** mainnet (chainId 42220) in production. The backing token is Tether's own USDT on Celo; Celo has a direct route to Tron through Tether's USDT0 Legacy Mesh. Rehearsals use a local Celo fork (`ops/qa/celo-fork-rehearsal.sh`) or Celo Sepolia (11142220). Staging runs on the qa anvil (31337). Customers never need gas: every write is sponsored, paid from their sarraf's tank (topped up with USDT). See `ops/prod/README.md`.
 
 # Docs
 See docs/ for protocol stories (US-001..US-016, US-P12) and consumer US-Cxx packs.

@@ -238,6 +238,21 @@ contract PaymasterTankTest is PaymasterBase {
         _refused(_op(memberA1, _batch(calls)), "Paymaster: tank empty");
     }
 
+    /// An abandoned desk with an empty tank cannot keep its members' balances.
+    function test_security_coversMovingOffADeadDesk() public {
+        _drainTank();
+        bytes memory move = _exec(
+            address(pool), 0, abi.encodeWithSignature("migrate(address,address,uint256)", sarrafA, sarrafB, 1)
+        );
+        uint256 fund = pm.maintainerFund();
+        _validate(_op(memberA1, move));
+        assertLt(pm.maintainerFund(), fund);
+        _refused(
+            _op(memberA1, _exec(address(pool), 0, abi.encodeWithSignature("redeem(address,uint256)", sarrafA, 1))),
+            "Paymaster: tank empty"
+        );
+    }
+
     function test_security_boundedPerAccountForGood() public {
         _drainTank();
         for (uint256 i; i < pm.SECURITY_OPS_PER_ACCOUNT(); ++i) {

@@ -1792,6 +1792,7 @@
     "tronFallback": "Open Tether’s cross-chain transfer page, choose Tron to Celo, and paste this address as the recipient:",
     "tronBridgeLink": "Open the official bridge",
     "copy": "Copy address",
-    "copied": "Copied"
+    "copied": "Copied",
+    "wordsNeedFuel": "Add to your network fee balance first (on the dashboard); then write the words down."
   }
 }

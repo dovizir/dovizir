@@ -88,7 +88,8 @@ interface ITankSwap {
 ///     tank. Budgeted PER REQUEST (CANCELS_PER_REQUEST) with a tight call-gas
 ///     cap; RecoveryModule rate-limits new requests;
 ///   - other account-security calls ({_isSecurityCall}: owner keys, recovery
-///     opt-in/out, backup keys, leaving the sarraf), ONLY when the sarraf's
+///     opt-in/out, backup keys, leaving the sarraf, and moving a balance off a
+///     decertified desk), ONLY when the sarraf's
 ///     tank cannot cover them (or the sarraf removed the member), so that a
 ///     sarraf cannot block them by running dry. Bounded per account for good
 ///     (SECURITY_OPS_PER_ACCOUNT) and per sarraf per day
@@ -128,6 +129,7 @@ contract DovizirPaymaster {
     bytes4 internal constant SET_RECOVERER = bytes4(keccak256("setRecoverer(address)"));
     bytes4 internal constant SET_DOVIZIR_RECOVERY = bytes4(keccak256("setDovizirRecovery(bool)"));
     bytes4 internal constant LEAVE = bytes4(keccak256("leave(address)"));
+    bytes4 internal constant MIGRATE = bytes4(keccak256("migrate(address,address,uint256)"));
     /// The desk calls on this contract and on the swap that may be sponsored.
     bytes4 internal constant WITHDRAW = bytes4(keccak256("withdraw(address,uint256)"));
     bytes4 internal constant SELL_CELO = bytes4(keccak256("sellCelo(uint256,address)"));
@@ -615,8 +617,9 @@ contract DovizirPaymaster {
         return true;
     }
 
-    /// Keys, recovery choices and leaving: what a sarraf must not be able to
-    /// block. Nothing here moves money.
+    /// Keys, recovery choices, leaving, and {ReservePool.migrate}: what a
+    /// sarraf must not be able to block. None of it pays money to anyone:
+    /// migrate only moves the holder's own balance off a decertified desk.
     function _isSecurityCall(address sender, Call[] memory calls, uint256 i, bool batch)
         internal
         view
@@ -633,6 +636,7 @@ contract DovizirPaymaster {
             if (s == RECOVERY_CANCEL) return c.data.length == 36 && _argument(c.data) == bytes32(uint256(uint160(sender)));
             return s == SET_RECOVERER || s == SET_DOVIZIR_RECOVERY || s == SET_BACKUP_KEY;
         }
+        if (s == MIGRATE) return isTarget[c.target]; // only the pool has it
         return c.target == address(members) && s == LEAVE;
     }
 
