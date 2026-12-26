@@ -63,7 +63,12 @@ PM=$(dep paymaster)
 if [ "$(cast call "$PM" "tankOf(address)(uint256)" "$SARRAF" --rpc-url "$RPC" | cut -d' ' -f1)" = 0 ]; then
   cast send "$PM" "depositFor(address)" "$SARRAF" --value 5ether --private-key "$DEPLOYER_KEY" --rpc-url "$RPC" >/dev/null
 fi
-cast rpc anvil_setBalance "$(dep tankSwap)" 0x3635C9ADC5DEA00000 --rpc-url "$RPC" >/dev/null
+# Put in with stock(), never a bare balance: the mock would count that as the
+# desk's own coin and buy all of it on a "take it all back".
+SWAP=$(dep tankSwap)
+if [ "$(cast call "$SWAP" "stocked()(uint256)" --rpc-url "$RPC" | cut -d' ' -f1)" = 0 ]; then
+  cast send "$SWAP" "stock()" --value 1000ether --private-key "$DEPLOYER_KEY" --rpc-url "$RPC" >/dev/null
+fi
 
 echo "== 4. tooling seed: certify the qa sarraf $SARRAF"
 REG=$(dep sarrafRegistry); POOL=$(dep reservePool); USDT=$(dep usdt)
