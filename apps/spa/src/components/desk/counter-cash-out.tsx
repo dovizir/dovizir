@@ -82,7 +82,8 @@ export function CounterCashOut() {
     retry: 0,
     queryFn: async () => {
       const j = await session.wrap(() => privateGet<{ history: HistoryRow[] }>(`/member/${address}`));
-      return j.history.filter((h) => h.direction === "in").reverse().slice(0, 5);
+      // A mint (from zero) is the desk's own deposit, not a payment.
+      return j.history.filter((h) => h.direction === "in" && BigInt(h.counterparty) !== 0n).reverse().slice(0, 5);
     },
   });
 

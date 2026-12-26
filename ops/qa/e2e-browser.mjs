@@ -1213,6 +1213,7 @@ try {
     await desk.getByTestId("desk-redeem-locked").waitFor({ timeout: 60_000 });
     if (!(await desk.getByRole("button", { name: /Redeem 1 / }).isDisabled())) throw new Error("redeem enabled inside the 24h wait");
     await desk.getByTestId("desk-redeem").scrollIntoViewIfNeeded();
+    if (await desk.getByTestId("desk-redeem").getByText("0x0000").count()) throw new Error("a deposit is listed as a payment to the desk");
     await shot(desk, "desk-redeem-locked");
     await desk.addInitScript((l) => { try { localStorage.setItem("dovizir.locale", l); } catch {} }, LOCALE);
   }
