@@ -576,9 +576,9 @@
     },
     "create": {
       "title": "Cüzdanınızı oluşturun",
-      "subtitle": "Kurtarma kodu yok. Parola yok. Parmak iziniz veya yüzünüz cüzdanı bu cihazda açar.",
+      "subtitle": "Şifre yok. Parmak iziniz veya yüzünüz bu cihazda cüzdanınızın kilidini açar.",
       "pointDevice": "Anahtarlar telefonunuzun güvenli çipinde kalır",
-      "pointNothing": "Yazacak ya da ezberleyecek bir şey yok",
+      "pointNothing": "Sonra: 12 kurtarma kelimesi yazın. O zamana kadar 1.000'den az tutabilirsiniz.",
       "pointFree": "Oluşturması ücretsiz — ağ ücretlerini Dovizir karşılar",
       "cta": "Cüzdanımı oluştur",
       "creating": "Cihazınız bekleniyor…",

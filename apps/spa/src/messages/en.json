@@ -576,9 +576,9 @@
     },
     "create": {
       "title": "Create your wallet",
-      "subtitle": "No recovery codes. No passwords. Your fingerprint or face unlocks your wallet on this device.",
+      "subtitle": "No passwords. Your fingerprint or face unlocks your wallet on this device.",
       "pointDevice": "Keys stay in your phone's secure chip",
-      "pointNothing": "Nothing to write down or remember",
+      "pointNothing": "Later: write down 12 recovery words. Until then you can hold less than 1,000.",
       "pointFree": "Free to create — Dovizir covers the network fees",
       "cta": "Create my wallet",
       "creating": "Waiting for your device…",

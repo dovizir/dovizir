@@ -358,7 +358,7 @@ try {
   ok("request queued");
   const admin = await persona(browser, "maintainer", { viewport: { width: 1000, height: 900 }, wallet: RECOVERY_KEY });
   await admin.goto(`${BASE}/admin?tab=recovery`);
-  await admin.getByRole("button", { name: /browser wallet|Connect/i }).first().click();
+  await admin.getByTestId("admin-browser-wallet").click();
   const row = admin.getByTestId("recovery-request");
   await row.waitFor();
   const read12 = (await phone4.getByTestId("review-code").textContent()).trim();
