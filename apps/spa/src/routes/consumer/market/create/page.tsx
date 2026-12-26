@@ -2,13 +2,13 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
 import { formatIou, parseIou, type Hex } from "@dovizir/sdk";
 import { AmountField } from "@/components/amount-field";
 import { NotDeployedBanner } from "@/components/not-deployed-banner";
 import { useEscrow, useIouBalance } from "@/lib/hooks";
-import { formatFiat } from "@/lib/ramp";
+import { fiatKeystroke, fiatUnit, formatFiatAmount, parseFiatInput } from "@/lib/fiat-amount";
 
 const FIATS = ["IRR", "TRY"] as const;
 const WINDOWS = [
@@ -22,6 +22,7 @@ export default function CreateOrderPage() {
   const t = useTranslations("market.create");
   const tCommon = useTranslations("common");
   const unit = tCommon("unit");
+  const locale = useLocale();
   const router = useRouter();
   const { isConnected } = useAccount();
   const { byTranche } = useIouBalance();
@@ -44,21 +45,23 @@ export default function CreateOrderPage() {
     }
   }, [amount]);
   const overBalance = !!tranche && amountUnits > tranche.balance;
+  // Typed in toman for IRR; `total` is what goes on-chain (rial).
+  const total = parseFiatInput(fiatAmount, fiat);
+  const currency = fiatUnit(fiat, locale);
 
   async function submit() {
     setError(null);
     if (!tranche) return setError(t("noTranche"));
     if (amountUnits <= 0n) return setError(t("enterAmount"));
     if (overBalance) return setError(t("overBalance"));
-    const fa = Number(fiatAmount);
-    if (!Number.isFinite(fa) || fa <= 0) return setError(t("enterFiat"));
+    if (!total) return setError(t("enterFiat"));
     try {
       setBusy(true);
       const id = await createOrder({
         sellerSarraf: tranche.sarraf as Hex,
         usdtAmount: amountUnits,
         fiat,
-        fiatAmount: BigInt(Math.round(fa)),
+        fiatAmount: BigInt(total),
         paymentWindow: windowSec,
       });
       router.push(`/market/${id}`);
@@ -111,21 +114,23 @@ export default function CreateOrderPage() {
               value={fiat}
               onChange={(e) => setFiat(e.target.value)}
               className="mt-xs w-full rounded-md border border-border bg-background px-md py-sm text-sm"
-              dir="ltr"
             >
               {FIATS.map((f) => (
                 <option key={f} value={f}>
-                  {f}
+                  {fiatUnit(f, locale)}
                 </option>
               ))}
             </select>
           </div>
           <div className="flex-1">
-            <label className="text-xs font-medium text-muted">{t("fiatAmount", { fiat })}</label>
+            <label className="text-xs font-medium text-muted">{t("fiatAmount", { fiat: currency })}</label>
             <input
               inputMode="numeric"
               value={fiatAmount}
-              onChange={(e) => setFiatAmount(e.target.value.replace(/[^0-9]/g, ""))}
+              onChange={(e) => {
+                const v = fiatKeystroke(e.target.value);
+                if (v !== null) setFiatAmount(v);
+              }}
               placeholder="0"
               dir="ltr"
               className="mt-xs w-full rounded-md border border-border bg-background px-md py-sm text-sm"
@@ -153,14 +158,18 @@ export default function CreateOrderPage() {
           </div>
         </div>
 
-        {fiatAmount && amountUnits > 0n && (
-          <p className="text-xs text-muted">
-            {t("priceHint", {
-              fiat: formatFiat(Math.round(Number(fiatAmount) / (Number(amountUnits) / 1e6))),
-              fiatCode: fiat,
-              unit,
-            })}
-          </p>
+        {total && (
+          <div data-testid="sign-confirm" className="rounded-md border border-primary/40 bg-primary/5 p-md text-sm">
+            <p className="font-semibold text-foreground">{t("total", { amount: formatFiatAmount(total, fiat, locale) })}</p>
+            {amountUnits > 0n && (
+              <p className="mt-xs text-xs text-muted">
+                {t("priceHint", {
+                  fiat: formatFiatAmount(Number(total) / (Number(amountUnits) / 1e6), fiat, locale, { approx: true }),
+                  unit,
+                })}
+              </p>
+            )}
+          </div>
         )}
 
         <button

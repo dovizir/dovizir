@@ -1,18 +1,20 @@
 "use client";
 
+import { FiatAmount } from "@/components/fiat-amount";
+import { formatFiatAmount } from "@/lib/fiat-amount";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
 import { formatIou } from "@dovizir/sdk";
 import { NotDeployedBanner } from "@/components/not-deployed-banner";
-import { formatFiat } from "@/lib/ramp";
 import { p2p, type P2pOrderRecord } from "@/lib/p2p";
 import { P2pStatusPill, pricePerUnit } from "./_parts";
 
 /** Consumer P2P marketplace: browse open sell-IOU offers + track my orders. */
 export default function MarketPage() {
   const t = useTranslations("market");
+  const locale = useLocale();
   const tCommon = useTranslations("common");
   const unit = tCommon("unit");
   const { address } = useAccount();
@@ -68,7 +70,7 @@ export default function MarketPage() {
                   href={`/market/${o.orderId}`}
                   className="block rounded-lg bg-surface p-lg shadow-card"
                 >
-                  <OfferRow order={o} unit={unit} takeLabel={t("take")} perUnit={t("perUnit", { fiat: o.fiat })} />
+                  <OfferRow order={o} unit={unit} takeLabel={t("take")} perUnit={t("perUnit", { fiat: formatFiatAmount(pricePerUnit(o), o.fiat, locale) })} />
                 </Link>
               </li>
             ))}
@@ -90,8 +92,8 @@ export default function MarketPage() {
                     <p dir="ltr" className="text-sm font-semibold text-foreground">
                       {formatIou(BigInt(o.usdtAmount))} {unit}
                     </p>
-                    <p dir="ltr" className="text-xs text-muted">
-                      {formatFiat(o.fiatAmount)} {o.fiat} · #{o.orderId} ·{" "}
+                    <p className="text-xs text-muted">
+                      <FiatAmount value={o.fiatAmount} fiat={o.fiat} /> · <bdi dir="ltr">#{o.orderId}</bdi> ·{" "}
                       {o.maker.toLowerCase() === me ? t("roleMaker") : t("roleTaker")}
                     </p>
                   </div>
@@ -123,8 +125,8 @@ function OfferRow({
         <p dir="ltr" className="text-base font-semibold text-foreground">
           {formatIou(BigInt(order.usdtAmount))} {unit}
         </p>
-        <p dir="ltr" className="mt-xs text-xs text-muted">
-          {formatFiat(order.fiatAmount)} {order.fiat} · {formatFiat(pricePerUnit(order))} {perUnit}
+        <p className="mt-xs text-xs text-muted">
+          <FiatAmount value={order.fiatAmount} fiat={order.fiat} /> · {perUnit}
         </p>
       </div>
       <span className="rounded-pill bg-primary/10 px-md py-[3px] text-xs font-bold text-primary">

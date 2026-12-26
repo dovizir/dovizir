@@ -17,12 +17,13 @@ import { NoSarraf, PayMethodPicker, SarrafLine } from "@/components/v1g1-ramp-bi
 import { useMyRate } from "@/lib/hooks/use-my-rate";
 import {
   cashOutBreakdown,
-  formatFiat,
   ramp,
   type CashOutBreakdown,
   type OrderRecord,
   type PayMethod,
 } from "@/lib/ramp";
+import { FiatAmount } from "@/components/fiat-amount";
+import { formatFiatAmount } from "@/lib/fiat-amount";
 
 /** Gross → 0.9% fee → net, the same math ReservePool.redeem applies. */
 function FeeRows({ b, unit, testid }: { b: CashOutBreakdown; unit: string; testid?: string }) {
@@ -178,7 +179,7 @@ function CashOutInner() {
           )}
           {suggested !== null ? (
             <p className="mt-sm text-xs text-muted">
-              {t("indicativeQuote", { fiat: formatFiat(suggested), fiatCode: fiat })}
+              {t("indicativeQuote", { fiat: formatFiatAmount(suggested, fiat, locale, { approx: true }) })}
             </p>
           ) : (
             !my.rateLoading && !my.rate && (
@@ -235,8 +236,8 @@ function CashOutInner() {
               <FeeRows b={cashOutBreakdown(BigInt(quote.usdtAmount))} unit={unit} testid="quote-breakdown" />
               <div className="mt-xs flex items-center justify-between text-sm">
                 <span className="text-muted">{t("youReceive")}</span>
-                <span dir="ltr" className="font-bold text-foreground">
-                  {formatFiat(quote.fiatAmount)} {fiat}
+                <span className="font-bold text-foreground">
+                  <FiatAmount value={quote.fiatAmount} fiat={fiat} />
                 </span>
               </div>
               <p className="mt-xs text-xs text-muted">

@@ -142,11 +142,11 @@ try {
   await new Promise((r) => setTimeout(r, 20_000));
   await until(async () => (await (await fetch(`${BASE}/_indexer/sarraf/${deskAddr}`)).json()).certifiedOnChain === true, "indexed certification");
   await desk.goto(`${BASE}/desk/rates`);
-  await desk.getByLabel(/Buy rate/).fill("1000000");
-  await desk.getByLabel(/Sell rate/).fill("1020000");
+  await desk.getByLabel(/Buy rate \(Toman/).fill("100000");
+  await desk.getByLabel(/Sell rate \(Toman/).fill("102000");
   await desk.getByRole("button", { name: "Sign & publish" }).click();
   await desk.getByText(/Published/).first().waitFor();
-  ok(`desk ${deskAddr} certified, sell rate 1,020,000`);
+  ok(`desk ${deskAddr} certified, sell rate 102,000 toman (1,020,000 rial)`);
 
   step("setup: a shop and a customer join; the shop gets KYC level 2 and 200 USDT");
   const people = {};
@@ -212,7 +212,7 @@ try {
   await amount.fill("");
   await amount.pressSequentially("٤٠");
   if ((await amount.inputValue()) !== "40") throw new Error("Arabic-Indic digits not accepted");
-  await shop.getByTestId("cashin-preview").getByText("41,004,000 rial").waitFor();
+  await shop.getByTestId("cashin-preview").getByText("4,100,400 Toman").waitFor();
   await shop.getByTestId("cashin-create").click();
   await shop.locator(order("PENDING")).waitFor();
   const url1 = new URL(shop.url()).pathname;
@@ -227,7 +227,7 @@ try {
   await cust.screenshot({ path: `${OUT}/03-customer-home-tile-en.png` });
   await go(cust, `${url1}`);
   await cust.locator(order("PENDING")).waitFor();
-  await cust.getByTestId("cashin-rial").getByText("41,004,000 rial").waitFor();
+  await cust.getByTestId("cashin-fiat").getByText("4,100,400 Toman").waitFor();
   await shot(cust, "customer-order-confirm", order("PENDING"));
   await cust.getByTestId("cashin-confirm").click();
   await cust.locator(order("CONFIRMED")).waitFor();

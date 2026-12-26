@@ -151,7 +151,7 @@
       "subtitle": "Pay local currency, receive {unit}",
       "pickSarraf": "Sarraf",
       "amount": "Amount to receive",
-      "indicativeQuote": "Indicative: ~{fiat} {fiatCode} at the sell rate",
+      "indicativeQuote": "Indicative: ~{fiat} at the sell rate",
       "requestQuote": "Request firm quote",
       "quotePending": "Waiting for the sarraf's firm quote…",
       "firmQuote": "Firm quote",
@@ -173,7 +173,7 @@
       "title": "Cash out",
       "subtitle": "Send {unit}, receive local currency",
       "amount": "Amount to send",
-      "indicativeQuote": "Indicative: ~{fiat} {fiatCode} at the buy rate",
+      "indicativeQuote": "Indicative: ~{fiat} at the buy rate",
       "requestQuote": "Request firm quote",
       "firmQuote": "Firm quote",
       "youSend": "You send",
@@ -287,8 +287,8 @@
       "title": "Set indicative rates",
       "subtitle": "Daily guidance board rate per corridor — signed, valid until you post a newer one.",
       "corridor": "Corridor",
-      "buyRate": "Buy rate (fiat per {unit})",
-      "sellRate": "Sell rate (fiat per {unit})",
+      "buyRate": "Buy rate ({currency} per {unit})",
+      "sellRate": "Sell rate ({currency} per {unit})",
       "minUsdt": "Min {unit}",
       "maxUsdt": "Max {unit}",
       "current": "Current",
@@ -296,7 +296,8 @@
       "sign": "Sign & publish",
       "publishing": "Publishing…",
       "published": "Published — this is the new guidance for {fiat}.",
-      "signHint": "Your rates are signed with your desk wallet and published, so customers see them."
+      "signHint": "Your rates are signed with your desk wallet and published, so customers see them.",
+      "confirm": "You are signing: buy 1 {unit} for {buy}, sell 1 {unit} for {sell}."
     },
     "rfq": {
       "title": "RFQ inbox",
@@ -314,7 +315,8 @@
       "sendQuote": "Sign & send quote",
       "sending": "Sending…",
       "sent": "Quote sent — valid {ttl}s.",
-      "noRate": "No indicative rate for this corridor — set one first."
+      "noRate": "No indicative rate for this corridor — set one first.",
+      "confirm": "You are signing: {usdt} for {amount}."
     },
     "orders": {
       "title": "Order console",
@@ -525,12 +527,13 @@
         "h1": "1 hour",
         "h24": "24 hours"
       },
-      "priceHint": "≈ {fiat} {fiatCode} per 1 {unit}",
+      "priceHint": "≈ {fiat} per 1 {unit}",
       "enterAmount": "Enter an amount.",
       "enterFiat": "Enter the fiat total.",
       "lockAndPost": "Lock hawala & post offer",
       "locking": "Locking…",
-      "lockNote": "Your hawala is held in escrow until a buyer pays and you confirm."
+      "lockNote": "Your hawala is held in escrow until a buyer pays and you confirm.",
+      "total": "You ask {amount} in total."
     }
   },
   "deskDisputes": {
@@ -800,7 +803,8 @@
     "connectBrowserWallet": "Use a browser / hardware wallet"
   },
   "v1g1": {
-    "balanceIrr": "≈ {amount} rials",
+    "balanceIrr": "≈ {amount}",
+    "balanceAfn": "≈ {amount} afghanis",
     "balanceIrrHint": "Approximate, at your sarraf's posted rate",
     "noSarrafYet": "You don't have a sarraf yet. Once a sarraf approves your account, you can cash in and cash out here.",
     "yourSarraf": "Your sarraf",
@@ -1273,7 +1277,7 @@
       "rates": {
         "title": "Setting your rates",
         "summary": "Post buy and sell prices that customers see.",
-        "body": "Your rates are the prices customers see on the rates board. The app also uses them to show customers their balance in their own currency.\n\n1. Open **Rates** and pick the currency: Iranian rial (IRR), Afghan afghani (AFN) or Turkish lira (TRY).\n2. Enter your **buy rate** (what you pay for 1 USDT) and your **sell rate** (what you charge for 1 USDT), and the smallest and largest order you take at these rates.\n3. Tap **Sign & publish**. Your phone signs the rates, so nobody can post prices in your name.\n\nPosted rates are guidance. They stay until you publish new ones, so update them when the market moves. For each remote order you still send a firm quote, and you can adjust it for the size."
+        "body": "Your rates are the prices customers see on the rates board. The app also uses them to show customers their balance in their own currency.\n\n1. Open **Rates** and pick the currency: Iranian toman, Afghan afghani (AFN) or Turkish lira (TRY).\n2. Enter your **buy rate** (what you pay for 1 USDT) and your **sell rate** (what you charge for 1 USDT), and the smallest and largest order you take at these rates.\n3. Tap **Sign & publish**. Your phone signs the rates, so nobody can post prices in your name.\n\nPosted rates are guidance. They stay until you publish new ones, so update them when the market moves. For each remote order you still send a firm quote, and you can adjust it for the size."
       },
       "kyc": {
         "title": "KYC levels",
@@ -1302,8 +1306,8 @@
       },
       "shopCashIn": {
         "title": "Cash-in at your shops",
-        "summary": "Let a member shop sell small amounts of hawala for rial cash, and stay responsible for it.",
-        "body": "A member shop can take rial cash and send the customer hawala. You decide which shops may do this.\n\n1. The shop must be **your member**, at KYC level **2 (shop)**, and your desk must be certified.\n2. Post your rial rates. The shop sells at your **sell rate** plus its commission.\n3. Enter the shop's @handle, set its daily limit and commission (at most 1%), and switch it on.\n4. Watch the cash-ins. Orders marked **With the sarraf** need you.\n\n- You answer for your shops: check who they are, teach them to send only after they hold the cash, and settle complaints.\n- **Suspend** a shop at once if something looks wrong.\n- Close an order only after you have spoken with both sides. Closing frees the limits.\n- Limits apply to this feature only. A shop can still send an ordinary transfer for cash it took outside the app."
+        "summary": "Let a member shop sell small amounts of hawala for toman cash, and stay responsible for it.",
+        "body": "A member shop can take toman cash and send the customer hawala. You decide which shops may do this.\n\n1. The shop must be **your member**, at KYC level **2 (shop)**, and your desk must be certified.\n2. Post your toman rates. The shop sells at your **sell rate** plus its commission.\n3. Enter the shop's @handle, set its daily limit and commission (at most 1%), and switch it on.\n4. Watch the cash-ins. Orders marked **With the sarraf** need you.\n\n- You answer for your shops: check who they are, teach them to send only after they hold the cash, and settle complaints.\n- **Suspend** a shop at once if something looks wrong.\n- Close an order only after you have spoken with both sides. Closing frees the limits.\n- Limits apply to this feature only. A shop can still send an ordinary transfer for cash it took outside the app."
       }
     },
     "customer": {
@@ -1344,8 +1348,8 @@
       },
       "shopCashIn": {
         "title": "Buying hawala with cash at a shop",
-        "summary": "Small amounts, paid in rial cash to a shop your sarraf switched on.",
-        "body": "Some shops can give you hawala for rial cash. The amounts are small.\n\n1. The shop enters the amount. Show the shop your receive code, or scan the code the shop shows you.\n2. Read the two numbers: the **rial cash** you pay and the **hawala** you get. Confirm only if they are right.\n3. Check that the **matching code** on your phone is the same as on the shop's phone, then hand over the cash.\n4. The shop sends the hawala. **It has arrived only when your screen says so.**\n\n- You pay the cash **to the shop**. Until the transfer shows, you have not received anything.\n- Limits: **100 USDT** a day and **300 USDT** in 30 days, across all shops. They can be lower.\n- If you paid and the hawala does not arrive, tap the button that asks the sarraf to check, and tell your sarraf."
+        "summary": "Small amounts, paid in toman cash to a shop your sarraf switched on.",
+        "body": "Some shops can give you hawala for toman cash. The amounts are small.\n\n1. The shop enters the amount. Show the shop your receive code, or scan the code the shop shows you.\n2. Read the two numbers: the **toman cash** you pay and the **hawala** you get. Confirm only if they are right.\n3. Check that the **matching code** on your phone is the same as on the shop's phone, then hand over the cash.\n4. The shop sends the hawala. **It has arrived only when your screen says so.**\n\n- You pay the cash **to the shop**. Until the transfer shows, you have not received anything.\n- Limits: **100 USDT** a day and **300 USDT** in 30 days, across all shops. They can be lower.\n- If you paid and the hawala does not arrive, tap the button that asks the sarraf to check, and tell your sarraf."
       }
     }
   },
@@ -1474,9 +1478,8 @@
     "code": "Matching code",
     "shopLabel": "Shop",
     "customerLabel": "Customer",
-    "rial": "{amount} rial",
     "percent": "{value}%",
-    "cashToPay": "Rial cash to pay the shop",
+    "cashToPay": "Toman cash to pay the shop",
     "hawalaAmount": "Hawala to receive",
     "sellRate": "Sarraf's rate for 1 USDT",
     "commission": "Shop commission",
@@ -1538,7 +1541,7 @@
     "desk": {
       "nav": "Shop cash-in",
       "title": "Shop cash-in",
-      "hint": "Choose which of your shops may take rial cash for hawala. Only your own members at KYC level 2 (shop).",
+      "hint": "Choose which of your shops may take toman cash for hawala. Only your own members at KYC level 2 (shop).",
       "shopHandle": "Shop's @handle or address",
       "badShop": "No account found for that.",
       "dailyLimit": "Daily limit (USDT, at most 500)",
@@ -1586,14 +1589,14 @@
       "not-certified": "The sarraf is not certified.",
       "customer-not-member": "The customer must first be approved by a sarraf.",
       "self": "The shop or the sarraf cannot be the customer.",
-      "no-rate": "The sarraf has not posted a rial rate.",
+      "no-rate": "The sarraf has not posted a toman rate.",
       "state": "This order has changed. Look again.",
       "not-found": "Order not found.",
       "chain-unavailable": "Could not check right now. Try again.",
       "over-max": "Above the maximum.",
       "slow-down": "Too many requests. Wait a minute."
     },
-    "cashToTake": "Rial cash to take",
+    "cashToTake": "Toman cash to take",
     "hawalaToSend": "Hawala to send",
     "validUntil": "Open until {time}. After that, no cash should change hands."
   },

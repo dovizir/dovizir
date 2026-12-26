@@ -151,7 +151,7 @@
       "subtitle": "Yerel parayla ödeyin, {unit} alın",
       "pickSarraf": "Sarraf",
       "amount": "Alınacak tutar",
-      "indicativeQuote": "Gösterge: satış kurundan ~{fiat} {fiatCode}",
+      "indicativeQuote": "Gösterge: satış kurundan ~{fiat}",
       "requestQuote": "Kesin teklif iste",
       "quotePending": "Sarrafın kesin teklifi bekleniyor…",
       "firmQuote": "Kesin teklif",
@@ -173,7 +173,7 @@
       "title": "Para çek",
       "subtitle": "{unit} gönderin, yerel para alın",
       "amount": "Gönderilecek tutar",
-      "indicativeQuote": "Gösterge: alış kurundan ~{fiat} {fiatCode}",
+      "indicativeQuote": "Gösterge: alış kurundan ~{fiat}",
       "requestQuote": "Kesin teklif iste",
       "firmQuote": "Kesin teklif",
       "youSend": "Göndereceğiniz",
@@ -287,8 +287,8 @@
       "title": "Gösterge kurlarını belirle",
       "subtitle": "Koridor başına günlük yönlendirme kuru — imzalı, daha yenisini yayımlayana kadar geçerli.",
       "corridor": "Koridor",
-      "buyRate": "Alış kuru ({unit} başına yerel para)",
-      "sellRate": "Satış kuru ({unit} başına yerel para)",
+      "buyRate": "Alış kuru ({unit} başına {currency})",
+      "sellRate": "Satış kuru ({unit} başına {currency})",
       "minUsdt": "En az {unit}",
       "maxUsdt": "Maks {unit}",
       "current": "Güncel",
@@ -296,7 +296,8 @@
       "sign": "İmzala ve yayımla",
       "publishing": "Yayımlanıyor…",
       "published": "Yayımlandı — {fiat} için yeni yönlendirme bu.",
-      "signHint": "Masa cüzdanınızla bir IndicativeRate imzalar, ardından dizinleyiciye gönderir."
+      "signHint": "Masa cüzdanınızla bir IndicativeRate imzalar, ardından dizinleyiciye gönderir.",
+      "confirm": "İmzaladığınız: 1 {unit} alış {buy}, 1 {unit} satış {sell}."
     },
     "rfq": {
       "title": "Teklif talepleri",
@@ -314,7 +315,8 @@
       "sendQuote": "İmzala ve teklif gönder",
       "sending": "Gönderiliyor…",
       "sent": "Teklif gönderildi — {ttl}sn geçerli.",
-      "noRate": "Bu koridor için gösterge kur yok — önce bir tane belirleyin."
+      "noRate": "Bu koridor için gösterge kur yok — önce bir tane belirleyin.",
+      "confirm": "İmzaladığınız: {amount} karşılığında {usdt}."
     },
     "orders": {
       "title": "Talepler",
@@ -525,12 +527,13 @@
         "h1": "1 saat",
         "h24": "24 saat"
       },
-      "priceHint": "≈ 1 {unit} başına {fiat} {fiatCode}",
+      "priceHint": "≈ 1 {unit} başına {fiat}",
       "enterAmount": "Bir tutar girin.",
       "enterFiat": "Yerel para toplamını girin.",
       "lockAndPost": "Havaleyi kilitle ve teklifi yayımla",
       "locking": "Kilitleniyor…",
-      "lockNote": "Havaleniz, alıcı ödeyip siz onaylayana kadar emanette tutulur."
+      "lockNote": "Havaleniz, alıcı ödeyip siz onaylayana kadar emanette tutulur.",
+      "total": "Toplam istediğiniz: {amount}."
     }
   },
   "deskDisputes": {
@@ -800,7 +803,8 @@
     "connectBrowserWallet": "Tarayıcı / donanım cüzdanı kullan"
   },
   "v1g1": {
-    "balanceIrr": "≈ {amount} riyal",
+    "balanceIrr": "≈ {amount}",
+    "balanceAfn": "≈ {amount} afgani",
     "balanceIrrHint": "Yaklaşık değer, sarrafınızın yayımladığı kura göre",
     "noSarrafYet": "Henüz bir sarrafınız yok. Bir sarraf hesabınızı onayladığında buradan para yatırıp çekebilirsiniz.",
     "yourSarraf": "Sarrafınız",
@@ -1273,7 +1277,7 @@
       "rates": {
         "title": "Kurlarınızı belirlemek",
         "summary": "Müşterilerin gördüğü alış ve satış fiyatlarını yayımlayın.",
-        "body": "Kurlarınız, müşterilerin kur tablosunda gördüğü fiyatlardır. Uygulama bunları müşterilere bakiyelerini kendi para birimlerinde göstermek için de kullanır.\n\n1. **Kurlar** sayfasını açın ve para birimini seçin: İran riyali (IRR), Afgan afganisi (AFN) veya Türk lirası (TRY).\n2. **Alış kuru** (1 USDT için ödediğiniz) ve **Satış kuru** (1 USDT için aldığınız) değerlerini, ayrıca bu kurlarla kabul ettiğiniz en küçük ve en büyük talebi girin.\n3. **İmzala ve yayımla** düğmesine dokunun. Telefonunuz kurları imzalar, böylece kimse sizin adınıza fiyat yayımlayamaz.\n\nYayımlanan kurlar yol göstericidir. Yenilerini yayımlayana kadar geçerli kalırlar, bu yüzden piyasa değişince güncelleyin. Her uzaktan talep için yine kesin bir teklif gönderirsiniz ve bunu tutara göre ayarlayabilirsiniz."
+        "body": "Kurlarınız, müşterilerin kur tablosunda gördüğü fiyatlardır. Uygulama bunları müşterilere bakiyelerini kendi para birimlerinde göstermek için de kullanır.\n\n1. **Kurlar** sayfasını açın ve para birimini seçin: İran tomanı, Afgan afganisi (AFN) veya Türk lirası (TRY).\n2. **Alış kuru** (1 USDT için ödediğiniz) ve **Satış kuru** (1 USDT için aldığınız) değerlerini, ayrıca bu kurlarla kabul ettiğiniz en küçük ve en büyük talebi girin.\n3. **İmzala ve yayımla** düğmesine dokunun. Telefonunuz kurları imzalar, böylece kimse sizin adınıza fiyat yayımlayamaz.\n\nYayımlanan kurlar yol göstericidir. Yenilerini yayımlayana kadar geçerli kalırlar, bu yüzden piyasa değişince güncelleyin. Her uzaktan talep için yine kesin bir teklif gönderirsiniz ve bunu tutara göre ayarlayabilirsiniz."
       },
       "kyc": {
         "title": "Kimlik doğrulama seviyeleri",
@@ -1303,7 +1307,7 @@
       "shopCashIn": {
         "title": "Dükkânlarınızda nakit yatırma",
         "summary": "Üye bir dükkânın nakit karşılığı küçük tutarlarda havale satmasına izin verin; sorumluluk sizde.",
-        "body": "Üye bir dükkân nakit riyal alıp müşteriye havale gönderebilir. Hangi dükkânların bunu yapacağına siz karar verirsiniz.\n\n1. Dükkân **üyeniz** olmalı, **2. seviye (dükkân)** doğrulaması bulunmalı ve sarraf masanız onaylı olmalı.\n2. Riyal kurlarınızı yayımlayın. Dükkân **satış kurunuz** artı kendi komisyonuyla satar.\n3. Dükkânın @takma adını girin, günlük sınırını ve komisyonunu (en çok %1) belirleyip açın.\n4. Yatırmaları izleyin. **Sarrafta inceleniyor** durumundaki talepler sizi bekler.\n\n- Dükkânlarınızdan siz sorumlusunuz: kim olduklarını doğrulayın, yalnızca nakdi aldıktan sonra göndermeyi öğretin ve şikâyetleri çözün.\n- Bir şey yanlış görünüyorsa dükkânı hemen **askıya alın**.\n- Bir talebi ancak iki tarafla konuştuktan sonra kapatın. Kapatmak sınırları serbest bırakır.\n- Sınırlar yalnızca bu özellik için geçerlidir. Dükkân, uygulama dışında aldığı nakit için yine normal transfer gönderebilir."
+        "body": "Üye bir dükkân nakit Toman alıp müşteriye havale gönderebilir. Hangi dükkânların bunu yapacağına siz karar verirsiniz.\n\n1. Dükkân **üyeniz** olmalı, **2. seviye (dükkân)** doğrulaması bulunmalı ve sarraf masanız onaylı olmalı.\n2. Toman kurlarınızı yayımlayın. Dükkân **satış kurunuz** artı kendi komisyonuyla satar.\n3. Dükkânın @takma adını girin, günlük sınırını ve komisyonunu (en çok %1) belirleyip açın.\n4. Yatırmaları izleyin. **Sarrafta inceleniyor** durumundaki talepler sizi bekler.\n\n- Dükkânlarınızdan siz sorumlusunuz: kim olduklarını doğrulayın, yalnızca nakdi aldıktan sonra göndermeyi öğretin ve şikâyetleri çözün.\n- Bir şey yanlış görünüyorsa dükkânı hemen **askıya alın**.\n- Bir talebi ancak iki tarafla konuştuktan sonra kapatın. Kapatmak sınırları serbest bırakır.\n- Sınırlar yalnızca bu özellik için geçerlidir. Dükkân, uygulama dışında aldığı nakit için yine normal transfer gönderebilir."
       }
     },
     "customer": {
@@ -1344,8 +1348,8 @@
       },
       "shopCashIn": {
         "title": "Dükkânda nakitle havale almak",
-        "summary": "Küçük tutarlar; sarrafın açtığı bir dükkâna nakit riyal ödersiniz.",
-        "body": "Bazı dükkânlar nakit riyal karşılığında size havale verebilir. Tutarlar küçüktür.\n\n1. Dükkân tutarı girer. Dükkâna alma kodunuzu gösterin ya da dükkânın gösterdiği kodu okutun.\n2. İki sayıyı okuyun: ödeyeceğiniz **nakit** ve alacağınız **havale**. Yalnızca doğruysa onaylayın.\n3. Telefonunuzdaki **eşleşme kodunun** dükkânınkiyle aynı olduğunu kontrol edin, sonra nakdi verin.\n4. Dükkân havaleyi gönderir. **Ancak ekranınız ulaştığını söylediğinde ulaşmıştır.**\n\n- Nakdi **dükkâna** ödersiniz. Transfer görünene kadar hiçbir şey almamışsınızdır.\n- Sınırlar: tüm dükkânlar toplamında günde **100 USDT**, 30 günde **300 USDT**. Daha düşük olabilir.\n- Ödediyseniz ve havale gelmiyorsa, sarraftan kontrol isteyen düğmeye basın ve sarrafınıza haber verin."
+        "summary": "Küçük tutarlar; sarrafın açtığı bir dükkâna nakit Toman ödersiniz.",
+        "body": "Bazı dükkânlar nakit Toman karşılığında size havale verebilir. Tutarlar küçüktür.\n\n1. Dükkân tutarı girer. Dükkâna alma kodunuzu gösterin ya da dükkânın gösterdiği kodu okutun.\n2. İki sayıyı okuyun: ödeyeceğiniz **nakit** ve alacağınız **havale**. Yalnızca doğruysa onaylayın.\n3. Telefonunuzdaki **eşleşme kodunun** dükkânınkiyle aynı olduğunu kontrol edin, sonra nakdi verin.\n4. Dükkân havaleyi gönderir. **Ancak ekranınız ulaştığını söylediğinde ulaşmıştır.**\n\n- Nakdi **dükkâna** ödersiniz. Transfer görünene kadar hiçbir şey almamışsınızdır.\n- Sınırlar: tüm dükkânlar toplamında günde **100 USDT**, 30 günde **300 USDT**. Daha düşük olabilir.\n- Ödediyseniz ve havale gelmiyorsa, sarraftan kontrol isteyen düğmeye basın ve sarrafınıza haber verin."
       }
     }
   },
@@ -1474,9 +1478,8 @@
     "code": "Eşleşme kodu",
     "shopLabel": "Dükkân",
     "customerLabel": "Müşteri",
-    "rial": "{amount} riyal",
     "percent": "%{value}",
-    "cashToPay": "Dükkâna ödenecek nakit (riyal)",
+    "cashToPay": "Dükkâna ödenecek nakit (Toman)",
     "hawalaAmount": "Alınacak havale",
     "sellRate": "Sarrafın 1 USDT kuru",
     "commission": "Dükkân komisyonu",
@@ -1538,7 +1541,7 @@
     "desk": {
       "nav": "Dükkândan yatırma",
       "title": "Dükkânda nakit yatırma",
-      "hint": "Hangi dükkânlarınızın havale karşılığı nakit (riyal) alabileceğini seçin. Yalnızca 2. seviyedeki (dükkân) kendi üyeleriniz.",
+      "hint": "Hangi dükkânlarınızın havale karşılığı nakit (Toman) alabileceğini seçin. Yalnızca 2. seviyedeki (dükkân) kendi üyeleriniz.",
       "shopHandle": "Dükkânın @takma adı veya adresi",
       "badShop": "Bununla bir hesap bulunamadı.",
       "dailyLimit": "Günlük sınır (USDT, en çok 500)",
@@ -1586,14 +1589,14 @@
       "not-certified": "Sarraf onaylı değil.",
       "customer-not-member": "Müşterinin önce bir sarraf tarafından onaylanması gerekir.",
       "self": "Dükkân veya sarraf müşteri olamaz.",
-      "no-rate": "Sarraf riyal kuru yayımlamadı.",
+      "no-rate": "Sarraf Toman kuru yayımlamadı.",
       "state": "Bu talep değişti. Tekrar bakın.",
       "not-found": "Talep bulunamadı.",
       "chain-unavailable": "Şu anda kontrol edilemedi. Tekrar deneyin.",
       "over-max": "Azami sınırın üzerinde.",
       "slow-down": "Çok fazla istek. Bir dakika bekleyin."
     },
-    "cashToTake": "Alınacak nakit (riyal)",
+    "cashToTake": "Alınacak nakit (Toman)",
     "hawalaToSend": "Gönderilecek havale",
     "validUntil": "{time} saatine kadar açık. Sonrasında para alınıp verilmemeli."
   },

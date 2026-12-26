@@ -16,12 +16,13 @@ import { NoSarraf, PayMethodPicker, SarrafLine } from "@/components/v1g1-ramp-bi
 import { useMyRate } from "@/lib/hooks/use-my-rate";
 import {
   fileToBase64,
-  formatFiat,
   indicativeFiat,
   ramp,
   type OrderRecord,
   type PayMethod,
 } from "@/lib/ramp";
+import { FiatAmount } from "@/components/fiat-amount";
+import { formatFiatAmount } from "@/lib/fiat-amount";
 
 function useNowSec(): number {
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
@@ -163,7 +164,7 @@ function CashInInner() {
           <AmountField value={amount} onChange={setAmount} id="cashin-amount" />
           {suggested !== null ? (
             <p className="mt-sm text-xs text-muted">
-              {t("indicativeQuote", { fiat: formatFiat(suggested), fiatCode: fiat })}
+              {t("indicativeQuote", { fiat: formatFiatAmount(suggested, fiat, locale, { approx: true }) })}
             </p>
           ) : (
             !my.rateLoading && !my.rate && (
@@ -198,8 +199,8 @@ function CashInInner() {
               </div>
               <div className="mt-xs flex items-center justify-between text-sm">
                 <span className="text-muted">{t("youPay")}</span>
-                <span dir="ltr" className="font-bold text-foreground">
-                  {formatFiat(quote.fiatAmount)} {fiat}
+                <span className="font-bold text-foreground">
+                  <FiatAmount value={quote.fiatAmount} fiat={fiat} />
                 </span>
               </div>
               <p className={`mt-sm text-xs ${expired ? "text-danger" : "text-muted"}`}>
@@ -249,8 +250,8 @@ function CashInInner() {
               </div>
               <div className="mt-sm flex items-center justify-between text-sm">
                 <span className="text-muted">{t("youPay")}</span>
-                <span dir="ltr" className="font-bold text-foreground">
-                  {o ? formatFiat(o.fiatAmount) : "…"} {fiat}
+                <span className="font-bold text-foreground">
+                  {o ? <FiatAmount value={o.fiatAmount} fiat={o.fiat} /> : "…"}
                 </span>
               </div>
 

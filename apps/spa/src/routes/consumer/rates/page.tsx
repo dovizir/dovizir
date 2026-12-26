@@ -5,7 +5,9 @@ import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
-import { formatFiat, ramp, type IndicativeRateRecord } from "@/lib/ramp";
+import { FiatAmount } from "@/components/fiat-amount";
+import { fiatUnit } from "@/lib/fiat-amount";
+import { ramp, type IndicativeRateRecord } from "@/lib/ramp";
 
 
 function shortAddr(a: string): string {
@@ -52,7 +54,7 @@ export default function RatesPage() {
               fiat === c ? "bg-primary text-primary-foreground" : "bg-surface text-muted"
             }`}
           >
-            {c}
+            {fiatUnit(c, locale)}
           </button>
         ))}
       </div>
@@ -75,15 +77,15 @@ export default function RatesPage() {
               <div className="grid grid-cols-2 gap-md">
                 <div className="rounded-md bg-success/5 p-md">
                   <p className="text-xs font-medium text-success">{t("buyRate")}</p>
-                  <p dir="ltr" className="mt-xs font-heading text-lg font-bold text-foreground">
-                    {formatFiat(r.buyRate)}
+                  <p className="mt-xs font-heading text-lg font-bold text-foreground">
+                    <FiatAmount value={r.buyRate} fiat={r.fiat} />
                   </p>
                   <p className="text-[10px] text-muted">{t("perUnit", { unit })}</p>
                 </div>
                 <div className="rounded-md bg-primary/5 p-md">
                   <p className="text-xs font-medium text-primary">{t("sellRate")}</p>
-                  <p dir="ltr" className="mt-xs font-heading text-lg font-bold text-foreground">
-                    {formatFiat(r.sellRate)}
+                  <p className="mt-xs font-heading text-lg font-bold text-foreground">
+                    <FiatAmount value={r.sellRate} fiat={r.fiat} />
                   </p>
                   <p className="text-[10px] text-muted">{t("perUnit", { unit })}</p>
                 </div>
