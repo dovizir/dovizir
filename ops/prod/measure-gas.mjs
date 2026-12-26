@@ -183,6 +183,14 @@ const afterFuel = await tank(desk2.address);
 if (afterFuel === 0n) throw new Error("top-up did not reach the tank");
 console.log(`✓ top-up 5 USDT (deploys the desk account): actual ${fuelReceipt.actualGasUsed} · tank ${Number(afterFuel) / 1e18} CELO · quote ${Number(quote) / 1e18}`);
 await new Promise((res) => setTimeout(res, 1500));
+// The new desk's first deposit (approve, then deposit: two ops, as the app
+// sends them), sponsored from the tank it just filled.
+await measure("desk approve USDT", desk2, [
+  call(dep.usdt, parseAbi(["function approve(address,uint256)"]), "approve", [dep.reservePool, 10_000_000n]),
+]);
+await measure("desk first deposit", desk2, [
+  call(dep.reservePool, parseAbi(["function deposit(uint256)"]), "deposit", [10_000_000n]),
+]);
 const swapAbiFull = parseAbi(["function sellCelo(uint256,address) returns (uint256)"]);
 const before = await pub.readContract({ address: dep.usdt, abi: usdtAbi, functionName: "balanceOf", args: [desk2.address] });
 await measure("tank withdrawal to USDT (withdraw + sellCelo)", desk2, [

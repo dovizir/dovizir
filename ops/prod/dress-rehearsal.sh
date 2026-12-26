@@ -98,8 +98,9 @@ for _ in $(seq 90); do cast chain-id --rpc-url "$RPC" >/dev/null 2>&1 && break; 
     cast rpc anvil_setNextBlockBaseFeePerGas "$BASE_FEE" --rpc-url "$RPC" >/dev/null 2>&1; sleep 0.4
   done ) & PIN_PID=$!
 
-# anvil's public dev addresses carry code on real Celo: clear it on the fork.
-for k in "$DEPLOYER_KEY" "${MAINTAINER_KEY:-$DEPLOYER_KEY}"; do
+# anvil's public dev addresses carry code (EIP-7702 delegations) on real Celo,
+# which sweeps what a payout sends them (the executor's refunds): clear it on the fork.
+for k in "$DEPLOYER_KEY" "$MAINTAINER_KEY" "$EXECUTOR_KEY" "$UTILITY_KEY"; do
   cast rpc anvil_setCode "$(cast wallet address "$k")" 0x --rpc-url "$RPC" >/dev/null
 done
 

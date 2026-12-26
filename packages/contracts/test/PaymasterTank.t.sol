@@ -361,6 +361,9 @@ contract PaymasterTankTest is PaymasterBase {
         op.verificationGasLimit = 400_000;
         _refused(op, "Paymaster: verification gas too low");
         op = _fuelOp(address(desk), 5e6, 90 ether, "1");
+        op.callGasLimit = 100_001;
+        _refused(op, "Paymaster: gas over cap");
+        op = _fuelOp(address(desk), 5e6, 90 ether, "1");
         op.callData = _exec(address(usdt));
         _refused(op, "Paymaster: top-up takes no calls");
         _refused(_fuelOp(address(desk), 101e6, 90 ether, "1"), "MockUsdt: insufficient balance");

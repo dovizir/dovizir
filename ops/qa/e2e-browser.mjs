@@ -984,9 +984,9 @@ try {
   // Paymaster: the deposit is the EntryPoint's balance; the 24h/7d windows are
   // recomputed from the chain's UserOperationEvents (indexed blocks only).
   // The card shows the MAINTAINER's own balance, not the sarrafs' tanks.
-  const own = await pub.readContract({ address: dep.paymaster, abi: [{ type: "function", name: "maintainerFund", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] }], functionName: "maintainerFund" });
-  if (BigInt(ops.paymaster.deposit) !== own) bad.push(`deposit ${ops.paymaster.deposit} ≠ maintainerFund ${own}`);
-  if (own > epDeposit) bad.push("maintainer fund above the EntryPoint deposit");
+  const ownFund = await pub.readContract({ address: dep.paymaster, abi: [{ type: "function", name: "maintainerFund", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] }], functionName: "maintainerFund" });
+  if (BigInt(ops.paymaster.deposit) !== ownFund) bad.push(`deposit ${ops.paymaster.deposit} ≠ maintainerFund ${ownFund}`);
+  if (ownFund > epDeposit) bad.push("maintainer fund above the EntryPoint deposit");
   const UOE = parseAbiItem("event UserOperationEvent(bytes32 indexed userOpHash, address indexed sender, address indexed paymaster, uint256 nonce, bool success, uint256 actualGasCost, uint256 actualGasUsed)");
   const startBlock = BigInt(execFileSync("cat", [DEP_FILE.replace(/\.json$/, ".startblock")], { encoding: "utf8" }).trim() || "0");
   const uoe = await pub.getLogs({ address: "0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789", event: UOE, args: { paymaster: dep.paymaster }, fromBlock: startBlock, toBlock: BigInt(ops.indexer.lastSyncedBlock) });
@@ -997,8 +997,8 @@ try {
   const d1 = win(86400), d7 = win(7 * 86400);
   // Burn: only what the maintainer paid (Sponsored with a zero sarraf).
   const paidOwn = new Set((await pub.getLogs({ address: dep.paymaster, event: parseAbiItem("event Sponsored(address indexed sender, address indexed sarraf, uint256 actualGasCost)"), args: { sarraf: zeroAddress }, fromBlock: startBlock, toBlock: BigInt(ops.indexer.lastSyncedBlock) })).map((l) => l.transactionHash));
-  const mine = (ls) => ls.filter((l) => paidOwn.has(l.transactionHash));
-  const burn = sum(mine(d1)) > sum(mine(d7)) / 7n ? sum(mine(d1)) : sum(mine(d7)) / 7n;
+  const ownOps = (ls) => ls.filter((l) => paidOwn.has(l.transactionHash));
+  const burn = sum(ownOps(d1)) > sum(ownOps(d7)) / 7n ? sum(ownOps(d1)) : sum(ownOps(d7)) / 7n;
   if (ops.paymaster.d7.ops !== d7.length || BigInt(ops.paymaster.d7.gas) !== sum(d7)) bad.push(`d7 ${ops.paymaster.d7.ops} ops/${ops.paymaster.d7.gas} ≠ chain ${d7.length}/${sum(d7)}`);
   if (ops.paymaster.d1.ops !== d1.length || BigInt(ops.paymaster.d1.gas) !== sum(d1)) bad.push(`d1 ${ops.paymaster.d1.ops} ops/${ops.paymaster.d1.gas} ≠ chain ${d1.length}/${sum(d1)}`);
   if (BigInt(ops.paymaster.burnPerDay) !== burn) bad.push(`burnPerDay ${ops.paymaster.burnPerDay} ≠ chain ${burn}`);
@@ -1019,14 +1019,14 @@ try {
   if (!/Veto window open/.test(utext) || !m || Math.abs(Number(m[1]) * 86400 + Number(m[2]) * 3600 - chainLeft) > 3600 + 120)
     throw new Error(`ops recovery row shows "${utext.replace(/\s+/g, " ")}", chain says ${chainLeft}s left`);
   const pmText = await adm.getByTestId("ops-paymaster").innerText();
-  const depShown = (Number(epDeposit) / 1e18).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  const depShown = (Number(ownFund) / 1e18).toLocaleString("en-US", { maximumFractionDigits: 2 });
   if (!pmText.includes(`${depShown} ${chain.nativeCurrency.symbol}`) || !/Burn rate/.test(pmText)) throw new Error(`paymaster card: ${pmText.replace(/\s+/g, " ")}`);
   const ixText = await adm.getByTestId("ops-indexer").innerText();
   if (!/\d+ blocks/.test(ixText) || !ixText.includes(String(idx.head).slice(0, -2))) throw new Error(`indexer card: ${ixText.replace(/\s+/g, " ")}`);
   await urow.scrollIntoViewIfNeeded();
   await shot(adm, "ops-recovery-row");
   console.log(`  ✓ ops: @${handle} pending, ${m[0]} left (chain: ${(chainLeft / 3600).toFixed(1)} h), executes at readyAt`);
-  console.log(`  ✓ ops: deposit ${depShown} ${chain.nativeCurrency.symbol} = EntryPoint.balanceOf; burn ${Number(burn) / 1e18}/day; 7d ${d7.length} ops = chain; veto path ${vetoRow.d7.ops} ops`);
+  console.log(`  ✓ ops: deposit ${depShown} ${chain.nativeCurrency.symbol} = maintainerFund; burn ${Number(burn) / 1e18}/day; 7d ${d7.length} ops = chain; veto path ${vetoRow.d7.ops} ops`);
   console.log(`  ✓ ops: indexer lag ${idx.lag} blocks (synced ${idx.lastSyncedBlock}, head ${idx.head}; chain ${head.number})`);
 
   step("8c. opt-out re-arm guard (#79): the member turns recovery off, then on again, while the request is pending; it must never execute");

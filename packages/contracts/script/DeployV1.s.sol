@@ -104,11 +104,13 @@ contract DeployV1 is Script {
             //    self-bundling sarraf profits from: tight, 1.37x (~2 KB more
             //    calldata than the largest batch measured);
             //  - VGL 1.3x the deploying first op (non-deploy ops send ~233k);
-            //  - CGL ~2x the largest member call (188k), room for desk batches
-            //    (USDT approve + deposit) and longer member batches.
+            //  - CGL for the desk's first deposit: ~300k of execution (fresh
+            //    storage), and the app pads Alto's estimate 15% (a 400k cap
+            //    refused it in the dress rehearsal). The sarraf pays its own
+            //    ops from its tank; maintainer-paid ops have their own caps.
             maxPreVerificationGas = 120_000;
             maxVerificationGasLimit = 900_000;
-            maxCallGasLimit = 400_000;
+            maxCallGasLimit = 800_000;
             // Launch quota: a wash op at the caps charges <= ~1.5M gas, a veto
             // ~1.25M; 300 ops + 60 vetoes is ~105 CELO/day per malicious sarraf
             // at 200 gwei (~26 at 50 gwei) against a 2,000 CELO deposit, vs

@@ -144,6 +144,8 @@ contract DovizirPaymaster {
     /// ...and per sarraf per day (removed members share the zero address).
     uint256 public constant SECURITY_OPS_PER_DAY = 20;
     uint256 public constant SECURITY_CALL_GAS = 300_000;
+    /// A top-up runs no calls: nothing for a sender's own code to burn.
+    uint256 public constant FUEL_CALL_GAS = 100_000;
     /// Smallest top-up, and what the maintainer keeps of one whose swap failed
     /// when the tank cannot pay its gas (USDT, 6 decimals).
     uint256 public constant MIN_FUEL_USDT = 2e6;
@@ -414,6 +416,7 @@ contract DovizirPaymaster {
                 && bytes32(op.callData[4:36]) == bytes32(uint256(32)) && bytes32(op.callData[36:68]) == bytes32(0),
             "Paymaster: top-up takes no calls"
         );
+        require(op.callGasLimit <= FUEL_CALL_GAS, "Paymaster: gas over cap");
         Fuel memory f = abi.decode(op.paymasterAndData[20:], (Fuel));
         require(f.usdtAmount >= MIN_FUEL_USDT, "Paymaster: top-up too small");
         require(f.minCeloOut >= c.reserved, "Paymaster: minimum below gas");
