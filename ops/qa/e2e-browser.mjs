@@ -312,7 +312,7 @@ try {
   await expectChecklist(desk, { account: "done", gas: "done", backing: "todo", certified: "locked" }, "funded with CELO");
   await desk.getByPlaceholder("0.00").first().fill(String(depositUsdt));
   await shot(desk, "desk-become-sarraf");
-  await desk.getByRole("button", { name: "Deposit backing" }).click();
+  await desk.getByRole("button", { name: "Deposit USDT" }).click();
   await desk.waitForFunction(() => !document.body.innerText.includes("Waiting") , null, { timeout: 120_000 }).catch(() => {});
   for (let i = 0; i < 60; i++) {
     const backing = await pub.readContract({ address: JSON.parse(execFileSync("cat", [DEP_FILE], { encoding: "utf8" })).reservePool,
@@ -420,8 +420,13 @@ try {
   step("5. counter cash-in: the desk issues 150 USDT to @handle");
   await desk.goto(`${BASE}/desk/counter`);
   await desk.getByPlaceholder("@handle / 0x…").fill(`@${handle}`);
+  await desk.getByPlaceholder("0.00").fill("9000000");
+  await desk.getByTestId("counter-short").waitFor();
+  if (!(await desk.getByRole("button", { name: "Send to customer" }).isDisabled())) throw new Error("can send more than the desk holds");
+  await shot(desk, "desk-counter-short");
   await desk.getByPlaceholder("0.00").fill("150");
-  await desk.getByRole("button", { name: "Issue to customer" }).click();
+  await desk.getByTestId("counter-short").waitFor({ state: "detached" });
+  await desk.getByRole("button", { name: "Send to customer" }).click();
   for (let i = 0; ; i++) { // a live chain takes seconds: wait for the issuance on-chain
     const d = JSON.parse(execFileSync("cat", [DEP_FILE], { encoding: "utf8" }));
     const b = await pub.readContract({ address: d.iouToken, abi: [{ type: "function", name: "totalBalanceOf", stateMutability: "view", inputs: [{ type: "address" }], outputs: [{ type: "uint256" }] }], functionName: "totalBalanceOf", args: [custAddr] });
@@ -543,7 +548,7 @@ try {
   });
   await shots360(cust, "security", async () => { await cust.goto(`${BASE}/security`); await cust.getByTestId("own-address").waitFor(); });
 
-  step("7c. the desk redeems the 20 paid back: outstanding −20, fee 0.18");
+  step("7c. the desk redeems the 20 paid back: supply −20, fee 0.18");
   const R2 = (sig, args) => r(dep.reservePool, sig, args);
   const out0 = await R2(["outstandingOf", ["address"], "uint256"], [deskAddr]);
   await desk.goto(`${BASE}/desk/counter`);
@@ -554,7 +559,7 @@ try {
   await desk.getByRole("button", { name: /Redeem 20/ }).click();
   for (let i = 0; ; i++) {
     const out1 = await R2(["outstandingOf", ["address"], "uint256"], [deskAddr]);
-    if (out0 - out1 === 20_000_000n) { console.log(`  ✓ outstanding ${Number(out0) / 1e6} → ${Number(out1) / 1e6}`); break; }
+    if (out0 - out1 === 20_000_000n) { console.log(`  ✓ hawala supply ${Number(out0) / 1e6} → ${Number(out1) / 1e6}`); break; }
     if (i > 60) throw new Error(`desk redeem never landed (outstanding ${out1})`);
     await desk.waitForTimeout(2000);
   }
@@ -562,6 +567,10 @@ try {
   await desk.locator("[data-testid=ledger-history] li[data-kind=redeem]").first().waitFor({ timeout: 90_000 });
   await shot(desk, "desk-ledger");
   console.log("  ✓ ledger lists the redeem");
+  await desk.goto(`${BASE}/desk`);
+  await desk.getByTestId("desk-with-customers").waitFor();
+  await desk.getByTestId("desk-deposit-amount").waitFor(); // a certified desk can add hawala
+  await shot(desk, "desk-dashboard-hawala");
 
   step("7d. the desk raises the customer's KYC level to 2");
   await desk.goto(`${BASE}/desk/members`);
@@ -603,9 +612,9 @@ try {
   await cust.getByText(/Receipt uploaded/).first().waitFor({ timeout: 90_000 });
   await shot(cust, "customer-cashin-receipt");
   await desk.reload();
-  await desk.getByTestId("issue-cost").first().waitFor({ timeout: 90_000 });
-  await shot(desk, "desk-orders-issue-cost");
-  await desk.getByRole("button", { name: "Confirm & issue" }).first().click({ timeout: 90_000 });
+  await desk.getByRole("button", { name: "Confirm & send" }).first().waitFor({ timeout: 90_000 });
+  await shot(desk, "desk-orders-confirm-send");
+  await desk.getByRole("button", { name: "Confirm & send" }).first().click({ timeout: 90_000 });
   for (let i = 0; ; i++) {
     const now = await balOf(custAddr);
     if (now - before === 50_000_000n) { console.log(`  ✓ remote cash-in settled on-chain: ${Number(before) / 1e6} → ${Number(now) / 1e6}`); break; }
@@ -1129,7 +1138,7 @@ try {
   await homeWithoutRecoveryPrompt(phone2);
   console.log("  ✓ the link leads to the opt-in; after the member's own \"off\" the prompt does not come back");
 
-  step("10. issuance fee: free until network issuance passes $10M, then 0.1% of each sponsored desk issue; early adopters exempt");
+  step("10. issuance fee: free until network issuance passes $10M, then 0.1% of each sponsored desk deposit; early adopters exempt");
   {
     const dep10 = JSON.parse(execFileSync("cat", [DEP_FILE], { encoding: "utf8" }));
     const rpc = async (method, params) => {
@@ -1141,8 +1150,8 @@ try {
       abi: [{ type: "function", name: fn, stateMutability: "view", inputs: inputs.map((type) => ({ type })), outputs: [{ type: "uint256" }] }], functionName: fn, args });
     const treasury = () => r(dep10.usdt, ["balanceOf", ["address"], "uint256"], [dep10.feeTreasury]);
     const word = (v) => `0x${v.toString(16).padStart(64, "0")}`;
-    // Fork-only shortcut to the threshold: ReservePool slot 4 is totalIssued. The latch itself is real.
-    await rpc("anvil_setStorageAt", [dep10.reservePool, word(4n), word(10_000_000_000_000n)]);
+    // Fork-only shortcut to the threshold: ReservePool slot 3 is totalIssued. The latch itself is real.
+    await rpc("anvil_setStorageAt", [dep10.reservePool, word(3n), word(10_000_000_000_000n)]);
     const narrow = async (page, path, name, ready, prepare) => {
       await page.setViewportSize({ width: 360, height: 780 });
       for (const loc of ["fa", "en"]) {
@@ -1156,24 +1165,24 @@ try {
         await shot(page, `${name}-360-${loc}`);
       }
     };
-    const typeIssue = (amount) => async (page) => {
-      await page.locator("input[dir=ltr]:not([inputmode=decimal])").first().fill(`@${handle}`); // placeholders are translated
-      await page.locator("input[inputmode=decimal]").first().fill(amount);
+    const typeDeposit = (amount) => async (page) => {
+      await page.getByTestId("desk-deposit-amount").fill(amount);
     };
-    const issue = async (amount, done) => {
-      await typeIssue(amount)(desk);
-      await desk.getByRole("button", { name: "Issue to customer" }).click();
-      await until(`issue ${amount}`, done);
+    const deposit = async (amount, done) => {
+      await desk.goto(`${BASE}/desk`);
+      await typeDeposit(amount)(desk);
+      await desk.getByRole("button", { name: "Deposit USDT" }).click();
+      await until(`deposit ${amount}`, done);
     };
-    await narrow(desk, "/desk/counter", "fee-crossing", "issue-cost", typeIssue("100"));
-    await issue("100", async () => (await pool("feeActivatedAt")) !== 0n);
-    if ((await treasury()) !== 0n) throw new Error("the crossing issue was charged");
-    console.log("  ✓ the issue that passed $10M activated the fee and was free");
-    await narrow(desk, "/desk/counter", "fee-active", "issue-cost", typeIssue("100"));
-    const backing = await pool("backingOf", [deskAddr], ["address"]);
-    await issue("100", async () => (await treasury()) === 100_000n);
-    if (backing - (await pool("backingOf", [deskAddr], ["address"])) !== 100_000n) throw new Error("the fee did not come out of backing");
-    console.log("  ✓ a sponsored 100 USDT issue paid 0.1 USDT from the deposit into the FeeTreasury");
+    await narrow(desk, "/desk", "fee-crossing", "deposit-cost", typeDeposit("100"));
+    await deposit("100", async () => (await pool("feeActivatedAt")) !== 0n);
+    if ((await treasury()) !== 0n) throw new Error("the crossing deposit was charged");
+    console.log("  ✓ the deposit that passed $10M activated the fee and was free");
+    await narrow(desk, "/desk", "fee-active", "deposit-cost", typeDeposit("100"));
+    const supply = await pool("backingOf", [deskAddr], ["address"]);
+    await deposit("100", async () => (await treasury()) === 100_000n);
+    await until("supply", async () => (await pool("backingOf", [deskAddr], ["address"])) - supply === 99_900_000n);
+    console.log("  ✓ a sponsored 100 USDT deposit paid 0.1 USDT into the FeeTreasury and minted 99.9 hawala");
     for (const loc of ["fa", "en"]) {
       await desk.addInitScript((l) => { try { localStorage.setItem("dovizir.locale", l); } catch {} }, loc);
       await desk.goto(`${BASE}/desk/help/fees`);
@@ -1192,12 +1201,20 @@ try {
       await sign.or(page.getByTestId("ops-issuance")).first().waitFor({ timeout: 60_000 });
       if (await sign.count()) await sign.first().click();
     });
-    // Early adopter view: give this desk more than $100k of pre-activation issuance (slot 5).
-    await rpc("anvil_setStorageAt", [dep10.reservePool, keccak256(encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [deskAddr, 5n])), word(100_001_000_000n)]);
-    await narrow(desk, "/desk/counter", "fee-exempt", "issue-cost", typeIssue("100"));
-    await issue("10", async () => (await pool("totalIssued")) === 10_000_210_000_000n);
+    // Early adopter view: give this desk more than $100k of pre-activation deposits (slot 4).
+    await rpc("anvil_setStorageAt", [dep10.reservePool, keccak256(encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [deskAddr, 4n])), word(100_001_000_000n)]);
+    await narrow(desk, "/desk", "fee-exempt", "deposit-cost", typeDeposit("100"));
+    await deposit("10", async () => (await pool("totalIssued")) === 10_000_209_900_000n);
     if ((await treasury()) !== 100_000n) throw new Error("an exempt desk was charged");
-    console.log("  ✓ an early-adopter desk issues free");
+    console.log("  ✓ an early-adopter desk deposits free");
+    // The desk just deposited: its own redeem waits 24h.
+    await desk.goto(`${BASE}/desk/counter`);
+    await desk.getByTestId("desk-redeem-amount").fill("1");
+    await desk.getByTestId("desk-redeem-locked").waitFor({ timeout: 60_000 });
+    if (!(await desk.getByRole("button", { name: /Redeem 1 / }).isDisabled())) throw new Error("redeem enabled inside the 24h wait");
+    await desk.getByTestId("desk-redeem").scrollIntoViewIfNeeded();
+    if (await desk.getByTestId("desk-redeem").getByText("0x0000").count()) throw new Error("a deposit is listed as a payment to the desk");
+    await shot(desk, "desk-redeem-locked");
     await desk.addInitScript((l) => { try { localStorage.setItem("dovizir.locale", l); } catch {} }, LOCALE);
   }
 

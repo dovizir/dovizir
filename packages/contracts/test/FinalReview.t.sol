@@ -38,7 +38,7 @@ contract ArmFunder is ArmBase {
 
 contract FRHandler is Test {
     uint256 public migrations;
-    uint256 public withdrawals;
+    uint256 public ownRedeems;
     ReservePool pool;
     IouToken iou;
     SarrafRegistry reg;
@@ -66,7 +66,7 @@ contract FRHandler is Test {
     function issue(uint256 i, uint256 j, uint256 a) external {
         address sa = s[i % 3];
         address me = m[j % 4];
-        uint256 h = pool.backingOf(sa) - pool.outstandingOf(sa);
+        uint256 h = iou.balanceOf(sa, uint256(uint160(sa))); // held, not handed out
         if (h == 0 || !reg.isCertified(sa)) return;
         if (mr.sarrafOf(me) == address(0)) {
             vm.prank(sa);
@@ -87,29 +87,13 @@ contract FRHandler is Test {
         pool.redeem(sa, a);
     }
 
-    function withdraw(uint256 i, uint256 a) external {
+    function redeemOwn(uint256 i, uint256 a) external {
         address sa = s[i % 3];
-        uint256 w = pool.withdrawableExcessOf(sa);
-        if (w == 0) return;
-        a = bound(a, 1, w);
+        uint256 h = iou.balanceOf(sa, uint256(uint160(sa)));
+        if (h == 0 || block.timestamp < uint256(pool.lastDepositAt(sa)) + 24 hours) return;
         vm.prank(sa);
-        pool.withdrawExcess(a); // the view must never overstate
-        ++withdrawals;
-        if (reg.isCertified(sa)) {
-            assertGe(pool.backingOf(sa), reg.floor());
-            assertGe(pool.backingOf(sa), 1_000e6);
-        }
-    }
-
-    /// The view must not understate either: one unit above it must revert.
-    function overdraw(uint256 i) external {
-        address sa = s[i % 3];
-        if (block.timestamp < uint256(pool.lastDepositAt(sa)) + 24 hours) return;
-        uint256 w = pool.withdrawableExcessOf(sa);
-        vm.prank(sa);
-        try pool.withdrawExcess(w + 1) {
-            fail();
-        } catch {}
+        pool.redeem(sa, bound(a, 1, h));
+        ++ownRedeems;
     }
 
     function migrate(uint256 i, uint256 k, uint256 j, uint256 a) external {
@@ -174,8 +158,8 @@ contract FinalReviewInvariant is Test {
         uint256 b;
         for (uint256 i; i < 3; ++i) {
             uint256 id = uint256(uint160(s[i]));
-            assertGe(pool.backingOf(s[i]), pool.outstandingOf(s[i]));
-            uint256 held;
+            assertEq(pool.backingOf(s[i]), pool.outstandingOf(s[i]));
+            uint256 held = iou.balanceOf(s[i], id);
             for (uint256 j; j < 4; ++j) held += iou.balanceOf(m[j], id);
             assertEq(held, pool.outstandingOf(s[i]));
             b += pool.backingOf(s[i]);
@@ -188,7 +172,7 @@ contract FinalReviewInvariant is Test {
 
     function afterInvariant() public {
         emit log_named_uint("migrations", h.migrations());
-        emit log_named_uint("withdrawals", h.withdrawals());
+        emit log_named_uint("own redeems", h.ownRedeems());
     }
 
     /// Regression: a funded third party used to decertify a fully backed sarraf
@@ -206,7 +190,7 @@ contract FinalReviewInvariant is Test {
 }
 
 /// Accepted: a decertified desk is neither certified nor a
-/// member, so the paymaster refuses even its own evaluate / withdrawExcess.
+/// member, so the paymaster refuses even its own evaluate / redeem.
 contract FinalReviewDesk is Test {
     function test_decertifiedDeskLosesSponsorship() public {
         vm.warp(1_800_000_000);

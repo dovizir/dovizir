@@ -31,33 +31,29 @@ contract FeeHandler is Test {
 
     constructor(MockUsdt u, IouToken i, ReservePool p, address[2] memory s, address[2] memory m) {
         (usdt, iou, pool, sarrafs, members) = (u, i, p, s, m);
+        ghostIssued = p.totalIssued(); // setUp's certification deposits
     }
 
     function opDeposit(uint256 who, uint256 amount) external {
         address s = sarrafs[who % 2];
-        amount = bound(amount, 1, 5_000_000e6);
+        amount = bound(amount, 1e4, 5_000_000e6);
+        uint256 fee = pool.issuanceFee(s, amount);
         usdt.mint(s, amount);
         vm.startPrank(s);
         usdt.approve(address(pool), amount);
         pool.deposit(amount);
         vm.stopPrank();
+        ghostFees += fee;
+        ghostIssued += amount - fee;
     }
 
     function opIssue(uint256 who, uint256 amount, bool everything) external {
         address s = sarrafs[who % 2];
-        uint256 free = pool.backingOf(s) - pool.outstandingOf(s);
-        if (free == 0) return;
-        amount = everything ? free : bound(amount, 1, free);
-        uint256 fee = pool.issuanceFee(s, amount);
+        uint256 held = iou.balanceOf(s, uint256(uint160(s)));
+        if (held == 0) return;
+        amount = everything ? held : bound(amount, 1, held);
         vm.prank(s);
-        if (amount + fee > free) {
-            vm.expectRevert("ReservePool: free backing below fee");
-            pool.issue(members[who % 2], amount);
-            return;
-        }
         pool.issue(members[who % 2], amount);
-        ghostFees += fee;
-        ghostIssued += amount;
     }
 
     function opRedeem(uint256 who, uint256 amount) external {
@@ -68,12 +64,12 @@ contract FeeHandler is Test {
         pool.redeem(sarrafs[i], bound(amount, 1, bal));
     }
 
-    function opWithdraw(uint256 who, uint256 amount) external {
+    function opRedeemOwn(uint256 who, uint256 amount) external {
         address s = sarrafs[who % 2];
-        uint256 max = pool.withdrawableExcessOf(s);
-        if (max == 0) return;
+        uint256 held = iou.balanceOf(s, uint256(uint160(s)));
+        if (held == 0 || block.timestamp < pool.lastDepositAt(s) + pool.REDEEM_LOCK()) return;
         vm.prank(s);
-        pool.withdrawExcess(bound(amount, 1, max));
+        pool.redeem(s, bound(amount, 1, held));
     }
 
     function opWarp(uint256 delta) external {
@@ -82,7 +78,7 @@ contract FeeHandler is Test {
 }
 
 /// Solvency with the issuance fee on: the pool holds exactly its backing, the
-/// backing covers every IOU, and every fee is in the treasury.
+/// backing EQUALS the hawala supply, and every fee is in the treasury.
 abstract contract FeeSolvencyBase is ArmBase {
     FeeHandler internal handler;
     address internal treasury = makeAddr("treasury");
@@ -101,13 +97,16 @@ abstract contract FeeSolvencyBase is ArmBase {
         targetContract(address(handler));
     }
 
+    function _supply(address s, address m) internal view returns (uint256) {
+        return iou.balanceOf(s, _id(s)) + iou.balanceOf(m, _id(s));
+    }
+
     function invariant_solvent() public view {
         uint256 backing = pool.backingOf(sarrafA) + pool.backingOf(sarrafB);
         assertEq(pool.totalDeposits(), backing);
         assertEq(usdt.balanceOf(address(pool)), backing, "pool cash == backing");
-        assertGe(pool.backingOf(sarrafA), pool.outstandingOf(sarrafA));
-        assertGe(pool.backingOf(sarrafB), pool.outstandingOf(sarrafB));
-        assertGe(usdt.balanceOf(address(pool)), pool.outstandingOf(sarrafA) + pool.outstandingOf(sarrafB));
+        assertEq(pool.backingOf(sarrafA), _supply(sarrafA, memberA1));
+        assertEq(pool.backingOf(sarrafB), _supply(sarrafB, memberA2));
     }
 
     function invariant_feesAllInTreasury() public view {

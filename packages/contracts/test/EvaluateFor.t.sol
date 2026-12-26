@@ -44,15 +44,11 @@ contract EvaluateForTest is Test {
         v.sarrafRegistry.evaluateFor(target);
     }
 
-    /// Issue-to-self + redeem: a certified sarraf recovers ANY excess at 0.9%
-    /// (#78).
+    /// A certified sarraf redeems its own held hawala (down to `keep`) at 0.9%.
     function _drain(address s, uint256 keep) internal {
-        vm.startPrank(s);
-        if (!v.memberRegistry.isMember(s)) v.memberRegistry.addMember(s);
-        uint256 room = v.pool.backingOf(s) - v.pool.outstandingOf(s) - keep;
-        v.pool.issue(s, room);
-        v.pool.redeem(s, room);
-        vm.stopPrank();
+        uint256 amount = v.iou.balanceOf(s, uint256(uint160(s))) - keep;
+        vm.prank(s);
+        v.pool.redeem(s, amount);
     }
 
     // ------------------------------------------- the case for evaluateFor
@@ -95,7 +91,7 @@ contract EvaluateForTest is Test {
         v.memberRegistry.addMember(member);
         vm.prank(a);
         v.pool.issue(member, 2_000e6);
-        _drain(a, 0); // only the member's 2k stays (fully backed)
+        _drain(a, 0); // only the member's 2k stays
         assertEq(v.pool.backingOf(a), 2_000e6);
 
         vm.prank(member);

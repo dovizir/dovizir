@@ -10,6 +10,10 @@ interface IIou1155 {
 }
 
 /// @title PurchaseInsurance — bonded shops, earned premiums, tranched losses
+/// @notice NOT DEPLOYABLE AS IS (not part of v1): a sarraf may move its own
+/// tranche only to its members, so the calls that pull a sarraf's OWN paper into
+/// this contract ({registerShop}, and a sarraf's {topUpBond}/{fundMaintainer})
+/// revert. The bond flow needs a decision before this contract ships.
 /// @notice Implements docs/design/purchase-insurance.md. Distinct from
 /// {InsuranceFund}, which owns the redemption fee and offline-note double-spend
 /// claims and whose reserve accounting is pinned by the referee suite. This

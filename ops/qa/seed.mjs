@@ -2,7 +2,7 @@
 /**
  * seed.mjs — the qa demo world, idempotent (safe to re-run).
  *
- *   صرافی گلستان (anvil #1) — deposits backing, waits out the 7-day TWAB by
+ *   صرافی گلستان (anvil #1) — deposits USDT, waits out the 7-day TWAB by
  *     time-warp, certifies; profile name + logo.
  *   Offline-notes personas (carver, seller1, seller2, redeemer) — members,
  *     carver holds hawala, the double-spend insurance fund holds reserves.
@@ -60,7 +60,7 @@ const TRANCHE = BigInt(A.sarraf.address);
 async function main() {
   console.log(`   seeding ${RPC} (chain ${CHAIN_ID})`);
 
-  // 1. Sarraf: backing → 7-day TWAB (time-warped) → certified.
+  // 1. Sarraf: deposit (mints its own hawala) → 7-day TWAB (time-warped) → certified.
   if (!(await read(dep.sarrafRegistry, sarregAbi, "isCertified", [A.sarraf.address]))) {
     const DEPOSIT = 3_000_000_000000n; // 3M mUSDT (6 dp)
     await send(A.sarraf, dep.usdt, usdtAbi, "mint", [A.sarraf.address, DEPOSIT]);
@@ -100,7 +100,7 @@ async function main() {
   map[A.sarraf.address] = { name: "صرافی گلستان", logo: "/logos/golestan.svg" };
   writeFileSync(profiles, JSON.stringify(map, null, 2) + "\n");
 
-  console.log(`   backing   ${usd(await read(dep.reservePool, poolAbi, "backingOf", [A.sarraf.address]))} USDT`);
+  console.log(`   hawala    ${usd(await read(dep.reservePool, poolAbi, "backingOf", [A.sarraf.address]))} USDT`);
   console.log(`   insurance ${usd(await read(dep.insuranceFund, fundAbi, "totalReserves"))} USDT reserves`);
   console.log(`   invite    ${process.env.PUBLIC_ORIGIN ?? "https://qa.dovizir.com"}/welcome?sarraf=s-${keccak256(toBytes(A.sarraf.address.toLowerCase())).slice(2, 14)}`); // SDK sarrafSlug
 }

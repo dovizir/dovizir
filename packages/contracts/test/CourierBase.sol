@@ -117,11 +117,10 @@ abstract contract CourierBase is Test {
         v.memberRegistry.addMember(a);
     }
 
+    /// Out of the 100,000 the sarraf deposited in setUp (issue mints nothing).
     function _issue(address to, uint256 amount) internal {
-        vm.startPrank(sarraf);
-        v.pool.deposit(amount);
+        vm.prank(sarraf);
         v.pool.issue(to, amount);
-        vm.stopPrank();
     }
 
     function _optIn(address a) internal {

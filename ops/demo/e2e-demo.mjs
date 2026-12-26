@@ -153,7 +153,7 @@ try {
   console.log("  " + demo("fund", deskAddr, "1", "60000"));
   await desk.goto(`${BASE}/desk`);
   await desk.getByPlaceholder("0.00").first().fill("20000");
-  await desk.getByRole("button", { name: "Deposit backing" }).click();
+  await desk.getByRole("button", { name: "Deposit USDT" }).click();
   await until(async () => (await read(DEP.reservePool, "backingOf", [deskAddr])) > 0n, "deposit");
   await sleep(125_000); // TWAB_WINDOW
   await desk.reload();
@@ -227,9 +227,9 @@ try {
     await desk.goto(`${BASE}/desk/counter`);
     await desk.getByPlaceholder(toField).fill(`@${handle}`);
     await desk.getByPlaceholder("0.00").fill(amount);
-    // The desk is backed by 20,000: issue the big one in the amount it backs.
+    // The desk deposited 20,000 and holds that much hawala: send 12,000 of it.
     if (amount === "25000") await desk.getByPlaceholder("0.00").fill("12000");
-    await desk.getByRole("button", { name: "Issue to customer" }).click();
+    await desk.getByRole("button", { name: "Send to customer" }).click();
     await until(async () => (await balance(to)) > 0, `issue to ${to}`);
   }
   if ((await balance(custAddr)) !== 12_000) throw new Error(`customer balance ${await balance(custAddr)}`);
@@ -243,35 +243,35 @@ try {
   await shot(desk, "desk-ledger-no-cap", "[data-testid=ledger-history]");
   ok("customer holds 12,000 USDT");
 
-  step("3b. the issuance fee: near $10M, the crossing issue is free, the next one pays 0.1%");
+  step("3b. the issuance fee: near $10M, the crossing deposit is free, the next one pays 0.1%");
   const fee = parseAbi(["function feeActivatedAt() view returns (uint64)", "function balanceOf(address) view returns (uint256)"]);
   const activatedAt = () => pub.readContract({ address: DEP.reservePool, abi: fee, functionName: "feeActivatedAt" });
   const treasury = () => pub.readContract({ address: DEP.usdt, abi: fee, functionName: "balanceOf", args: [DEP.feeTreasury] });
+  const supply = () => read(DEP.reservePool, "backingOf", [deskAddr]);
   console.log("  " + demo("near-fee"));
-  const typeIssue = async () => {
-    await go(desk, "/desk");
+  const typeDeposit = async () => {
     await go(desk, "/desk/counter");
-    await desk.getByPlaceholder(toField).fill(`@${custHandle}`);
-    await desk.getByPlaceholder("0.00").fill("100");
-    await desk.getByTestId("issue-cost").first().waitFor();
+    await go(desk, "/desk");
+    await desk.getByTestId("desk-deposit-amount").fill("100");
+    await desk.getByTestId("deposit-cost").first().waitFor();
   };
-  const issue100 = async (done) => {
-    await typeIssue();
-    await desk.getByRole("button", { name: "Issue to customer" }).click();
-    await until(done, "fee issue");
+  const deposit100 = async (done) => {
+    await typeDeposit();
+    await desk.getByRole("button", { name: "Deposit USDT" }).click();
+    await until(done, "fee deposit");
   };
-  await typeIssue();
-  await shot(desk, "desk-fee-before", "[data-testid=issue-cost]");
-  await issue100(async () => (await activatedAt()) !== 0n);
-  if ((await treasury()) !== 0n) throw new Error("the crossing issue was charged");
-  const backing = await read(DEP.reservePool, "backingOf", [deskAddr]);
+  await typeDeposit();
+  await shot(desk, "desk-fee-before", "[data-testid=deposit-cost]");
+  await deposit100(async () => (await activatedAt()) !== 0n);
+  if ((await treasury()) !== 0n) throw new Error("the crossing deposit was charged");
+  const before = await supply();
   await sleep(16_000); // the fee card refetches
-  await typeIssue();
-  await shot(desk, "desk-fee-active", "[data-testid=issue-cost]");
-  await issue100(async () => (await treasury()) === 100_000n);
-  if (backing - (await read(DEP.reservePool, "backingOf", [deskAddr])) !== 100_000n) throw new Error("the fee did not come out of backing");
-  if ((await balance(custAddr)) !== 12_200) throw new Error("the customer did not get the full amounts");
-  ok("fee active: a sponsored 100 USDT issue paid 0.1 USDT from the desk's backing");
+  await typeDeposit();
+  await shot(desk, "desk-fee-active", "[data-testid=deposit-cost]");
+  await deposit100(async () => (await treasury()) === 100_000n);
+  await until(async () => (await supply()) - before === 99_900_000n, "99.9 hawala minted");
+  if ((await balance(custAddr)) !== 12_000) throw new Error("a deposit moved the customer's balance");
+  ok("fee active: a sponsored 100 USDT deposit paid 0.1 USDT and minted 99.9 hawala");
 
   step("4. payment confirmation, then shop cash-in");
   await shotDialog(cust, "confirm-payment", async (m) => {
@@ -308,7 +308,7 @@ try {
   await shop.getByTestId("cashin-send").click();
   await cust.locator(order("COMPLETED")).waitFor();
   await shot(cust, "customer-order-arrived", order("COMPLETED"));
-  await until(async () => (await balance(custAddr)) === 9740, "cash-in hawala");
+  await until(async () => (await balance(custAddr)) === 9540, "cash-in hawala");
   ok("shop cash-in $40 completed");
 
   step("5. courier: both opt in, then pay and receive with no network");
@@ -426,7 +426,7 @@ try {
   // Scanned from the code the desk's Recovery page shows.
   await phone2.getByRole("button", { name: "Use my account on this phone" }).locator("xpath=preceding-sibling::input[1]").fill(custAddr);
   await phone2.getByRole("button", { name: "Use my account on this phone" }).click();
-  await phone2.getByText(/9,?710/).first().waitFor();
+  await phone2.getByText(/9,?510/).first().waitFor();
   await shot(phone2, "recovered-home", "[data-testid=home-courier]");
   ok(`recovered on the new phone; balance ${bal} USDT`);
 

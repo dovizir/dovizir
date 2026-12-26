@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { holderActivity, sarrafActivity } from "../src/activity.js";
-import { sarrafBacking } from "../src/derive.js";
+import { sarrafSupply } from "../src/derive.js";
 import type { IndexedEvent } from "../src/types.js";
 import { demoLoopEvents, MEMBER_A, MEMBER_B, SARRAF, SARRAF_2 } from "./fixtures.js";
 
@@ -23,34 +23,37 @@ function deskRedeemEvents(): IndexedEvent[] {
 }
 
 describe("sarrafActivity", () => {
-  it("lists deposit/issue/redeem newest first, with fee on redeems", () => {
+  it("lists deposit/sent/redeem newest first, with fee on redeems", () => {
     const a = sarrafActivity(demoLoopEvents(), SARRAF);
-    expect(a.history.map((h) => h.kind)).toEqual(["redeem", "issue", "deposit"]);
+    expect(a.history.map((h) => h.kind)).toEqual(["redeem", "sent", "deposit"]);
     expect(a.history[0]).toMatchObject({ counterparty: MEMBER_B, amount: "400000000", fee: "3600000" });
     expect(a.history[1]).toMatchObject({ counterparty: MEMBER_A, amount: "1000000000" });
     expect(a.history[2].fee).toBeUndefined();
   });
 
-  it("per-holder circulation sums to outstanding and flags members", () => {
+  it("held + per-customer circulation sum to the supply", () => {
     const events = demoLoopEvents();
     const a = sarrafActivity(events, SARRAF);
     expect(a.circulation).toEqual([{ holder: MEMBER_A, balance: "600000000", member: true }]);
-    const total = a.circulation.reduce((s, h) => s + BigInt(h.balance), 0n);
-    expect(total).toBe(sarrafBacking(events, SARRAF).outstanding);
+    const total = a.circulation.reduce((s, h) => s + BigInt(h.balance), BigInt(a.held));
+    expect(total).toBe(sarrafSupply(events, SARRAF));
   });
 
-  it("a desk redeem drops outstanding and records the desk as redeemer", () => {
+  it("returned hawala stays with the sarraf; redeeming it drops the supply", () => {
     const events = deskRedeemEvents();
     const a = sarrafActivity(events, SARRAF);
     expect(a.history[0]).toMatchObject({ kind: "redeem", counterparty: SARRAF, amount: "100000000", fee: "900000" });
-    expect(sarrafBacking(events, SARRAF).outstanding).toBe(500_000_000n);
+    expect(a.history[1]).toMatchObject({ kind: "returned", counterparty: MEMBER_A, amount: "100000000" });
+    expect(sarrafSupply(events, SARRAF)).toBe(999_500_000_000n);
+    expect(a.held).toBe("999000000000");
     expect(a.circulation).toEqual([{ holder: MEMBER_A, balance: "500000000", member: true }]);
   });
 
   it("totals fees and splits them 50/50", () => {
     const a = sarrafActivity(deskRedeemEvents(), SARRAF);
     expect(a.totals).toEqual({
-      issued: "1000000000",
+      sent: "1000000000",
+      returned: "100000000",
       redeemed: "500000000",
       fees: "4500000",
       feeSplit: { maintenance: "2250000", overseeing: "2250000" },
@@ -73,10 +76,10 @@ describe("sarrafActivity", () => {
 });
 
 describe("holderActivity", () => {
-  it("lists a holder's issues and payments newest first, mints as in from zero", () => {
+  it("lists a holder's transfers newest first; a cash-in comes from the sarraf", () => {
     const rows = holderActivity(deskRedeemEvents(), MEMBER_A);
     expect(rows[0]).toMatchObject({ direction: "out", counterparty: SARRAF.toLowerCase(), amount: "100000000" });
-    expect(rows.at(-1)).toMatchObject({ direction: "in", counterparty: ZERO });
+    expect(rows.at(-1)).toMatchObject({ direction: "in", counterparty: SARRAF.toLowerCase() });
     for (let i = 1; i < rows.length; i++) expect(rows[i - 1].blockNumber).toBeGreaterThanOrEqual(rows[i].blockNumber);
   });
 

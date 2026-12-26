@@ -190,7 +190,7 @@ contract CourierRelayTest is CourierBase {
     }
 
     function testFuzz_frontRunner_cannotRedirect(address thief, uint256 amount) public {
-        vm.assume(thief != payee && thief != address(0) && thief != payer);
+        vm.assume(thief != payee && thief != address(0) && thief != payer && thief != sarraf);
         amount = bound(amount, 1, 1_000e6);
         CourierRelay.Authorization memory a = _auth(payer, payee, amount, keccak256(abi.encode(amount)));
         bytes memory sig = _sign(payerPk, a);
@@ -378,8 +378,9 @@ contract CourierRelayTest is CourierBase {
     function test_certifiedPayee_exemptFromWalletCap() public {
         _issue(payer, 1_000e6); // payer at 2,000
         CourierRelay.Authorization memory a = _auth(payer, sarraf, 2_000e6, keccak256("s"));
+        uint256 held = _bal(sarraf);
         relay.relay(a, _sign(payerPk, a));
-        assertEq(_bal(sarraf), 2_000e6);
+        assertEq(_bal(sarraf), held + 2_000e6);
     }
 
     function test_pause_blocksRelay_noteSurvives() public {

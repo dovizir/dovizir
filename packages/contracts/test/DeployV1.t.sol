@@ -180,9 +180,7 @@ contract DeployV1Test is Test {
         vm.startPrank(a);
         v.memberRegistry.addMember(member);
         v.pool.issue(member, 250_000e6);
-        v.memberRegistry.addMember(a);
-        v.pool.issue(a, 250_000e6); // the rest, cycled out below
-        v.pool.redeem(a, 250_000e6);
+        v.pool.redeem(a, 250_000e6); // the rest, cashed out
         vm.stopPrank();
 
         // a's 250k is below 90% of the floor (1/5 of 2.25M = 450k): decertify it.
@@ -198,16 +196,17 @@ contract DeployV1Test is Test {
         v.sarrafRegistry.setAccepting(true);
         vm.prank(member);
         v.pool.migrate(a, b, 250_000e6);
-        assertEq(v.pool.outstandingOf(b), 250_000e6, "b received the migration");
+        assertEq(v.pool.outstandingOf(b), 2_250_000e6, "b received the migration");
 
         vm.prank(b);
-        v.pool.issue(member, 2_000_000e6); // the rest of b's backing
+        v.pool.issue(member, 2_000_000e6); // all b holds
         assertEq(v.pool.outstandingOf(b), 2_250_000e6);
         assertEq(v.iou.balanceOf(member, v.pool.trancheId(b)), 2_250_000e6);
     }
 
-    /// A sarraf cap set later stops issuing above it, never redeeming.
-    function test_sarrafCapSetLater_blocksIssueNotRedeem() public {
+    /// A sarraf cap set later stops depositing above it, never handing out or
+    /// redeeming.
+    function test_sarrafCapSetLater_blocksDepositNotRedeem() public {
         address sarraf = _certifiedSarraf();
         address member = makeAddr("member");
         vm.startPrank(sarraf);
@@ -217,21 +216,23 @@ contract DeployV1Test is Test {
 
         vm.prank(maintainer);
         v.guard.setDefaultSarrafCap(10_000e6);
-        vm.prank(sarraf);
+        usdt.mint(sarraf, 1_000e6);
+        vm.startPrank(sarraf);
+        usdt.approve(address(v.pool), 1_000e6);
         vm.expectRevert(bytes("Guard: sarraf cap"));
-        v.pool.issue(member, 1);
+        v.pool.deposit(1_000e6);
+        v.pool.issue(member, 1_000e6); // from what it holds
+        vm.stopPrank();
         vm.prank(member);
-        v.pool.redeem(sarraf, 120_000e6);
+        v.pool.redeem(sarraf, 151_000e6);
 
         vm.prank(maintainer);
         v.guard.setSarrafCap(sarraf, type(uint256).max);
         vm.prank(sarraf);
-        v.pool.issue(member, 1_000e6);
+        v.pool.deposit(1_000e6);
         vm.prank(maintainer);
         v.guard.setSarrafCap(sarraf, 0);
         assertEq(v.guard.sarrafCapOf(sarraf), 10_000e6, "back to default");
-        vm.prank(member);
-        v.pool.redeem(sarraf, 31_000e6);
-        assertEq(v.pool.outstandingOf(sarraf), 0);
+        assertEq(v.pool.outstandingOf(sarraf), 50_000e6);
     }
 }

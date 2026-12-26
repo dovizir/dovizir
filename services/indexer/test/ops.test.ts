@@ -112,11 +112,10 @@ describe("opsFromEvents", () => {
   it("protocol: TVL, caps, utilisation, pause cooldown, floor band", () => {
     const p = o.protocol;
     expect(p.tvl).toBe("810000000000");
-    expect(p.outstanding).toBe("85000000000");
     expect(p.certifiedCount).toBe(2);
     const s1 = p.sarrafs.find((s) => s.sarraf === S1)!;
     const s2 = p.sarrafs.find((s) => s.sarraf === S2)!;
-    expect(s1).toMatchObject({ cap: "200000000000", utilisationBps: 3750, name: "Golestan" });
+    expect(s1).toMatchObject({ cap: "200000000000", utilisationBps: 30000, name: "Golestan" });
     expect(s2.cap).toBe(DEFAULT_SARRAF_CAP.toString());
     expect(s2.utilisationBps).toBe(0); // no default sarraf cap: nothing to use up
     // floor = 810k / 5 = 162k; S2's 7-day TWAB is 210k → certified band. S1 600k → certified.

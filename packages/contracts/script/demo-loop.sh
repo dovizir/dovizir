@@ -65,7 +65,7 @@ echo "-- (a) Sarraf deposits USDT and certifies --------------------------------
 S "$SARRAF_KEY" "$USDT" 'mint(address,uint256)' "$SARRAF" "$DEPOSIT"
 S "$SARRAF_KEY" "$USDT" 'approve(address,uint256)' "$POOL" "$DEPOSIT"
 S "$SARRAF_KEY" "$POOL" 'deposit(uint256)' "$DEPOSIT"
-eq "pool backing == deposit"        "$(Cb "$POOL" 'backingOf(address)(uint256)' "$SARRAF")" "$DEPOSIT"
+eq "tranche supply == deposit"        "$(Cb "$POOL" 'backingOf(address)(uint256)' "$SARRAF")" "$DEPOSIT"
 FLOOR="$(Cb "$SARREG" 'floor()(uint256)')"
 echo "  info  certification floor = $FLOOR (min(totalDeposits/5, \$1M))"
 # Warp past the 7-day TWAB window, then evaluate.
@@ -75,7 +75,7 @@ echo "  info  sarraf 7d TWAB = $(Cb "$SARREG" 'twabOf(address)(uint256)' "$SARRA
 S "$SARRAF_KEY" "$SARREG" 'evaluate()'
 eq "sarraf isCertified"             "$(Cb "$SARREG" 'isCertified(address)(bool)' "$SARRAF")" "true"
 
-echo "-- (b) Sarraf onboards a member and issues IOU ---------------------------"
+echo "-- (b) Sarraf onboards a member and sends it hawala it holds ------------"
 S "$SARRAF_KEY" "$MEMREG" 'addMember(address)' "$MEMBER_A"
 eq "member A isMember"              "$(Cb "$MEMREG" 'isMember(address)(bool)' "$MEMBER_A")" "true"
 eq "member A sarrafOf"             "$(Cb "$MEMREG" 'sarrafOf(address)(address)' "$MEMBER_A")" "$SARRAF"
@@ -83,8 +83,9 @@ S "$SARRAF_KEY" "$POOL" 'issue(address,uint256)' "$MEMBER_A" "$ISSUE"
 eq "member A IOU balance"          "$(Cb "$IOU" 'balanceOf(address,uint256)(uint256)' "$MEMBER_A" "$TID")" "$ISSUE"
 OUT="$(Cb "$POOL" 'outstandingOf(address)(uint256)' "$SARRAF")"
 BACK="$(Cb "$POOL" 'backingOf(address)(uint256)' "$SARRAF")"
-eq "outstanding == issued"         "$OUT" "$ISSUE"
-if [ "$OUT" -le "$BACK" ]; then ok "outstanding ($OUT) <= backing ($BACK)"; else bad "outstanding $OUT > backing $BACK"; fi
+eq "handing out mints nothing"     "$OUT" "$DEPOSIT"
+eq "outstanding == backing"        "$OUT" "$BACK"
+eq "sarraf holds the rest"         "$(Cb "$IOU" 'balanceOf(address,uint256)(uint256)' "$SARRAF" "$TID")" "$((DEPOSIT - ISSUE))"
 
 echo "-- (c) Member A sends IOU to Member B ------------------------------------"
 S "$MEMBER_A_KEY" "$IOU" 'safeTransferFrom(address,address,uint256,uint256,bytes)' "$MEMBER_A" "$MEMBER_B" "$TID" "$SEND" 0x

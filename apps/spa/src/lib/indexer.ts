@@ -11,7 +11,8 @@ export type CertBand = "certified" | "at-risk" | "below-floor";
 export interface SarrafPnl {
   sarraf: string;
   depositVolume: string;
-  issuedVolume: string;
+  sentVolume: string;
+  returnedVolume: string;
   redemptionVolume: string;
   feesGenerated: string;
   feeSplit: { maintenance: string; overseeing: string };
@@ -22,12 +23,9 @@ export interface SarrafPnl {
 export interface SarrafView {
   sarraf: string;
   trancheId: string;
-  backing: string;
-  outstanding: string;
-  coverageBps: number;
-  coverageRatio: number;
-  creditRateBps: number;
-  creditRateAdvisory: true;
+  supply: string;
+  held: string;
+  withCustomers: string;
   certifiedOnChain: boolean;
   twab: string;
   certificationFloor: string;
@@ -41,14 +39,12 @@ export interface SarrafView {
 }
 
 export interface NetworkStats {
-  totalBacking: string;
-  totalOutstanding: string;
+  totalSupply: string;
   totalFees: string;
   claimsPaid: string;
   sarrafCount: number;
   memberCount: number;
   certificationFloor: string;
-  coverageBps: number;
 }
 
 export interface IndexerHealth {
@@ -132,8 +128,7 @@ export const indexer = {
 export interface AdminSarrafRow {
   sarraf: string;
   certifiedOnChain: boolean;
-  backing: string;
-  outstanding: string;
+  supply: string;
   memberCount: number;
   feesGenerated: string;
   profile: { name: string; logo?: string; listed: boolean; issuedAt: number } | null;

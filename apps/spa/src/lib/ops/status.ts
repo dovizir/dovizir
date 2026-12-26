@@ -26,8 +26,7 @@ export interface OpsSarraf {
   sarraf: string;
   name: string | null;
   certified: boolean;
-  backing: string;
-  outstanding: string;
+  supply: string;
   cap: string;
   utilisationBps: number;
   twab: string;
@@ -75,7 +74,6 @@ export interface OpsPayload {
   };
   protocol: {
     tvl: string;
-    outstanding: string;
     floor: string;
     exitFloor: string;
     certifiedCount: number;

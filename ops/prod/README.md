@@ -317,14 +317,14 @@ run, after which the bounded block scan reads only the executor's own txs.
 It also sends a **one-shot notice** (once each; the alerted keys live in `$PROD_LOGS/health-state.json`, next to
 `health.log`) for: every new pending passkey recovery (`RecoveryInitiated`: the member has 72h to veto, and may not
 notice a malicious sarraf), every FeeTreasury payout proposed (7-day delay), every pause, and every certified desk
-whose backing drops below the exit line (see "Decertifying a drained desk"). The maintainer's
+whose hawala average drops below the exit line (see "Decertifying a drained desk"). The maintainer's
 `/admin` → **Operations** tab shows the same things live (indexer `GET /admin/ops`, maintainer read session).
 `node --test ops/prod/health.test.mjs` covers the notice, burn-rate, reverted-bundle and executor-burn rules.
 
 ### Decertifying a drained desk (maintainer)
 `SarrafRegistry.evaluateFor(desk)` is **maintainer-only** (the `ProtocolGuard` maintainer). A desk's own
-`evaluate()` is unchanged. Call it when a **certified** desk no longer holds its backing and is not evaluating
-itself: it redeemed or self-issued its backing away (and with it keeps the exemption from any wallet cap, and the paymaster
+`evaluate()` is unchanged. Call it when a **certified** desk's hawala has shrunk and it is not evaluating
+itself: it (and its customers) redeemed it away (and with it keeps the exemption from any wallet cap, and the paymaster
 budget of a certified desk), or it is abandoned. It applies only the on-chain rule (7-day average below
 `exitThreshold()`), so it is not a fraud lever; for that, set a cap on the desk or pause. Check first: if the floor
 is high only because of one new large deposit, wait. Three low evaluations, at least 24h apart, decertify:
@@ -391,7 +391,7 @@ ops/prod/stack.sh start indexer        # needs the SAME indexer-secrets.env (the
 - [ ] The real sarraf is onboarded **through the app**, not a script.
 
 ## Tron payouts (v1: manual, no bot)
-Many customers hold USDT‑TRC20. In v1 the sarraf pays Tron payouts by hand from their own Tron wallet; there is no hot-key bot, a security decision. The sarraf refills that Tron float in bulk from their Celo backing through the Legacy Mesh:
+Many customers hold USDT‑TRC20. In v1 the sarraf pays Tron payouts by hand from their own Tron wallet; there is no hot-key bot, a security decision. The sarraf refills that Tron float in bulk by redeeming hawala they hold (0.9%) and sending the USDT through the Legacy Mesh:
 - 0.03% + about $8.50 per send;
 - one weekly refill of about $20k costs about 0.07%;
 - each payout then costs only Tron energy, about $0.65–4.

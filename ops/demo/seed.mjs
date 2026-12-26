@@ -99,6 +99,8 @@ async function until(what, fn, ok = (r) => r.status < 300) {
 if (!(await read(dep.sarrafRegistry, "isCertified", [sarraf.address])))
   throw new Error(`demo sarraf ${sarraf.address} is not certified yet (demo.sh up certifies it)`);
 
+// The deploy's deposit left the sarraf holding its own hawala (50,000); these
+// are hand-outs from it, so membership comes first.
 for (const [who, tier, amount] of [
   [member, 1, 5_000_000000n],
   [shops[0], 2, 500_000000n],

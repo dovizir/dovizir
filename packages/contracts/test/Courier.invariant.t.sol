@@ -147,9 +147,7 @@ contract CourierHandler is Test {
         address to = actors[who % actors.length];
         amount = bound(amount, 1, 1_000e6);
         vm.startPrank(sarraf);
-        try v.pool.issue(to, amount) {
-            issued += amount;
-        } catch {}
+        try v.pool.issue(to, amount) {} catch {} // a hand-out: mints nothing
         vm.stopPrank();
     }
 
@@ -175,12 +173,8 @@ contract CourierInvariantTest is CourierBase {
         }
         _optIn(payee);
         for (uint256 i = 2; i < 4; ++i) _optIn(vm.addr(pks[i]));
-        // Plenty of backing for top-ups (sarraf cap 100k bounds it).
-        vm.prank(sarraf);
-        v.pool.deposit(50_000e6);
-
         h = new CourierHandler(relay, v, sarraf, pks);
-        h.addIssued(1_000e6 + 1_000e6); // base payer 1,000 + two actors x 500
+        h.addIssued(100_000e6); // the base deposit: all the hawala there is
         targetContract(address(h));
         bytes4[] memory sel = new bytes4[](7);
         sel[0] = CourierHandler.sign.selector;

@@ -137,8 +137,14 @@ contract RedTeamFindingsTest is RedTeamBase {
         vm.expectRevert(bytes("Guard: wallet cap"));
         v.iou.safeTransferFrom(member, makeAddr("shop"), _tid(sarraf), 2e6, "");
         vm.prank(sarraf);
-        vm.expectRevert(bytes("Guard: sarraf cap"));
+        vm.expectRevert(bytes("Guard: wallet cap"));
         v.pool.issue(member, 1);
+        _fund(sarraf, 1);
+        vm.startPrank(sarraf);
+        usdt.approve(address(v.pool), 1);
+        vm.expectRevert(bytes("Guard: sarraf cap"));
+        v.pool.deposit(1);
+        vm.stopPrank();
         vm.prank(member);
         v.pool.redeem(sarraf, 2_000e6);
     }
@@ -176,7 +182,7 @@ contract RedTeamFindingsTest is RedTeamBase {
         v.sarrafRegistry.setAccepting(true);
         vm.stopPrank();
         vm.prank(maintainer);
-        v.guard.setSarrafCap(b, 2_000e6);
+        v.guard.setSarrafCap(b, 32_000e6); // its own 30k + room for 2k
 
         _issueTo(sarraf, member, 2_000e6);
         _deposit(makeAddr("whale"), 1_000_000e6); // floor rises above sarraf's TWAB
@@ -189,11 +195,11 @@ contract RedTeamFindingsTest is RedTeamBase {
 
         vm.prank(member);
         v.pool.migrate(sarraf, b, 2_000e6);
-        address customer = makeAddr("bCustomer");
+        _fund(b, 1);
         vm.startPrank(b);
-        v.memberRegistry.addMember(customer);
+        usdt.approve(address(v.pool), 1);
         vm.expectRevert(bytes("Guard: sarraf cap"));
-        v.pool.issue(customer, 1);
+        v.pool.deposit(1);
         vm.stopPrank();
     }
 
@@ -204,14 +210,14 @@ contract RedTeamFindingsTest is RedTeamBase {
         _issueTo(sarraf, member, 2_000e6);
         vm.prank(member);
         v.iou.safeTransferFrom(member, address(v.fund), _tid(sarraf), 2_000e6, "");
-        assertEq(v.pool.outstandingOf(sarraf), 2_000e6); // backing can never leave
+        assertEq(v.pool.outstandingOf(sarraf), 100_000e6); // the fund's 2k can never leave
 
         _fund(address(this), 5e6);
         usdt.transfer(address(v.pool), 5e6);
         vm.warp(vm.getBlockTimestamp() + 1 days);
         vm.prank(sarraf);
-        vm.expectRevert(bytes("ReservePool: exceeds excess"));
-        v.pool.withdrawExcess(98_000e6 + 1);
+        vm.expectRevert(bytes("IouToken: burn exceeds balance"));
+        v.pool.redeem(sarraf, 98_000e6 + 1);
     }
 
     // ------------------------------------------------- IOU authorizations
@@ -277,13 +283,16 @@ contract RedTeamFindingsTest is RedTeamBase {
     function test_X3_mock_feeOnTransferUpgrade_insolvency() public {
         vm.skip(forked);
         uint256 amt = 10_000e6;
-        _fund(address(this), amt);
+        address depositor = makeAddr("depositor"); // a deposit mints to its sender
+        _fund(depositor, amt);
+        vm.prank(depositor);
         usdt.approve(address(v.pool), amt);
         vm.mockCall(
             address(usdt),
-            abi.encodeWithSelector(MockUsdt.transferFrom.selector, address(this), address(v.pool), amt),
+            abi.encodeWithSelector(MockUsdt.transferFrom.selector, depositor, address(v.pool), amt),
             abi.encode(true) // "succeeds" while delivering nothing: a 100% fee
         );
+        vm.prank(depositor);
         v.pool.deposit(amt);
         assertGt(v.pool.totalDeposits(), usdt.balanceOf(address(v.pool)));
     }

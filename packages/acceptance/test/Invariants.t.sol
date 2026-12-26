@@ -80,7 +80,8 @@ contract InvariantsTest is AcceptanceBase {
 
     /// INVARIANT (a) — tranche supply accounting, defined precisely as:
     /// for every sarraf s,
-    ///   outstandingOf(s) == Σ_{h ∈ holders} iou.balanceOf(h, id(s))
+    ///   outstandingOf(s) == iou.balanceOf(s, id(s))
+    ///                       + Σ_{h ∈ holders} iou.balanceOf(h, id(s))
     ///                       + Σ_{m ∈ members sponsored by s} vault.lockedOf(m)
     /// where `holders` is the closed set the handler moves value between and
     /// the NoteVault itself is EXCLUDED from the sum. This holds whether the
@@ -89,7 +90,8 @@ contract InvariantsTest is AcceptanceBase {
     function invariant_outstandingEqualsCirculatingPlusLocked() public view {
         for (uint256 s; s < sarrafList.length; ++s) {
             address sarraf = sarrafList[s];
-            uint256 circulating;
+            // Deposits mint to the sarraf itself; it holds them until issued.
+            uint256 circulating = iou1155().balanceOf(sarraf, _id(sarraf));
             for (uint256 h; h < holderList.length; ++h) {
                 circulating += iou1155().balanceOf(holderList[h], _id(sarraf));
             }

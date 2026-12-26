@@ -10,18 +10,11 @@ import { CoverageMeter } from "@/components/desk/coverage-meter";
 import { InsurancePanel } from "@/components/desk/insurance-panel";
 import { useSarrafBook } from "@/lib/hooks";
 import { AcceptingPanel, LedgerPanel, SignupPanel } from "@/components/v1d-ledger";
-import { WithdrawExcessPanel } from "@/components/v1wx-withdraw-excess";
 import { indexer, type NetworkStats } from "@/lib/indexer";
 import { PushToggle } from "@/components/push-toggle";
 import { FirstRunChecklist } from "@/components/desk/first-run-checklist";
 
 const fmt = (v: string) => formatIou(BigInt(v));
-
-function coverageLabel(ratio: number | null): string {
-  // The indexer sends null for "nothing outstanding" (JSON has no Infinity).
-  if (ratio == null || !isFinite(ratio)) return "∞";
-  return ratio >= 100 ? `${Math.round(ratio)}` : ratio.toFixed(2);
-}
 
 /** Sarraf desk: live book, yardstick P&L, and the paymaster gas tank. */
 export default function DeskPage() {
@@ -30,11 +23,10 @@ export default function DeskPage() {
       <FirstRunChecklist />
       <SignupPanel />
       <LedgerPanel />
-      <WithdrawExcessPanel />
       <AcceptingPanel />
       <PushToggle variant="desk" />
-      {/* v1: the legacy book (insurance, act-2 P&L, credit rate) is out of scope;
-          LedgerPanel shows backing / outstanding / cap. DeskBook kept for later acts. */}
+      {/* v1: the legacy book (insurance, act-2 P&L) is out of scope; LedgerPanel
+          shows your hawala / with customers / cap. DeskBook kept for later acts. */}
     </div>
   );
 }
@@ -99,15 +91,9 @@ export function DeskBook() {
 
       {/* book KPIs */}
       <section className="grid grid-cols-2 gap-md lg:grid-cols-4">
-        <KpiTile label={t("backing")} value={fmt(b.backing)} unit={tCommon("usdt")} />
-        <KpiTile label={t("outstanding")} value={fmt(b.outstanding)} unit={tCommon("iou")} />
-        <KpiTile
-          label={t("coverage")}
-          value={coverageLabel(b.coverageRatio)}
-          unit="×"
-          tone={b.coverageRatio == null || b.coverageRatio >= 1 ? "success" : "danger"}
-          hint={t("coverageHint")}
-        />
+        <KpiTile label={t("supply")} value={fmt(b.supply)} unit={tCommon("usdt")} />
+        <KpiTile label={t("held")} value={fmt(b.held)} unit={tCommon("iou")} />
+        <KpiTile label={t("withCustomers")} value={fmt(b.withCustomers)} unit={tCommon("iou")} />
         <KpiTile
           label={t("feesEarned")}
           value={fmt(b.pnl.feesGenerated)}
@@ -116,7 +102,7 @@ export function DeskBook() {
         />
       </section>
 
-      {/* certification + credit */}
+      {/* certification */}
       <section className="rounded-lg bg-surface p-lg shadow-card">
         <div className="mb-md flex items-center justify-between gap-md">
           <h2 className="text-base font-semibold text-foreground">{t("certification")}</h2>
@@ -153,15 +139,6 @@ export function DeskBook() {
           labels={{ floor: t("floor"), exit: t("exitFloor"), twab: t("twab") }}
         />
 
-        <div className="mt-lg flex items-center justify-between rounded-md bg-surface-alt p-md">
-          <div>
-            <p className="text-xs font-medium text-foreground">{t("creditRate")}</p>
-            <p className="text-[10px] text-muted">{t("creditRateDormant")}</p>
-          </div>
-          <span className="font-heading text-lg font-bold text-muted" dir="ltr">
-            {((b.creditRateBps ?? 0) / 100).toFixed(2)}%
-          </span>
-        </div>
       </section>
 
       {/* yardstick P&L */}
@@ -172,7 +149,7 @@ export function DeskBook() {
         </div>
         <div className="grid grid-cols-2 gap-md lg:grid-cols-3">
           <KpiTile label={t("depositVolume")} value={fmt(b.pnl.depositVolume)} unit={tCommon("usdt")} />
-          <KpiTile label={t("issuedVolume")} value={fmt(b.pnl.issuedVolume)} unit={tCommon("iou")} />
+          <KpiTile label={t("sentVolume")} value={fmt(b.pnl.sentVolume)} unit={tCommon("iou")} />
           <KpiTile label={t("redemptionVolume")} value={fmt(b.pnl.redemptionVolume)} unit={tCommon("iou")} />
           <KpiTile label={t("feesEarned")} value={fmt(b.pnl.feesGenerated)} unit={tCommon("usdt")} />
           <KpiTile label={t("spread")} value={((b.pnl.spreadBps ?? 0) / 100).toFixed(2)} unit="%" />

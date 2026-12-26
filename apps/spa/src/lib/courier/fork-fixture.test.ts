@@ -19,9 +19,9 @@ import { predictCbAccount, verifyNote } from "./verify";
 import { buildAuthorization, signPasskeyNote } from "./sign";
 
 const FIXTURE = resolve(__dirname, "../../../../../packages/contracts/test/fixtures/courier-note.json");
-const RELAY = "0xB45b3c335785D1613D9587fA23eD1e1Ea44b101e" as Hex;
-const PAYEE = "0xB0cf8e97E620A707c4F6F45570eC18310864FdbD" as Hex;
-const MODULE = "0x6985c91901d47804564bb155267991bf3fd9f476" as Hex;
+const RELAY = "0x7870FC537d24D4b8ebb94088B96A71F8f50dA1a2" as Hex;
+const PAYEE = "0x26ae6c66FaBA60b495A1B58f7e5f413617B8E3aD" as Hex;
+const MODULE = "0xc21537cb4ce8eaaeaf7f91df443d6472ca2d1fef" as Hex;
 const SARRAF = "0x7D36118708ff99624DbB1260397caDbc185Fc225" as Hex;
 const NOW = 1_800_000_000;
 const hex = (x: bigint) => `0x${x.toString(16)}`;

@@ -10,7 +10,6 @@
  */
 import type { Checkpoint, IndexedEvent } from "./types.js";
 
-export const CREDIT_RATE_CAP_BPS = 2000; // 20% — hard clamp on the advisory rate
 export const REDEEM_FEE_BPS = 90n; // ReservePool FEE_BPS (0.9%), frozen
 export const BPS_DENOMINATOR = 10_000n;
 export const FLOOR_CAP = 1_000_000_000_000n; // 1_000_000e6 (SarrafRegistry.FLOOR_CAP)
@@ -36,92 +35,19 @@ export function sarrafOfTranche(id: string): string {
 
 // ---------------------------------------------------------------- per-sarraf
 
-export interface SarrafBacking {
-  /** USDT backing held for the tranche (deposits − redemptions ± migrations). */
-  backing: bigint;
-  /** IOU liabilities outstanding in the tranche (issued − redeemed ± migrations). */
-  outstanding: bigint;
-}
-
 /**
- * Net backing + outstanding for one sarraf, reduced from its events.
- * Mirrors ReservePool: deposit/issue add, redeem subtracts from both, migrate
- * moves both between tranches, withdrawExcess (ExcessWithdrawn) and the
- * issuance fee (IssuanceFeeCharged) subtract from backing only.
+ * One sarraf's tranche supply, which is also the USDT the pool holds for it:
+ * deposit mints (less the issuance fee), redeem burns, migrate moves between
+ * tranches. Mirrors ReservePool's single number; handing hawala to a customer
+ * (Issued / a transfer) does not change it.
  */
-export function sarrafBacking(events: IndexedEvent[], sarraf: string): SarrafBacking {
-  const s = lc(sarraf);
-  let backing = 0n;
-  let outstanding = 0n;
-  for (const e of events) {
-    if (e.contract !== "reservePool") continue;
-    switch (e.event) {
-      case "Deposited":
-        if (lc(e.args.sarraf) === s) backing += BigInt(e.args.amount);
-        break;
-      case "Issued":
-        if (lc(e.args.sarraf) === s) outstanding += BigInt(e.args.amount);
-        break;
-      case "Redeemed":
-        if (lc(e.args.sarraf) === s) {
-          backing -= BigInt(e.args.amount);
-          outstanding -= BigInt(e.args.amount);
-        }
-        break;
-      case "ExcessWithdrawn":
-        if (lc(e.args.sarraf) === s) backing -= BigInt(e.args.amount);
-        break;
-      case "IssuanceFeeCharged":
-        if (lc(e.args.sarraf) === s) backing -= BigInt(e.args.fee);
-        break;
-      case "Migrated": {
-        const amt = BigInt(e.args.amount);
-        if (lc(e.args.fromSarraf) === s) {
-          backing -= amt;
-          outstanding -= amt;
-        }
-        if (lc(e.args.toSarraf) === s) {
-          backing += amt;
-          outstanding += amt;
-        }
-        break;
-      }
-    }
-  }
-  return { backing, outstanding };
+export function sarrafSupply(events: IndexedEvent[], sarraf: string): bigint {
+  return supplyCheckpoints(events, sarraf).at(-1)?.balance ?? 0n;
 }
 
-/**
- * Coverage ratio = backing / outstanding, as a float for display.
- * Infinity when there are liabilities-free reserves; 1.0 is exactly funded.
- */
-export function coverageRatio({ backing, outstanding }: SarrafBacking): number {
-  if (outstanding === 0n) return backing === 0n ? 1 : Infinity;
-  // Scale to keep 4 decimals of precision through the bigint division.
-  return Number((backing * 10_000n) / outstanding) / 10_000;
-}
-
-/** Coverage as basis points (10000 = 1.0). Caps display at a large sentinel. */
-export function coverageBps({ backing, outstanding }: SarrafBacking): number {
-  if (outstanding === 0n) return backing === 0n ? 10_000 : 1_000_000;
-  return Number((backing * 10_000n) / outstanding);
-}
-
-/**
- * COMPUTED, ADVISORY credit rate (basis points). "Wired but dormant": nothing
- * on-chain reads this — the act-3 CreditOracle write lands later (see README).
- *
- * Model: the share of backing that is free of liabilities is the credit
- * headroom. headroom = (backing − outstanding) / backing, expressed in bps and
- * clamped to [0, 2000]. Fully-reserved-but-idle tranches saturate at the 20%
- * cap; an under-collateralised tranche floors at 0.
- */
-export function creditRateBps({ backing, outstanding }: SarrafBacking): number {
-  if (backing <= 0n) return 0;
-  const free = backing - outstanding;
-  if (free <= 0n) return 0;
-  const bps = Number((free * 10_000n) / backing);
-  return Math.min(CREDIT_RATE_CAP_BPS, Math.max(0, bps));
+/** The part of its own tranche a sarraf holds itself; the rest is with others. */
+export function heldBySarraf(events: IndexedEvent[], sarraf: string): bigint {
+  return memberBalance(events, sarraf, trancheIdOf(sarraf));
 }
 
 // ------------------------------------------------------------------ fee split
@@ -147,10 +73,34 @@ export function redeemFee(amount: bigint): bigint {
 
 // ------------------------------------------------------------------- P&L
 
+const ZERO = "0x0000000000000000000000000000000000000000";
+
+/**
+ * A transfer of a sarraf's own tranche out of (sent) or back into (returned)
+ * its wallet. Mints and burns are deposits and redemptions, not either.
+ */
+export function ownTransfer(
+  e: IndexedEvent,
+  sarraf: string,
+): { direction: "sent" | "returned"; counterparty: string; amount: bigint } | null {
+  const s = lc(sarraf);
+  if (e.contract !== "iouToken" || e.event !== "TransferSingle" || e.args.id !== trancheIdOf(s)) return null;
+  const from = lc(e.args.from);
+  const to = lc(e.args.to);
+  const amount = BigInt(e.args.value);
+  if (from === to || from === ZERO || to === ZERO || amount === 0n) return null;
+  if (from === s) return { direction: "sent", counterparty: to, amount };
+  if (to === s) return { direction: "returned", counterparty: from, amount };
+  return null;
+}
+
 export interface SarrafPnl {
   sarraf: string;
   depositVolume: string;
-  issuedVolume: string;
+  /** Own hawala handed to others, by any path. */
+  sentVolume: string;
+  /** Own hawala that came back to the sarraf. */
+  returnedVolume: string;
   redemptionVolume: string;
   /** Total fees this sarraf's redemptions routed to the fund. */
   feesGenerated: string;
@@ -164,16 +114,18 @@ export interface SarrafPnl {
 export function sarrafPnl(events: IndexedEvent[], sarraf: string): SarrafPnl {
   const s = lc(sarraf);
   let depositVolume = 0n;
-  let issuedVolume = 0n;
+  let sentVolume = 0n;
+  let returnedVolume = 0n;
   let redemptionVolume = 0n;
   let feesGenerated = 0n;
   let redemptionCount = 0;
   for (const e of events) {
+    const moved = ownTransfer(e, s);
+    if (moved?.direction === "sent") sentVolume += moved.amount;
+    else if (moved) returnedVolume += moved.amount;
     if (e.contract !== "reservePool") continue;
     if (e.event === "Deposited" && lc(e.args.sarraf) === s) {
       depositVolume += BigInt(e.args.amount);
-    } else if (e.event === "Issued" && lc(e.args.sarraf) === s) {
-      issuedVolume += BigInt(e.args.amount);
     } else if (e.event === "Redeemed" && lc(e.args.sarraf) === s) {
       redemptionVolume += BigInt(e.args.amount);
       feesGenerated += BigInt(e.args.fee);
@@ -188,7 +140,8 @@ export function sarrafPnl(events: IndexedEvent[], sarraf: string): SarrafPnl {
   return {
     sarraf: s,
     depositVolume: depositVolume.toString(),
-    issuedVolume: issuedVolume.toString(),
+    sentVolume: sentVolume.toString(),
+    returnedVolume: returnedVolume.toString(),
     redemptionVolume: redemptionVolume.toString(),
     feesGenerated: feesGenerated.toString(),
     feeSplit: {
@@ -295,8 +248,8 @@ function cumulativeAt(cps: Checkpoint[], ts: number): bigint {
   return cum;
 }
 
-/** Backing checkpoints for a sarraf, ordered by block time. */
-export function backingCheckpoints(events: IndexedEvent[], sarraf: string): Checkpoint[] {
+/** Supply checkpoints for a sarraf (the TWAB input), ordered by block time. */
+export function supplyCheckpoints(events: IndexedEvent[], sarraf: string): Checkpoint[] {
   const s = lc(sarraf);
   const cps: Checkpoint[] = [];
   let bal = 0n;
@@ -307,9 +260,6 @@ export function backingCheckpoints(events: IndexedEvent[], sarraf: string): Chec
       bal += BigInt(e.args.amount);
       changed = true;
     } else if (e.event === "Redeemed" && lc(e.args.sarraf) === s) {
-      bal -= BigInt(e.args.amount);
-      changed = true;
-    } else if (e.event === "ExcessWithdrawn" && lc(e.args.sarraf) === s) {
       bal -= BigInt(e.args.amount);
       changed = true;
     } else if (e.event === "IssuanceFeeCharged" && lc(e.args.sarraf) === s) {
@@ -330,13 +280,13 @@ export function backingCheckpoints(events: IndexedEvent[], sarraf: string): Chec
   return cps;
 }
 
-/** Cumulative net deposits across all sarrafs (drives the certification floor). */
+/** Network supply = all USDT in the pool (drives the certification floor). */
 export function totalDeposits(events: IndexedEvent[]): bigint {
   let total = 0n;
   for (const e of events) {
     if (e.contract !== "reservePool") continue;
     if (e.event === "Deposited") total += BigInt(e.args.amount);
-    else if (e.event === "Redeemed" || e.event === "ExcessWithdrawn") total -= BigInt(e.args.amount);
+    else if (e.event === "Redeemed") total -= BigInt(e.args.amount);
     else if (e.event === "IssuanceFeeCharged") total -= BigInt(e.args.fee);
   }
   return total;
@@ -405,14 +355,13 @@ export function certStatus(events: IndexedEvent[], sarraf: string): boolean {
 // ------------------------------------------------------------- network stats
 
 export interface NetworkStats {
-  totalBacking: string;
-  totalOutstanding: string;
+  /** All hawala in existence == all USDT in the pool. */
+  totalSupply: string;
   totalFees: string;
   claimsPaid: string;
   sarrafCount: number;
   memberCount: number;
   certificationFloor: string;
-  coverageBps: number;
 }
 
 /** Discover every sarraf that has ever emitted a Deposited event. */
@@ -425,42 +374,23 @@ export function knownSarrafs(events: IndexedEvent[]): string[] {
 }
 
 export function networkStats(events: IndexedEvent[]): NetworkStats {
-  let totalBacking = 0n;
-  let totalOutstanding = 0n;
   let totalFees = 0n;
   let claimsPaid = 0n;
   for (const e of events) {
-    if (e.contract === "reservePool") {
-      if (e.event === "Deposited") totalBacking += BigInt(e.args.amount);
-      else if (e.event === "Issued") totalOutstanding += BigInt(e.args.amount);
-      else if (e.event === "Redeemed") {
-        totalBacking -= BigInt(e.args.amount);
-        totalOutstanding -= BigInt(e.args.amount);
-      } else if (e.event === "ExcessWithdrawn") totalBacking -= BigInt(e.args.amount);
-      else if (e.event === "IssuanceFeeCharged") totalBacking -= BigInt(e.args.fee);
-    } else if (e.contract === "insuranceFund" && e.event === "FeeReceived") {
+    if (e.contract === "insuranceFund" && e.event === "FeeReceived") {
       totalFees += BigInt(e.args.amount);
     } else if (e.contract === "insuranceFund" && e.event === "ClaimPaid") {
       claimsPaid += BigInt(e.args.amount);
     }
   }
   const members = new Set(allMembers(events));
-  const floor = certificationFloor(events);
-  const cov =
-    totalOutstanding === 0n
-      ? totalBacking === 0n
-        ? 10_000
-        : 1_000_000
-      : Number((totalBacking * 10_000n) / totalOutstanding);
   return {
-    totalBacking: totalBacking.toString(),
-    totalOutstanding: totalOutstanding.toString(),
+    totalSupply: totalDeposits(events).toString(),
     totalFees: totalFees.toString(),
     claimsPaid: claimsPaid.toString(),
     sarrafCount: knownSarrafs(events).length,
     memberCount: members.size,
-    certificationFloor: floor.toString(),
-    coverageBps: cov,
+    certificationFloor: certificationFloor(events).toString(),
   };
 }
 

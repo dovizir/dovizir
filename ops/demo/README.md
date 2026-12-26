@@ -79,7 +79,7 @@ Four phones (or browser profiles): **Desk**, **Sara** (customer), **Shop**,
 ### 1. A sarraf opens a desk
 1. Desk: open `<origin>/welcome`, create the wallet, "Continue without an invite". Copy the address.
 2. You: `ops/demo/demo.sh fund <desk address> 1 60000`
-3. Desk: `/desk`, deposit 20000 USDT as backing. Wait 2 minutes (15 on Celo Sepolia), then **Evaluate**. The desk is certified.
+3. Desk: `/desk`, deposit 20000 USDT: the desk gets 20000 hawala of its own. Wait 2 minutes (15 on Celo Sepolia), then **Evaluate**. The desk is certified.
 4. Desk: `/desk/rates`, buy 1000000, sell 1020000, min 1, max 100000, **Sign & publish**.
 5. Desk: `/desk/members`, copy the invite link (or show it as a QR).
 
@@ -90,17 +90,19 @@ Four phones (or browser profiles): **Desk**, **Sara** (customer), **Shop**,
 4. Desk: set Shop's KYC level to **2 (shop)** and Sara's to 1.
 
 ### 3. A balance well above $2,000
-Desk: `/desk/counter`, issue 5000 USDT to Sara's @handle and 500 to Shop.
+Desk: `/desk/counter`, send 5000 to Sara's @handle and 500 to Shop (out of the
+desk's own hawala; a desk can give it only while certified, and only to its members).
 Sara's home shows the whole balance; there is no wallet cap. Sara pays Shop
 20 USDT: note the confirmation screen with the check code (Shop's Receive screen shows the same) and the first-payment warning.
 
-**The issuance fee panel.** The same Counter screen shows the fee card: free
-until the whole network has issued $10M, then 0.1% of each issue, paid from the
-desk's free backing on top of the amount (desks first certified in the first 182
-days that issued over $100k beforehand are exempt for 182 days). To show it
-switching on (anvil only): run `ops/demo/demo.sh near-fee`, then Desk issues 100
-USDT to Sara (free: it is the crossing issue) and 100 again (0.1 USDT comes out
-of the backing). `/desk/ledger` and the maintainer's `/admin` show it too.
+**The issuance fee panel.** The desk dashboard and Counter show the fee card:
+free until the whole network has issued $10M, then at most 0.1% of each deposit,
+taken out of it (desks first certified in the first 182 days that deposited over
+$100k beforehand are exempt for 182 days). Sending hawala to customers is free.
+To show it switching on (anvil only): run `ops/demo/demo.sh near-fee`, then Desk
+deposits 100 USDT on `/desk` (free: it is the crossing deposit) and 100 again
+(99.9 hawala is minted). `/desk/ledger` and the maintainer's `/admin` show it too.
+A deposit also restarts the desk's own 24 h wait before it can redeem.
 
 ### 4. Shop cash-in
 1. Desk: `/desk/shop-cash-in`, enter Shop's @handle, daily limit 500, commission 0.5, **Switch on**.

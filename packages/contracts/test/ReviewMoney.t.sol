@@ -14,7 +14,7 @@ contract ReviewMoneyTest is ArmBase {
 
     function setUp() public override {
         super.setUp();
-        guard = new ProtocolGuard(maint, sarrafRegistry, 2_000e6, 1_000e6); // sarraf cap 1k for the PoC
+        guard = new ProtocolGuard(maint, sarrafRegistry, 2_000e6, type(uint256).max);
         iou.initGuard(address(guard));
         pool.initGuard(address(guard));
         _certify(sarrafA);
@@ -24,7 +24,7 @@ contract ReviewMoneyTest is ArmBase {
         vm.prank(sarrafA);
         pool.issue(memberA1, 1_000e6);
         vm.prank(sarrafB);
-        pool.issue(memberB1, 1_000e6); // B is now AT its sarraf cap
+        pool.issue(memberB1, 1_000e6);
         // Decertify A: a large B deposit lifts the floor to $1M, A evaluates low 3x.
         _deposit(sarrafB, 10_000_000e6);
         for (uint256 i; i < 3; ++i) {
@@ -36,14 +36,18 @@ contract ReviewMoneyTest is ArmBase {
         assertTrue(sarrafRegistry.isCertified(sarrafB));
         vm.prank(sarrafB);
         sarrafRegistry.setAccepting(true);
+        uint256 supplyB = pool.outstandingOf(sarrafB);
+        vm.prank(maint);
+        guard.setSarrafCap(sarrafB, supplyB); // B is now AT its sarraf cap
     }
 
     /// G1 (fixed): migrate is issuance into toSarraf's tranche — its cap applies.
     function test_G1_migrate_respectsSarrafCap() public {
+        uint256 before = pool.outstandingOf(sarrafB);
         vm.prank(memberA1);
         vm.expectRevert(bytes("Guard: sarraf cap"));
         pool.migrate(sarrafA, sarrafB, 1_000e6);
-        assertEq(pool.outstandingOf(sarrafB), 1_000e6);
+        assertEq(pool.outstandingOf(sarrafB), before);
     }
 
     /// G2 (KNOWN, LOW, accepted for v1): a cap lowered below a holder's
@@ -51,7 +55,7 @@ contract ReviewMoneyTest is ArmBase {
     /// redeem and outbound sends still work, so funds are never trapped.
     function test_G2_known_loweredWalletCap_blocksMigrate_butRedeemWorks() public {
         vm.startPrank(maint);
-        guard.setSarrafCap(sarrafB, 100_000e6); // isolate the wallet cap from G1
+        guard.setSarrafCap(sarrafB, type(uint256).max); // isolate the wallet cap from G1
         guard.setWalletCap(memberA1, 500e6);
         vm.stopPrank();
         vm.prank(memberA1);

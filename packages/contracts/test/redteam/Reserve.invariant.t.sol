@@ -71,7 +71,6 @@ contract ReserveHandler is Test {
     // ghosts
     uint256 public gIn;
     uint256 public gRedeemed;
-    uint256 public gWithdrawn;
     uint256 public gFees;
     uint256 public gTreasuryPaid;
     mapping(bytes32 => uint256) public calls;
@@ -138,24 +137,10 @@ contract ReserveHandler is Test {
             require(m);
         }
         _as(a, address(usdt), abi.encodeCall(usdt.approve, (address(v.pool), amt)));
+        uint256 t = usdt.balanceOf(address(v.treasury));
         bool ok = _as(a, address(v.pool), abi.encodeCall(v.pool.deposit, (amt)));
-        if (ok) gIn += amt;
+        if (ok) gIn += amt - (usdt.balanceOf(address(v.treasury)) - t); // net of the issuance fee
         _count("deposit", ok);
-    }
-
-    function withdrawExcess(uint256 s, uint256 amt, bool raw) external tracked {
-        address a = _s(s);
-        uint256 max = v.pool.withdrawableExcessOf(a);
-        if (!raw && max == 0) return;
-        amt = raw ? _bound(amt, 1, 600_000e6) : _bound(amt, 1, max);
-        uint256 before = v.pool.backingOf(a);
-        bool ok = _as(a, address(v.pool), abi.encodeCall(v.pool.withdrawExcess, (amt)));
-        // The view must never promise more than the call accepts (unless paused).
-        if (!raw && !v.guard.paused()) assertTrue(ok, "withdrawableExcessOf over-promises");
-        if (ok) {
-            assertGe(before - amt, v.pool.outstandingOf(a), "withdrew backing under IOUs");
-            ++calls["withdraw"];
-        }
     }
 
     function issue(uint256 s, uint256 h, uint256 amt) external tracked {
@@ -163,12 +148,12 @@ contract ReserveHandler is Test {
         // Prefer a certified sarraf with headroom, so the campaign issues often.
         for (uint256 i; i <= SARRAFS; ++i) {
             sa = _s(s % 1000 + i);
-            if (v.sarrafRegistry.isCertified(sa) && v.pool.backingOf(sa) > v.pool.outstandingOf(sa)) break;
+            if (v.sarrafRegistry.isCertified(sa) && v.iou.balanceOf(sa, uint256(uint160(sa))) != 0) break;
         }
         address to = _a(h);
         address cur = v.memberRegistry.sarrafOf(to);
         if (cur != address(0)) sa = cur;
-        uint256 room = v.pool.backingOf(sa) - v.pool.outstandingOf(sa);
+        uint256 room = v.iou.balanceOf(sa, uint256(uint160(sa))); // held, not yet handed out
         if (!v.sarrafRegistry.isCertified(sa) || room == 0) return;
         if (v.memberRegistry.sarrafOf(to) == address(0)) {
             _as(sa, address(v.memberRegistry), abi.encodeCall(v.memberRegistry.addMember, (to)));
@@ -394,25 +379,7 @@ contract ReserveHandler is Test {
             }
         }
         for (uint256 i; i < actors.length; ++i) {
-            address a = actors[i];
-            uint256 b = v.pool.backingOf(a);
-            if (b == 0) continue;
-            if (v.sarrafRegistry.isCertified(a)) {
-                // Certified: below the floor the only exit is self-issue + redeem.
-                address cur = v.memberRegistry.sarrafOf(a);
-                if (cur != address(0) && cur != a) {
-                    _as(cur, address(v.memberRegistry), abi.encodeCall(v.memberRegistry.removeMember, (a)));
-                }
-                if (cur != a) {
-                    assertTrue(
-                        _as(a, address(v.memberRegistry), abi.encodeCall(v.memberRegistry.addMember, (a))), "self-add"
-                    );
-                }
-                assertTrue(_as(a, address(v.pool), abi.encodeCall(v.pool.issue, (a, b))), "self-issue");
-                assertTrue(_as(a, address(v.pool), abi.encodeCall(v.pool.redeem, (a, b))), "self-redeem");
-            } else {
-                assertTrue(_as(a, address(v.pool), abi.encodeCall(v.pool.withdrawExcess, (b))), "withdraw stuck");
-            }
+            assertEq(v.pool.backingOf(actors[i]), 0, "backing without a redeemable holder");
         }
     }
 }
@@ -456,7 +423,7 @@ contract ReserveInvariantTest is RedTeamBase {
                 supply += v.iou.balanceOf(h.actors(i), _tid(s));
             }
             assertEq(supply, v.pool.outstandingOf(s), "tranche supply != outstanding");
-            assertGe(v.pool.backingOf(s), v.pool.outstandingOf(s), "under-backed tranche");
+            assertEq(v.pool.backingOf(s), supply, "backing != hawala supply");
             sumB += v.pool.backingOf(s);
             sumO += v.pool.outstandingOf(s);
         }
@@ -486,9 +453,8 @@ contract ReserveInvariantTest is RedTeamBase {
         assertEq(v.pool.totalDeposits(), 0, "locked backing");
         assertEq(usdt.balanceOf(address(v.pool)), 0, "locked USDT");
         if (vm.envOr("RT_LOG", false)) {
-            bytes32[11] memory ops = [
+            bytes32[10] memory ops = [
                 bytes32("deposit"),
-                "withdraw",
                 "issue",
                 "redeem",
                 "migrate",

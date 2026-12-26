@@ -92,10 +92,10 @@ near-fee)
   POOL=$(jq -r .reservePool "$QA_DEPLOYMENTS/$CHAIN_ID.json")
   view() { cast call "$POOL" "$1" --rpc-url "$ANVIL_RPC" | awk '{print $1}'; }
   [ "$(view 'feeActivatedAt()(uint64)')" = 0 ] || { echo "the fee is already active (demo.sh up --fresh starts over)"; exit 1; }
-  # Storage slot 4 = totalIssued (checked by reading it back).
-  cast rpc anvil_setStorageAt "$POOL" "$(cast to-uint256 4)" "$(cast to-uint256 9999950000000)" --rpc-url "$ANVIL_RPC" >/dev/null
-  [ "$(view 'totalIssued()(uint256)')" = 9999950000000 ] || { echo "FAIL: totalIssued is not in slot 4 any more"; exit 1; }
-  echo "network issuance set to 9,999,950 USDT: an issue above 50 USDT switches the fee on (and is itself free)"
+  # Storage slot 3 = totalIssued (checked by reading it back).
+  cast rpc anvil_setStorageAt "$POOL" "$(cast to-uint256 3)" "$(cast to-uint256 9999950000000)" --rpc-url "$ANVIL_RPC" >/dev/null
+  [ "$(view 'totalIssued()(uint256)')" = 9999950000000 ] || { echo "FAIL: totalIssued is not in slot 3 any more"; exit 1; }
+  echo "network issuance set to 9,999,950 USDT: a deposit above 50 USDT switches the fee on (and is itself free)"
   ;;
 *) sed -n 2,13p "$0"; exit 2 ;;
 esac

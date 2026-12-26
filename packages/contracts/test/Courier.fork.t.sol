@@ -403,7 +403,7 @@ contract CourierForkTest is Test {
             validBefore: vm.parseJsonUint(f, ".validBefore"),
             nonce: vm.parseJsonBytes32(f, ".nonce")
         });
-        assertEq(address(c.relay), 0xB45b3c335785D1613D9587fA23eD1e1Ea44b101e, "fixture relay address drifted");
+        assertEq(address(c.relay), 0x7870FC537d24D4b8ebb94088B96A71F8f50dA1a2, "fixture relay address drifted");
         assertEq(a.to, payee, "fixture payee drifted");
         assertEq(a.id, tranche, "fixture tranche drifted");
         bytes[] memory owners = new bytes[](2);

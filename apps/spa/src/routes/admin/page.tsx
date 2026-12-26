@@ -144,14 +144,13 @@ function SarrafLookup() {
     enabled: ok,
     queryFn: async () => {
       const addr = who as Hex;
-      const [cert, backing, out, twab] = await Promise.all([
+      const [cert, supply, twab] = await Promise.all([
         pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "isCertified", args: [addr] }),
         pc!.readContract({ address: a.reservePool, abi: poolAbi, functionName: "backingOf", args: [addr] }),
-        pc!.readContract({ address: a.reservePool, abi: poolAbi, functionName: "outstandingOf", args: [addr] }),
         pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "twabOf", args: [addr] }),
       ]);
       const profile = await indexer.sarrafProfile(addr).then((r) => r.profile).catch(() => null);
-      return { cert, backing, out, twab, profile };
+      return { cert, supply, twab, profile };
     },
   });
   return (
@@ -161,8 +160,7 @@ function SarrafLookup() {
         <div className="mt-sm">
           <Row label={t("profileName")} value={q.data.profile?.name ?? "—"} />
           <Row label={t("certStatus")} value={q.data.cert ? t("certified") : t("notCertified")} />
-          <Row label={t("backing")} value={`${fmt6(q.data.backing)} USDT`} />
-          <Row label={t("outstanding")} value={`${fmt6(q.data.out)} USDT`} />
+          <Row label={t("totalHawala")} value={`${fmt6(q.data.supply)} USDT`} />
           <Row label={t("twabNow")} value={`${fmt6(q.data.twab)} USDT`} />
         </div>
       ) : null}
@@ -188,16 +186,12 @@ function AllSarrafs({ onEdit }: { onEdit: (e: Editing) => void }) {
       return Promise.all(
         sarrafs.map(async (s) => {
           const addr = s.sarraf as Hex;
-          const [cert, backing, out, cap] = await Promise.all([
+          const [cert, supply, cap] = await Promise.all([
             pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "isCertified", args: [addr] }),
             pc!.readContract({ address: a.reservePool, abi: poolAbi, functionName: "backingOf", args: [addr] }),
-            pc!.readContract({ address: a.reservePool, abi: poolAbi, functionName: "outstandingOf", args: [addr] }),
             pc!.readContract({ address: a.protocolGuard, abi: guardAbi, functionName: "sarrafCapOf", args: [addr] }),
           ]);
-          // Issuance is bounded by both the backing and the cap.
-          const limit = cap < backing ? cap : backing;
-          const headroom = limit > out ? limit - out : 0n;
-          return { ...s, cert, backing, out, cap, headroom, fees: BigInt(s.feesGenerated) };
+          return { ...s, cert, supply, cap, fees: BigInt(s.feesGenerated) };
         }),
       );
     },
@@ -212,7 +206,7 @@ function AllSarrafs({ onEdit }: { onEdit: (e: Editing) => void }) {
       <table className="w-full text-xs" data-testid="all-sarrafs">
         <thead>
           <tr className="text-start text-muted">
-            {["colName", "colCertified", "colBacking", "colOutstanding", "colCap", "colHeadroom", "colFees", "colListed", ""].map((k) => (
+            {["colName", "colCertified", "colSupply", "colCap", "colHeadroom", "colFees", "colListed", ""].map((k) => (
               <th key={k} className="px-xs py-xs text-start font-medium">{k ? t(k) : ""}</th>
             ))}
           </tr>
@@ -228,10 +222,9 @@ function AllSarrafs({ onEdit }: { onEdit: (e: Editing) => void }) {
                 <span dir="ltr" className="font-mono text-muted">{short(r.sarraf)}</span>
               </td>
               <td className="px-xs py-xs">{r.cert ? t("yes") : t("no")}</td>
-              <td className="px-xs py-xs">{usdt(r.backing)}</td>
-              <td className="px-xs py-xs">{usdt(r.out)}</td>
+              <td className="px-xs py-xs">{usdt(r.supply)}</td>
               <td className="px-xs py-xs">{hasCap(r.cap) ? usdt(r.cap) : td("noLimit")}</td>
-              <td className="px-xs py-xs">{usdt(r.headroom)}</td>
+              <td className="px-xs py-xs">{hasCap(r.cap) ? usdt(r.cap > r.supply ? r.cap - r.supply : 0n) : td("noLimit")}</td>
               <td className="px-xs py-xs">{usdt(r.fees)}</td>
               <td className="px-xs py-xs">{r.profile ? (r.profile.listed ? t("yes") : t("no")) : "—"}</td>
               <td className="px-xs py-xs">
