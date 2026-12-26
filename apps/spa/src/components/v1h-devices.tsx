@@ -64,7 +64,7 @@ function useOwners() {
  * from a tap here (the key is never read from a URL or a link), then a
  * full-screen warning, then the new device's own code typed by hand.
  */
-export function V1hDevices({ onPasskeys }: { onPasskeys?: (n: number) => void } = {}) {
+export function V1hDevices({ onPasskeys, desk }: { onPasskeys?: (n: number) => void; desk?: boolean } = {}) {
   const tr = useTranslations("recovery");
   const backup = useBackupState().data;
   const t = useTranslations("v1h");
@@ -157,7 +157,9 @@ export function V1hDevices({ onPasskeys }: { onPasskeys?: (n: number) => void } 
     if (o.kind !== "address") return null;
     const a = o.address.toLowerCase();
     if (a === backup?.wordsKey?.toLowerCase()) return tr("wordsTitle");
-    if (a === backup?.hardwareKey?.toLowerCase()) return tr("hardwareTitle");
+    // Only the desk has a hardware card. A customer must be able to remove such a
+    // key here: it may have been planted by someone who once had access.
+    if (desk && a === backup?.hardwareKey?.toLowerCase()) return tr("hardwareTitle");
     return null;
   };
   const name = (o: Owner) => {

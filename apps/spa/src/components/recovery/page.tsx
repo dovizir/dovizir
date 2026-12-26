@@ -30,7 +30,7 @@ function SpareCard() {
       </button>
       {/* Always mounted: it counts the passkeys, and its own warnings guard adding one. */}
       <div className={open ? "flex flex-col gap-lg" : "hidden"}>
-        <V1hDevices onPasskeys={setPasskeys} />
+        <V1hDevices onPasskeys={setPasskeys} desk={audience === "desk"} />
       </div>
     </Method>
   );
