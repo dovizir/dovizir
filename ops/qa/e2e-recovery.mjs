@@ -198,6 +198,7 @@ try {
   ok("deposit and certification after the words");
 
   step("member: joins, is asked for the words, postpones; cannot be given 1,000");
+  await until(async () => (await fetch(`${BASE}/_indexer/sarraf-slug/${sarrafSlug(deskAddr)}`)).ok, "the indexer knows the desk");
   const cust = await persona(browser, "customer");
   const custAddr = await createWallet(cust, `/welcome?sarraf=${sarrafSlug(deskAddr)}`, "Join with this sarraf");
   await cust.getByLabel(/Your name/).fill("Sara Karimi");

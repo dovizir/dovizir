@@ -60,7 +60,9 @@ function Request({ r, isSigner, pc, onChange }: {
   const session = useRampSession();
   const [checked, setChecked] = useState(false);
   const when = (s: number) => new Date(s * 1000).toLocaleString(locale);
-  const ready = !!r.startedReadyAt && Date.now() / 1000 >= r.startedReadyAt;
+  // The 7-day wait is measured in CHAIN time, not this computer's clock.
+  const chainNow = useQuery({ queryKey: ["chain-now"], enabled: !!pc, refetchInterval: 15_000, queryFn: async () => Number((await pc!.getBlock()).timestamp) });
+  const ready = !!r.startedReadyAt && (chainNow.data ?? 0) >= r.startedReadyAt;
 
   return (
     <li className="rounded-md border border-border p-md text-sm" data-testid="recovery-request">
@@ -74,6 +76,14 @@ function Request({ r, isSigner, pc, onChange }: {
       {!r.optedIn && <Msg tone="danger">{t("adminOptedOut")}</Msg>}
       {r.done ? (
         <Msg tone="success">{t("stateDone")}</Msg>
+      ) : r.cancelled ? (
+        <>
+          <Msg tone="danger">{t("stateCancelled")}</Msg>
+          <button className={btn2Cls}
+            onClick={async () => { await session.wrap(() => recoveryApi.reject(r.id)).catch(() => {}); onChange(); }}>
+            {t("adminReject")}
+          </button>
+        </>
       ) : r.startedReadyAt ? (
         <>
           <p className="my-sm text-muted">{t("adminStarted", { when: when(r.startedReadyAt) })}</p>

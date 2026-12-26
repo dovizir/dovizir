@@ -32,7 +32,7 @@ import {
   RECOVERY_CONTACTS_TTL_SECONDS,
   type TypedDataVerifier,
 } from "@dovizir/sdk";
-import type { DB } from "./db.js";
+import { getLastBlock, type DB } from "./db.js";
 import { consumeOnce, initAuthSchema, verifySigned } from "./auth.js";
 import { handleOfAccount, initDirectorySchema } from "./directory.js";
 import type { CodeSender, MessageKind } from "./code-sender.js";
@@ -84,7 +84,8 @@ export function initRecoverySchema(db: DB): void {
       y           TEXT NOT NULL,
       created_at  INTEGER NOT NULL,
       rejected    INTEGER NOT NULL DEFAULT 0,
-      started     INTEGER NOT NULL DEFAULT 0   -- seen on chain
+      started     INTEGER NOT NULL DEFAULT 0,  -- seen on chain
+      since_block INTEGER NOT NULL DEFAULT 0   -- only a later chain start is this request's
     );
   `);
 }
@@ -147,6 +148,20 @@ export function registerRecoveryRoutes(app: FastifyInstance, deps: RecoveryDeps)
   initAuthSchema(db);
   initDirectorySchema(db);
 
+  /**
+   * Did the chain ever start this exact request? Asked of the indexed events: a
+   * start vetoed between two looks at the chain would otherwise read as
+   * "still waiting for review".
+   */
+  const wasStarted = (r: { account: string; x: string; y: string; since_block: number }) =>
+    !!db
+      .prepare(
+        `SELECT 1 FROM events WHERE contract = 'recoveryModule' AND event = 'DovizirRecoveryInitiated'
+           AND lower(json_extract(args, '$.account')) = ? AND json_extract(args, '$.x') = ?
+           AND json_extract(args, '$.y') = ? AND block_number > ?`,
+      )
+      // The same phone may ask again after a veto, with the same key.
+      .get(r.account, r.x, r.y, r.since_block);
   /** request id → contacts, memory only. */
   const contactsOf = new Map<string, { phone: string; email: string }>();
   const mac = (s: string) => createHmac("sha256", deps.pepper).update(`recovery:${s}`).digest("hex");
@@ -397,13 +412,16 @@ export function registerRecoveryRoutes(app: FastifyInstance, deps: RecoveryDeps)
     const ticket = randomBytes(32).toString("hex");
     db.transaction(() => {
       db.prepare(`DELETE FROM recovery_requests WHERE account = ?`).run(row.account);
-      db.prepare(`INSERT INTO recovery_requests (id, ticket_hash, account, x, y, created_at) VALUES (?, ?, ?, ?, ?, ?)`).run(
+      db.prepare(
+        `INSERT INTO recovery_requests (id, ticket_hash, account, x, y, created_at, since_block) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
         id,
         mac(ticket),
         row.account,
         b.data.x.toLowerCase(),
         b.data.y.toLowerCase(),
         now(),
+        Number(getLastBlock(db, 0n)),
       );
     })();
     contactsOf.set(id, { phone, email });
@@ -426,7 +444,7 @@ export function registerRecoveryRoutes(app: FastifyInstance, deps: RecoveryDeps)
     } catch {
       return reply.code(503).send({ error: "chain unavailable" });
     }
-    return { state: r.started ? "cancelled" : "review", account: r.account };
+    return { state: r.started || wasStarted(r) ? "cancelled" : "review", account: r.account };
   });
 
   // ----------------------------------------------------------------- review
@@ -465,6 +483,7 @@ export function registerRecoveryRoutes(app: FastifyInstance, deps: RecoveryDeps)
           optedIn,
           done,
           startedReadyAt: dovizir.x === r.x && dovizir.y === r.y ? dovizir.readyAt || null : null,
+          cancelled: !done && !(dovizir.x === r.x && dovizir.y === r.y) && (!!r.started || wasStarted(r)),
           sarrafRequestReadyAt: sarrafReq.readyAt || null,
         };
       }),
@@ -509,4 +528,5 @@ interface RequestRow {
   created_at: number;
   rejected: number;
   started: number;
+  since_block: number;
 }

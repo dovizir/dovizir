@@ -68,6 +68,7 @@ async function persona(browser, name) {
     try { if (!localStorage.getItem("dovizir.locale")) localStorage.setItem("dovizir.locale", "en"); } catch {}
   });
   const page = await context.newPage();
+  if (name !== "desk") await page.addLocatorHandler(page.getByTestId("words-step"), (d) => d.getByRole("button", { name: /^(Later|بعداً)$/ }).click());
   page.on("pageerror", (e) => problems.push(`${name} pageerror: ${e.message.slice(0, 200)}`));
   page.on("request", (r) => { const a = r.headers().authorization; if (a) bearer.set(name, a); });
   page.on("response", (r) => {
@@ -144,6 +145,15 @@ try {
   const dep = Math.max(50_000, Math.ceil((floor * 1.5) / 1000) * 1000 + 1000);
   console.log("  " + sh("fund.sh", deskAddr, "1.5", String(dep + 10_000)));
   await desk.goto(`${BASE}/desk`);
+  // Recovery words first: without them the desk cannot deposit 1,000 (IouToken).
+  await desk.getByTestId("words-step").getByRole("button", { name: "Write down my 12 words" }).click();
+  const dialog = desk.getByTestId("words-setup");
+  const words = (await dialog.locator("[data-word]").allTextContents()).map((w) => w.trim());
+  await dialog.getByRole("button", { name: "I wrote them down" }).click();
+  for (const input of await dialog.locator("[data-testid^=word-check-]").all())
+    await input.fill(words[Number((await input.getAttribute("data-testid")).split("-").pop()) - 1]);
+  await dialog.getByRole("button", { name: "Turn on recovery words" }).click();
+  await dialog.waitFor({ state: "detached", timeout: 120_000 });
   await desk.getByPlaceholder("0.00").first().fill(String(dep));
   await desk.getByRole("button", { name: "Deposit USDT" }).click();
   const backingAbi = parseAbi(["function backingOf(address) view returns (uint256)"]);

@@ -24,6 +24,7 @@ export interface QueueRow {
   optedIn: boolean;
   done: boolean;
   startedReadyAt: number | null;
+  cancelled: boolean;
   sarrafRequestReadyAt: number | null;
 }
 

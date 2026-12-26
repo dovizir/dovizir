@@ -129,6 +129,8 @@ function watch(page, name) {
 }
 
 const personas = new Map(); // name -> { page, cdp, authenticatorId }
+const postponeWords = (page) =>
+  page.addLocatorHandler(page.getByTestId("words-step"), (d) => d.getByRole("button", { name: /^(Later|بعداً)$/ }).click());
 /**
  * E2E_PERSONA_DUMP=<file>: at the end of a good run, write each passkey
  * persona's virtual-authenticator credentials and storage state (mode 600), so
@@ -158,8 +160,8 @@ async function persona(browser, name, opts = {}) {
     hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
   personas.set(name, { page, cdp, authenticatorId });
   // The registration step (12 words) can be postponed; do so wherever it blocks another action.
-  if (name !== "desk")
-    await page.addLocatorHandler(page.getByTestId("words-step"), (d) => d.getByRole("button", { name: /^(Later|بعداً)$/ }).click());
+  // (The desk writes them; the first customer postpones explicitly in step 4, then gets the handler too.)
+  if (name !== "desk" && name !== "customer") await postponeWords(page);
   pageNames.set(page, name);
   page.setDefaultTimeout(60_000);
   return page;
@@ -423,6 +425,7 @@ try {
   await cust.goto(`${BASE}/`);
   await cust.getByTestId("words-step").getByRole("button", { name: "Later" }).click({ timeout: 90_000 });
   await cust.getByTestId("words-banner").waitFor();
+  await postponeWords(cust);
   await shots360(cust, "recovery-consent", async () => {
     await cust.goto(`${BASE}/`);
     await consent.waitFor({ timeout: 90_000 });
@@ -1120,6 +1123,7 @@ try {
     await turnOnRecovery(phone2);
     await phone2.locator("[data-testid=recovery-choice][data-on=true]").waitFor({ timeout: 120_000 });
   });
+  await phone2.goto(`${BASE}/security`);
   await phone2.getByRole("button", { name: "Leave this sarraf" }).click();
   await phone2.locator("#leave-confirm").fill("LEAVE");
   await phone2.locator("#leave [role=alertdialog]").getByRole("button", { name: /^Leave / }).click();

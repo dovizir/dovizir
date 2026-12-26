@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { privateKeyToAccount } from "viem/accounts";
 import { buildRecoveryContactsTypedData, contactsDigest } from "@dovizir/sdk";
-import { openDb, upsertEvents } from "../src/db.js";
+import { openDb, setLastBlock, upsertEvents } from "../src/db.js";
 import { createCodeSender, type OutgoingMessage } from "../src/code-sender.js";
 import { CODE_ATTEMPTS, registerRecoveryRoutes, type ModuleRequest } from "../src/recovery-routes.js";
 import { verifierOf } from "../src/auth.js";
@@ -200,6 +200,23 @@ describe("recovering", () => {
     await w.routes.tick();
     expect(w.sent.map((m) => m.kind)).toEqual(["recovery-started", "recovery-started"]);
     expect((await get("/recovery/dovizir/status", ticket)).json()).toMatchObject({ state: "started" });
+  });
+
+  it("a start vetoed before the server looked still reads as cancelled", async () => {
+    const w = await world();
+    await w.setUp();
+    const c = (await w.post("/recovery/dovizir/start", { phone: PHONE, email: EMAIL })).body.challenge;
+    const r = await request(w, c, w.codeFor("sms"), w.codeFor("email"));
+    upsertEvents(w.db, [{ contract: "recoveryModule", event: "DovizirRecoveryInitiated", blockNumber: 1, blockTime: 1, logIndex: 0, txHash: "0x1", args: { account: ME, x: X, y: Y } }]);
+    const status = await w.app.inject({ method: "GET", url: "/recovery/dovizir/status", headers: { "x-recovery-ticket": r.body.ticket } });
+    expect(status.json()).toMatchObject({ state: "cancelled" });
+    // The same phone asks again with the same key: the old start is not this request's.
+    setLastBlock(w.db, 5n);
+    w.state.t += 1;
+    const c2 = (await w.post("/recovery/dovizir/start", { phone: PHONE, email: EMAIL })).body.challenge;
+    const again = await request(w, c2, w.codeFor("sms"), w.codeFor("email"));
+    const next = await w.app.inject({ method: "GET", url: "/recovery/dovizir/status", headers: { "x-recovery-ticket": again.body.ticket } });
+    expect(next.json()).toMatchObject({ state: "review" });
   });
 
   it("switching it off drops the contacts and any open request", async () => {

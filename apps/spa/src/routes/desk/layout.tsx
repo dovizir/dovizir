@@ -4,6 +4,7 @@ import { ConnectButton } from "@/components/connect-button";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { PersonaSwitcher } from "@/components/persona-switcher";
 import { DeskNav } from "@/components/desk/desk-nav";
+import { V1cRecoveryBanner } from "@/components/v1c-recovery-banner";
 import { WordsBanner, WordsStep } from "@/components/recovery/words";
 
 /** Sarraf desk shell: desktop-first dashboard chrome with a side rail. */
@@ -37,6 +38,8 @@ export default function DeskLayout() {
           <DeskNav variant="strip" />
         </header>
         <main className="flex flex-col gap-lg px-lg py-xl md:px-xl">
+          {/* A recovery pending on the DESK's own account, on every desk screen. */}
+          <V1cRecoveryBanner />
           <WordsBanner href="/desk/account-recovery" />
           <WordsStep audience="desk" />
           <div><Outlet /></div>

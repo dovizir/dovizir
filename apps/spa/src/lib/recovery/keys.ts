@@ -55,9 +55,17 @@ export async function connectHardware(): Promise<Address> {
 
 export async function hardwareProof(key: Address, account: Address, module: Address): Promise<Hex> {
   const data = backupProofData(account, BACKUP_KIND.hardware, module);
+  // Listed explicitly: without it viem serializes an EMPTY domain, and the
+  // wallet would sign for no chain and no contract.
+  const EIP712Domain = [
+    { name: "name", type: "string" },
+    { name: "version", type: "string" },
+    { name: "chainId", type: "uint256" },
+    { name: "verifyingContract", type: "address" },
+  ];
   return (await injectedWallet()!.request({
     method: "eth_signTypedData_v4",
-    params: [key, serializeTypedData(data)],
+    params: [key, serializeTypedData({ ...data, types: { EIP712Domain, ...data.types } } as never)],
   })) as Hex;
 }
 

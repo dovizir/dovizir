@@ -66,7 +66,8 @@ export function RecoveryPage({ audience }: { audience: "customer" | "desk" }) {
   const [other, setOther] = useState(false);
   return (
     <div className="flex flex-col gap-xl" data-testid="recovery-page">
-      <V1cRecoveryBanner />
+      {/* The desk layout already shows it on every screen. */}
+      {audience === "customer" && <V1cRecoveryBanner />}
       <h1 className="text-xl font-medium text-foreground">{t("title")}</h1>
       {!address ? (
         <>
