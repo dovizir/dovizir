@@ -174,7 +174,7 @@ export default function ShopCashInOrderPage() {
             <StatusChip status={o.status} />
             <span className="text-xs text-muted">
               {isShop ? t("customerLabel") : t("shopLabel")}{" "}
-              <span dir="auto" className="font-mono">
+              <span dir="auto" className={(isShop ? o.customerHandle : o.shopHandle) ? "font-mono" : undefined}>
                 {isShop
                   ? o.customer ? (o.customerHandle ? `@${o.customerHandle}` : t("aMember")) : "—"
                   : o.shopHandle ? `@${o.shopHandle}` : t("aMember")}
