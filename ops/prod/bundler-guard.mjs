@@ -13,7 +13,8 @@
  * entities whose validation we know:
  *   - paymaster: none (self-paid), exactly DovizirPaymaster, or DovizirPaymaster
  *     with a USDT top-up (canonical Fuel, no calls, token signature by the same
- *     account owner as the op);
+ *     account owner as the op, a PASSKEY owner, and an authorization with at
+ *     least MIN_FUEL_VALIDITY_S left: the token reads the clock in validation);
  *   - sender: a Coinbase Smart Wallet, i.e. initCode through the CB factory, or
  *     deployed code equal to the CB ERC-1967 proxy with the CB implementation
  *     in its implementation slot (an account that upgraded itself is refused);
@@ -117,10 +118,15 @@ const FUEL = [{ type: "tuple", components: [
 /** executeBatch([]): the only call data a top-up may carry. */
 const NO_CALLS = "0x34fcd5be" + "20".padStart(64, "0") + "0".repeat(64);
 
+/** How long a top-up's token authorization must still be good for when it is
+ *  submitted (the app signs one hour). Less, and it can expire between Alto's
+ *  simulation and the bundle, reverting the whole handleOps at our cost. */
+export const MIN_FUEL_VALIDITY_S = 120;
+
 /** A USDT top-up: the paymaster's address then exactly abi.encode(Fuel). The
  *  token's signature check runs the account's code during validation, so it
  *  must name the SAME owner as the op, whose kind {checkSigner} restricts. */
-export function checkFuel(op, paymaster) {
+export function checkFuel(op, paymaster, now = Date.now()) {
   const pmd = lower(op.paymasterAndData);
   if (pmd.length > 4096 || pmd.slice(0, 42) !== lower(paymaster)) return false;
   const data = "0x" + pmd.slice(42);
@@ -128,6 +134,7 @@ export function checkFuel(op, paymaster) {
   try {
     const [fuel] = decodeAbiParameters(FUEL, data);
     if (lower(encodeAbiParameters(FUEL, [fuel])) !== data) return false;
+    if (fuel.validBefore < BigInt(Math.floor(now / 1000) + MIN_FUEL_VALIDITY_S)) return false;
     const inner = decodeWrapper(fuel.signature);
     const outer = decodeWrapper(op.signature);
     return !!inner && !!outer && inner.ownerIndex === outer.ownerIndex;
@@ -218,6 +225,9 @@ export function cswUserOpHash(op, chainId) {
 export async function checkSigner(op, wrapper, ownerBytes, chainId) {
   const ob = lower(ownerBytes);
   if (ob.length === 2 + 128) return null; // passkey (x, y): WebAuthn over P-256, no external call
+  // A top-up has a SECOND signature (the token's), which is not checked here:
+  // for an address owner one that does not recover runs the owner's code.
+  if (lower(op.paymasterAndData ?? "0x").length > 42) return "a top-up must be signed by a passkey on this bundler";
   if (ob.length !== 2 + 64) return "account owner not allowed on this bundler";
   if (!/^0x0{24}[0-9a-f]{40}$/.test(ob)) return "account owner not allowed on this bundler";
   const owner = "0x" + ob.slice(-40);

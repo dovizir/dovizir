@@ -65,7 +65,7 @@ test("self-paid CB account (the app's fallback) is allowed", async () => {
 test("a USDT top-up passes only in its exact shape, signed by the op's own owner", () => {
   const fuelData = (sig) => encodeAbiParameters(
     [{ type: "tuple", components: [{ type: "uint256" }, { type: "uint256" }, { type: "uint256" }, { type: "bytes32" }, { type: "bytes" }] }],
-    [[5_000_000n, 1n, 2n, "0x" + "22".repeat(32), sig]],
+    [[5_000_000n, 1n, BigInt(Math.floor(Date.now() / 1000) + 3600), "0x" + "22".repeat(32), sig]],
   ).slice(2);
   const none = "0x34fcd5be" + "20".padStart(64, "0") + "0".repeat(64);
   const inner = wrap(0, "0x" + "11".repeat(65));
@@ -76,6 +76,33 @@ test("a USDT top-up passes only in its exact shape, signed by the op's own owner
   assert.equal(checkFuel(op({ paymasterAndData: PM + fuelData("0x1234") }), PM), false); // not a wrapper
   assert.equal(checkFuel(op({ paymasterAndData: PM + fuelData(inner) + "00".repeat(32) }), PM), false); // trailing bytes
   assert.equal(checkFuel(op({ paymasterAndData: "0x" + "11".repeat(20) + fuelData(inner) }), PM), false);
+});
+
+/** A top-up whose token authorization is good for `seconds` more. */
+const topUp = (seconds, sig = wrap(0, "0x" + "11".repeat(65))) => ({
+  callData: "0x34fcd5be" + "20".padStart(64, "0") + "0".repeat(64),
+  paymasterAndData: PM + encodeAbiParameters(
+    [{ type: "tuple", components: [{ type: "uint256" }, { type: "uint256" }, { type: "uint256" }, { type: "bytes32" }, { type: "bytes" }] }],
+    [[5_000_000n, 1n, BigInt(Math.floor(Date.now() / 1000) + seconds), "0x" + "22".repeat(32), sig]],
+  ).slice(2),
+});
+
+// The token reads the clock inside validation: an authorization that expires
+// between Alto's simulation and the bundle reverts the whole handleOps.
+test("a top-up whose authorization is about to expire is refused", async () => {
+  assert.equal(await guardCall(send(base(topUp(3600))), ctx()), null);
+  for (const s of [-5, 2, 30]) assert.match(await msg(send(base(topUp(s))), ctx()), /paymaster not allowed/, String(s));
+});
+
+// The token signature is checked by the account too. For an address owner a
+// signature that does not recover falls through to ERC-1271 on the owner (an
+// EOA with EIP-7702 code): arbitrary code in validation.
+test("a top-up passes only from a passkey owner", async () => {
+  const c = ctx(chain(CB_PROXY_CODE, implSlot, addrOwner(EOA.address)));
+  const op = await signed(topUp(3600)); // the op's own signature recovers; the token's is junk
+  assert.match(await msg(send(op), c), /passkey/);
+  const first = await signed({ ...topUp(3600), initCode: initFor([addrOwner(EOA.address)]) });
+  assert.match(await msg(send(first), ctx()), /passkey/);
 });
 
 test("another paymaster, or paymaster data appended, is refused", async () => {

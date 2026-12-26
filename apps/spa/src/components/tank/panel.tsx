@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useAccount, usePublicClient } from "wagmi";
 import { encodeFunctionData, formatUnits, maxUint256, parseUnits } from "viem";
-import { getChain, MIN_FUEL_USDT, minimumOut, tankAbi, tankSwapAbi } from "@dovizir/sdk";
+import { getChain, MIN_FUEL_USDT, minimumOut, readPaymasterCaps, surelySold, tankAbi, tankSwapAbi } from "@dovizir/sdk";
 import { Card, Msg, btn2Cls, btnCls, inputCls } from "@/components/v1d-ui";
 import { AddFromTron } from "@/components/tank/tron-add";
 import { peekCredential } from "@/lib/embedded/passkey";
@@ -78,19 +78,20 @@ export function TankPanel() {
   const takeBack = () =>
     run(t("withdrawn"), t("error"), async () => {
       setConfirming(false);
+      // Less than the whole balance comes back: this step's own fee is held
+      // from it first, so the minimum is set on what surely remains.
+      const { maxCostPerOp } = await readPaymasterCaps(pc!, a.paymaster);
       const quote = await pc!.readContract({
         address: tank!.swap!,
         abi: tankSwapAbi,
         functionName: "quoteCeloToUsdt",
-        args: [tank!.balance],
+        args: [surelySold(tank!.balance, maxCostPerOp!)],
       });
-      // Less than the whole balance comes back: this step's own fee is held
-      // from it first, so the minimum is set on what surely remains.
       await sendBatch([
         { to: a.paymaster, data: encodeFunctionData({ abi: tankAbi, functionName: "withdraw", args: [tank!.swap!, maxUint256] }) },
         {
           to: tank!.swap!,
-          data: encodeFunctionData({ abi: tankSwapAbi, functionName: "sellCelo", args: [minimumOut(quote) / 2n, address!] }),
+          data: encodeFunctionData({ abi: tankSwapAbi, functionName: "sellCelo", args: [minimumOut(quote), address!] }),
         },
       ]);
     });

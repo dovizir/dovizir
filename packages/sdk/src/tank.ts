@@ -33,6 +33,15 @@ export const SWAP_MIN_BPS = 9_800n;
 export const minimumOut = (quote: bigint) => (quote * SWAP_MIN_BPS) / 10_000n;
 
 /**
+ * The part of a tank that "take it all back" is sure to sell: all of it but the
+ * most the withdrawing op itself can reserve (the paymaster's maxCostPerOp).
+ * The sale's minimum is set on this, so it cannot be sandwiched for more than
+ * the usual slippage; a balance too small to spare that gets half.
+ */
+export const surelySold = (balance: bigint, maxCostPerOp: bigint) =>
+  balance > 2n * maxCostPerOp ? balance - maxCostPerOp : balance / 2n;
+
+/**
  * About how many payments the tank still pays for: at `baseFee` the sender
  * reserves at most twice that fee per gas and is charged about once.
  */

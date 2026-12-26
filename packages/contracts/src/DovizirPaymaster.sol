@@ -72,7 +72,8 @@ interface ITankSwap {
 ///     one op can extract: a submitter who sets fees above the real gas price
 ///     pockets the difference as the beneficiary);
 ///   - sender is a member, a certified sarraf, or an account whose own tank
-///     covers the op (a desk before certification, or after losing it);
+///     covers the op (a desk before certification, or after losing it; a
+///     member holding its own tank pays for itself too);
 ///   - every call goes to a protocol contract with zero value, or to the
 ///     account itself for owner management (adding a second device); USDT, the
 ///     tank withdrawal and the CELO sale are for desks only;
@@ -325,7 +326,7 @@ contract DovizirPaymaster {
         c.maxPriorityFeePerGas = op.maxPriorityFeePerGas;
 
         if (op.paymasterAndData.length > 20) {
-            _takeFuel(op, c);
+            validationData = _takeFuel(op, c);
         } else {
             validationData = _sponsor(op, c);
         }
@@ -348,7 +349,10 @@ contract DovizirPaymaster {
         }
 
         bool certified = sarrafs.isCertified(op.sender);
-        bool member = !certified && members.isMember(op.sender);
+        // An account whose OWN tank covers the op pays for itself, member or
+        // not: any certified sarraf can add a free address without its consent,
+        // which must not cut it off from its own money.
+        bool member = !certified && tankOf[op.sender] < c.reserved && members.isMember(op.sender);
         // Removed (or gone) members keep only the bounded security calls,
         // unless they hold a tank of their own.
         if (!certified && !member && tankOf[op.sender] < c.reserved) {
@@ -408,7 +412,9 @@ contract DovizirPaymaster {
     }
 
     /// Take a top-up's USDT in validation: the gas is covered before it is used.
-    function _takeFuel(UserOperation calldata op, Context memory c) internal {
+    /// Returns validationData: the token reads the clock while checking the
+    /// authorization, so the bundler must be told when the op expires.
+    function _takeFuel(UserOperation calldata op, Context memory c) internal returns (uint256) {
         require(topUpSwap != address(0) && usdt != address(0), "Paymaster: top-up off");
         // No calls: nothing the account does can touch the money or the tank.
         require(
@@ -433,6 +439,8 @@ contract DovizirPaymaster {
             op.sender, address(this), f.usdtAmount, 0, f.validBefore, f.nonce, f.signature
         );
         require(token.balanceOf(address(this)) - before == f.usdtAmount, "Paymaster: top-up not received");
+        // v0.6 validUntil (0 = no expiry); the token needs timestamp < validBefore.
+        return f.validBefore > type(uint48).max ? 0 : (f.validBefore - 1) << 160;
     }
 
     /// Charges the payer at actual cost and rolls the budget days. Never reverts.

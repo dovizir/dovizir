@@ -1,7 +1,7 @@
 // Run: npx vitest run packages/sdk/test/tank.test.ts   (from repo root)
 import { describe, expect, it } from "vitest";
 import { decodeAbiParameters } from "viem";
-import { paymentsLeft, tankLevel, minimumOut, PAYMENT_GAS, PAYMENT_RESERVE_GAS } from "../src/tank";
+import { paymentsLeft, tankLevel, minimumOut, surelySold, PAYMENT_GAS, PAYMENT_RESERVE_GAS } from "../src/tank";
 import { fuelGasFields, fuelPaymasterAndData, fuelAuthorization, SponsorshipError, DEFAULT_PAYMASTER_CAPS } from "../src/sponsor";
 
 const GWEI = 1_000_000_000n;
@@ -21,6 +21,14 @@ describe("tank as payments", () => {
 
   it("asks a swap for at least 98% of the spot quote", () => {
     expect(minimumOut(1_000n)).toBe(980n);
+  });
+
+  it("sets the take-back minimum on all but the op's own reservation", () => {
+    const e = 10n ** 18n;
+    // 100 CELO, 3 CELO cap: the sale may lose 2% of 97, not half of 100
+    expect(surelySold(100n * e, 3n * e)).toBe(97n * e);
+    expect(surelySold(6n * e, 3n * e)).toBe(3n * e);
+    expect(surelySold(1n * e, 3n * e)).toBe(e / 2n);
   });
 });
 

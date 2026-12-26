@@ -55,7 +55,7 @@ Rehearse first: `ops/prod/dress-rehearsal.sh` runs this very script on a fork (w
 ### Network fees: each sarraf pays its members'
 `DovizirPaymaster` keeps one CELO **tank** per sarraf inside its EntryPoint deposit. A member's op is charged to its
 sarraf's tank at actual cost (reserved in validation, so a bundle cannot overdraw it); a member who moves is charged to
-the new sarraf; a desk pays for its own ops, certified or not. Anyone may `depositFor(sarraf)`; only the sarraf can
+the new sarraf; a desk pays for its own ops, certified or not (so does any account whose own tank covers the op, even one a sarraf has added as a member). Anyone may `depositFor(sarraf)`; only the sarraf can
 `withdraw` its tank. An empty tank means that sarraf's members cannot send free until it is filled; their money is safe.
 
 The maintainer's own balance (`maintainerFund`, filled by `deposit()`, taken back by `withdrawTo`, never more than
@@ -74,7 +74,8 @@ the USDT, less 0.50 if the tank cannot pay the gas; `withdrawUsdt(to)` collects 
   its address there.
 - **ERC-7562.** Tether reads the clock while it checks the authorization, which strict public bundlers forbid in
   validation. Our Alto runs with those rules off; every other path keeps to them. Do not move to a strict bundler without
-  redesigning the top-up.
+  redesigning the top-up. Because of it, `bundler-guard` admits a top-up only from a passkey owner and with at least
+  2 minutes left on its authorization (the paymaster also returns that expiry as `validUntil`).
 - **From Tron.** The desk's "Add from Tron" builds Tether's Legacy Mesh send (Tron `TFG4wBaDQ8sHWWP1ACeSGnoNR6RRzevLPt`
   to Celo `0xf10E161027410128E63E75D0200Fb6d34b2db243`) for the sarraf's own Tron wallet. The CSP allows
   `https://api.trongrid.io` for it. **Before announcing it, send a small real amount once** and see it arrive.
