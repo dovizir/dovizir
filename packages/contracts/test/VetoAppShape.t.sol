@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {Test} from "forge-std/Test.sol";
 import {DeployV1} from "../script/DeployV1.s.sol";
+import {MockEntryPoint} from "./PaymasterBase.sol";
 import {MockUsdt} from "../src/MockUsdt.sol";
 import {RecoveryModule} from "../src/RecoveryModule.sol";
 import {DovizirPaymaster, UserOperation} from "../src/DovizirPaymaster.sol";
@@ -50,6 +51,9 @@ contract VetoAppShapeTest is Test {
         usdt = new MockUsdt();
         dep = new DeployV1();
         v = dep.deploy(address(this), maintainer, address(usdt));
+        vm.etch(v.entryPoint, address(new MockEntryPoint()).code);
+        vm.deal(address(this), 10 ether);
+        v.paymaster.deposit{value: 10 ether}(); // the veto is the maintainer's
         // Plain-key actors can never register words: assumed (HoldingLimit.t.sol tests the limit).
         vm.mockCall(address(v.recoveryModule), abi.encodeWithSignature("hasRecoveryWords(address)"), abi.encode(true));
         usdt.mint(sarraf, 100_000e6);
@@ -119,9 +123,9 @@ contract VetoAppShapeTest is Test {
         assertLe(op.callGasLimit, v.paymaster.CANCEL_CALL_GAS(), "cap leaves room for the app's padding");
         (bytes memory ctx, uint256 vd) = _validate(op, maxCost);
         assertEq(vd, 0, "sponsored now, not deferred");
-        (address sender, address sarrafCtx) = abi.decode(ctx, (address, address));
-        assertEq(sender, member);
-        assertEq(sarrafCtx, address(0), "veto path");
+        DovizirPaymaster.Context memory c = abi.decode(ctx, (DovizirPaymaster.Context));
+        assertEq(c.sender, member);
+        assertEq(c.payer, address(0), "veto path: the maintainer pays");
     }
 
     /// The attack the veto exists for: the sarraf removes the member, then

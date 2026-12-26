@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {Test} from "forge-std/Test.sol";
 import {ArmBase} from "./ArmBase.sol";
+import {MockEntryPoint} from "./PaymasterBase.sol";
 import {DeployV1} from "../script/DeployV1.s.sol";
 import {MockUsdt} from "../src/MockUsdt.sol";
 import {RecoveryModule} from "../src/RecoveryModule.sol";
@@ -29,7 +30,7 @@ contract AuditAccountsUnitTest is ArmBase {
     DovizirPaymaster internal pm;
     RecoveryModule internal rec;
     KycRegistry internal kyc;
-    address internal ep = makeAddr("entrypoint");
+    address internal ep = address(new MockEntryPoint());
     uint256 constant MAXCOST = 0.001 ether;
 
     function setUp() public override {
@@ -60,10 +61,13 @@ contract AuditAccountsUnitTest is ArmBase {
         );
         _certify(sarrafA);
         _certify(sarrafB);
+        vm.deal(address(this), 1 ether);
+        pm.deposit{value: 1 ether}(); // the veto is the maintainer's
     }
 
     function _cancelOp(address acct) internal view returns (UserOperation memory op) {
         op.sender = acct;
+        op.verificationGasLimit = 100_000;
         op.callData = abi.encodeWithSelector(
             bytes4(0xb61d27f6), address(rec), 0, abi.encodeCall(RecoveryModule.cancel, (acct))
         );

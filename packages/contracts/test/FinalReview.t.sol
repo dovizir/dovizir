@@ -211,6 +211,7 @@ contract FinalReviewDesk is Test {
 
         UserOperation memory op;
         op.sender = desk;
+        op.verificationGasLimit = 100_000;
         op.callData = abi.encodeWithSelector(
             bytes4(0xb61d27f6), address(v.sarrafRegistry), uint256(0), abi.encodeWithSignature("evaluate()")
         );
@@ -233,6 +234,6 @@ contract FinalReviewDesk is Test {
 
         vm.prank(v.entryPoint);
         vm.expectRevert(bytes("Paymaster: not a member"));
-        v.paymaster.validatePaymasterUserOp(op, bytes32(0), 0);
+        v.paymaster.validatePaymasterUserOp(op, bytes32(0), 1); // its tank is empty
     }
 }

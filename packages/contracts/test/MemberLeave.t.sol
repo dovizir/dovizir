@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {ArmBase} from "./ArmBase.sol";
+import {MockEntryPoint} from "./PaymasterBase.sol";
 import {MemberRegistry} from "../src/MemberRegistry.sol";
 import {RecoveryModule} from "../src/RecoveryModule.sol";
 import {KycRegistry} from "../src/KycRegistry.sol";
@@ -23,7 +24,7 @@ contract MemberLeaveTest is ArmBase {
     DovizirPaymaster internal pm;
     MockSmartAccount internal acct;
     address internal sarrafC;
-    address internal ep = makeAddr("entrypoint");
+    address internal ep = address(new MockEntryPoint());
     uint256 constant MAXCOST = 0.001 ether;
     bytes32 constant NEW_X = bytes32(uint256(0xB1));
     bytes32 constant NEW_Y = bytes32(uint256(0xB2));
@@ -64,6 +65,9 @@ contract MemberLeaveTest is ArmBase {
         _certify(sarrafA);
         _certify(sarrafB);
         _certify(sarrafC);
+        vm.deal(address(this), 2 ether);
+        pm.deposit{value: 1 ether}();
+        pm.depositFor{value: 1 ether}(sarrafA);
 
         bytes[] memory owners = new bytes[](2);
         owners[0] = abi.encode(bytes32(uint256(0xA1)), bytes32(uint256(0xA2)));
@@ -276,6 +280,7 @@ contract MemberLeaveTest is ArmBase {
 
     function _leaveOp() internal view returns (UserOperation memory op) {
         op.sender = address(acct);
+        op.verificationGasLimit = 100_000;
         op.callData = abi.encodeWithSelector(
             bytes4(0xb61d27f6), address(registry), 0, abi.encodeCall(MemberRegistry.leave, (sarrafB))
         );
@@ -288,9 +293,9 @@ contract MemberLeaveTest is ArmBase {
         vm.prank(ep);
         (bytes memory ctx, uint256 vd) = pm.validatePaymasterUserOp(_leaveOp(), bytes32(0), MAXCOST);
         assertEq(vd, 0);
-        (address s, address sf) = abi.decode(ctx, (address, address));
-        assertEq(s, address(acct));
-        assertEq(sf, sarrafA, "charged to the sarraf being left");
+        DovizirPaymaster.Context memory c = abi.decode(ctx, (DovizirPaymaster.Context));
+        assertEq(c.sender, address(acct));
+        assertEq(c.payer, sarrafA, "charged to the sarraf being left");
         (, uint64 count,) = pm.usageOf(address(acct));
         assertEq(count, 1);
         (, uint64 scount,) = pm.sarrafUsageOf(sarrafA);
