@@ -2,8 +2,9 @@
 // e2e-aa.mjs — prove the v1 staging's sponsored-gas path end to end:
 // a brand-new Coinbase Smart Wallet with ZERO ETH, approved by the qa sarraf,
 // sends its FIRST UserOperation (deploy account + choose its recoverer) through our self-hosted Alto, gas paid by DovizirPaymaster.
-// Usage: services/indexer/node_modules/.bin/tsx ops/qa/e2e-aa.mjs [bundlerUrl]
-//        (default http://127.0.0.1:4337; tsx so it can import the SDK source)
+// Usage: ANVIL_RPC=<your chain> SARRAF_KEY=<dev key> \
+//          services/indexer/node_modules/.bin/tsx ops/qa/e2e-aa.mjs <bundlerUrl>
+//        (no default URLs: it sends transactions; tsx so it can import the SDK source)
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 const require = createRequire(new URL("../../services/indexer/package.json", import.meta.url));
@@ -18,11 +19,12 @@ const HOME = process.env.QA_HOME ?? `${process.env.HOME}/dovizir-qa`;
 // Celo fork rehearsal passes its 42220 file). Chain and paymaster caps come
 // from the target itself, never from Base-era constants.
 const dep = JSON.parse(readFileSync(process.env.E2E_DEPLOYMENT ?? `${HOME}/deployments/31337.json`, "utf8"));
-const RPC = process.env.ANVIL_RPC ?? "http://127.0.0.1:8645";
+const RPC = process.env.ANVIL_RPC;
+const BUNDLER = process.argv[2];
+if (!RPC || !BUNDLER) throw new Error("usage: ANVIL_RPC=… e2e-aa.mjs <bundlerUrl>");
 const chainId = Number(await (await fetch(RPC, { method: "POST", headers: { "content-type": "application/json" },
   body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }) })).json().then((j) => j.result));
 const foundry = defineChain({ id: chainId, name: `target-${chainId}`, nativeCurrency: { name: "native", symbol: chainId === 42220 ? "CELO" : "ETH", decimals: 18 }, rpcUrls: { default: { http: [RPC] } } });
-const BUNDLER = process.argv[2] ?? "http://127.0.0.1:4337";
 const sarraf = privateKeyToAccount(process.env.SARRAF_KEY);
 
 const pub = createPublicClient({ chain: foundry, transport: http(RPC) });

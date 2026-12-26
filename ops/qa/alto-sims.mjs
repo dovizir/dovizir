@@ -17,7 +17,8 @@ const jsons = [
   "EntryPointSimulations.sol/EntryPointSimulations09.json",
 ];
 const DEPLOYER = "0x4e59b44847b379578588920ca78fbf26c0b4956c";
-const rpc = process.env.ANVIL_RPC ?? "http://127.0.0.1:8645";
+const rpc = process.env.ANVIL_RPC; // no default: this sends transactions
+if (!rpc) throw new Error("alto-sims.mjs: set ANVIL_RPC (your own chain)");
 const utility = privateKeyToAccount(process.env.BUNDLER_UTILITY_KEY);
 const deployer = privateKeyToAccount(process.env.DEPLOYER_KEY);
 const pub = createPublicClient({ transport: http(rpc) });
