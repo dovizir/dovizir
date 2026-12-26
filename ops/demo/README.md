@@ -186,7 +186,8 @@ node ops/demo/e2e-demo.mjs http://localhost:36000
 It warps the chain for the recovery step, so run `up --fresh` again afterwards.
 
 Account recovery itself (words, spare device, sarraf, phone + email, hardware
-wallet) is checked by `ops/qa/e2e-recovery.mjs` on a qa-profile stack (it warps
-7 days, which the demo profile is not set up for). Phone + email on the demo
-uses the dev code sender: codes are written to
-`$DEMO_HOME/recovery-outbox.jsonl` and never reach a phone.
+wallet) is checked by `ops/qa/e2e-recovery.mjs`, on a fresh demo stack too:
+run it with `QA_HOME=$DEMO_HOME`, the demo's ports and
+`PUBLIC_ORIGIN=http://localhost:36000`. It warps the chain, so `up --fresh`
+afterwards. Phone + email on the demo uses the dev code sender: codes are
+written to `$DEMO_HOME/recovery-outbox.jsonl` and never reach a phone.
