@@ -9,8 +9,7 @@ import { recoveryModuleAbi } from "@/lib/v1c/abis";
 import { useMySarraf, usePendingRecovery } from "@/lib/v1c/hooks";
 import { V1hRecoveryConsent } from "@/components/v1h-recovery-consent";
 import { saveChoice } from "@/lib/v1h/recovery-choice";
-
-const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+import { useSarrafLabel } from "@/components/v1leave-sponsor-warning";
 
 /**
  * The member's own recovery switch (RecoveryModule.setRecoverer). ON: the
@@ -39,6 +38,7 @@ export function V1cRecoveryChoice() {
     query: { enabled: !!address && addresses.recoveryModule !== zeroAddress, refetchInterval: 30_000 },
   });
   // Arriving from the home prompt (/security#recovery): bring the switch into view.
+  const currentName = useSarrafLabel(q.data && q.data !== zeroAddress ? q.data : null);
   const ready = !!address && !!sarraf && q.data !== undefined;
   useEffect(() => {
     if (ready && window.location.hash === "#recovery") document.getElementById("recovery")?.scrollIntoView({ block: "center" });
@@ -65,7 +65,7 @@ export function V1cRecoveryChoice() {
     <section id="recovery" className="flex flex-col gap-md rounded-lg bg-surface p-xl shadow-card" data-testid="recovery-choice" data-on={on}>
       <h2 className="text-base font-medium text-foreground">{t("recoveryChoiceTitle")}</h2>
       <p className="text-sm text-muted">
-        {on ? t("recoveryChoiceOn", { sarraf: `⁦${short(current)}⁩` }) : t("recoveryChoiceOff")}
+        {on ? t("recoveryChoiceOn", { sarraf: `⁨${currentName}⁩` }) : t("recoveryChoiceOff")}
       </p>
       {failed && <p className="text-sm text-danger">{t("requestFailed")}</p>}
       <button

@@ -15,6 +15,7 @@ import { pathToFileURL } from "node:url";
 import { buildCashInTypedData, cashInSettingsPayload } from "../../packages/sdk/src/cashin.ts";
 import { buildRampSessionTypedData } from "../../packages/sdk/src/auth.ts";
 import { buildIndicativeRateTypedData } from "../../packages/sdk/src/rates.ts";
+import { buildHandleActionTypedData, sarrafSlug } from "../../packages/sdk/src/directory.ts";
 
 const req = createRequire(new URL("../../services/indexer/package.json", import.meta.url));
 const load = (m) => import(pathToFileURL(req.resolve(m)).href);
@@ -125,37 +126,42 @@ writeFileSync(
 );
 
 // Names people can read, and a little payment history between them.
-const people = parseAbi([
-  "function claim(string)",
-  "function handleOf(address) view returns (string)",
-  "function safeTransferFrom(address,address,uint256,uint256,bytes)",
-]);
+const people = parseAbi(["function safeTransferFrom(address,address,uint256,uint256,bytes)"]);
 async function as(account, address, functionName, args) {
   const w = createWalletClient({ account, chain, transport: http(RPC) });
   const hash = await w.writeContract({ address, abi: people, functionName, args });
   const r = await pub.waitForTransactionReceipt({ hash });
   if (r.status !== "success") throw new Error(`${functionName} reverted`);
 }
-if (CHAIN_ID === 31337) {
+// Handles are OFF chain (a public handle → wallet registry would expose every
+// member): each account signs its claim and the indexer keeps it. No gas.
+const named = [[member, "sara-ahmadi"], [shops[0], "nanvaei-saadat"], [shops[1], "miveh-baharan"]];
+let fresh = false;
+for (const [who, handle] of named) {
+  const r = await until(
+    `claim @${handle}`,
+    async () => {
+      const issuedAt = Math.floor(Date.now() / 1000);
+      const action = { signer: who.address, account: who.address, handle, action: "claim", issuedAt: BigInt(issuedAt) };
+      const signature = await who.signTypedData(buildHandleActionTypedData(action, CHAIN_ID, dep.protocolGuard));
+      return api("/directory/handle", { action: { ...action, issuedAt: String(issuedAt) }, signature });
+    },
+    // 409 has-handle = claimed by an earlier run.
+    (res) => res.status === 201 || (res.status === 409 && res.json.handle === handle),
+  );
+  fresh ||= r.status === 201;
+}
+console.log("  ✓ handles @sara-ahmadi, @nanvaei-saadat, @miveh-baharan");
+if (CHAIN_ID === 31337 && fresh) {
   // Local chain only: gas for the seeded accounts, set directly.
-  const named = [[member, "sara-ahmadi"], [shops[0], "nanvaei-saadat"], [shops[1], "miveh-baharan"]];
-  let fresh = false;
-  for (const [who, handle] of named) {
-    await pub.request({ method: "anvil_setBalance", params: [who.address, "0xde0b6b3a7640000"] });
-    if ((await pub.readContract({ address: dep.handleRegistry, abi: people, functionName: "handleOf", args: [who.address] })) === "") {
-      await as(who, dep.handleRegistry, "claim", [handle]);
-      fresh = true;
-    }
-  }
-  if (fresh) {
-    const tranche = BigInt(sarraf.address);
-    for (const [from, to, usdt] of [
-      [member, shops[0], 4n], [member, shops[1], 18n], [member, shops[0], 3n],
-      [shops[1], member, 2n], [member, shops[1], 27n], [member, shops[0], 5n],
-    ])
-      await as(from, dep.iouToken, "safeTransferFrom", [from.address, to.address, tranche, usdt * 1_000000n, "0x"]);
-  }
-  console.log("  ✓ handles @sara-ahmadi, @nanvaei-saadat, @miveh-baharan, with payment history");
+  for (const [who] of named) await pub.request({ method: "anvil_setBalance", params: [who.address, "0xde0b6b3a7640000"] });
+  const tranche = BigInt(sarraf.address);
+  for (const [from, to, usdt] of [
+    [member, shops[0], 4n], [member, shops[1], 18n], [member, shops[0], 3n],
+    [shops[1], member, 2n], [member, shops[1], 27n], [member, shops[0], 5n],
+  ])
+    await as(from, dep.iouToken, "safeTransferFrom", [from.address, to.address, tranche, usdt * 1_000000n, "0x"]);
+  console.log("  ✓ payment history between them");
 }
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -208,4 +214,5 @@ for (const s of shops) {
 }
 console.log("  ✓ cash-in switched on for both shops");
 console.log(`  demo sarraf ${sarraf.address}`);
+console.log(`  invite link: ${env("PUBLIC_ORIGIN")}/welcome?sarraf=${sarrafSlug(sarraf.address)}`);
 console.log(`  member ${member.address}\n  shops  ${shops.map((s) => s.address).join(" ")}`);

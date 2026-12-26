@@ -8,7 +8,7 @@
  * The fee goes to the InsuranceFund, which books it 50/50:
  *   maintenance = fee / 2 (down), overseeing = fee - maintenance.
  */
-import { isValidHandle } from "../v1c/abis";
+import { isValidHandle, PAY_TOKEN_RE, SARRAF_SLUG_RE } from "@dovizir/sdk";
 
 export const FEE_BPS = 90n;
 export const BPS_DENOMINATOR = 10_000n;
@@ -62,6 +62,8 @@ export type AccountInput =
   | { kind: "empty" }
   | { kind: "address"; address: `0x${string}` }
   | { kind: "handle"; handle: string }
+  /** A ~token, phone or email: the indexer resolves it. */
+  | { kind: "query"; q: string }
   | { kind: "invalid" };
 
 const ADDR = /^0x[0-9a-fA-F]{40}$/;
@@ -70,7 +72,8 @@ const ADDR = /^0x[0-9a-fA-F]{40}$/;
  * What did the desk type or scan to name a customer? Accepts:
  *   0x-address · @handle · bare handle · a pay link (…/pay?to=…) ·
  *   a JSON/QR payload with `account`/`address` · any text containing one address.
- * Handles are lower-cased and must pass HandleRegistry.isValid.
+ * Handles are lower-cased and must be valid (SDK isValidHandle). A short-lived
+ *   ~token, a phone number, an email and a sarraf slug are passed on as they are.
  */
 export function parseAccountInput(raw: string): AccountInput {
   let s = raw.trim();
@@ -85,6 +88,8 @@ export function parseAccountInput(raw: string): AccountInput {
     }
   }
   if (ADDR.test(s)) return { kind: "address", address: s as `0x${string}` };
+  if (PAY_TOKEN_RE.test(s) || SARRAF_SLUG_RE.test(s) || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s) || /^(\+|00)\d{7,15}$/.test(s.replace(/[\s\-().]/g, "")))
+    return { kind: "query", q: s };
   if (s.startsWith("{")) {
     try {
       const j = JSON.parse(s);

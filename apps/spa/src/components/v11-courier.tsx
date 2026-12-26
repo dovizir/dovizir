@@ -2,10 +2,20 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { formatIou, type Hex } from "@dovizir/sdk";
+import { CheckCode } from "@/components/check-code";
 import type { InboxItem, InboxStatus, OutboxStatus } from "@/lib/courier/store";
 import type { Allowance, PayeeProfile, Refusal } from "@/lib/courier/limits";
 
-export const short = (a: string) => `${a.slice(0, 8)}…${a.slice(-6)}`;
+/** The other side of a note: the @handle if this phone knows it, and their check code. */
+function Party({ account, handle }: { account: string; handle?: string }) {
+  const t = useTranslations("v1h");
+  return (
+    <>
+      {handle && <bdi dir="ltr" className="font-bold">@{handle} </bdi>}
+      {t("checkCode")} <CheckCode address={account} testid="courier-party" className="text-xs" />
+    </>
+  );
+}
 
 export function useFormatDate() {
   const locale = useLocale();
@@ -62,6 +72,7 @@ export function StatusPill({ status, outgoing }: { status: InboxStatus | OutboxS
 export function NoteRow({
   amount,
   counterparty,
+  handle,
   validBefore,
   status,
   outgoing,
@@ -70,6 +81,7 @@ export function NoteRow({
 }: {
   amount: string;
   counterparty: Hex;
+  handle?: string;
   validBefore: number;
   status: InboxStatus | OutboxStatus;
   outgoing?: boolean;
@@ -83,7 +95,7 @@ export function NoteRow({
     <li className="flex flex-col gap-xs p-lg">
       <div className="flex items-center justify-between gap-md">
         <span className="text-xs text-muted">
-          {outgoing ? t("to") : t("from")} <span dir="ltr">{short(counterparty)}</span>
+          {outgoing ? t("to") : t("from")} <Party account={counterparty} handle={handle} />
         </span>
         <span dir="ltr" className={`text-sm font-bold ${outgoing ? "text-foreground" : "text-success"}`}>
           {outgoing ? "−" : "+"}
@@ -214,7 +226,7 @@ export function UnsettledNotes({ items, nowS }: { items: InboxItem[]; nowS: numb
             <li key={i.key} data-testid="courier-unsettled-row" data-status={i.status} className="flex flex-col gap-xs p-lg">
               <div className="flex items-center justify-between gap-md">
                 <span className="text-xs text-muted">
-                  {t("from")} <span dir="ltr">{short(i.from)}</span>
+                  {t("from")} <Party account={i.from} />
                 </span>
                 <span dir="ltr" className="text-sm font-bold text-foreground">
                   {formatIou(BigInt(i.amount))}

@@ -8,10 +8,24 @@ import { useLocale, useTranslations } from "next-intl";
 import { FiatAmount } from "@/components/fiat-amount";
 import { fiatUnit } from "@/lib/fiat-amount";
 import { ramp, type IndicativeRateRecord } from "@/lib/ramp";
+import { sarrafSlug } from "@dovizir/sdk";
+import { indexer } from "@/lib/indexer";
+import { sarrafLabel } from "@/lib/directory";
 
 
-function shortAddr(a: string): string {
-  return `${a.slice(0, 6)}…${a.slice(-4)}`;
+/** A desk on the board: its certified name, else its slug. */
+function DeskName({ sarraf }: { sarraf: string }) {
+  const profile = useQuery({
+    queryKey: ["sarraf-profile", sarraf],
+    queryFn: () => indexer.sarrafProfile(sarraf),
+    staleTime: 5 * 60_000,
+    retry: 0,
+  }).data?.profile;
+  return (
+    <span dir="auto" className="text-xs font-medium text-muted">
+      {sarrafLabel(sarraf, profile?.name)}
+    </span>
+  );
 }
 
 /** Consumer rates board: per-sarraf indicative buy/sell for each corridor. */
@@ -66,9 +80,7 @@ export default function RatesPage() {
           {list.map((r) => (
             <li key={`${r.sarraf}-${r.fiat}`} className="rounded-lg bg-surface p-lg shadow-card">
               <div className="mb-md flex items-center justify-between">
-                <span dir="ltr" className="font-mono text-xs text-muted">
-                  {shortAddr(r.sarraf)}
-                </span>
+                <DeskName sarraf={r.sarraf} />
                 <span className="text-[10px] text-muted">
                   {t("updated")} {new Date(r.updatedAt * 1000).toLocaleDateString(locale)}
                 </span>
@@ -97,13 +109,13 @@ export default function RatesPage() {
 
               <div className="mt-md flex gap-sm">
                 <Link
-                  href={`/cash-in?sarraf=${r.sarraf}&fiat=${r.fiat}`}
+                  href={`/cash-in?sarraf=${sarrafSlug(r.sarraf)}&fiat=${r.fiat}`}
                   className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-pill bg-primary text-sm font-bold text-primary-foreground"
                 >
                   {t("cashIn")}
                 </Link>
                 <Link
-                  href={`/cash-out?sarraf=${r.sarraf}&fiat=${r.fiat}`}
+                  href={`/cash-out?sarraf=${sarrafSlug(r.sarraf)}&fiat=${r.fiat}`}
                   className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-pill border border-primary text-sm font-bold text-primary"
                 >
                   {t("cashOut")}

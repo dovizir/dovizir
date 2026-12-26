@@ -29,7 +29,7 @@ STACK="$QA/stack.sh"
 seed() {
   (
     source "$QA/env.sh"
-    export SARRAF_KEY QA_HOME CHAIN_ID ANVIL_RPC INDEXER_PORT
+    export SARRAF_KEY QA_HOME CHAIN_ID ANVIL_RPC INDEXER_PORT PUBLIC_ORIGIN
     [ "$QA_TARGET" = anvil ] || "$QA/fund.sh" "$QA_SARRAF_ADDRESS" 0.3 >/dev/null
     for _ in $(seq 1 60); do curl -sf "http://127.0.0.1:$INDEXER_PORT/push/key" >/dev/null && break; sleep 1; done
     "$REPO/services/indexer/node_modules/.bin/tsx" "$HERE/seed.mjs"
@@ -75,7 +75,6 @@ up)
   seed
   echo
   echo "DEMO UP ($QA_TARGET): $PUBLIC_ORIGIN"
-  echo "seeded sarraf's invite link: $PUBLIC_ORIGIN/welcome?sarraf=$(source "$QA/env.sh"; echo "$QA_SARRAF_ADDRESS")"
   ;;
 status) "$STACK" status; echo "  target $QA_TARGET, home $QA_HOME, origin $PUBLIC_ORIGIN" ;;
 stop) "$STACK" stop ;;

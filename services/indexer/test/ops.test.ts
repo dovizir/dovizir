@@ -55,9 +55,6 @@ function fixture(): IndexedEvent[] {
     ev("memberRegistry", "MemberAdded", { member: M1, sarraf: S1 }, T0 + 2),
     ev("memberRegistry", "MemberAdded", { member: M2, sarraf: S2 }, T0 + 2),
     ev("memberRegistry", "MemberAdded", { member: M3, sarraf: S1 }, T0 + 2),
-    ev("handleRegistry", "HandleClaimed", { account: M1, handle: "ali" }, T0 + 3),
-    ev("handleRegistry", "HandleClaimed", { account: M2, handle: "old" }, T0 + 3),
-    ev("handleRegistry", "HandleReleased", { account: M2, handle: "old", by: M2 }, T0 + 4),
     ev("reservePool", "Issued", { sarraf: S1, to: M1, amount: "75000000000" }, T0 + 5), // 75% of $100k
     ev("reservePool", "Issued", { sarraf: S2, to: M2, amount: "200000000000" }, T0 + 5),
     // S2 drains to 210k ten days ago: floor = 810k/5 = 162k... keep it in band below:
@@ -86,7 +83,7 @@ function fixture(): IndexedEvent[] {
 }
 
 describe("opsFromEvents", () => {
-  const o = opsFromEvents(fixture(), NOW, { names: { [S1]: "Golestan" }, push: (a) => a === M1 });
+  const o = opsFromEvents(fixture(), NOW, { names: { [S1]: "Golestan" }, push: (a) => a === M1, handles: new Map([[M1, "ali"]]) });
 
   it("lists only pending recoveries, soonest first, with handle and push", () => {
     expect(o.recoveries.map((r) => r.account)).toEqual([M3, M1]);

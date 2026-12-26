@@ -11,7 +11,6 @@ import {SarrafRegistry} from "../src/SarrafRegistry.sol";
 import {MemberRegistry} from "../src/MemberRegistry.sol";
 import {ReservePool} from "../src/ReservePool.sol";
 import {KycRegistry} from "../src/KycRegistry.sol";
-import {HandleRegistry} from "../src/HandleRegistry.sol";
 import {RecoveryModule} from "../src/RecoveryModule.sol";
 
 /// @title DeployCourier — add courier mode to a stack deployed BEFORE it
@@ -67,7 +66,6 @@ contract DeployCourier is DeployV1 {
         v.memberRegistry = MemberRegistry(vm.parseJsonAddress(json, ".memberRegistry"));
         v.pool = ReservePool(vm.parseJsonAddress(json, ".reservePool"));
         v.kycRegistry = KycRegistry(vm.parseJsonAddress(json, ".kycRegistry"));
-        v.handleRegistry = HandleRegistry(vm.parseJsonAddress(json, ".handleRegistry"));
         v.recoveryModule = RecoveryModule(vm.parseJsonAddress(json, ".recoveryModule"));
         v.entryPoint = vm.parseJsonAddress(json, ".entryPoint");
         v.cbFactory = vm.parseJsonAddress(json, ".cbFactory");

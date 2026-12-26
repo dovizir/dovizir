@@ -3,6 +3,9 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
+import { useQueries } from "@tanstack/react-query";
+import { indexer } from "@/lib/indexer";
+import { sarrafLabel } from "@/lib/directory";
 import { formatIou, parseIou } from "@dovizir/sdk";
 import { AmountField } from "@/components/amount-field";
 import { NotDeployedBanner } from "@/components/not-deployed-banner";
@@ -18,6 +21,14 @@ export default function RedeemPage() {
 
   const [amount, setAmount] = useState("");
   const [trancheIndex, setTrancheIndex] = useState(0);
+  const names = useQueries({
+    queries: byTranche.map((tr) => ({
+      queryKey: ["sarraf-profile", tr.sarraf],
+      queryFn: () => indexer.sarrafProfile(tr.sarraf),
+      staleTime: 5 * 60_000,
+      retry: 0,
+    })),
+  });
   const [status, setStatus] = useState<"idle" | "done">("idle");
   const [error, setError] = useState<string | null>(null);
 
@@ -69,7 +80,7 @@ export default function RedeemPage() {
             >
               {byTranche.map((tr, i) => (
                 <option key={tr.sarraf} value={i}>
-                  {tr.sarraf.slice(0, 10)}… — {formatIou(tr.balance)}
+                  {sarrafLabel(tr.sarraf, names[i]?.data?.profile?.name)} — {formatIou(tr.balance)}
                 </option>
               ))}
             </select>

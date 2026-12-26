@@ -29,7 +29,7 @@ export default function DeskLayout() {
             <div className="flex min-w-0 flex-wrap items-center justify-end gap-sm">
               <PersonaSwitcher />
               <LocaleSwitcher />
-              <ConnectButton />
+              <ConnectButton showAddress />
             </div>
           </div>
           {/* Phones: the side rail is hidden, so the sections scroll in a strip. */}

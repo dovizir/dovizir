@@ -2,27 +2,28 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { useWriteContract } from "wagmi";
+import { useAccount } from "wagmi";
+import { isValidHandle } from "@dovizir/sdk";
 import { useAddresses } from "@/lib/hooks/use-addresses";
-import { handleRegistryAbi, isValidHandle } from "@/lib/v1c/abis";
-import { useMyHandle } from "@/lib/v1c/hooks";
+import { useHandleAction, useMe } from "@/lib/directory";
 
-/** "@handle" once set; otherwise the claim form. Renders nothing when HandleRegistry is not deployed. */
+/** "@handle" once set; otherwise the claim form (signed by the wallet, kept off chain). */
 export function V1cHandleCard() {
   const t = useTranslations("v1c");
-  const { addresses } = useAddresses();
-  const { handle, loading, refetch, enabled } = useMyHandle();
-  const { writeContractAsync } = useWriteContract();
+  const { address } = useAccount();
+  const { deployed } = useAddresses();
+  const me = useMe();
+  const act = useHandleAction();
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
 
-  if (!enabled || loading) return null;
-  if (handle) {
+  if (!deployed || !address) return null;
+  if (me.handle) {
     return (
       <section className="rounded-md bg-surface p-lg shadow-sm">
         <p className="text-xs text-muted">{t("yourHandle")}</p>
-        <p className="text-lg font-bold text-primary" dir="ltr">@{handle}</p>
+        <p className="text-lg font-bold text-primary" dir="ltr" data-testid="my-handle">@{me.handle}</p>
       </section>
     );
   }
@@ -32,10 +33,11 @@ export function V1cHandleCard() {
     setBusy(true);
     setError(false);
     try {
-      await writeContractAsync({ address: addresses.handleRegistry, abi: handleRegistryAbi, functionName: "claim", args: [v] });
-      await refetch();
+      await act("claim", v);
     } catch {
-      setError(true);
+      // Already has one (claimed on another device): learn it, else say so.
+      const got = await me.show().catch(() => null);
+      setError(!got?.handle);
     } finally {
       setBusy(false);
     }
@@ -64,6 +66,12 @@ export function V1cHandleCard() {
       >
         {busy ? "…" : t("claimHandle")}
       </button>
+      {/* A new phone has not been told yet: one tap signs in and asks. */}
+      {!me.known && (
+        <button type="button" onClick={() => void me.show().catch(() => undefined)} className="min-h-[44px] text-sm font-medium text-primary">
+          {t("haveHandle")}
+        </button>
+      )}
     </section>
   );
 }

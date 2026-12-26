@@ -8,7 +8,8 @@ import { useAccount, usePublicClient } from "wagmi";
 import type { Hex } from "viem";
 import { Card, TxStatus, Msg, inputCls, btnCls } from "@/components/v1d-ui";
 import { ScanButton } from "@/components/v1d-scan";
-import { INDEXER_URL } from "@/lib/indexer";
+import { privateGet } from "@/lib/indexer";
+import { useRampSession } from "@/lib/ramp-auth";
 import { kycAbi, memberAbi } from "@/lib/v1d/abi";
 import { short, useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { useAccountInput } from "@/lib/v1d/use-account-input";
@@ -77,6 +78,7 @@ export function MemberKycPanel() {
   const pc = usePublicClient();
   const a = useV1();
   const qc = useQueryClient();
+  const session = useRampSession();
   const [raw, setRaw] = useState("");
   const target = useAccountInput(raw);
 
@@ -86,9 +88,7 @@ export function MemberKycPanel() {
     refetchInterval: 30_000,
     retry: 0,
     queryFn: async () => {
-      const r = await fetch(`${INDEXER_URL}/sarraf/${address}`);
-      if (!r.ok) throw new Error(String(r.status));
-      const list = ((await r.json()) as { members: Hex[] }).members ?? [];
+      const list = (await session.wrap(() => privateGet<{ members?: Hex[] }>(`/sarraf/${address}`))).members ?? [];
       const tiers = await Promise.all(
         list.map((m) => pc!.readContract({ address: a.kycRegistry, abi: kycAbi, functionName: "tierOf", args: [m] })),
       );

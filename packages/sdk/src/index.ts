@@ -12,3 +12,4 @@ export * from "./auth";
 export * from "./domain";
 export * from "./cashin";
 export * from "./courier";
+export * from "./directory";

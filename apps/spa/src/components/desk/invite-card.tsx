@@ -1,16 +1,17 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
+import { sarrafSlug } from "@dovizir/sdk";
 import { QrCode } from "@/components/notes/qr-code";
 import { Card, Msg, btnCls, btn2Cls } from "@/components/v1d-ui";
 import { HelpLink } from "@/components/help/help-link";
 import { useSarrafState } from "@/components/v1d-ledger";
 import { markInviteShared } from "@/lib/v1help/checklist";
 
-/** The link a customer opens to join this desk (welcome binds ?sarraf=). */
+/** The link a customer opens to join this desk (welcome binds ?sarraf=<slug>). */
 export function inviteLink(address: string): string {
   const origin = typeof window === "undefined" ? "" : window.location.origin;
-  return `${origin}/welcome?sarraf=${address}`;
+  return `${origin}/welcome?sarraf=${sarrafSlug(address)}`;
 }
 
 /** Desk invite: link + QR, with copy / native share. Sharing ticks the checklist. */

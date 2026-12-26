@@ -11,7 +11,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 const pwReq = createRequire(process.env.PW_PKG ?? "/home/dovizir/tools/pw/package.json");
 const { chromium } = pwReq("playwright-core");
 const vreq = createRequire(new URL("../../services/indexer/package.json", import.meta.url));
-const { createPublicClient, http, defineChain, parseAbi } = vreq("viem");
+const { createPublicClient, http, defineChain, parseAbi, keccak256, toBytes } = vreq("viem");
 const { toCoinbaseSmartAccount, toWebAuthnAccount } = vreq("viem/account-abstraction");
 
 const BASE = process.argv[2] ?? "http://localhost:36000";
@@ -50,7 +50,32 @@ async function until(f, what, ms = 150_000) {
   }
 }
 
+// The invite link names a sarraf by slug (@dovizir/sdk sarrafSlug).
+const slugOf = (a) => `s-${keccak256(toBytes(a.toLowerCase())).slice(2, 14)}`;
+const ascii = (s) => s.replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0)).replace(/\D/g, "");
+/** The check code shown under `testid`, as ASCII digits. */
+const codeAt = async (page, testid) => ascii(await page.getByTestId(testid).first().textContent());
+
 const problems = [];
+// The privacy rule: no member or shop screen holds an address or a transaction
+// hash (text, links, attributes, QR payloads). The desk may; the one advanced
+// box (own-address) and what a person typed themselves are not ours showing it.
+const MEMBER_PAGES = new Set(["customer", "shop", "tablet", "new-phone"]);
+const pageNames = new Map();
+const LEAKS = [/0x[0-9a-fA-F]{40}/, /0x[0-9a-fA-F]{2,}…/];
+async function assertNoAddress(page, where) {
+  if (!MEMBER_PAGES.has(pageNames.get(page))) return;
+  const html = await page.evaluate(() => {
+    const copy = document.body.cloneNode(true);
+    copy.querySelectorAll("script, style, [data-testid=own-address]").forEach((e) => e.remove());
+    copy.querySelectorAll("input, textarea").forEach((e) => { e.removeAttribute("value"); e.textContent = ""; });
+    return `${location.pathname}${location.search}\n${copy.outerHTML}`;
+  });
+  for (const re of LEAKS) {
+    const hit = html.match(re);
+    if (hit) problems.push(`PRIVACY ${where}: "${html.slice(Math.max(0, hit.index - 80), hit.index + 60)}"`);
+  }
+}
 const origin = new URL(BASE).origin;
 let n = 0;
 async function persona(browser, name) {
@@ -70,6 +95,7 @@ async function persona(browser, name) {
   await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal",
     hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
   page.setDefaultTimeout(90_000);
+  pageNames.set(page, name);
   return page;
 }
 async function createWallet(page, url, joinLabel) {
@@ -99,6 +125,7 @@ async function shot(page, name, ready) {
     await page.locator('header select:has(option[value="fa"])').selectOption(loc);
     await page.locator(ready).first().waitFor();
     await check(page, name, loc);
+    await assertNoAddress(page, `${name} ${loc}`);
     await page.screenshot({ path: `${OUT}/${i}-${name}-${loc}.png`, fullPage: true });
   }
   await page.locator('header select:has(option[value="fa"])').selectOption("en");
@@ -112,6 +139,7 @@ async function shotDialog(page, name, open) {
     await page.reload();
     await open(JSON.parse(readFileSync(new URL(`../../apps/spa/src/messages/${loc}.json`, import.meta.url), "utf8")));
     await check(page, name, loc);
+    await assertNoAddress(page, `${name} ${loc}`);
     await page.screenshot({ path: `${OUT}/${i}-${name}-${loc}.png` });
   }
   console.log(`  shot ${i}-${name}`);
@@ -146,7 +174,7 @@ try {
   const people = {};
   for (const name of ["shop", "customer"]) {
     const page = await persona(browser, name);
-    const addr = await createWallet(page, `/welcome?sarraf=${deskAddr}`, "Join with this sarraf");
+    const addr = await createWallet(page, `/welcome?sarraf=${slugOf(deskAddr)}`, "Join with this sarraf");
     await page.getByText("Ask your sarraf to approve you").waitFor();
     await page.getByLabel(/Your name/).fill(name);
     await page.getByRole("button", { name: "Send request" }).click();
@@ -157,10 +185,10 @@ try {
     await desk.getByLabel("ID checked").check();
     await desk.getByRole("button", { name: "Approve" }).first().click();
     await desk.getByText(name, { exact: true }).waitFor({ state: "detached" });
-    people[name] = { page, addr };
+    people[name] = { page, addr, handle: `demo-${name}-${addr.slice(2, 6).toLowerCase()}` };
   }
-  const { page: shop, addr: shopAddr } = people.shop;
-  const { page: cust, addr: custAddr } = people.customer;
+  const { page: shop, addr: shopAddr, handle: shopHandle } = people.shop;
+  const { page: cust, addr: custAddr, handle: custHandle } = people.customer;
   for (const [page, addr, on] of [[cust, custAddr, true], [shop, shopAddr, false]]) {
     const consent = page.getByTestId("recovery-consent");
     await page.goto(`${BASE}/`);
@@ -177,18 +205,27 @@ try {
       await consent.waitFor({ state: "detached" });
     }
   }
+  // Members are named by @handle: nobody types an address to pay them.
+  for (const [page, handle] of [[cust, custHandle], [shop, shopHandle]]) {
+    await page.goto(`${BASE}/`);
+    await page.getByText("Choose your @handle").waitFor();
+    await page.getByLabel("Handle").fill(handle);
+    await page.getByRole("button", { name: "Claim handle" }).click();
+    await page.getByText(`@${handle}`).first().waitFor({ timeout: 120_000 });
+  }
   const row = desk.locator(`[data-testid=member-kyc-row][data-member="${shopAddr.toLowerCase()}"]`);
   await desk.goto(`${BASE}/desk/members`);
   await row.waitFor();
   await row.locator("select").selectOption({ index: 2 });
   await row.getByRole("button").last().click();
   await until(async () => Number(await read(DEP.kycRegistry, "tierOf", [shopAddr])) === 2, "shop tier 2");
-  ok("both members; customer recovery on by choice; shop tier 2");
+  ok("both members with @handles; customer recovery on by choice; shop tier 2");
 
   step("3. a balance well above $2,000");
-  for (const [to, amount] of [[custAddr, "25000"], [shopAddr, "500"]]) {
+  const toField = JSON.parse(readFileSync(new URL("../../apps/spa/src/messages/en.json", import.meta.url), "utf8")).v1ui.handleOrAddress;
+  for (const [to, handle, amount] of [[custAddr, custHandle, "25000"], [shopAddr, shopHandle, "500"]]) {
     await desk.goto(`${BASE}/desk/counter`);
-    await desk.getByPlaceholder("@handle / 0x…").fill(to);
+    await desk.getByPlaceholder(toField).fill(`@${handle}`);
     await desk.getByPlaceholder("0.00").fill(amount);
     // The desk is backed by 20,000: issue the big one in the amount it backs.
     if (amount === "25000") await desk.getByPlaceholder("0.00").fill("12000");
@@ -199,7 +236,7 @@ try {
   await go(cust, "/");
   await cust.getByTestId("home-courier").waitFor();
   await cust.getByTestId("home-shop-cash-in").waitFor();
-  await cust.getByText(/12,000/).first().waitFor();
+  await cust.getByText(/12,?000/).first().waitFor();
   await shot(cust, "home-12000", "[data-testid=home-courier]");
   await desk.goto(`${BASE}/desk/ledger`);
   await desk.locator("[data-testid=ledger-history] li").first().waitFor();
@@ -214,7 +251,7 @@ try {
   const typeIssue = async () => {
     await go(desk, "/desk");
     await go(desk, "/desk/counter");
-    await desk.getByPlaceholder("@handle / 0x…").fill(custAddr);
+    await desk.getByPlaceholder(toField).fill(`@${custHandle}`);
     await desk.getByPlaceholder("0.00").fill("100");
     await desk.getByTestId("issue-cost").first().waitFor();
   };
@@ -238,7 +275,7 @@ try {
 
   step("4. payment confirmation, then shop cash-in");
   await shotDialog(cust, "confirm-payment", async (m) => {
-    await cust.goto(`${BASE}/pay?to=${shopAddr}&amount=2500`);
+    await cust.goto(`${BASE}/pay?to=%40${shopHandle}&amount=2500`);
     await cust.getByRole("button", { name: m.v1c.payNow }).click();
     await cust.getByTestId("confirm-payment").getByTestId("first-time").waitFor();
   });
@@ -247,7 +284,7 @@ try {
   ok("a single 2,500 USDT payment went through after the confirmation");
   const order = (s) => `[data-testid=cashin-order][data-status=${s}]`;
   await go(desk, "/desk/shop-cash-in");
-  await desk.getByPlaceholder("Shop's @handle or address").fill(shopAddr);
+  await desk.getByPlaceholder("Shop's @handle or address").fill(`@${shopHandle}`);
   await desk.getByTestId("cashin-desk-limit").fill("500");
   await desk.getByTestId("cashin-desk-commission").fill("0.5");
   await desk.getByTestId("cashin-desk-enable").click();
@@ -256,7 +293,7 @@ try {
   await shot(desk, "desk-shop-cash-in", "[data-testid=cashin-desk-shop]");
   await go(shop, "/shop-cash-in");
   await shop.getByTestId("cashin-counter").waitFor();
-  await shop.getByPlaceholder("@handle or address").fill(custAddr);
+  await shop.getByPlaceholder("Customer's @handle or phone").fill(`@${custHandle}`);
   await shop.locator("#cashin-amount").fill("40");
   await shot(shop, "shop-counter", "[data-testid=cashin-counter]");
   await shop.getByTestId("cashin-create").click();
@@ -289,16 +326,27 @@ try {
   await cust.getByText(/Available offline/).waitFor();
   await go(shop, "/courier/receive");
   await shop.getByTestId("courier-scan").waitFor();
+  const offlineCode = await shop.getByTestId("courier-pay-code").locator("[data-payload]").getAttribute("data-payload");
+  if (!/^dvzp1:[A-Za-z0-9_-]{27}$/.test(offlineCode)) throw new Error(`the offline pay code carries ${offlineCode}`);
+  const shopCode = await codeAt(shop, "my-check-code");
+  await shot(shop, "courier-offline-pay-code", "[data-testid=courier-pay-code]");
+  // Online, a @handle resolves; its check code is the one on the payee's phone.
+  await cust.locator("#courier-to").fill(`@${shopHandle}`);
+  await cust.getByTestId("courier-payee-code").waitFor();
+  if ((await codeAt(cust, "courier-payee-code")) !== shopCode) throw new Error("payer and payee check codes differ (@handle)");
+  await cust.locator("#courier-to").fill("");
   await sleep(3000);
   const shopBefore = await balance(shopAddr);
   await cust.context().setOffline(true);
   await shop.context().setOffline(true);
-  await cust.locator("#courier-to").fill(shopAddr);
+  await cust.locator("#courier-to").fill(offlineCode);
   await cust.locator("#courier-amount").fill("30");
   await shot(cust, "courier-pay-offline", "[data-testid=courier-sign]");
   await cust.getByTestId("courier-sign").click();
   const confirm = cust.getByTestId("confirm-payment");
   await confirm.getByTestId("confirm-offline").waitFor();
+  if ((await codeAt(cust, "confirm-code")) !== shopCode) throw new Error("payer and payee check codes differ (offline)");
+  await assertNoAddress(cust, "courier confirm offline");
   await cust.screenshot({ path: `${OUT}/${String(++n).padStart(2, "0")}-courier-confirm-offline-en.png` });
   await confirm.getByRole("button", { name: /^(Confirm payment|Pay this new account anyway)$/ }).click();
   await cust.getByTestId("courier-note-ready").waitFor();
@@ -309,6 +357,7 @@ try {
   await shop.locator("#courier-paste").fill(link);
   await shop.getByRole("button", { name: "Open" }).click();
   await shop.getByTestId("courier-note").waitFor();
+  if ((await codeAt(shop, "courier-to-code")) !== shopCode) throw new Error("the note does not pay this phone's code");
   await shot(shop, "courier-receive-offline", "[data-testid=courier-note]");
   if ((await balance(shopAddr)) !== shopBefore) throw new Error("moved before going online");
   ok("note signed and received with both phones offline");
@@ -329,9 +378,9 @@ try {
   const tablet = await persona(browser, "tablet");
   await tablet.goto(`${BASE}/security`);
   await tablet.getByRole("button", { name: "Create a key on this phone" }).click();
-  const key = (await tablet.getByText(/^dvzkey:0x[0-9a-f]{64}:0x[0-9a-f]{64}$/).first().textContent()).trim();
+  const key = (await tablet.getByText(/^dvzkey:[0-9a-f]{64}:[0-9a-f]{64}$/).first().textContent()).trim();
   const code = (await tablet.getByTestId("device-code").textContent()).trim();
-  const [, x, y] = key.split(":");
+  const [x, y] = key.split(":").slice(1).map((h) => `0x${h}`);
   const isOwner = () => read(custAddr, "isOwnerPublicKey", [x, y]);
   const warning = cust.getByTestId("add-device-warning");
   const openWarning = async (m) => {
@@ -347,6 +396,7 @@ try {
   await cust.getByText(/^Device added\./).waitFor();
   await until(isOwner, "device owner");
   await cust.locator("[data-testid=owner][data-removable=ok]").waitFor();
+  await assertNoAddress(tablet, "tablet security");
   await shot(cust, "devices-list", "[data-testid=devices]");
   await cust.locator("[data-testid=owner][data-removable=ok]").getByRole("button", { name: "Remove" }).click();
   await cust.getByTestId("remove-device-confirm").getByRole("button", { name: "Remove" }).click();
@@ -359,24 +409,43 @@ try {
   const phone2 = await persona(browser, "new-phone");
   await phone2.goto(`${BASE}/security`);
   await phone2.getByRole("button", { name: "Create a key on this phone" }).click();
-  const key2 = (await phone2.getByText(/^dvzkey:0x[0-9a-f]{64}:0x[0-9a-f]{64}$/).first().textContent()).trim();
-  const [, x2, y2] = key2.split(":");
+  const key2 = (await phone2.getByText(/^dvzkey:[0-9a-f]{64}:[0-9a-f]{64}$/).first().textContent()).trim();
+  const [x2, y2] = key2.split(":").slice(1).map((h) => `0x${h}`);
   await desk.goto(`${BASE}/desk/recovery`);
-  await desk.getByPlaceholder("0x…").first().fill(custAddr);
-  await desk.getByPlaceholder("dvzkey:0x…:0x…").fill(key2);
+  await desk.getByPlaceholder("0x…").first().fill(`@${custHandle}`); // the owner knows their handle
+  await desk.getByTestId("recovery-resolved").waitFor();
+  await desk.getByPlaceholder("dvzkey:…").fill(key2);
   await desk.getByRole("button", { name: /Start recovery/ }).click();
   await desk.getByRole("button", { name: "Withdraw request" }).waitFor();
   console.log("  " + demo("warp", "73h"));
   await desk.reload();
-  await desk.getByPlaceholder("0x…").first().fill(custAddr);
+  await desk.getByPlaceholder("0x…").first().fill(`@${custHandle}`);
   await desk.getByRole("button", { name: "Complete recovery" }).click();
   await until(() => read(custAddr, "isOwnerPublicKey", [x2, y2]), "recovery executed");
   await phone2.goto(`${BASE}/security`);
-  await phone2.getByPlaceholder("0x…").last().fill(custAddr);
+  // Scanned from the code the desk's Recovery page shows.
+  await phone2.getByRole("button", { name: "Use my account on this phone" }).locator("xpath=preceding-sibling::input[1]").fill(custAddr);
   await phone2.getByRole("button", { name: "Use my account on this phone" }).click();
-  await phone2.getByText(/9,710/).first().waitFor();
+  await phone2.getByText(/9,?710/).first().waitFor();
   await shot(phone2, "recovered-home", "[data-testid=home-courier]");
   ok(`recovered on the new phone; balance ${bal} USDT`);
+
+  step("8. every member and shop screen: no address, fa and en");
+  for (const [page, who] of [[phone2, "new-phone"], [shop, "shop"]]) {
+    for (const path of ["/", "/pay", "/receive", "/courier", "/courier/pay", "/courier/receive", "/shop-cash-in", "/security", "/orders", "/rates", "/cash-in", "/cash-out", "/help"]) {
+      await page.goto(`${BASE}${path}`);
+      await page.locator("main").first().waitFor();
+      await page.waitForTimeout(1500);
+      const full = page.getByTestId("activity-show-full");
+      if (await full.count()) await full.click().then(() => page.waitForTimeout(1500));
+      const locked = page.getByTestId("receive-locked");
+      if (await locked.count()) await locked.getByRole("button").click().then(() => page.waitForTimeout(2000));
+      if (["/", "/receive", "/courier", "/courier/pay"].includes(path))
+        await shot(page, `sweep-${who}${path.replace(/\//g, "-").replace(/-$/, "-home")}`, "main");
+      else await assertNoAddress(page, `${who} ${path}`);
+    }
+  }
+  ok("no address or hash on any of them");
 } catch (e) {
   problems.push(`run: ${e.message.slice(0, 700)}`);
   let i = 0;

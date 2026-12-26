@@ -6,6 +6,9 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { formatIou } from "@dovizir/sdk";
 import { V1cScanner } from "@/components/v1c-scanner";
+import { CheckCode } from "@/components/check-code";
+import { QrCode } from "@/components/notes/qr-code";
+import { courierPayCode } from "@/lib/courier/pay-code";
 import {
   OfflineAllowanceCard,
   OnlineBadge,
@@ -36,6 +39,7 @@ import { allowanceOf, checkNoteLimits, isUnsettled, loadPayeeProfile, type Refus
  */
 export default function CourierReceivePage() {
   const t = useTranslations("v11courier");
+  const tc = useTranslations("v1c");
   const cfg = useCourierConfig();
   const me = useMe();
   const { online, settleNow } = useCourierSettlement();
@@ -149,6 +153,17 @@ export default function CourierReceivePage() {
       </div>
       <PromiseBanner />
 
+      {me && !note && (
+        <section data-testid="courier-pay-code" className="flex flex-col items-center gap-md rounded-lg bg-surface p-xl text-center shadow-card">
+          <p className="text-sm text-muted">{t("myCodeHint")}</p>
+          <QrCode value={courierPayCode(me)} size={208} />
+          <p className="text-sm text-foreground">
+            <span className="block text-xs text-muted">{tc("yourCheckCode")}</span>
+            <CheckCode address={me} testid="my-check-code" />
+          </p>
+        </section>
+      )}
+
       {note && check ? (
         <NoteCard
           note={note}
@@ -233,6 +248,7 @@ function NoteCard({
   onSettle: () => void;
 }) {
   const t = useTranslations("v11courier");
+  const tv = useTranslations("v1h");
   const fmt = useFormatDate();
   const sigOk = check.signature === "valid";
   const unproven = sigOk && check.payer === "unproven" && stored?.status !== "settled";
@@ -250,11 +266,12 @@ function NoteCard({
       )}
       {refusal && <RefusalCard refusal={refusal} />}
       <dl className="divide-y divide-border">
+        {/* People, not addresses: the number each one's own phone shows. */}
         <Row label={t("from")}>
-          <span dir="ltr">{note.auth.from.slice(0, 10)}…{note.auth.from.slice(-6)}</span>
+          {tv("checkCode")} <CheckCode address={note.auth.from} testid="courier-from-code" className="text-base" />
         </Row>
         <Row label={t("to")}>
-          <span dir="ltr">{note.auth.to.slice(0, 10)}…{note.auth.to.slice(-6)}</span>
+          {tv("checkCode")} <CheckCode address={note.auth.to} testid="courier-to-code" className="text-base" />
         </Row>
         <Row label={t("checkSignature")} testId="courier-check-sig">
           {/* A keyOnly signature is valid for SOME key, which proves nothing

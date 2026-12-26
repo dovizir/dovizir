@@ -99,8 +99,8 @@ contract MemberRegistry is IMemberRegistry {
     /// What leaving does, and does not do:
     ///  - IOUs stay in the wallet and stay redeemable at their issuing sarraf
     ///    (ReservePool.redeem is not membership-gated);
-    ///  - the handle stays the member's but stops resolving (HandleRegistry
-    ///    resolves current members only) until it joins a sarraf again;
+    ///  - the handle (kept by the indexer, off chain) stays the member's but
+    ///    stops resolving until it joins a sarraf again;
     ///  - KYC lapses: KycRegistry counts only the current sponsor's vouch;
     ///  - the recovery module clears the recoverer and cancels a pending
     ///    request; leaving reverts once a request is executing, so leaving is

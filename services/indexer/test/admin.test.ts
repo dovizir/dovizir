@@ -141,7 +141,9 @@ describe("shop marks", () => {
     const db = openDb(":memory:");
     initMembersSchema(db);
     const app = Fastify();
-    registerMembersRoutes(app, { db, chainId: CHAIN, guard: GUARD, chain, now: () => NOW, sarrafOf: async () => home });
+    registerMembersRoutes(app, { db, chainId: CHAIN, guard: GUARD, chain, now: () => NOW, sarrafOf: async () => home,
+      reader: (req) => (req.headers["x-who"] as string | undefined)?.toLowerCase() ?? null,
+      maintainer: async () => maintainer.address });
     return app;
   }
   const mark = async (signer: PrivateKeyAccount, shop = true, issuedAt = NOW, as = sarraf.address) => {
@@ -150,10 +152,13 @@ describe("shop marks", () => {
     return { mark: { ...m, issuedAt }, signature };
   };
 
-  it("the member's own desk marks it; everyone can read it", async () => {
+  it("the member's own desk marks it; only the member, that desk and the maintainer read it", async () => {
     const app = members();
     expect((await app.inject({ method: "POST", url: "/members/shop", payload: await mark(sarraf) })).statusCode).toBe(201);
-    const r = await app.inject({ method: "GET", url: `/members/${MEMBER}/shop` });
+    const url = `/members/${MEMBER}/shop`;
+    expect((await app.inject({ method: "GET", url })).statusCode).toBe(401);
+    expect((await app.inject({ method: "GET", url, headers: { "x-who": other.address } })).statusCode).toBe(403);
+    const r = await app.inject({ method: "GET", url, headers: { "x-who": sarraf.address } });
     expect(r.json()).toEqual({ member: MEMBER, shop: true, sarraf: sarraf.address.toLowerCase() });
   });
 

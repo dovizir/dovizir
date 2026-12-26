@@ -11,7 +11,6 @@ import {MemberRegistry} from "../src/MemberRegistry.sol";
 import {InsuranceFund, IUsdtLike} from "../src/InsuranceFund.sol";
 import {ReservePool, IUsdt} from "../src/ReservePool.sol";
 import {KycRegistry} from "../src/KycRegistry.sol";
-import {HandleRegistry} from "../src/HandleRegistry.sol";
 import {RecoveryModule} from "../src/RecoveryModule.sol";
 import {FeeTreasury} from "../src/FeeTreasury.sol";
 import {ProtocolGuard} from "../src/ProtocolGuard.sol";
@@ -19,9 +18,11 @@ import {CourierRelay, ICourierIou} from "../src/CourierRelay.sol";
 import {DovizirPaymaster, IEntryPointV06, IMembership, ICertification, IRecoveryRequests} from "../src/DovizirPaymaster.sol";
 import {IIouToken} from "dovizir-acceptance/interfaces/IDovizir.sol";
 
+/// @dev Handles are deliberately NOT on chain: a public handle → address registry
+/// would expose every member's wallet, so the indexer holds them (directory.ts).
 /// @title DeployV1 — the v1 guard-railed deploy (no NoteVault, Escrow or PurchaseInsurance)
 /// @notice Deploys the v1 stack and wires it: the IOU token, the registries, the
-/// insurance fund and reserve pool, the KYC / handle / recovery modules, the
+/// insurance fund and reserve pool, the KYC / recovery modules, the
 /// ProtocolGuard (caps + bounded pause) and the DovizirPaymaster (maintainer
 /// sponsors member gas). Every `noteVault` / `vault` slot that the v1 contracts
 /// require is pointed at the burn address DEAD: v1 has no vault, so nothing can
@@ -134,7 +135,6 @@ contract DeployV1 is Script {
         InsuranceFund fund;
         ReservePool pool;
         KycRegistry kycRegistry;
-        HandleRegistry handleRegistry;
         RecoveryModule recoveryModule;
         ProtocolGuard guard;
         DovizirPaymaster paymaster;
@@ -167,7 +167,6 @@ contract DeployV1 is Script {
 
         // 2. Modules that depend only on the registries.
         v.kycRegistry = new KycRegistry(v.memberRegistry, v.sarrafRegistry);
-        v.handleRegistry = new HandleRegistry(v.memberRegistry);
         v.recoveryModule = new RecoveryModule(v.memberRegistry);
 
         // 3. Guard rails.
@@ -200,14 +199,13 @@ contract DeployV1 is Script {
     /// courier path). One function for DeployV1 and DeployCourier, so a
     /// replacement paymaster can never drift from v1 in caps or quotas.
     function paymasterFor(V1 memory v, address courier) public returns (DovizirPaymaster) {
-        address[] memory targets = new address[](7);
+        address[] memory targets = new address[](6);
         targets[0] = address(v.iou);
         targets[1] = address(v.pool);
         targets[2] = address(v.memberRegistry);
         targets[3] = address(v.sarrafRegistry);
         targets[4] = address(v.kycRegistry);
-        targets[5] = address(v.handleRegistry);
-        targets[6] = address(v.recoveryModule);
+        targets[5] = address(v.recoveryModule);
         return new DovizirPaymaster(
             DovizirPaymaster.Config({
                 entryPoint: IEntryPointV06(v.entryPoint),
@@ -301,7 +299,6 @@ contract DeployV1 is Script {
         console2.log("insuranceFund  ", address(v.fund));
         console2.log("reservePool    ", address(v.pool));
         console2.log("kycRegistry    ", address(v.kycRegistry));
-        console2.log("handleRegistry ", address(v.handleRegistry));
         console2.log("recoveryModule ", address(v.recoveryModule));
         console2.log("protocolGuard  ", address(v.guard));
         console2.log("paymaster      ", address(v.paymaster));
@@ -326,7 +323,6 @@ contract DeployV1 is Script {
         vm.serializeAddress(obj, "insuranceFund", address(v.fund));
         vm.serializeAddress(obj, "reservePool", address(v.pool));
         vm.serializeAddress(obj, "kycRegistry", address(v.kycRegistry));
-        vm.serializeAddress(obj, "handleRegistry", address(v.handleRegistry));
         vm.serializeAddress(obj, "recoveryModule", address(v.recoveryModule));
         vm.serializeAddress(obj, "protocolGuard", address(v.guard));
         vm.serializeAddress(obj, "paymaster", address(v.paymaster));
@@ -348,7 +344,6 @@ contract DeployV1 is Script {
         env = string.concat(env, _line("INSURANCE_FUND", address(v.fund)));
         env = string.concat(env, _line("RESERVE_POOL", address(v.pool)));
         env = string.concat(env, _line("KYC_REGISTRY", address(v.kycRegistry)));
-        env = string.concat(env, _line("HANDLE_REGISTRY", address(v.handleRegistry)));
         env = string.concat(env, _line("RECOVERY_MODULE", address(v.recoveryModule)));
         env = string.concat(env, _line("PROTOCOL_GUARD", address(v.guard)));
         env = string.concat(env, _line("PAYMASTER", address(v.paymaster)));

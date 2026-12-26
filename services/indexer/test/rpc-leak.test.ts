@@ -17,6 +17,7 @@ import {
   buildIndicativeRateTypedData,
   buildJoinRequestTypedData,
   buildRampActionTypedData,
+  buildHandleActionTypedData,
   buildRampSessionTypedData,
   buildSarrafProfileUpdateTypedData,
   buildShopMarkTypedData,
@@ -227,7 +228,7 @@ describe("the paid RPC URL never leaves the process", () => {
       const ts = now();
       for (const p of [
         "/health", "/stats", "/snapshot", `/sarraf/${S}`, `/sarraf/${S}/pnl`, `/sarraf/${S}/insurance`, `/sarraf/${S}/profile`,
-        "/sarrafs/certified", `/recovery/history/${C}`, "/directory/resolve?id=%2B989120000000", "/serials/pending", `/serials/${word("1")}`,
+        "/sarrafs/certified", `/recovery/history/${C}`, "/serials/pending", `/serials/${word("1")}`,
         "/admin/sarrafs", "/sarraf-logos/nope.png", `/members/${C}/shop`, "/push/key", "/rates", `/rates/${S}/IRR`, "/p2p/orders",
         "/p2p/orders/1", "/p2p/receipts/nope?as=" + C,
       ]) await call("GET", p);
@@ -238,6 +239,15 @@ describe("the paid RPC URL never leaves the process", () => {
       ]) await call("GET", p, undefined, who);
 
       await call("POST", "/directory/register", { identifier: "+989120000000", wallet: C });
+      await call("GET", "/directory/me", undefined, C);
+      await call("POST", "/directory/token", {}, C);
+      await call("POST", "/directory/resolve", { q: "+989120000000" }, C);
+      await call("GET", "/sarraf-slug/s-000000000000");
+      {
+        const msg = { signer: C as `0x${string}`, account: C as `0x${string}`, handle: "leak-test", action: "claim" as const, issuedAt: BigInt(now()) };
+        const signature = await customer.signTypedData(buildHandleActionTypedData(msg, CHAIN_ID, GUARD) as never);
+        await call("POST", "/directory/handle", { action: { ...msg, issuedAt: String(msg.issuedAt) }, signature });
+      }
       await call("POST", "/serials", { serial: word("2"), payload: "x" });
       await postRate();
       const r2 = await rfq("on-ramp");

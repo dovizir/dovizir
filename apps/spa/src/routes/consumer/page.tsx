@@ -225,7 +225,7 @@ export default function HomePage() {
           <ul className="divide-y divide-border rounded-md bg-surface shadow-sm">
             {items.map((item) => (
               <li
-                key={`${item.txHash}-${item.direction}`}
+                key={`${item.key}-${item.direction}`}
                 className="flex items-center justify-between gap-md p-lg"
               >
                 <div>
@@ -234,15 +234,18 @@ export default function HomePage() {
                       ? t("activityReceived")
                       : t("activitySent")}
                   </p>
-                  {/* Issue (cash-in) and redeem move value from/to the zero
-                      address: name them instead of printing 0x0000…. */}
-                  {/^0x0{40}$/i.test(item.counterparty) ? (
-                    <p className="text-xs text-muted">
-                      {item.direction === "in" ? t("activityIssued") : t("activityRedeemed")}
-                    </p>
-                  ) : (
-                    <p className="text-xs text-muted" dir="ltr">
-                      {item.counterparty.slice(0, 6)}…{item.counterparty.slice(-4)}
+                  {/* Issue (cash-in) and redeem are not a person: name what happened. */}
+                  {item.party && (
+                    <p className="text-xs text-muted" dir="auto" data-testid="activity-party">
+                      {item.party.kind === "protocol" ? (
+                        item.direction === "in" ? t("activityIssued") : t("activityRedeemed")
+                      ) : item.party.kind === "sarraf" ? (
+                        item.party.name ?? <span dir="ltr">{item.party.handle ? `@${item.party.handle}` : item.party.slug}</span>
+                      ) : item.party.handle ? (
+                        <span dir="ltr">@{item.party.handle}</span>
+                      ) : (
+                        t("activityMember")
+                      )}
                     </p>
                   )}
                 </div>

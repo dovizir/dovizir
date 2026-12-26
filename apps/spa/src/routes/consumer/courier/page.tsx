@@ -100,6 +100,7 @@ export default function CourierHubPage() {
                 key={o.key}
                 amount={o.amount}
                 counterparty={o.to}
+                handle={o.toHandle}
                 validBefore={o.validBefore}
                 status={o.status}
                 outgoing

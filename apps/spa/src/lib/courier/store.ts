@@ -45,6 +45,8 @@ export interface OutboxItem {
   /** The signing account (absent on notes written before v1.1-rc1). */
   from?: Hex;
   to: Hex;
+  /** The @handle the payer typed, to name the note's payee on this phone. */
+  toHandle?: string;
   id: string;
   amount: string;
   validBefore: number;

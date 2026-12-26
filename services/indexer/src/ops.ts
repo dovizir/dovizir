@@ -35,6 +35,7 @@ import {
   type CertBand,
 } from "./derive.js";
 import { loadProfileStore } from "./profiles.js";
+import { activeHandles, initDirectorySchema } from "./directory.js";
 import type { IndexedEvent } from "./types.js";
 
 const lc = (s: string | undefined) => (s ?? "").toLowerCase();
@@ -156,24 +157,18 @@ export interface OpsAddresses {
 
 // ------------------------------------------------------------- derivation
 
-/** Current @handle per account (HandleClaimed / HandleReleased). */
-export function handles(events: IndexedEvent[]): Map<string, string> {
-  const m = new Map<string, string>();
-  for (const e of events) {
-    if (e.contract !== "handleRegistry") continue;
-    if (e.event === "HandleClaimed") m.set(lc(e.args.account), e.args.handle);
-    else if (e.event === "HandleReleased") m.delete(lc(e.args.account));
-  }
-  return m;
-}
-
 export function opsFromEvents(
   events: IndexedEvent[],
   now: number,
-  opts: { names?: Record<string, string | undefined>; push?: (account: string) => boolean | null } = {},
+  opts: {
+    names?: Record<string, string | undefined>;
+    push?: (account: string) => boolean | null;
+    /** account → @handle (the directory's, off chain). */
+    handles?: Map<string, string>;
+  } = {},
 ): OpsFromEvents {
   const name = (a: string) => opts.names?.[lc(a)] ?? null;
-  const handleOf = handles(events);
+  const handleOf = opts.handles ?? new Map<string, string>();
 
   // ---- recoveries ----
   const rec = new Map<string, { sarraf: string; startedAt: number; readyAt: number; txHash: string; started: boolean }>();
@@ -382,6 +377,7 @@ export function registerOpsRoutes(app: FastifyInstance, deps: OpsDeps): void {
   const now = deps.now ?? (() => Math.floor(Date.now() / 1000));
   const A = deps.addresses;
   const set = (a: string) => !!a && lc(a) !== ZERO;
+  initDirectorySchema(deps.db);
 
   app.get("/admin/ops", async (req, reply) => {
     const who = deps.reader(req as never);
@@ -405,7 +401,7 @@ export function registerOpsRoutes(app: FastifyInstance, deps: OpsDeps): void {
     const store = loadProfileStore(deps.profilesPath);
     const names = Object.fromEntries(Object.entries(store).map(([k, v]) => [k, v.name]));
     const push = pushLookup(deps.db);
-    const ev = opsFromEvents(events, t, { names, push: push ?? undefined });
+    const ev = opsFromEvents(events, t, { names, push: push ?? undefined, handles: activeHandles(deps.db) });
 
     const [head, pm, ex, ut, fund, fee] = await Promise.all([
       settle(() => deps.chain.head()),

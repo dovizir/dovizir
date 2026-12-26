@@ -36,7 +36,7 @@ if (TETHER[chainId]) ok(getAddress(d.usdt) === getAddress(TETHER[chainId]), `bac
 
 console.log("code present");
 for (const k of ["usdt", "iouToken", "sarrafRegistry", "memberRegistry", "insuranceFund", "reservePool", "kycRegistry",
-  "handleRegistry", "recoveryModule", "protocolGuard", "paymaster", "entryPoint", "cbFactory", "feeTreasury"]) {
+  "recoveryModule", "protocolGuard", "paymaster", "entryPoint", "cbFactory", "feeTreasury"]) {
   if (!d[k]) { ok(k === "feeTreasury" ? true : false, `${k} listed`); continue; }
   ok((await pub.getCode({ address: d[k] }))?.length > 2, `${k} ${d[k]}`);
 }
@@ -97,7 +97,6 @@ const active = await pool("feeActivatedAt() view returns (uint64)");
 ok((active !== 0n) === (issued > 10_000_000_000_000n), `fee ${active ? "active" : "not active"} at ${issued / 1_000_000n} USDT issued`);
 
 console.log("accounts");
-ok(eq(await r(d.handleRegistry, "memberRegistry() view returns (address)"), d.memberRegistry), "HandleRegistry.memberRegistry");
 ok(eq(await r(d.recoveryModule, "memberRegistry() view returns (address)"), d.memberRegistry), "RecoveryModule.memberRegistry");
 // Unset, leave() reverts and the deployer could still wire any module (one-time slot).
 ok(eq(await r(d.memberRegistry, "recovery() view returns (address)"), d.recoveryModule), "MemberRegistry.recovery = RecoveryModule");
@@ -112,7 +111,7 @@ ok(eq(await r(P, "members() view returns (address)"), d.memberRegistry), "Paymas
 ok(eq(await r(P, "sarrafs() view returns (address)"), d.sarrafRegistry), "Paymaster.sarrafs");
 ok(eq(await r(P, "recovery() view returns (address)"), d.recoveryModule), "Paymaster.recovery");
 ok(eq(await r(P, "usdt() view returns (address)"), d.usdt), "Paymaster.usdt");
-for (const k of ["iouToken", "reservePool", "memberRegistry", "sarrafRegistry", "kycRegistry", "handleRegistry", "recoveryModule"])
+for (const k of ["iouToken", "reservePool", "memberRegistry", "sarrafRegistry", "kycRegistry", "recoveryModule"])
   ok(await r(P, "isTarget(address) view returns (bool)", [d[k]]), `target: ${k}`);
 ok(!(await r(P, "isTarget(address) view returns (bool)", [d.usdt])), "USDT is NOT a general target");
 for (const k of ["insuranceFund", "protocolGuard", "paymaster"])

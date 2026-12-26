@@ -62,7 +62,8 @@
     "quickRedeem": "Redeem",
     "balanceHintNamed": "Backed 1:1 by USDT held at {name}",
     "activityIssued": "Cash in at your sarraf",
-    "activityRedeemed": "Redeemed at your sarraf"
+    "activityRedeemed": "Redeemed at your sarraf",
+    "activityMember": "A Dovizir member"
   },
   "deposit": {
     "title": "Deposit",
@@ -76,28 +77,6 @@
     "onchainTitle": "Direct on-chain deposit",
     "onchainHint": "For sarrafs: deposit USDT backing straight into the reserve pool.",
     "approveAndDeposit": "Approve & deposit"
-  },
-  "send": {
-    "title": "Send",
-    "subtitle": "Send hawala to anyone, instantly",
-    "recipient": "Recipient",
-    "recipientPlaceholder": "0x… address, phone, or email",
-    "invalidRecipient": "Enter a valid address",
-    "insufficient": "Not enough balance",
-    "zeroFee": "Zero fee",
-    "gasSponsored": "Gas sponsored — you pay nothing",
-    "methodDirect": "Direct transfer",
-    "methodDirectHint": "Sends on-chain from your wallet now",
-    "methodCourier": "Courier (sign & relay)",
-    "methodCourierHint": "Sign an offline authorization; anyone can relay it for you",
-    "signAuthorization": "Sign authorization",
-    "authorizationSigned": "Authorization signed. Share it with a courier to relay, or relay it yourself.",
-    "relayNow": "Relay now",
-    "sendNow": "Send",
-    "contactResolving": "Looking up…",
-    "contactNotFound": "No one with this contact is registered yet — ask them to join, or paste their address",
-    "contactUnavailable": "Contact lookup unavailable — paste their wallet address instead",
-    "contactLimited": "Too many lookups — wait a moment and try again"
   },
   "redeem": {
     "title": "Redeem",
@@ -273,7 +252,8 @@
     "insuranceUnearned": "Unearned (in coverage)",
     "insuranceBonds": "Bonds under management",
     "insuranceShops": "{count} shops",
-    "insuranceExposure": "Live covered exposure"
+    "insuranceExposure": "Live covered exposure",
+    "showMembers": "Show members"
   },
   "deskRamp": {
     "nav": {
@@ -567,7 +547,8 @@
     "creating": "Creating…",
     "yourWallet": "Your Dovizir wallet",
     "copyAddress": "Copy address",
-    "reset": "Reset wallet"
+    "reset": "Reset wallet",
+    "myAccount": "My account"
   },
   "pay": {
     "title": "Pay this shop",
@@ -644,9 +625,8 @@
     "claimHandle": "Claim handle",
     "handleFailed": "Could not claim this handle. It may be taken.",
     "payTitle": "Pay",
-    "payTo": "Pay to (@handle or address)",
-    "handleNotFound": "No account with this handle",
-    "badRecipient": "Enter an @handle or a 0x address",
+    "payTo": "Pay to (@handle, phone or email)",
+    "badRecipient": "Enter an @handle, phone number or email",
     "scanQr": "Scan QR",
     "close": "Close",
     "scanUnavailable": "Camera scanning is not available here. Open the QR with your phone camera, or paste the link above.",
@@ -678,7 +658,7 @@
     "recoveryBannerTitle": "Someone started a recovery of your account",
     "recoveryBannerBody": "If this was you, do nothing: it completes after {when}. If not, cancel now.",
     "recoveryCancel": "Cancel — this wasn't me",
-    "linkBody": "Once your other phone has added this key — or your sarraf has completed your recovery — enter your account address to use it on this phone.",
+    "linkBody": "Once your other phone has added this key, or your sarraf has completed your recovery, scan or paste the account address (old phone: Security, Advanced; or ask your sarraf).",
     "linkButton": "Use my account on this phone",
     "linkNotYet": "This key has not been added to that account yet.",
     "haveAccount": "Already have an account? Add this phone",
@@ -693,7 +673,20 @@
     "recoveryPromptTitle": "Recovery is switched off",
     "recoveryPromptBody": "Leaving your previous sarraf switched recovery off. If you lose this phone now, nobody can recover your account. You can switch it on for your sarraf.",
     "recoveryPromptCta": "Set up recovery",
-    "recoveryPromptDismiss": "Not now"
+    "recoveryPromptDismiss": "Not now",
+    "payToPlaceholder": "@handle",
+    "lookup_notFound": "Nobody found with this. Check the spelling.",
+    "lookup_limited": "Too many searches. Try again in a minute.",
+    "lookup_forbidden": "Only approved members can look people up.",
+    "lookup_taken": "Already in use.",
+    "lookup_unavailable": "Cannot reach the server. Check your connection and try again.",
+    "showCode": "Show my code",
+    "showCodeHint": "Confirm with your fingerprint or face to show your receive code.",
+    "yourCheckCode": "Your check code",
+    "advancedTitle": "Advanced: my account address",
+    "advancedBody": "Needed only to use this account on another phone: after adding that phone, or after your sarraf recovers it. To get paid, share your @handle instead. Do not post this: it shows your balance and history to anyone.",
+    "advancedCopy": "Copy address",
+    "haveHandle": "I already have a handle"
   },
   "v1d": {
     "nav": {
@@ -773,9 +766,9 @@
     "recoveryTitle": "Recover a customer's account",
     "running": "Running",
     "scan": "Scan QR",
-    "scanHint": "Paste the customer's account address or scan the QR on their phone, then approve.",
+    "scanHint": "Scan the code on the customer's phone (or paste their account address), then approve.",
     "scanStop": "Stop scanning",
-    "scanTitle": "Approve by address",
+    "scanTitle": "Approve by code",
     "set": "Set",
     "shopTag": "Shop",
     "showRequests": "Show requests (asks you to sign)",
@@ -800,7 +793,14 @@
     "counterIssue": "Issue to customer",
     "counterOutTitle": "Counter: cash out",
     "counterOutHint": "The customer pays your desk from their phone (your @handle or address); when it arrives, hand over the cash.",
-    "connectBrowserWallet": "Use a browser / hardware wallet"
+    "connectBrowserWallet": "Use a browser / hardware wallet",
+    "revokeTitle": "Remove a member's @handle",
+    "revokeHint": "Only for impersonation or abuse. The handle can never be used again.",
+    "revokeButton": "Remove handle",
+    "revokeConfirm": "Remove @{handle} for good?",
+    "revoked": "Handle removed.",
+    "revokeFailed": "Could not remove it. Only your own member's handle.",
+    "accountCode": "Account code for the member's new phone"
   },
   "v1g1": {
     "balanceIrr": "≈ {amount}",
@@ -828,7 +828,7 @@
   "v1g2": {
     "payDeskTitle": "Customer pays the desk",
     "payDeskHint": "Show this code. The customer scans it, or types your @handle, and pays from their phone.",
-    "noHandle": "This desk has no @handle yet. Customers can scan the code or use the address.",
+    "noHandle": "This desk has no @handle. Customers scan the code to pay.",
     "redeemTitle": "Redeem to USDT",
     "redeemHint": "Hawala customers paid back to you is redeemed from your own tranche. Your outstanding goes down.",
     "onHand": "Your hawala on hand",
@@ -976,7 +976,7 @@
     "bankPending": "Waiting for the sarraf's bank details…",
     "actUpload": "Upload receipt",
     "actSendIou": "Send {amount}",
-    "alreadySent": "Already sent? Enter the transaction hash",
+    "alreadySent": "Already sent, but the order did not update?",
     "actMarkSent": "Mark as sent",
     "actViewReceipt": "View receipt",
     "actCancel": "Cancel order",
@@ -999,7 +999,8 @@
     "validFor": "Valid for {seconds}s",
     "actAccept": "Accept quote",
     "requestAgain": "Request a new quote",
-    "overrideRejected": "This link points to a sarraf that isn't certified; we're using your own sarraf instead."
+    "overrideRejected": "This link points to a sarraf that isn't certified; we're using your own sarraf instead.",
+    "alreadySentHint": "Tap Mark as sent and we will look for your transfer. Do not send it again."
   },
   "v1push": {
     "title": "Notifications",
@@ -1287,7 +1288,7 @@
       "recovery": {
         "title": "When a customer loses their phone",
         "summary": "Move their account to a new phone, with a 72-hour safety wait.",
-        "body": "A customer's wallet lives on their phone. If they lose it, you can move their account to a new phone. They keep the same account, the same balance and the same @handle.\n\n1. On the new phone, the customer opens **Security** and taps **Create a key on this phone**. A key code appears.\n2. Open **Recovery**. Enter the customer's @handle or account address, then scan or paste the key code from the new phone.\n3. Tap **Start recovery (72-hour wait)**.\n4. For 72 hours the customer's other devices show a warning and can cancel it. You can also withdraw the request.\n5. After 72 hours, tap **Complete recovery**. On the new phone the customer enters their account address under Security and taps **Use my account on this phone**. You can read the address to them from your Recovery page.\n\n**Your responsibility.** A recovery hands an account to a new phone. Before you start one, check the person's identity face to face, as carefully as for a large cash payout. Never start a recovery because of a phone call or a message. The 72-hour wait lets the real owner stop a mistake, but only if they still have another device.\n\nRecovery works only for your own members who switched it on for you themselves. The app never does this for them: they choose it after you approve them, or later under Security. It means that if they do not cancel within 72 hours, you control their money, so treat it that way. It is for a lost phone: if a thief has the phone unlocked, recovery may not help."
+        "body": "A customer's wallet lives on their phone. If they lose it, you can move their account to a new phone. They keep the same account, the same balance and the same @handle.\n\n1. On the new phone, the customer opens **Security** and taps **Create a key on this phone**. A key code appears.\n2. Open **Recovery**. Enter the customer's @handle or account address, then scan or paste the key code from the new phone.\n3. Tap **Start recovery (72-hour wait)**.\n4. For 72 hours the customer's other devices show a warning and can cancel it. You can also withdraw the request.\n5. After 72 hours, tap **Complete recovery**. On the new phone the customer opens Security, scans the account code on your Recovery page and taps **Use my account on this phone**.\n\n**Your responsibility.** A recovery hands an account to a new phone. Before you start one, check the person's identity face to face, as carefully as for a large cash payout. Never start a recovery because of a phone call or a message. The 72-hour wait lets the real owner stop a mistake, but only if they still have another device.\n\nRecovery works only for your own members who switched it on for you themselves. The app never does this for them: they choose it after you approve them, or later under Security. It means that if they do not cancel within 72 hours, you control their money, so treat it that way. It is for a lost phone: if a thief has the phone unlocked, recovery may not help."
       },
       "fees": {
         "title": "Fees: the 0.9% and where it goes",
@@ -1339,7 +1340,7 @@
       "lostPhone": {
         "title": "Lost your phone?",
         "summary": "Your sarraf can move your account to a new phone.",
-        "body": "You keep the same balance and the same @handle.\n\n1. On the new phone, open the app, go to **Security** and tap **Create a key on this phone**.\n2. Take the new phone to your sarraf. They check your ID and start a recovery with your key.\n3. The recovery completes after **72 hours**. This wait protects you: if someone else tries to take your account, your other devices show a warning and you can tap **Cancel — this wasn't me**.\n4. When it is done, enter your account address under Security on the new phone and tap **Use my account on this phone**. Your sarraf can tell you the address.\n\n**Better: add a second device now.** Under Security, Add a device lets your other phone or tablet use the same account. Then losing one phone is not a problem.\n\nIf you see a recovery warning and did not ask for one, cancel it at once and call your sarraf.\n\n**This works only if you switched recovery on.** The app asks you once, after your sarraf approves you, and you can change it under Security. With it on, your sarraf can move your account to a new device after 72 hours; if you do not cancel in time, they control your money. Turn on alerts so you see the warning."
+        "body": "You keep the same balance and the same @handle.\n\n1. On the new phone, open the app, go to **Security** and tap **Create a key on this phone**.\n2. Take the new phone to your sarraf. They check your ID and start a recovery with your key.\n3. The recovery completes after **72 hours**. This wait protects you: if someone else tries to take your account, your other devices show a warning and you can tap **Cancel — this wasn't me**.\n4. When it is done, open Security on the new phone, scan the account code your sarraf shows you and tap **Use my account on this phone**.\n\n**Better: add a second device now.** Under Security, Add a device lets your other phone or tablet use the same account. Then losing one phone is not a problem.\n\nIf you see a recovery warning and did not ask for one, cancel it at once and call your sarraf.\n\n**This works only if you switched recovery on.** The app asks you once, after your sarraf approves you, and you can change it under Security. With it on, your sarraf can move your account to a new device after 72 hours; if you do not cancel in time, they control your money. Turn on alerts so you see the warning."
       },
       "safety": {
         "title": "Safety and scams",
@@ -1400,8 +1401,8 @@
     "consequenceRecovery": "Account recovery is switched off, and any recovery in progress is cancelled.",
     "consequenceGas": "Free transactions stop until another sarraf adds you.",
     "consequenceRejoin": "For 72 hours, only the sarraf you name below can add you.",
-    "nextLabel": "Your next sarraf's address (from their invite; optional)",
-    "nextInvalid": "Enter a valid address that is not your current sarraf.",
+    "nextLabel": "Your next sarraf's invite code or link (optional)",
+    "nextInvalid": "Enter an invite from a sarraf who is not your current one.",
     "typeToConfirm": "Type {word} to confirm.",
     "confirmWord": "LEAVE",
     "confirmButton": "Leave {sarraf}",
@@ -1450,12 +1451,11 @@
     "failed": "That did not work. Please try again.",
     "payCheckTitle": "Check who you are paying",
     "payHandle": "Handle",
-    "payAddress": "Full address",
     "paySarraf": "Their sarraf",
     "payMemo": "Note",
     "noHandle": "No handle",
     "noSarraf": "Not a member of any sarraf",
-    "firstTime": "First payment to this account. Check the address with the person.",
+    "firstTime": "First payment to this account. Compare the check code with the person.",
     "lookalikeTitle": "Look-alike account!",
     "lookalikeBody": "This is NOT the account you paid before, but it looks like it. You paid before:",
     "movedTitle": "This handle now belongs to someone else!",
@@ -1463,9 +1463,11 @@
     "payConfirm": "Confirm payment",
     "payAnyway": "Pay this new account anyway",
     "lookupFailed": "Could not check the recipient. Cancel and try again.",
-    "checkAddress": "Before you approve, check that this address matches the one on the customer's phone.",
     "unverified": "Signature check failed: this request was not signed by this account. Do not add it.",
-    "payOffline": "You are offline, so the handle and sarraf cannot be checked. Compare the full address with the person."
+    "checkCode": "Check code",
+    "checkCodeHint": "Ask them to open Receive: their phone must show the same number. If it differs, do not pay.",
+    "checkJoinCode": "Ask them to read out their check code. It must be:",
+    "payOffline": "You are offline, so the name and sarraf cannot be checked. Compare the check code with the person."
   },
   "cashin": {
     "title": "Cash at a shop",
@@ -1521,7 +1523,7 @@
       "youTake": "Cash to take",
       "scanCustomer": "Scan the customer's receive code",
       "scan": "Scan",
-      "handle": "@handle or address",
+      "handle": "Customer's @handle or phone",
       "badCustomer": "No account found for that.",
       "create": "Create the order",
       "showCode": "Or show a code for the customer",
@@ -1599,7 +1601,8 @@
     },
     "cashToTake": "Toman cash to take",
     "hawalaToSend": "Hawala to send",
-    "validUntil": "Open until {time}. After that, no cash should change hands."
+    "validUntil": "Open until {time}. After that, no cash should change hands.",
+    "aMember": "A member"
   },
   "v11courier": {
     "title": "Offline pay",
@@ -1621,10 +1624,10 @@
     "notDeployed": "Offline payments are not available on this network yet.",
     "noWallet": "Create your wallet first, while online.",
     "payeeLabel": "Pay to",
-    "payeePlaceholder": "Scan their receive QR, or 0x…",
+    "payeePlaceholder": "Scan their offline code, or @handle",
     "scanPayee": "Scan payee QR",
-    "handleNeedsOnline": "@handles need internet. Scan the payee's receive QR instead.",
-    "badPayee": "Enter or scan the payee's address.",
+    "handleNeedsOnline": "@handles need internet. Scan the code on the payee's “Receive a note” screen instead.",
+    "badPayee": "Scan the payee's code, or enter their @handle.",
     "available": "Available offline: {amount}",
     "availableHint": "Balance last seen {when}, minus notes you signed that have not settled yet.",
     "neverSynced": "No balance seen yet. Open the app once while online.",
@@ -1728,7 +1731,8 @@
       "unsettledEmpty": "No unsettled notes.",
       "expiresIn": "Expires {when}",
       "historyTitle": "Settled and closed"
-    }
+    },
+    "myCodeHint": "To be paid offline, let the payer scan this code."
   },
   "fee": {
     "title": "Issuance fee",

@@ -35,7 +35,9 @@ const access = async (signer = sarraf, issuedAt = NOW) => {
 describe("join queue", () => {
   it("the account queues itself; the sarraf reads it; dismiss removes it", async () => {
     const a = app();
-    expect((await a.inject({ method: "POST", url: "/members/join", payload: await join() })).statusCode).toBe(201);
+    const sent = await a.inject({ method: "POST", url: "/members/join", payload: await join() });
+    expect(sent.statusCode).toBe(201);
+    expect(sent.json()).toEqual({ ok: true }); // no server-made check code
     const q = await a.inject({ method: "POST", url: "/members/queue", payload: await access() });
     expect(q.statusCode).toBe(200);
     // The desk gets the signature back and checks it itself (SPA verify-join).

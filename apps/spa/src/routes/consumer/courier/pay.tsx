@@ -10,7 +10,9 @@ import { QrCode } from "@/components/notes/qr-code";
 import { OnlineBadge, useFormatDate } from "@/components/v11-courier";
 import { V1hConfirmPayment } from "@/components/v1h-confirm-payment";
 import { rememberPaid } from "@/lib/v1h/recipient";
-import { useResolveTarget } from "@/lib/v1c/hooks";
+import { CheckCode } from "@/components/check-code";
+import { useAccountInput } from "@/lib/v1d/use-account-input";
+import { parseCourierPayCode } from "@/lib/courier/pay-code";
 import { parsePayInput } from "@/lib/v1c/pay-link";
 import { getEmbeddedAccount } from "@/lib/embedded/account";
 import { useCourierConfig, useCourierStore, useOfflineSync, useOnline } from "@/lib/courier/hooks";
@@ -22,6 +24,7 @@ import { putOutbox } from "@/lib/courier/store";
 /** Payer, possibly offline: pick payee + amount, sign, hand over the QR. */
 export default function CourierPayPage() {
   const t = useTranslations("v11courier");
+  const tv = useTranslations("v1h");
   const online = useOnline();
   const cfg = useCourierConfig();
   const signer = useMemo(() => offlineSigner(), []);
@@ -35,7 +38,10 @@ export default function CourierPayPage() {
   const [note, setNote] = useState<CourierNote | null>(null);
   const [copied, setCopied] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const resolved = useResolveTarget(to);
+  // Offline, only the payee's own code names them; a @handle, phone or ~token is
+  // looked up (online). Never a typed address.
+  const scanned = parseCourierPayCode(to);
+  const looked = useAccountInput(scanned || !online ? "" : to, { addresses: false });
 
   const avail = useMemo(() => availableByTranche(snapshot, outbox), [snapshot, outbox]);
   const total = totalAvailable(avail);
@@ -47,8 +53,8 @@ export default function CourierPayPage() {
     }
   })();
   const tranche = amt > 0n ? pickTranche(avail, amt) : null;
-  const isHandle = to.trim().startsWith("@");
-  const payee = resolved.state === "found" ? (resolved.address as Hex) : undefined;
+  const payee = scanned ?? (looked.state === "found" ? (looked.address as Hex) : undefined);
+  const payeeHandle = scanned ? "" : (looked.handle ?? "");
   const self = !!payee && !!signer && payee.toLowerCase() === signer.address.toLowerCase();
   const canSign =
     cfg.deployed && !!signer && optedIn && !!payee && !self && amt > 0n && amt <= total && tranche !== null && state !== "signing";
@@ -57,6 +63,9 @@ export default function CourierPayPage() {
     setTo(parsePayInput(text).to);
     setScanning(false);
   }, []);
+
+  // What was typed or scanned names the payee of the note about to be shown.
+  const [noteHandle, setNoteHandle] = useState("");
 
   async function sign() {
     if (!signer || !payee || tranche === null) return;
@@ -81,6 +90,7 @@ export default function CourierPayPage() {
         note: link.slice(link.indexOf("#") + 1),
         from: auth.from,
         to: payee,
+        toHandle: payeeHandle || undefined,
         id: tranche.toString(),
         amount: amt.toString(),
         validBefore: Number(auth.validBefore),
@@ -88,6 +98,7 @@ export default function CourierPayPage() {
         createdAt: Date.now(),
         updatedAt: Date.now(),
       });
+      setNoteHandle(payeeHandle);
       setNote(n);
       setState("idle");
     } catch {
@@ -104,7 +115,8 @@ export default function CourierPayPage() {
           {formatIou(note.auth.amount)}
         </p>
         <p className="text-xs text-muted">
-          {t("to")} <span dir="ltr">{note.auth.to.slice(0, 10)}…{note.auth.to.slice(-6)}</span>
+          {t("to")} {noteHandle && <bdi dir="ltr" className="font-bold text-foreground">@{noteHandle} </bdi>}
+          {tv("checkCode")} <CheckCode address={note.auth.to} testid="courier-note-code" className="text-sm" />
         </p>
         <QrCode value={link} size={288} />
         <p className="text-sm text-foreground">{t("noteReadyBody")}</p>
@@ -154,12 +166,11 @@ export default function CourierPayPage() {
   return (
     <section className="flex flex-col gap-lg rounded-lg bg-surface p-xl shadow-card">
       {/* Signing a note gives money away like a payment does: same confirmation
-          (full address, first-time and look-alike warnings). */}
+          (check code, first-time and look-alike warnings). */}
       {confirming && signer && payee && (
         <V1hConfirmPayment
           me={signer.address}
-          address={payee}
-          typedHandle={isHandle ? to.trim().replace(/^@/, "") : ""}
+          recipient={{ account: payee, handle: payeeHandle || null, sarraf: scanned ? null : looked.sarraf }}
           amount={amt}
           memo=""
           offline={!online}
@@ -199,13 +210,16 @@ export default function CourierPayPage() {
           placeholder={t("payeePlaceholder")}
           className="w-full rounded-md border border-border bg-surface-alt px-lg py-md text-sm text-foreground outline-none placeholder:text-muted focus:border-focus"
         />
-        {isHandle && !online && <p className="mt-xs text-xs text-danger">{t("handleNeedsOnline")}</p>}
+        {!scanned && to.trim() && !online && <p className="mt-xs text-xs text-danger">{t("handleNeedsOnline")}</p>}
         {payee && !self && (
-          <p className="mt-xs text-xs text-accent" dir="ltr">
-            ✓ {payee.slice(0, 10)}…{payee.slice(-6)}
+          <p className="mt-xs text-xs text-muted">
+            ✓ {payeeHandle && <bdi dir="ltr" className="font-bold text-foreground">@{payeeHandle} </bdi>}
+            {tv("checkCode")} <CheckCode address={payee} testid="courier-payee-code" className="text-sm" />
           </p>
         )}
-        {to.trim() && !isHandle && resolved.state === "idle" && <p className="mt-xs text-xs text-danger">{t("badPayee")}</p>}
+        {!scanned && online && (looked.state === "invalid" || looked.state === "notFound") && (
+          <p className="mt-xs text-xs text-danger">{t("badPayee")}</p>
+        )}
       </div>
       {scanning ? (
         <V1cScanner onResult={onScan} onClose={() => setScanning(false)} />

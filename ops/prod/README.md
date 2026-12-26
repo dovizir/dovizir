@@ -10,17 +10,19 @@ Staging is the qa stack (`ops/qa/`). The whole go-live below (§1 and §2, in th
 scripts) is rehearsed by **`ops/prod/dress-rehearsal.sh`** on a local anvil fork of Celo mainnet: real Tether
 USDT, Celo's 200 gwei base fee, throwaway prod dirs, private ports, anvil's public dev keys only. It ends with
 the full browser e2e of every user flow and a backup/restore drill, and must print **DRESS REHEARSAL OK**
-(about 15 minutes; `--quick` skips the browser e2e). The real steps need the maintainer: keys, CELO and root
+(about 15 minutes; `--quick` skips the browser e2e).
+It refuses to run while `packages/contracts/deployments/42220.*` or `broadcast/DeployV1.s.sol/42220` exist: after the
+real deploy, rehearse later releases in a separate clone without those files (never delete the originals). The real steps need the maintainer: keys, CELO and root
 access are not available to automation.
 
 ## 0. What you need
 | Item | Notes |
 |---|---|
-| Deployer wallet (Ledger or `cast wallet import deployer`) | > 5 CELO; used once (the deploy is about 11M gas, about 2.2 CELO at 200 gwei) |
+| Deployer wallet (Ledger or `cast wallet import deployer`) | hold about 10 CELO (the script refuses under 5); used once: about 14M gas, about 2.8 CELO at 200 gwei; forge's own estimate, with its gas and fee headroom, is about 7.2 CELO |
 | Maintainer wallet (Ledger / Safe) | owns caps, pause, paymaster funds, treasury payouts; ≠ deployer |
 | Paid Celo RPC | for Alto + the indexer (forno.celo.org works for reads; Alto runs unsafe mode, so `debug_traceCall` is not needed) |
 | Bundler executor key (hot, on the server) | about 50 CELO; refilled when monitoring alerts |
-| CELO for the paymaster | 100 stake + about 2,000 deposit to start. An op costs about 0.05 CELO (0.1 for a first op that creates the account), so this covers about 40k ops, about $90 at CELO $0.045 |
+| CELO for the paymaster | 100 stake + about 2,000 deposit to start. An op costs about 0.05 CELO (0.1 for a first op that creates the account), so this covers about 40k ops, about $107 at CELO $0.051 (2026-12-25) |
 
 ## 1. Deploy contracts
 Check out the release commit and prepare it (also on the server, before section 2):
@@ -99,12 +101,14 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
    RPC_URL=https://<paid celo rpc, with key>     # Alto runs unsafe mode: debug_traceCall not needed
    PROD_ORIGIN=https://app.dovizir.com
    SARRAF_ADDRESSES=                       # comma-separated, may be empty
+   ALERT_WEBHOOK_URL=https://...           # health.mjs POSTs {"text": ...} here (Slack-compatible)
    ENV
    # one line each: "<privkey> <address>" — create with `cast wallet new`, on the box
    $EDITOR ~/.dovizir-prod/executor.key ~/.dovizir-prod/utility.key
    chmod 600 ~/.dovizir-prod/*
    ```
-   Fund the executor (about 50 CELO) and the utility (about 1 CELO, it deploys Alto's simulation contracts once).
+   Fund the executor (about 50 CELO) and the utility (about 6 CELO: it deploys Alto's simulation contracts once, and
+   `health.mjs` alerts when it holds less than 5).
    `stack.sh` refuses key files that are not mode 600/400 and hands the keys and the RPC to Alto via
    `ALTO_*` environment variables, never on the command line (argv is visible to every user through `ps`).
    `env.sh` generates `indexer-secrets.env` (directory pepper + admin token) on first run:
@@ -285,7 +289,7 @@ cast send $FEE_TREASURY "execute(uint256)" <id> --rpc-url $RPC_URL <any signer> 
 ## 3. What monitoring alerts on
 `health.mjs` alerts on any of:
 - the app is down;
-- the indexer lags by more than 50 blocks;
+- the indexer lags by more than `MAX_LAG` (50) blocks;
 - the bundler isn't serving the EntryPoint;
 - the paymaster deposit drops below 200 CELO (about 4k ops of headroom), or below `MIN_PAYMASTER_DAYS` (7) days of
   burn at the current rate (the faster of the 7-day average and the last 24h);
@@ -303,7 +307,6 @@ cast send $FEE_TREASURY "execute(uint256)" <id> --rpc-url $RPC_URL <any signer> 
 - **executor fast burn** (rc3): the executor balance dropped by more than `EXECUTOR_FAST_BURN` (2 CELO) within
   `EXECUTOR_FAST_BURN_WINDOW_MIN` (60) minutes (both in `env.sh`). The days-of-burn rule above only fires after about
   25% of the balance is gone in 24h; a reverted bundle costs about 0.056 CELO at 200 gwei, so 2 CELO/h is about 35;
-- the indexer lags by more than `MAX_LAG` (50) blocks;
 - the protocol is paused.
 
 rc3: the reverted-bundle scan no longer reads every bundler's `handleOps` one by one. Only non-empty bundles
@@ -341,6 +344,18 @@ to the webhook, **once** per episode (again only after the desk recovered and fe
 plan the second and third call yourself, 24h apart. The `desk backing` line in `health.log` shows the current count.
 
 ## 4. Backups
+
+**Handles live only in the indexer database** (and the phone/email hashes). They are not on chain, so a resync cannot
+rebuild them: never delete `indexer-<chain>.db` to "reindex". `backup.sh` carries them with everything else; restore
+the **newest** backup. A backup older than a handle's release or revocation brings that handle back to its old owner
+and forgets its retirement, so after restoring, redo the revocations made since the backup. Handles claimed since the
+backup are free again and must be claimed again; payers who paid them are warned if a handle now names another account.
+
+**If the indexer is down:** balances still show (read from chain) and nothing moves by itself. Nobody can be paid by
+@handle, phone, email or code, claim a handle, or see names in their history (there is no address fallback for
+members, on purpose). Cash-in/out orders and joining also need the indexer. Recovery and adding a device do not:
+they use the account address from Security, Advanced, or the desk's Recovery page.
+
 `backup.sh` (cron above) takes a consistent online copy of the indexer DB daily (`indexer-<ts>.db.gz`), plus the
 sarraf branding, which is **not** in the DB: the profile store `sarraf-profiles.json` and the `sarraf-logos/` dir
 (`files-<ts>.tar.gz`). Copy `~/dovizir-prod/backups` **and** `~/.dovizir-prod/indexer-secrets.env` (pepper, admin token, VAPID keys) off the box. The
