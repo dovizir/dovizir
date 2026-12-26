@@ -14,3 +14,4 @@ export * from "./cashin";
 export * from "./courier";
 export * from "./directory";
 export * from "./recovery";
+export * from "./tank";

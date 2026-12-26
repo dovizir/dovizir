@@ -60,7 +60,12 @@ echo "   usdt $(dep usdt) · paymaster $(dep paymaster) · maxFeePerGas $(cast c
 echo "== 3. maintainer stake + deposit (CELO); sarraf certified with REAL USDT"
 PM=$(dep paymaster)
 cast send "$PM" "addStake(uint32)" 86400 --value 100ether --private-key "$MAINTAINER_KEY" --rpc-url "$RPC" >/dev/null
-cast send "$PM" "deposit()" --value 2000ether --private-key "$MAINTAINER_KEY" --rpc-url "$RPC" >/dev/null
+cast send "$PM" "deposit()" --value 100ether --private-key "$MAINTAINER_KEY" --rpc-url "$RPC" >/dev/null
+# The sarraf's own tank pays its members' gas. (anvil's public dev addresses
+# carry EIP-7702 code on real Celo: clear the sarraf's on the fork first.)
+cast rpc anvil_setCode "$(cast wallet address "$SARRAF_KEY")" 0x --rpc-url "$RPC" >/dev/null
+cast rpc anvil_setBalance "$(cast wallet address "$SARRAF_KEY")" 0x3635C9ADC5DEA00000 --rpc-url "$RPC" >/dev/null
+cast send "$PM" "depositFor(address)" "$(cast wallet address "$SARRAF_KEY")" --value 500ether --private-key "$SARRAF_KEY" --rpc-url "$RPC" >/dev/null
 cast rpc anvil_impersonateAccount "$MESH" --rpc-url "$RPC" >/dev/null
 cast rpc anvil_setBalance "$MESH" 0x56BC75E2D63100000 --rpc-url "$RPC" >/dev/null
 # FORK CHEAT: this sarraf is a plain dev key, which can never register recovery

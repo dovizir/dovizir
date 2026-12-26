@@ -50,13 +50,35 @@ Pass the same environment variables to every later command:
 ```bash
 ops/demo/demo.sh status
 ops/demo/demo.sh stop
-ops/demo/demo.sh fund <address> 1 60000     # test gas + test USDT
+ops/demo/demo.sh fund <address> 0 60000     # test USDT (no coin needed)
 ops/demo/demo.sh warp 72h                   # anvil only, see step 8
 ops/demo/demo.sh publish                    # rebuild the app
 ```
 
-A deployment made before account recovery must be redone with `--fresh`: the
-token, the recovery module and the paymaster all changed.
+A deployment made before sarraf-paid network fees (tanks) must be redone with
+`--fresh`: the paymaster changed.
+
+## Network fees: each sarraf's tank
+
+A member's operation, courier relays included, is paid from its **sarraf's tank**
+in the paymaster; a desk pays for itself from its own. The maintainer's balance
+never pays for payments.
+
+- **The seeded desk** starts with 5 ETH in its tank (`deploy-v1.sh`), so seeded
+  members, shops and anyone who joins it by the invite link can pay at once.
+- **A new tester desk** needs test USDT and no coin:
+  `ops/demo/demo.sh fund <desk address> 0 60000`, then on `/desk`, **Network fee
+  balance**, **Add from my USDT** (5 is plenty; the phone asks twice). Do this
+  first: until then the desk can do nothing, the 12 words included. **Take back
+  as USDT** returns it.
+- The exchange is `MockTankSwap` at a fixed rate (the local chain has no
+  Uniswap); the deploy puts 1,000 ETH in it with `stock()`. On Celo Sepolia
+  nothing stocks it, so to use the panel there send it test CELO first:
+  `cast send <tankSwap> "stock()" --value 5ether`.
+- **Add from Tron is off** on every test chain: it would move real USDT on the
+  real Tron network to a real Celo address that this demo can never see. The
+  panel shows that note instead of the wallet, address and bridge link. It
+  exists only in a Celo mainnet build.
 
 `up` deploys, starts the stack, builds the app with the flags on, and seeds: a
 certified sarraf (صرافی گلستان), a member holding 5,000 USDT, two shops with
@@ -86,9 +108,9 @@ told before sending, without learning the recipient's balance. A tester turns
 them on once: the app asks by itself after wallet creation (desk) or after the
 sarraf's approval (customer, shop); "Later" leaves a red banner that leads to
 **Recovery** (`/recovery`, desk `/desk/account-recovery`) and **Write down my 12
-words**. Write them, type three back, confirm with the passkey. It is sponsored
-for members and certified sarrafs; a desk that is not certified yet pays its own
-gas, so fund it first. Then that account can receive 1,000 or more.
+words**. Write them, type three back, confirm with the passkey. It is paid from
+the sarraf's tank; a new desk fills its own first (above). Then that account can
+receive 1,000 or more.
 
 A recovery by the sarraf or by Dovizir removes the words: write new ones.
 
@@ -100,7 +122,7 @@ it has to be in the exempt list at deploy, which cannot be changed afterwards.
 
 ### 1. A sarraf opens a desk
 1. Desk: open `<origin>/welcome`, create the wallet, "Continue without an invite". Copy the address.
-2. You: `ops/demo/demo.sh fund <desk address> 1 60000`, then Desk opens `/desk` and writes down its 12 words.
+2. You: `ops/demo/demo.sh fund <desk address> 0 60000`, then Desk opens `/desk`, adds 5 USDT to its **Network fee balance**, and writes down its 12 words.
 3. Desk: `/desk`, deposit 20000 USDT: the desk gets 20000 hawala of its own. Wait 2 minutes (15 on Celo Sepolia), then **Evaluate**. The desk is certified.
 4. Desk: `/desk/rates`, buy 1000000, sell 1020000, min 1, max 100000, **Sign & publish**.
 5. Desk: `/desk/members`, copy the invite link (or show it as a QR).
@@ -175,7 +197,7 @@ The serial feed's `POST /serials` accepts unauthenticated data: turn it off
 ## Checking it
 
 `ops/demo/e2e-demo.mjs` plays the script above on the local stack with virtual
-passkeys (about 6 minutes; needs `playwright-core`, `PW_PKG=<package.json>` to
+passkeys, including a new desk filling and taking back its tank (about 6 minutes; needs `playwright-core`, `PW_PKG=<package.json>` to
 point at it). Start the stack without `DEMO_ORIGIN`, then:
 
 ```bash

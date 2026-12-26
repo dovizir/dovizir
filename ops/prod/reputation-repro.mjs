@@ -266,10 +266,10 @@ async function scenarioSameBlock(k, rounds, bystander) {
 async function scenarioQuota(k, rounds) {
   console.log(`== quota: sarraf budget at its last op, ${k} members' ops in one bundle x ${rounds} rounds`);
   const limit = await pub.readContract({ address: dep.paymaster, abi: parseAbi(["function sarrafOpsPerDay() view returns (uint256)"]), functionName: "sarrafOpsPerDay" });
-  // sarrafUsageOf is slot 2 (forge inspect DovizirPaymaster storageLayout);
+  // sarrafUsageOf is slot 7 (forge inspect DovizirPaymaster storageLayout);
   // Usage packs day | count<<64 | ahead<<128. Stands in for the sarraf having
   // spent limit-1 sponsored ops today (fork-only shortcut, ~1,500 ops).
-  const slot = keccak256(encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [sarraf.address, 2n]));
+  const slot = keccak256(encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [sarraf.address, 7n]));
   await bundler("debug_bundler_setBundlingMode", ["manual"]);
   const before = await rep();
   let dropped = 0;

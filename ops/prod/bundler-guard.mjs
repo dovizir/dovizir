@@ -11,7 +11,10 @@
  * bundler's simulation, then fails on-chain, and the whole handleOps reverts
  * on OUR executor's gas, for free and forever. This guard admits only the
  * entities whose validation we know:
- *   - paymaster: none (self-paid) or exactly DovizirPaymaster;
+ *   - paymaster: none (self-paid), exactly DovizirPaymaster, or DovizirPaymaster
+ *     with a USDT top-up (canonical Fuel, no calls, token signature by the same
+ *     account owner as the op, a PASSKEY owner, and an authorization with at
+ *     least MIN_FUEL_VALIDITY_S left: the token reads the clock in validation);
  *   - sender: a Coinbase Smart Wallet, i.e. initCode through the CB factory, or
  *     deployed code equal to the CB ERC-1967 proxy with the CB implementation
  *     in its implementation slot (an account that upgraded itself is refused);
@@ -127,6 +130,38 @@ const err = (id, message, code = -32601) => ({ jsonrpc: "2.0", id: id ?? null, e
 const lower = (x) => (typeof x === "string" ? x.toLowerCase() : "");
 const isHex = (x) => typeof x === "string" && /^0x([0-9a-fA-F]{2})*$/.test(x);
 
+const FUEL = [{ type: "tuple", components: [
+  { name: "usdtAmount", type: "uint256" }, { name: "minCeloOut", type: "uint256" },
+  { name: "validBefore", type: "uint256" }, { name: "nonce", type: "bytes32" }, { name: "signature", type: "bytes" },
+] }];
+/** executeBatch([]): the only call data a top-up may carry. */
+const NO_CALLS = "0x34fcd5be" + "20".padStart(64, "0") + "0".repeat(64);
+
+/** How long a top-up's token authorization must still be good for when it is
+ *  submitted (the app signs one hour). Less, and it can expire between Alto's
+ *  simulation and the bundle, reverting the whole handleOps at our cost. */
+export const MIN_FUEL_VALIDITY_S = 120;
+
+/** A USDT top-up: the paymaster's address then exactly abi.encode(Fuel). The
+ *  token's signature check runs the account's code during validation, so it
+ *  must name the SAME owner as the op, whose kind {checkSigner} restricts. */
+export function checkFuel(op, paymaster, now = Date.now()) {
+  const pmd = lower(op.paymasterAndData);
+  if (pmd.length > 4096 || pmd.slice(0, 42) !== lower(paymaster)) return false;
+  const data = "0x" + pmd.slice(42);
+  if (!isHex(data) || lower(op.callData) !== NO_CALLS) return false;
+  try {
+    const [fuel] = decodeAbiParameters(FUEL, data);
+    if (lower(encodeAbiParameters(FUEL, [fuel])) !== data) return false;
+    if (fuel.validBefore < BigInt(Math.floor(now / 1000) + MIN_FUEL_VALIDITY_S)) return false;
+    const inner = decodeWrapper(fuel.signature);
+    const outer = decodeWrapper(op.signature);
+    return !!inner && !!outer && inner.ownerIndex === outer.ownerIndex;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The static part of the policy (no chain reads). → null if acceptable so far,
  * else the refusal message. `needsCode` tells whether the sender's deployed
@@ -139,7 +174,7 @@ export function checkSendStatic(params, paymaster) {
   if (!op || typeof op !== "object" || Array.isArray(op)) return { refusal: "bad user operation" };
   if (op.eip7702Auth !== undefined && op.eip7702Auth !== null) return { refusal: "EIP-7702 user operations are not allowed on this bundler" };
   const pmd = lower(op.paymasterAndData ?? "0x");
-  if (pmd !== "0x" && pmd !== lower(paymaster)) return { refusal: "paymaster not allowed on this bundler" };
+  if (pmd !== "0x" && pmd !== lower(paymaster) && !checkFuel(op, paymaster)) return { refusal: "paymaster not allowed on this bundler" };
   const init = lower(op.initCode ?? "0x");
   if (init !== "0x") {
     if (init.slice(0, 42) !== CB_FACTORY) return { refusal: "account factory not allowed on this bundler" };
@@ -209,6 +244,9 @@ export function cswUserOpHash(op, chainId) {
 export async function checkSigner(op, wrapper, ownerBytes, chainId) {
   const ob = lower(ownerBytes);
   if (ob.length === 2 + 128) return null; // passkey (x, y): WebAuthn over P-256, no external call
+  // A top-up has a SECOND signature (the token's), which is not checked here:
+  // for an address owner one that does not recover runs the owner's code.
+  if (lower(op.paymasterAndData ?? "0x").length > 42) return "a top-up must be signed by a passkey on this bundler";
   if (ob.length !== 2 + 64) return "account owner not allowed on this bundler";
   if (!/^0x0{24}[0-9a-f]{40}$/.test(ob)) return "account owner not allowed on this bundler";
   const owner = "0x" + ob.slice(-40);

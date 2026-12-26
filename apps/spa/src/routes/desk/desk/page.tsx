@@ -13,14 +13,16 @@ import { AcceptingPanel, LedgerPanel, SignupPanel } from "@/components/v1d-ledge
 import { indexer, type NetworkStats } from "@/lib/indexer";
 import { PushToggle } from "@/components/push-toggle";
 import { FirstRunChecklist } from "@/components/desk/first-run-checklist";
+import { TankPanel } from "@/components/tank/panel";
 
 const fmt = (v: string) => formatIou(BigInt(v));
 
-/** Sarraf desk: live book, yardstick P&L, and the paymaster gas tank. */
+/** Sarraf desk: live book, the network-fee balance and yardstick P&L. */
 export default function DeskPage() {
   return (
     <div className="flex flex-col gap-xl">
       <FirstRunChecklist />
+      <TankPanel />
       <SignupPanel />
       <LedgerPanel />
       <AcceptingPanel />
@@ -177,7 +179,7 @@ export function DeskBook() {
         </div>
       </section>
 
-      {/* members + gas tank */}
+      {/* members */}
       <div className="grid gap-xl lg:grid-cols-2">
         <section className="rounded-lg bg-surface p-lg shadow-card">
           <div className="mb-md flex items-center justify-between">
@@ -205,7 +207,6 @@ export function DeskBook() {
           )}
         </section>
 
-        {/* v1: no gas tank — the maintainer sponsors all gas (DovizirPaymaster). */}
         <InsurancePanel sarraf={sarraf!} />
       </div>
     </div>

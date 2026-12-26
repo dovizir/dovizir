@@ -75,4 +75,4 @@ export const erc20Abi = parseAbi([
   "function approve(address spender, uint256 amount) returns (bool)",
   "function balanceOf(address who) view returns (uint256)",
 ]);
-export const paymasterAbi = parseAbi(["function getDeposit() view returns (uint256)"]);
+export const paymasterAbi = parseAbi(["function maintainerFund() view returns (uint256)"]);

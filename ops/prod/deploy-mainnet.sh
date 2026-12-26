@@ -34,8 +34,8 @@ OVERRIDES=(TWAB_WINDOW ENTRYPOINT CB_FACTORY WALLET_CAP SARRAF_CAP OPS_PER_DAY M
 CHAIN=$(cast chain-id --rpc-url "$RPC_URL")
 case "$CHAIN" in
   42220)    NAME="Celo MAINNET"; SYM=CELO; MAINNET=1; USDT="${USDT:-0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e}"
-            MIN_BAL=5000000000000000000; STAKE=100; DEPOSIT=2000;;   # ~14M gas at 200 gwei ≈ 2.8 CELO; hold ~10
-  11142220) NAME="Celo Sepolia"; SYM=CELO; MAINNET=0; MIN_BAL=5000000000000000000; STAKE=10; DEPOSIT=100;;
+            MIN_BAL=5000000000000000000; STAKE=100; DEPOSIT=100;;   # ~14M gas at 200 gwei ≈ 2.8 CELO; hold ~10
+  11142220) NAME="Celo Sepolia"; SYM=CELO; MAINNET=0; MIN_BAL=5000000000000000000; STAKE=10; DEPOSIT=20;;
   8453)     NAME="Base MAINNET"; SYM=ETH; MAINNET=1; USDT="${USDT:-0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2}"
             MIN_BAL=3000000000000000; STAKE=0.05; DEPOSIT=0.2;;
   84532)    NAME="Base Sepolia"; SYM=ETH; MAINNET=0; MIN_BAL=3000000000000000; STAKE=0.01; DEPOSIT=0.05;;
@@ -100,7 +100,8 @@ cat <<NEXT
 == maintainer steps (sign with the MAINTAINER wallet, not the deployer):
   cast send $PM "addStake(uint32)" 86400 --value ${STAKE}ether --rpc-url \$RPC_URL <maintainer signer>
   cast send $PM "deposit()" --value ${DEPOSIT}ether --rpc-url \$RPC_URL <maintainer signer>
-  (amounts in $SYM; on Celo a sponsored op costs ~0.05 CELO, so $DEPOSIT CELO ≈ $((${DEPOSIT%.*} * 20)) ops)
+  (amounts in $SYM. deposit() is the maintainer's own balance: recovery vetoes, account-security calls
+   a sarraf's empty tank cannot pay, and the float for USDT top-ups. Each sarraf pays its members' gas.)
 then re-run:  RPC_URL=\$RPC_URL node ops/prod/verify-deployment.mjs packages/contracts/deployments/$CHAIN.json
 and commit packages/contracts/deployments/$CHAIN.{json,env,startblock} (public addresses).
 NEXT

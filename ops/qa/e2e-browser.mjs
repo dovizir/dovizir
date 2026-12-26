@@ -300,9 +300,6 @@ async function homeWithoutRecoveryPrompt(page) {
   if (await page.getByTestId("recovery-prompt").count()) throw new Error("recovery prompt shown where it must not be");
 }
 
-// Gas for the desk's pre-certification (unsponsored) deposit. Mainnet Celo's
-// 200 gwei base fee needs far more than Celo Sepolia; see E2E_DESK_NATIVE.
-const NATIVE_FOR_DESK = process.env.E2E_DESK_NATIVE ?? (FORK ? "1.5" : PUBLIC_CHAIN ? "0.5" : "0.01");
 const DONE = Symbol("done"); // a public chain ends the run early, successfully
 /** The verdict: a run with any unexpected page error / HTTP error fails. */
 function finish(ok, note = "") {
@@ -326,11 +323,20 @@ try {
   const floor0 = await pub.readContract({ address: DEP.sarrafRegistry, abi: [{ type: "function", name: "floor", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] }], functionName: "floor" });
   const depositUsdt = Math.max(50_000, Math.ceil((Number(floor0) / 1e6) * 1.5 / 1000) * 1000 + 1000);
   console.log(`  floor now ${Number(floor0) / 1e6} → depositing ${depositUsdt}`);
-  console.log("  " + sh("fund.sh", deskAddr, NATIVE_FOR_DESK, String(depositUsdt + 10_000)));
-  const native0 = await pub.getBalance({ address: deskAddr });
+  // USDT only: the desk never holds the network's coin. Its first op swaps 5
+  // USDT into its own network-fee tank.
+  console.log("  " + sh("fund.sh", deskAddr, "0", String(depositUsdt + 10_000)));
   await desk.goto(`${BASE}/desk`);
   await desk.getByText("Become a sarraf").waitFor();
-  await expectChecklist(desk, { account: "done", gas: "done", words: "todo", backing: "todo", certified: "locked" }, "funded with CELO");
+  await desk.getByTestId("tank-add").click();
+  await desk.getByTestId("tank-status").waitFor({ timeout: 120_000 });
+  const tankOf = () => pub.readContract({ address: DEP.paymaster, abi: [{ type: "function", name: "tankOf", stateMutability: "view", inputs: [{ type: "address" }], outputs: [{ type: "uint256" }] }], functionName: "tankOf", args: [deskAddr] });
+  const tank0 = await tankOf();
+  if (tank0 === 0n) throw new Error(`top-up did not fill the tank: ${await desk.getByTestId("tank-status").innerText()}`);
+  if ((await pub.getBalance({ address: deskAddr })) !== 0n) throw new Error("the desk account holds the network's coin");
+  console.log(`  ✓ tank filled from USDT: ${Number(tank0) / 1e18} ${chain.nativeCurrency.symbol}`);
+  await shot(desk, "desk-tank-filled");
+  await expectChecklist(desk, { account: "done", gas: "done", words: "todo", backing: "todo", certified: "locked" }, "network-fee balance filled");
   await desk.reload();
   await writeWords(desk);
   await expectChecklist(desk, { words: "done", backing: "todo" }, "recovery words written");
@@ -342,8 +348,8 @@ try {
     const backing = await pub.readContract({ address: JSON.parse(execFileSync("cat", [DEP_FILE], { encoding: "utf8" })).reservePool,
       abi: [{ type: "function", name: "backingOf", stateMutability: "view", inputs: [{ type: "address" }], outputs: [{ type: "uint256" }] }], functionName: "backingOf", args: [deskAddr] });
     if (backing >= BigInt(depositUsdt) * 1_000_000n) {
-      const spent = native0 - (await pub.getBalance({ address: deskAddr }));
-      console.log(`  ✓ backing on-chain: ${backing / 1_000_000n} USDT (the desk paid ${Number(spent) / 1e18} ${chain.nativeCurrency.symbol} gas, unsponsored)`);
+      const spent = tank0 - (await tankOf());
+      console.log(`  ✓ backing on-chain: ${backing / 1_000_000n} USDT (network fees from the desk's own tank: ${Number(spent) / 1e18} ${chain.nativeCurrency.symbol})`);
       break;
     }
     if (i === 59) throw new Error("deposit never landed");
@@ -356,7 +362,7 @@ try {
   await desk.getByRole("button", { name: "Evaluate" }).click();
   await desk.getByText("Certified", { exact: true }).first().waitFor({ timeout: 120_000 });
   await shot(desk, "desk-certified");
-  await expectChecklist(desk, { account: "done", gas: "done", backing: "done", certified: "done", rates: "todo", invite: "todo", member: "todo" }, "certified (gas now sponsored)");
+  await expectChecklist(desk, { account: "done", gas: "done", backing: "done", certified: "done", rates: "todo", invite: "todo", member: "todo" }, "certified");
 
   step("1b. the desk's invite card: copy the link (ticks the checklist)");
   await desk.goto(`${BASE}/desk/members`);
@@ -977,7 +983,10 @@ try {
   if (Math.abs(rrow.secondsLeft - chainLeft) > 120) bad.push(`secondsLeft ${rrow.secondsLeft} but the chain says ${chainLeft} (readyAt − head block time)`);
   // Paymaster: the deposit is the EntryPoint's balance; the 24h/7d windows are
   // recomputed from the chain's UserOperationEvents (indexed blocks only).
-  if (BigInt(ops.paymaster.deposit) !== epDeposit) bad.push(`deposit ${ops.paymaster.deposit} ≠ EntryPoint.balanceOf ${epDeposit}`);
+  // The card shows the MAINTAINER's own balance, not the sarrafs' tanks.
+  const ownFund = await pub.readContract({ address: dep.paymaster, abi: [{ type: "function", name: "maintainerFund", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] }], functionName: "maintainerFund" });
+  if (BigInt(ops.paymaster.deposit) !== ownFund) bad.push(`deposit ${ops.paymaster.deposit} ≠ maintainerFund ${ownFund}`);
+  if (ownFund > epDeposit) bad.push("maintainer fund above the EntryPoint deposit");
   const UOE = parseAbiItem("event UserOperationEvent(bytes32 indexed userOpHash, address indexed sender, address indexed paymaster, uint256 nonce, bool success, uint256 actualGasCost, uint256 actualGasUsed)");
   const startBlock = BigInt(execFileSync("cat", [DEP_FILE.replace(/\.json$/, ".startblock")], { encoding: "utf8" }).trim() || "0");
   const uoe = await pub.getLogs({ address: "0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789", event: UOE, args: { paymaster: dep.paymaster }, fromBlock: startBlock, toBlock: BigInt(ops.indexer.lastSyncedBlock) });
@@ -986,11 +995,14 @@ try {
   const win = (secs) => uoe.filter((l) => times.get(l.blockNumber) > ops.generatedAt - secs);
   const sum = (ls) => ls.reduce((a, l) => a + l.args.actualGasCost, 0n);
   const d1 = win(86400), d7 = win(7 * 86400);
-  const burn = sum(d1) > sum(d7) / 7n ? sum(d1) : sum(d7) / 7n;
+  // Burn: only what the maintainer paid (Sponsored with a zero sarraf).
+  const paidOwn = new Set((await pub.getLogs({ address: dep.paymaster, event: parseAbiItem("event Sponsored(address indexed sender, address indexed sarraf, uint256 actualGasCost)"), args: { sarraf: zeroAddress }, fromBlock: startBlock, toBlock: BigInt(ops.indexer.lastSyncedBlock) })).map((l) => l.transactionHash));
+  const ownOps = (ls) => ls.filter((l) => paidOwn.has(l.transactionHash));
+  const burn = sum(ownOps(d1)) > sum(ownOps(d7)) / 7n ? sum(ownOps(d1)) : sum(ownOps(d7)) / 7n;
   if (ops.paymaster.d7.ops !== d7.length || BigInt(ops.paymaster.d7.gas) !== sum(d7)) bad.push(`d7 ${ops.paymaster.d7.ops} ops/${ops.paymaster.d7.gas} ≠ chain ${d7.length}/${sum(d7)}`);
   if (ops.paymaster.d1.ops !== d1.length || BigInt(ops.paymaster.d1.gas) !== sum(d1)) bad.push(`d1 ${ops.paymaster.d1.ops} ops/${ops.paymaster.d1.gas} ≠ chain ${d1.length}/${sum(d1)}`);
   if (BigInt(ops.paymaster.burnPerDay) !== burn) bad.push(`burnPerDay ${ops.paymaster.burnPerDay} ≠ chain ${burn}`);
-  if (burn === 0n) bad.push("burn 0 after a run full of sponsored ops");
+  if (burn === 0n) bad.push("burn 0 although the maintainer paid two vetoes");
   const vetoRow = ops.paymaster.perSarraf.find((x) => x.sarraf === zeroAddress);
   if (!vetoRow || vetoRow.d7.ops < 2) bad.push(`veto path row ${JSON.stringify(vetoRow)} (want ≥ 2 ops: the two vetoes)`);
   // Indexer lag against the chain head.
@@ -1007,14 +1019,14 @@ try {
   if (!/Veto window open/.test(utext) || !m || Math.abs(Number(m[1]) * 86400 + Number(m[2]) * 3600 - chainLeft) > 3600 + 120)
     throw new Error(`ops recovery row shows "${utext.replace(/\s+/g, " ")}", chain says ${chainLeft}s left`);
   const pmText = await adm.getByTestId("ops-paymaster").innerText();
-  const depShown = (Number(epDeposit) / 1e18).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  const depShown = (Number(ownFund) / 1e18).toLocaleString("en-US", { maximumFractionDigits: 2 });
   if (!pmText.includes(`${depShown} ${chain.nativeCurrency.symbol}`) || !/Burn rate/.test(pmText)) throw new Error(`paymaster card: ${pmText.replace(/\s+/g, " ")}`);
   const ixText = await adm.getByTestId("ops-indexer").innerText();
   if (!/\d+ blocks/.test(ixText) || !ixText.includes(String(idx.head).slice(0, -2))) throw new Error(`indexer card: ${ixText.replace(/\s+/g, " ")}`);
   await urow.scrollIntoViewIfNeeded();
   await shot(adm, "ops-recovery-row");
   console.log(`  ✓ ops: @${handle} pending, ${m[0]} left (chain: ${(chainLeft / 3600).toFixed(1)} h), executes at readyAt`);
-  console.log(`  ✓ ops: deposit ${depShown} ${chain.nativeCurrency.symbol} = EntryPoint.balanceOf; burn ${Number(burn) / 1e18}/day; 7d ${d7.length} ops = chain; veto path ${vetoRow.d7.ops} ops`);
+  console.log(`  ✓ ops: deposit ${depShown} ${chain.nativeCurrency.symbol} = maintainerFund; burn ${Number(burn) / 1e18}/day; 7d ${d7.length} ops = chain; veto path ${vetoRow.d7.ops} ops`);
   console.log(`  ✓ ops: indexer lag ${idx.lag} blocks (synced ${idx.lastSyncedBlock}, head ${idx.head}; chain ${head.number})`);
 
   step("8c. opt-out re-arm guard (#79): the member turns recovery off, then on again, while the request is pending; it must never execute");

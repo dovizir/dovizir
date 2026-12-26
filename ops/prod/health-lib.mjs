@@ -182,6 +182,22 @@ export function burnPerDay(gas, now) {
   return d1 > avg ? d1 : avg;
 }
 
+/** One notice each time a desk's tank drops below `min` (again only after it
+ *  was refilled and ran down once more). */
+export function tankNotices(desks, state, { min, sym, fmt }) {
+  state.emptyTanks ??= {};
+  const out = [];
+  for (const d of desks) {
+    const key = d.address.toLowerCase();
+    if (d.tank >= min) delete state.emptyTanks[key];
+    else if (!state.emptyTanks[key]) {
+      state.emptyTanks[key] = true;
+      out.push(`EMPTY TANK: desk ${d.address} holds ${fmt(d.tank)} ${sym} for network fees: its members cannot send until it adds more.`);
+    }
+  }
+  return out;
+}
+
 /** Days of burn the deposit covers; Infinity when nothing is burning. */
 export function depositDays(deposit, burn) {
   if (burn === 0n) return Infinity;

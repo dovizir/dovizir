@@ -74,6 +74,8 @@ contract PaymasterForkTest is ArmBase {
         pm.addStake{value: 0.1 ether}(1 days);
         vm.stopPrank();
         _certify(sarrafA);
+        vm.deal(address(this), 5 ether);
+        pm.depositFor{value: 5 ether}(sarrafA); // the sarraf pays its members' gas
     }
 
     function _userOp(address sender, bytes memory initCode, bytes memory callData)
@@ -127,7 +129,7 @@ contract PaymasterForkTest is ArmBase {
         assertGt(acct.code.length, 0, "account deployed by its first op");
         assertEq(rec.recovererOf(acct), sarrafA, "the sponsored call executed");
         assertEq(acct.balance, 0, "the customer never held or paid ETH");
-        assertLt(EP.balanceOf(address(pm)), depositBefore, "maintainer's deposit paid the gas");
+        assertLt(EP.balanceOf(address(pm)), depositBefore, "the sarraf's tank paid the gas");
         (uint64 day,,) = pm.usageOf(acct);
         assertEq(day, vm.getBlockTimestamp() / 1 days, "postOp rolled the sender's budget day");
     }

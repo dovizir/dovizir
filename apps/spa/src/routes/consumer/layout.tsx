@@ -9,6 +9,7 @@ import { PersonaSwitcher } from "@/components/persona-switcher";
 import { JoinCapture } from "@/components/join-capture";
 import { HelpIndexLink } from "@/components/help/help-link";
 import { WordsBanner } from "@/components/recovery/words";
+import { MemberTankNotice } from "@/components/tank/notice";
 
 // v1.1: loaded only when the flag is on, so a v1 bundle carries no courier code.
 const CourierBackground = isCourierEnabled() ? lazy(() => import("@/components/v11-courier-background")) : null;
@@ -43,6 +44,7 @@ export default function ConsumerLayout() {
       </header>
       <main className="mx-auto flex max-w-[28rem] flex-col gap-lg px-lg py-xl pb-[96px]">
         <WordsBanner href="/recovery" />
+        <MemberTankNotice />
         <div><Outlet /></div>
       </main>
       <BottomNav />

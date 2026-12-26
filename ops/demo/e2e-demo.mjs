@@ -36,9 +36,34 @@ const abi = parseAbi([
   "function recovererOf(address) view returns (address)",
   "function hasRecoveryWords(address) view returns (bool)",
   "function isOwnerPublicKey(bytes32,bytes32) view returns (bool)",
+  "function tankOf(address) view returns (uint256)",
+  "function maintainerFund() view returns (uint256)",
 ]);
 const read = (address, functionName, args = []) => pub.readContract({ address, abi, functionName, args });
 const balance = async (a) => Number(await read(DEP.iouToken, "totalBalanceOf", [a])) / 1e6;
+const tankOf = (a) => read(DEP.paymaster, "tankOf", [a]);
+const maintainerFund = () => read(DEP.paymaster, "maintainerFund");
+// The seeded desk is the public anvil account of ops/qa/env.sh.
+const SEEDED = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+/** The desk's fee panel at 390px in Persian; no way to move real money on it. */
+async function feePanel(page, name) {
+  const panel = page.locator("#fuel");
+  await panel.getByTestId("tron-off").waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('header select:has(option[value="fa"])').selectOption("fa");
+  await check(page, name, "fa 390");
+  const real = await page.evaluate(() => ({
+    tron: document.querySelectorAll("[data-testid=tron-add], [data-testid=tron-send], [data-testid=tron-fallback]").length,
+    links: [...document.querySelectorAll("a[href]")].map((a) => a.href).filter((h) => /tenet|layerzero|usdt0/i.test(h)),
+  }));
+  if (real.tron || real.links.length) problems.push(`${name}: the desk offers a real-money route ${JSON.stringify(real)}`);
+  const i = String(++n).padStart(2, "0");
+  await panel.screenshot({ path: `${OUT}/${i}-${name}-fa-390.png` });
+  await page.screenshot({ path: `${OUT}/${i}-${name}-page-fa-390.png`, fullPage: true });
+  await page.locator('header select:has(option[value="fa"])').selectOption("en");
+  await page.setViewportSize({ width: 360, height: 780 });
+  console.log(`  shot ${i}-${name}`);
+}
 const step = (s) => console.log(`\n== ${s}`);
 const ok = (s) => console.log(`  ✓ ${s}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -171,10 +196,21 @@ try {
   step("1. a new sarraf signs up through the desk; rates");
   const desk = await persona(browser, "desk");
   const deskAddr = await createWallet(desk, "/welcome", "Continue without an invite");
-  console.log("  " + demo("fund", deskAddr, "1", "60000"));
+  if ((await tankOf(SEEDED)) === 0n) throw new Error("the seeded desk has an empty tank");
+  // Test USDT only, no coin: the desk fills its own tank from the panel.
+  console.log("  " + demo("fund", deskAddr, "0", "60000"));
   await desk.goto(`${BASE}/desk`);
-  // Before it is certified the desk pays its own gas for this.
+  await feePanel(desk, "desk-fee-balance-empty");
+  await desk.getByTestId("tank-add").click();
+  await desk.getByTestId("tank-status").waitFor({ timeout: 120_000 });
+  if ((await tankOf(deskAddr)) === 0n) throw new Error(`top-up: ${await desk.getByTestId("tank-status").innerText()}`);
+  if ((await pub.getBalance({ address: deskAddr })) !== 0n) throw new Error("the desk account holds the network's coin");
+  ok("the new desk filled its network-fee balance from USDT, holding no coin");
+  // The words step opens by itself once there is a balance to pay for it.
+  await desk.reload();
   await writeWords(desk, deskAddr);
+  await desk.goto(`${BASE}/desk`);
+  await feePanel(desk, "desk-fee-balance-filled");
   await desk.goto(`${BASE}/desk`);
   await desk.getByPlaceholder("0.00").first().fill("20000");
   await desk.getByRole("button", { name: "Deposit USDT" }).click();
@@ -396,8 +432,12 @@ try {
   await shot(shop, "courier-receive-offline", "[data-testid=courier-note]");
   if ((await balance(shopAddr)) !== shopBefore) throw new Error("moved before going online");
   ok("note signed and received with both phones offline");
+  const [tankBefore, fundBefore, seededBefore] = await Promise.all([tankOf(deskAddr), maintainerFund(), tankOf(SEEDED)]);
   await shop.context().setOffline(false);
   await until(async () => (await balance(shopAddr)) - shopBefore === 30, "courier settlement");
+  await until(async () => (await tankOf(deskAddr)) < tankBefore, "the relay charged to the payee's sarraf");
+  if ((await maintainerFund()) !== fundBefore) problems.push("the maintainer paid for a courier relay");
+  if ((await tankOf(SEEDED)) !== seededBefore) problems.push("another sarraf's tank paid for a courier relay");
   await go(shop, "/courier");
   await shop.getByTestId("courier-receive").waitFor();
   await sleep(5000);
@@ -484,6 +524,33 @@ try {
     }
   }
   ok("no address or hash on any of them");
+
+  step("9. a new phone joins the SEEDED desk: its first operation is paid at once");
+  const guest = await persona(browser, "guest");
+  const guestAddr = await createWallet(guest, `/welcome?sarraf=${slugOf(SEEDED)}`, "Join with this sarraf");
+  // The seeded desk is a plain test key (no phone): approve from the chain.
+  execFileSync("bash", ["-c", `export QA_TARGET=anvil; source ${HERE}env.sh; source ${HERE}../qa/env.sh >/dev/null; "$HOME/.foundry/bin/cast" send ${DEP.memberRegistry} "addMember(address)" ${guestAddr} --private-key "$SARRAF_KEY" --rpc-url "$ANVIL_RPC" >/dev/null`]);
+  const seeded0 = await tankOf(SEEDED);
+  await guest.goto(`${BASE}/`);
+  await writeWords(guest, guestAddr);
+  if (!((await tankOf(SEEDED)) < seeded0)) throw new Error("the seeded desk's tank did not pay");
+  ok("sponsored by the seeded desk's tank");
+
+  step("10. the desk takes its network-fee balance back as USDT");
+  const usdtOf = () => pub.readContract({ address: DEP.usdt, abi: fee, functionName: "balanceOf", args: [deskAddr] });
+  const [had, tank1] = await Promise.all([usdtOf(), tankOf(deskAddr)]);
+  await desk.goto(`${BASE}/desk`);
+  await desk.getByTestId("tank-withdraw").click();
+  await desk.getByTestId("tank-withdraw-yes").click();
+  await desk.getByTestId("tank-status").waitFor({ timeout: 120_000 });
+  console.log(`  panel says: ${await desk.getByTestId("tank-status").innerText()}`);
+  await until(async () => (await usdtOf()) > had, "take it back", 30_000);
+  const [got, tank2] = [(await usdtOf()) - had, await tankOf(deskAddr)];
+  // MockTankSwap: 1 USDT (6 dp) = 20 coin. It must pay for the tank, not its stock.
+  if (got > tank1 / 20_000_000_000_000n) throw new Error(`took back ${got} USDT units for a tank of ${tank1}`);
+  if (got === 0n || tank2 >= tank1 / 10n) throw new Error(`take back: got ${got}, tank ${tank1} -> ${tank2}`);
+  await feePanel(desk, "desk-fee-balance-taken-back");
+  ok(`took back ${Number(got) / 1e6} USDT`);
 } catch (e) {
   problems.push(`run: ${e.message.slice(0, 700)}`);
   let i = 0;

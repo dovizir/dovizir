@@ -35,7 +35,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   addGas, backingNotices, balanceBurnPerDay, balanceDropWithin, bundleSummary, burnPerDay, depositDays, eventNotices, flushAlerts, loadState, noteBundles,
-  pruneSeen, ranges, redact, sampleBalance, saveState, scanExecutorTxs,
+  pruneSeen, ranges, redact, sampleBalance, saveState, scanExecutorTxs, tankNotices,
 } from "./health-lib.mjs";
 const require = createRequire(new URL("../../services/indexer/package.json", import.meta.url));
 const { createPublicClient, http, parseAbi, formatEther, formatUnits, parseEther, parseEventLogs } = require("viem");
@@ -45,7 +45,9 @@ const pub = createPublicClient({ transport: http(env.RPC_URL) });
 const dep = JSON.parse(readFileSync(env.DEPLOYMENT, "utf8"));
 const celo = [42220, 11142220].includes(Number(dep.chainId));
 const SYM = celo ? "CELO" : "ETH";
-const MIN_PM = env.MIN_PAYMASTER ?? env.MIN_PAYMASTER_ETH ?? (celo ? "200" : "0.05");
+const MIN_PM = env.MIN_PAYMASTER ?? env.MIN_PAYMASTER_ETH ?? (celo ? "20" : "0.05");
+// A desk below this cannot sponsor a payment (the reservation is about 0.5 CELO).
+const MIN_TANK = env.MIN_TANK ?? (celo ? "1" : "0.001");
 const MIN_EX = env.MIN_EXECUTOR ?? env.MIN_EXECUTOR_ETH ?? (celo ? "20" : "0.02");
 const MIN_UT = env.MIN_UTILITY ?? (celo ? "5" : "0.01");
 const MIN_DAYS = Number(env.MIN_PAYMASTER_DAYS ?? "7");
@@ -93,9 +95,7 @@ const eventsAbi = parseAbi([
   "event PayoutExecuted(uint256 indexed id, address indexed to, uint256 amount)",
   "event Paused(uint64 until)",
 ]);
-const userOpEvent = parseAbi([
-  "event UserOperationEvent(bytes32 indexed userOpHash, address indexed sender, address indexed paymaster, uint256 nonce, bool success, uint256 actualGasCost, uint256 actualGasUsed)",
-])[0];
+const sponsoredEvent = parseAbi(["event Sponsored(address indexed sender, address indexed sarraf, uint256 actualGasCost)"])[0];
 
 const state = loadState(STATE);
 // A dead RPC must ALERT, not crash the run before the webhook (and print the key).
@@ -138,9 +138,11 @@ await check("events", async () => {
       // block timestamp per log), and only blocks not counted before (the
       // reorg margin is re-scanned for notices, never for gas).
       const gasFrom = state.cursor === null ? null : a > BigInt(state.cursor) ? a : BigInt(state.cursor) + 1n;
-      if (has(dep.entryPoint) && has(dep.paymaster) && gasFrom !== null && gasFrom <= b) {
-        const uo = await pub.getLogs({ address: dep.entryPoint, event: userOpEvent, args: { paymaster: dep.paymaster }, fromBlock: gasFrom, toBlock: b });
-        ops += uo.length;
+      if (has(dep.paymaster) && gasFrom !== null && gasFrom <= b) {
+        // Only what the maintainer paid (sarraf = zero): tanks pay the rest.
+        const all = await pub.getLogs({ address: dep.paymaster, event: sponsoredEvent, fromBlock: gasFrom, toBlock: b });
+        const uo = all.filter((l) => l.args.sarraf === ZERO);
+        ops += all.length;
         addGas(state, uo.map((l) => [now, l.args.actualGasCost.toString()]), now);
       }
     }
@@ -178,9 +180,30 @@ if (has(dep.sarrafRegistry)) await check("desk backing", async () => {
   return `${desks.length} certified, ${low} below the exit line (${formatUnits(threshold, 6)} USDT), ${fresh.length} new notice(s)`;
 });
 
-await check("paymaster deposit", async () => {
-  const d = await pub.readContract({ address: dep.paymaster, abi: parseAbi(["function getDeposit() view returns (uint256)"]), functionName: "getDeposit" });
-  if (d < parseEther(MIN_PM)) throw new Error(`LOW: ${formatEther(d)} ${SYM} — top up (maintainer: deposit())`);
+const pmAbi = parseAbi([
+  "function getDeposit() view returns (uint256)",
+  "function maintainerFund() view returns (uint256)",
+  "function tankOf(address) view returns (uint256)",
+]);
+const pm = (functionName, args) => pub.readContract({ address: dep.paymaster, abi: pmAbi, functionName, args });
+
+// Sarrafs pay their own members' gas. A desk whose tank ran dry cannot serve
+// them: one notice each time it does. The books must never exceed the deposit.
+if (has(dep.sarrafRegistry)) await check("desk tanks", async () => {
+  const r = await timed(`${env.INDEXER_URL}/sarrafs/certified`); if (!r.ok) throw new Error(`indexer HTTP ${r.status}`);
+  const listed = (await r.json()).sarrafs.map((s) => s.address).filter(has);
+  const [deposit, fund, ...tanks] = await Promise.all([pm("getDeposit"), pm("maintainerFund"), ...listed.map((a) => pm("tankOf", [a]))]);
+  const owed = tanks.reduce((sum, t) => sum + t, fund);
+  if (deposit < owed) throw new Error(`INSOLVENT: deposit ${formatEther(deposit)} below the books ${formatEther(owed)} ${SYM}`);
+  const fresh = tankNotices(listed.map((address, i) => ({ address, tank: tanks[i] })), state, { min: parseEther(MIN_TANK), sym: SYM, fmt: formatEther });
+  notices.push(...fresh);
+  saveState(STATE, state);
+  return `${listed.length} desk(s), ${tanks.filter((t) => t < parseEther(MIN_TANK)).length} nearly empty, ${fresh.length} new notice(s)`;
+});
+
+await check("maintainer fund", async () => {
+  const d = await pm("maintainerFund");
+  if (d < parseEther(MIN_PM)) throw new Error(`LOW: ${formatEther(d)} ${SYM} — top up (paymaster deposit())`);
   const burn = burnPerDay(state.gas, Math.floor(Date.now() / 1000));
   const days = depositDays(d, burn);
   if (days < MIN_DAYS) throw new Error(`LOW: ${formatEther(d)} ${SYM} covers ${days} day(s) at ${formatEther(burn)} ${SYM}/day (< ${MIN_DAYS})`);

@@ -229,6 +229,14 @@ A stack deployed before RC1 (qa) has a paymaster without the relay. `DeployCouri
 relay and a **replacement** paymaster: the same contract and parameters. The old deposit is
 withdrawn in full, so it never runs two paymasters.
 
+**Who pays.** A courier op follows the same rule as every other member op: the tank of the
+**sender** (the note's payee, or the payer cancelling its own note) pays. That is its sarraf's
+tank, or its own if that covers the op. The payer's sarraf pays nothing for a note relayed by
+another sarraf's member. A relay is not an account-security call, so the maintainer never pays for
+one: with an empty tank it is refused (`Paymaster: tank empty`) and the note waits. A doomed relay
+is charged to that tank, at most the sender's and its sarraf's daily quotas
+(`CourierTank.t.sol`).
+
 ## Paymaster policy (the drain question)
 
 The relay can never be a plain target; the constructor refuses it. A call to the relay is
@@ -362,8 +370,9 @@ paymaster, and writes `courierRelay` to `deployments/<id>.json` and
 **A stack deployed before RC1 (qa):**
 1. Run `DeployCourier.runCourier()`. It refuses a stack that already has a relay, and writes
    `deployments/<id>.courier.env` with the relay and replacement-paymaster **addresses only**.
-2. The maintainer withdraws the old paymaster's deposit **in full**, then calls `deposit` +
-   `addStake` on the new one.
+2. Each sarraf takes its tank back from the old paymaster and fills one on the new. The
+   maintainer withdraws its own balance from the old one, then calls `deposit` + `addStake` on the
+   new one.
 3. Point `NEXT_PUBLIC_PAYMASTER_ADDRESS` (app) and `PAYMASTER_ADDRESS` (indexer) at the new
    paymaster, and set `NEXT_PUBLIC_COURIER_RELAY_ADDRESS`.
 

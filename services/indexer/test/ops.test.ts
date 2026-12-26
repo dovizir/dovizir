@@ -100,8 +100,8 @@ describe("opsFromEvents", () => {
     expect(by[S2].d7).toEqual({ ops: 2, failed: 1, gas: (4n * E18).toString() }); // unsponsored M2 op → its sponsor S2
     expect(by["0x0000000000000000000000000000000000000000"].d1.ops).toBe(1);
     expect(o.gas.perSarraf[0].sarraf).toBe(S2); // top by 7d gas
-    // max(7d/7, 24h): today's 5 CELO beats the 8/7 average
-    expect(o.gas.burnPerDay).toBe((5n * E18).toString());
+    // only what the maintainer paid (the zero row) drains its balance
+    expect(o.gas.burnPerDay).toBe((1n * E18).toString());
   });
 
   it("pending payouts only", () => {
@@ -232,7 +232,7 @@ describe("GET /admin/ops", () => {
     expect(j.pushTracked).toBe(false);
     expect(j.recoveries.map((x: { account: string; push: unknown }) => [x.account, x.push])).toEqual([[M3, null], [M1, null]]);
     expect(j.recoveries[1].sarrafName).toBe("Golestan");
-    expect(j.paymaster).toMatchObject({ deposit: (50n * E18).toString(), staked: true, stake: E18.toString(), daysLeft: 10 });
+    expect(j.paymaster).toMatchObject({ deposit: (50n * E18).toString(), staked: true, stake: E18.toString(), daysLeft: 50 });
     expect(j.wallets).toEqual([
       { role: "executor", address: EXEC, balance: (7n * E18).toString(), error: null },
       { role: "utility", address: UTIL, balance: (30n * E18).toString(), error: null },

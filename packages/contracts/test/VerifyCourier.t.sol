@@ -34,6 +34,7 @@ contract VerifyCourierTest is CourierBase {
 
     function _op(address sender, bytes memory callData) internal pure returns (UserOperation memory op) {
         op.sender = sender;
+        op.verificationGasLimit = 100_000; // the paymaster's floor is 70k
         op.callData = callData;
     }
 

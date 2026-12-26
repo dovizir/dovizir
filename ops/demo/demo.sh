@@ -4,7 +4,8 @@
 #
 #   demo.sh up [anvil|celo-sepolia] [--fresh]   deploy, start, build the app, seed
 #   demo.sh status | stop
-#   demo.sh fund <address> [CELO|ETH] [USDT]     test gas + test USDT (a new desk)
+#   demo.sh fund <address> [ETH] [USDT]          test USDT (a new desk: `fund <address> 0 60000`;
+#                                                it fills its own network-fee tank from that)
 #   demo.sh warp <72h|…>                         local chain only (breaks pending deadlines)
 #   demo.sh publish | seed                       rebuild the app / re-run the seed
 #   demo.sh near-fee                             local chain only: move the issuance counter
@@ -104,5 +105,5 @@ near-fee)
   [ "$(view 'totalIssued()(uint256)')" = 9999950000000 ] || { echo "FAIL: totalIssued is not in slot 3 any more"; exit 1; }
   echo "network issuance set to 9,999,950 USDT: a deposit above 50 USDT switches the fee on (and is itself free)"
   ;;
-*) sed -n 2,13p "$0"; exit 2 ;;
+*) sed -n 2,14p "$0"; exit 2 ;;
 esac

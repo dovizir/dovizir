@@ -88,6 +88,9 @@ contract CourierForkTest is Test {
         c.paymaster.deposit{value: 10 ether}();
         c.paymaster.addStake{value: 0.1 ether}(1 days);
         vm.stopPrank();
+        // The sarraf's tank pays for its members' relays.
+        vm.deal(address(this), 10 ether);
+        c.paymaster.depositFor{value: 10 ether}(sarraf);
 
         // The fixture sarraf is a plain key, so it can never register recovery
         // words; stand that in for its deposit. Payer and payee stay real.

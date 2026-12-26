@@ -12,8 +12,8 @@ import { Card, Row, TxStatus, Msg, inputCls, btnCls } from "./v1d-ui";
 import { erc20Abi, guardAbi, iouAbi, poolAbi, registryAbi, trancheIdOf } from "@/lib/v1d/abi";
 import { DepositCostSummary } from "@/components/desk/issuance-fee";
 import { fmt6, useTx, useV1 } from "@/lib/v1d/use-v1d";
-import { getChain } from "@dovizir/sdk";
-import { entryThreshold, formatNative, gasShortfall, hasCap } from "@/lib/v1d/desk-math";
+import { useTank } from "@/lib/tank/use-tank";
+import { entryThreshold, hasCap } from "@/lib/v1d/desk-math";
 
 export function useSarrafState() {
   const { address } = useAccount();
@@ -25,7 +25,7 @@ export function useSarrafState() {
     refetchInterval: 15_000,
     queryFn: async () => {
       const me = address!;
-      const [certified, supply, held, lastDeposit, cap, twab, floor, last, usdt, native, lowStreak, accepting, block] = await Promise.all([
+      const [certified, supply, held, lastDeposit, cap, twab, floor, last, usdt, lowStreak, accepting, block] = await Promise.all([
         pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "isCertified", args: [me] }),
         pc!.readContract({ address: a.reservePool, abi: poolAbi, functionName: "backingOf", args: [me] }),
         pc!.readContract({ address: a.iouToken, abi: iouAbi, functionName: "balanceOf", args: [me, trancheIdOf(me)] }),
@@ -35,7 +35,6 @@ export function useSarrafState() {
         pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "floor" }),
         pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "lastEvaluatedAt", args: [me] }),
         pc!.readContract({ address: a.usdt, abi: erc20Abi, functionName: "balanceOf", args: [me] }),
-        pc!.getBalance({ address: me }), // gas for the unsponsored pre-certification deposit
         pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "lowStreak", args: [me] }),
         pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "isAccepting", args: [me] }),
         pc!.getBlock(),
@@ -48,7 +47,7 @@ export function useSarrafState() {
       const entry = entryThreshold(floor, minEntry);
       // The redeem lock is judged on chain time (a warped dev chain runs ahead).
       const now = Math.max(Math.floor(Date.now() / 1000), Number(block.timestamp));
-      return { certified, supply, held, lastDepositAt: Number(lastDeposit), now, cap, twab, floor, entry, last: Number(last), usdt, native, lowStreak: Number(lowStreak), accepting };
+      return { certified, supply, held, lastDepositAt: Number(lastDeposit), now, cap, twab, floor, entry, last: Number(last), usdt, lowStreak: Number(lowStreak), accepting };
     },
   });
 }
@@ -176,29 +175,26 @@ export function SignupPanel() {
   const qc = useQueryClient();
   const s = useSarrafState().data;
   const ev = useTx();
+  const tank = useTank(useAccount().address).data;
   if (!s || s.certified) return null;
 
   const pct = s.entry > 0n ? Math.min(100, Number((s.twab * 10000n) / s.entry) / 100) : 0;
   const cooldownLeft = s.last ? s.last + 86400 - Math.floor(Date.now() / 1000) : 0;
   const done = () => qc.invalidateQueries({ queryKey: ["v1d-sarraf"] });
-  const chain = getChain();
-  const coin = chain.nativeCurrency.symbol;
-  // Before certification the deposit is NOT sponsored: warn (and hold the
-  // button) while the account cannot cover the bundler's gas prefund.
-  const gas = gasShortfall(s.native, chain.id);
-  // "1.5 CELO" as one left-to-right isolate, so RTL text keeps the number before its unit.
-  const native = (wei: bigint) => `\u2066${formatNative(wei)} ${coin}\u2069`;
+  // Before certification the desk's own network-fee balance pays: hold the
+  // deposit button while it is empty.
+  const noFuel = tank?.level === "empty";
 
   return (
     <div id="become">
     <Card title={t("becomeTitle")} hint={t("becomeHint")} help={<HelpLink audience="desk" article="backing" />}>
-      <Msg>{gas.min !== undefined ? t("noGasNoteMin", { min: native(gas.min) }) : t("noGasNote", { coin })}</Msg>
-      {gas.short && gas.min !== undefined ? (
+      <Msg>{t("noGasNote")}</Msg>
+      {noFuel ? (
         <div className="mt-sm" data-testid="desk-low-gas">
-          <Msg tone="danger">{t("lowGasWarning", { min: native(gas.min), balance: native(s.native) })}</Msg>
+          <Msg tone="danger">{t("lowGasWarning")}</Msg>
         </div>
       ) : null}
-      <DepositForm blocked={gas.short} />
+      <DepositForm blocked={noFuel} />
 
       <div className="mt-lg">
         <Row label={t("twabNow")} value={`${fmt6(s.twab)} / ${fmt6(s.entry)} USDT`} />

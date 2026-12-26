@@ -21,6 +21,7 @@ contract CourierPaymasterTest is CourierBase {
 
     function _op(address sender, bytes memory callData) internal pure returns (UserOperation memory op) {
         op.sender = sender;
+        op.verificationGasLimit = 100_000; // the paymaster's floor is 70k
         op.callData = callData;
     }
 
@@ -215,6 +216,7 @@ contract CourierPaymasterTest is CourierBase {
         LowCallGasDeploy low = new LowCallGasDeploy();
         DovizirPaymaster p2 = low.paymasterFor(v, address(relay));
         assertEq(p2.maxCallGasLimit(), 400_000);
+        p2.depositFor{value: 1 ether}(sarraf);
         uint256 maxCost = p2.maxCostPerOp();
         CourierRelay.Authorization memory a = _auth(payer, payee, 10e6, keccak256("low"));
         bytes memory inner = abi.encodeCall(CourierRelay.relay, (a, _sign(payerPk, a)));
@@ -291,8 +293,14 @@ contract CourierPaymasterTest is CourierBase {
 
     function test_courierRelays_countAgainstDailyQuota() public {
         uint256 quota = pm.opsPerDay();
-        vm.prank(v.entryPoint); // roll the payee's budget day to today, as a first postOp does
-        pm.postOp(0, abi.encode(payee, sarraf), 0);
+        // Roll the payee's budget day to today, as a first postOp does.
+        CourierRelay.Authorization memory first = _auth(payer, payee, 1e6, keccak256("first"));
+        UserOperation memory op = _op(payee, _relayCall(first, _sign(payerPk, first)));
+        uint256 maxCost = pm.maxCostPerOp();
+        vm.prank(v.entryPoint);
+        (bytes memory ctx,) = pm.validatePaymasterUserOp(op, bytes32(0), maxCost);
+        vm.prank(v.entryPoint);
+        pm.postOp(0, ctx, 0);
         for (uint256 i; i < quota; ++i) {
             CourierRelay.Authorization memory a = _auth(payer, payee, 1e6, keccak256(abi.encode("q", i)));
             assertEq(_window0(_validate(_op(payee, _relayCall(a, _sign(payerPk, a))))), a.validAfter + 1);

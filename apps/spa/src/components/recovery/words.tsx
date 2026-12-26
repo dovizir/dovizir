@@ -1,5 +1,6 @@
 "use client";
 
+import { useTank } from "@/lib/tank/use-tank";
 import { useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useTranslations } from "next-intl";
@@ -141,13 +142,20 @@ export function WordsSetup({ onDone, onCancel }: { onDone: () => void; onCancel:
 }
 
 /** May this account pay for the setup: a member, or one that pays its own gas (a desk). */
+/** A member can once approved; a desk once its network-fee balance can pay
+ *  (it holds no coin of its own, so before that the setup would be refused). */
 function useCanSetUp(audience: "customer" | "desk") {
   const { isMember } = useIsMember();
-  return audience === "desk" || isMember;
+  const { address } = useAccount();
+  const { v1 } = useAddresses();
+  const tank = useTank(audience === "desk" ? address : undefined).data;
+  if (audience !== "desk") return isMember;
+  return BigInt(v1.paymaster) === 0n || (!!tank && tank.level !== "empty");
 }
 
 export function WordsCard({ audience }: { audience: "customer" | "desk" }) {
   const t = useTranslations("recovery");
+  const tTank = useTranslations("tank");
   const { address } = useAccount();
   const { addresses } = useAddresses();
   const client = usePublicClient();
@@ -174,7 +182,7 @@ export function WordsCard({ audience }: { audience: "customer" | "desk" }) {
     <Method id="words" title={t("wordsTitle")} state={s?.hasWords ? "on" : "off"} what={t("wordsWhat")} risk={t("wordsRisk")}>
       <p className="text-sm font-semibold text-foreground">{t("wordsRequired")}</p>
       {s && !s.hasWords && s.wordsKey && <p className="text-sm text-danger">{t("removedByRecovery")}</p>}
-      {!can && <p className="text-sm text-muted">{t("needsSarraf")}</p>}
+      {!can && <p className="text-sm text-muted">{audience === "desk" ? tTank("wordsNeedFuel") : t("needsSarraf")}</p>}
       {note}
       {s && (!s.hasWords ? (
         <button type="button" className={primary} disabled={!can || busy} onClick={() => setOpen(true)}>{t("wordsStart")}</button>
@@ -212,10 +220,11 @@ export function WordsStep({ audience, onSettled }: { audience: "customer" | "des
   const t = useTranslations("recovery");
   const { address } = useAccount();
   const state = useBackupState();
-  const { isMember, enabled } = useIsMember();
+  const { enabled } = useIsMember();
+  const can = useCanSetUp(audience);
   const [open, setOpen] = useState(false);
   const [dismissed, setDismissed] = useState(false);
-  const ask = !!address && enabled && (audience === "desk" || isMember) && state.data?.hasWords === false && !postponedWords(address);
+  const ask = !!address && enabled && can && state.data?.hasWords === false && !postponedWords(address);
   if (ask && !open && !dismissed) setOpen(true);
   if (!open || !address) return null;
   const later = () => {

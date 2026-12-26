@@ -8,6 +8,7 @@ import {MockUsdt} from "../src/MockUsdt.sol";
 import {CourierRelay, ICourierIou} from "../src/CourierRelay.sol";
 import {DovizirPaymaster} from "../src/DovizirPaymaster.sol";
 import {RecoveryModule} from "../src/RecoveryModule.sol";
+import {MockEntryPoint} from "./PaymasterBase.sol";
 
 /// ERC-1271 smart account stand-in: one secp256k1 owner, accepts ERC-1155.
 contract MockWallet {
@@ -117,6 +118,11 @@ abstract contract CourierBase is Test {
         _member(payee);
         _optIn(payer);
         _issue(payer, 1_000e6);
+        // The EntryPoint's money side only (fork tests run the real one). The
+        // sarraf's tank pays its members' gas, courier relays included.
+        vm.etch(v.entryPoint, address(new MockEntryPoint()).code);
+        vm.deal(address(this), 10 ether);
+        pm.depositFor{value: 1 ether}(sarraf);
     }
 
     // ---------------------------------------------------------------- helpers

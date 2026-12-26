@@ -5,9 +5,10 @@
 #      incl. RIP-7212 P256VERIFY at 0x100, so passkey verification costs what it
 #      costs on mainnet; block time 1 keeps the fork's clock moving)
 #   2. DeployV1 with production Celo parameters; deployment kept out of the repo
-#   3. maintainer stake + deposit; a sarraf deposits REAL USDT and is certified
+#   3. maintainer stake + deposit; a sarraf deposits REAL USDT, is certified and fills its tank
 #   4. Alto (0.0.21, ALTO_HOME read-only) on the fork
-#   5. measure-gas.mjs: first op, pay, setRecoverer batch, cancel veto, leave
+#   5. measure-gas.mjs: first op, pay, setRecoverer batch, cancel veto, leave, and a new
+#      desk's USDT top-up and tank withdrawal through the real Uniswap pool
 # Ports are private (refuses the qa ports). CONTRACTS_DIR may point at another
 # checkout's packages/contracts (e.g. a branch exported with git archive).
 #   ops/prod/measure-gas-fork.sh            → table on stdout, JSON in $T
@@ -43,6 +44,12 @@ anvil --fork-url "$FORK_URL" --port "$APORT" --celo --block-time 1 --silent > "$
 for _ in $(seq 60); do cast chain-id --rpc-url "$RPC" >/dev/null 2>&1 && break; sleep 1; done
 [ "$(cast chain-id --rpc-url "$RPC")" = 42220 ] || { echo "fork is not chain 42220"; exit 1; }
 
+# anvil's public dev addresses carry code on real Celo (EIP-7702 delegations),
+# which would break plain transactions and payouts: clear it on the FORK.
+for k in "$DEPLOYER_KEY" "$SARRAF_KEY" "$MAINTAINER_KEY" "$EXECUTOR_KEY" "$UTILITY_KEY"; do
+  cast rpc anvil_setCode "$(cast wallet address "$k")" 0x --rpc-url "$RPC" >/dev/null
+done
+
 echo "== 2. DeployV1 (production parameters for Celo) from $C"
 (cd "$C" && PRIVATE_KEY="$DEPLOYER_KEY" MAINTAINER="$MAINTAINER" forge script script/DeployV1.s.sol:DeployV1 \
    --rpc-url "$RPC" --broadcast --slow > "$T/deploy.log" 2>&1) || { tail -30 "$T/deploy.log"; exit 1; }
@@ -50,6 +57,7 @@ mv "$C/deployments/42220.json" "$C/deployments/42220.env" "$T/"
 rm -rf "$C/broadcast/DeployV1.s.sol/42220"
 DEP="$T/42220.json"; dep() { jq -r ".$1" "$DEP"; }
 PM=$(dep paymaster); POOL=$(dep reservePool); REG=$(dep sarrafRegistry)
+echo "   tank swap = $(dep tankSwap)"
 for f in maxPreVerificationGas maxVerificationGasLimit maxCallGasLimit maxCostPerOp sarrafOpsPerDay opsPerDay; do
   echo "   paymaster $f = $(cast call "$PM" "$f()(uint256)" --rpc-url "$RPC")"
 done
@@ -60,12 +68,19 @@ cast send "$PM" "deposit()" --value 2000ether --private-key "$MAINTAINER_KEY" --
 cast rpc anvil_impersonateAccount "$MESH" --rpc-url "$RPC" >/dev/null
 cast rpc anvil_setBalance "$MESH" 0x56BC75E2D63100000 --rpc-url "$RPC" >/dev/null
 cast send "$USDT" "transfer(address,uint256)" "$SARRAF" 50000000000 --from "$MESH" --unlocked --rpc-url "$RPC" >/dev/null
+# FORK CHEAT (as rehearse-fork.sh): this sarraf is a plain dev key, which can
+# never register recovery words, so it is written into IouToken.holdingExempt
+# (storage slot 8) directly.
+IOU=$(dep iouToken)
+cast rpc anvil_setStorageAt "$IOU" "$(cast index address "$SARRAF" 8)" 0x0000000000000000000000000000000000000000000000000000000000000001 --rpc-url "$RPC" >/dev/null
+[ "$(cast call "$IOU" 'holdingExempt(address)(bool)' "$SARRAF" --rpc-url "$RPC")" = true ] || { echo "exemption cheat failed (storage layout moved?)"; exit 1; }
 cast rpc anvil_stopImpersonatingAccount "$MESH" --rpc-url "$RPC" >/dev/null
 cast send "$USDT" "approve(address,uint256)" "$POOL" 50000000000 --private-key "$SARRAF_KEY" --rpc-url "$RPC" >/dev/null
 cast send "$POOL" "deposit(uint256)" 50000000000 --private-key "$SARRAF_KEY" --rpc-url "$RPC" >/dev/null
 cast rpc evm_increaseTime 604801 --rpc-url "$RPC" >/dev/null; cast rpc evm_mine --rpc-url "$RPC" >/dev/null
 cast send "$REG" "evaluate()" --private-key "$SARRAF_KEY" --rpc-url "$RPC" >/dev/null
 [ "$(cast call "$REG" 'isCertified(address)(bool)' "$SARRAF" --rpc-url "$RPC")" = true ] || { echo "sarraf not certified"; exit 1; }
+cast send "$PM" "depositFor(address)" "$SARRAF" --value 100ether --private-key "$SARRAF_KEY" --rpc-url "$RPC" >/dev/null
 
 echo "== 4. Alto on the fork (:$BPORT)"
 QA_HOME="$(dirname "$ALTO_HOME")" ANVIL_RPC="$RPC" BUNDLER_UTILITY_KEY="$UTILITY_KEY" DEPLOYER_KEY="$DEPLOYER_KEY" \
@@ -78,5 +93,5 @@ for _ in $(seq 60); do curl -sf -X POST -H 'content-type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"eth_supportedEntryPoints","params":[]}' "http://127.0.0.1:$BPORT/rpc" >/dev/null && break; sleep 1; done
 
 echo "== 5. measure"
-E2E_DEPLOYMENT="$DEP" ANVIL_RPC="$RPC" SARRAF_KEY="$SARRAF_KEY" OUT="$T/gas.json" \
+E2E_DEPLOYMENT="$DEP" ANVIL_RPC="$RPC" SARRAF_KEY="$SARRAF_KEY" OUT="$T/gas.json" USDT_HOLDER="$MESH" \
   "$REPO/services/indexer/node_modules/.bin/tsx" "$REPO/ops/prod/measure-gas.mjs" "http://127.0.0.1:$BPORT/rpc"

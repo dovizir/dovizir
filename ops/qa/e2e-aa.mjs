@@ -65,6 +65,6 @@ console.log(`recoverer → ${recoverer}`);
 console.log(`RecoveryModule is an owner: ${moduleIsOwner}`);
 const gasUsed = BigInt(r.actualGasUsed);
 console.log(`gas used ${gasUsed} → at Celo's 200 gwei base fee: ${Number(gasUsed * 200n) / 1e9} CELO`);
-console.log(`account balance ${eth}; paymaster paid ${Number(before - after) / 1e18} ${foundry.nativeCurrency.symbol} for this op`);
+console.log(`account balance ${eth}; the sarraf's tank paid ${Number(before - after) / 1e18} ${foundry.nativeCurrency.symbol} for this op`);
 console.log(ok ? "E2E OK" : "E2E FAILED");
 process.exit(ok ? 0 : 1);

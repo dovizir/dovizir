@@ -46,6 +46,7 @@ contract VerifyCourierRc1Test is CourierBase {
 
         UserOperation memory op;
         op.sender = payee;
+        op.verificationGasLimit = 100_000; // the paymaster's floor is 70k
         op.callData = _batchOf(inner);
         op.callGasLimit = pm.COURIER_CALL_GAS();
         _validate(op); // a batched relay is still sponsored...
@@ -60,6 +61,7 @@ contract VerifyCourierRc1Test is CourierBase {
     function test_verify93_R1_batchWithoutRelay_keepsTheGeneralCap() public {
         UserOperation memory op;
         op.sender = payee;
+        op.verificationGasLimit = 100_000; // the paymaster's floor is 70k
         DovizirPaymaster.Call[] memory calls = new DovizirPaymaster.Call[](1);
         calls[0] = DovizirPaymaster.Call(
             address(v.iou), 0, abi.encodeWithSignature("setApprovalForAll(address,bool)", address(relay), true)
@@ -78,6 +80,7 @@ contract VerifyCourierRc1Test is CourierBase {
         bytes memory sig = hex"00";
         UserOperation memory op;
         op.sender = payee;
+        op.verificationGasLimit = 100_000; // the paymaster's floor is 70k
         op.callData = abi.encodeWithSelector(EXECUTE, address(relay), 0, abi.encodeCall(CourierRelay.relay, (a, sig)));
         op.callGasLimit = pm.COURIER_CALL_GAS();
         _validate(op); // sponsored: validation cannot tell

@@ -96,6 +96,7 @@ contract CourierHoldingTest is CourierBase {
 
     function _op(address sender, DovizirPaymaster.Call[] memory calls) internal pure returns (UserOperation memory op) {
         op.sender = sender;
+        op.verificationGasLimit = 100_000; // the paymaster's floor is 70k
         op.callData = abi.encodeWithSelector(bytes4(0x34fcd5be), calls);
     }
 

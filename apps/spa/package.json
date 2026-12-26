@@ -9,7 +9,7 @@
     "preview": "vite preview --port 3200",
     "lint:messages": "node scripts/lint-messages.mjs",
     "test:sponsorship": "node src/lib/embedded/sponsorship.test.mjs",
-    "check": "npm run lint:messages && npm run test:sponsorship && npm run test:aa && npm run test:notes && npm run test:gastank && npm run test:onboarding && npm run test:chunk && npm run test:tranche",
+    "check": "npm run lint:messages && npm run test:sponsorship && npm run test:aa && npm run test:notes && npm run test:onboarding && npm run test:chunk && npm run test:tranche",
     "test:onboarding": "node src/lib/onboarding/steps.test.mjs && node src/lib/onboarding/sponsor-check.test.mjs",
     "test:chunk": "node src/lib/chunk-error.test.mjs",
     "test:tranche": "node src/lib/notes/tranche.test.mjs",
@@ -17,7 +17,6 @@
     "test:notes": "node src/lib/notes/spend-commit.test.mjs",
     "check:overflow": "node scripts/check-overflow.mjs",
     "check:locale": "node scripts/check-locale-switch.mjs",
-    "test:gastank": "node src/lib/embedded/gas-tank.test.mjs",
     "check:consumer": "node scripts/check-consumer-flow.mjs"
   },
   "dependencies": {

@@ -73,6 +73,8 @@ contract ReviewMoneyForkTest is Test {
         vm.prank(sarraf);
         v.sarrafRegistry.evaluate();
         assertTrue(v.sarrafRegistry.isCertified(sarraf));
+        vm.deal(address(this), 100 ether);
+        v.paymaster.depositFor{value: 100 ether}(sarraf); // the sarraf pays its members' gas
     }
 
     function _signedOp(address acct, uint256 pk, uint256 nonce, bytes memory callData, uint256 pvg)
@@ -194,6 +196,7 @@ contract ReviewMoneyForkTest is Test {
         // The member's sponsored cancel is accepted by the paymaster...
         UserOperation memory op;
         op.sender = acct;
+        op.verificationGasLimit = 150_000;
         op.callData = abi.encodeWithSelector(
             EXECUTE, address(v.recoveryModule), 0, abi.encodeCall(RecoveryModule.cancel, (acct))
         );

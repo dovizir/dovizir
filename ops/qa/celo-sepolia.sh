@@ -31,7 +31,8 @@ CB_TXS=(0x5cc2cf7332322b45cfc5db838b67d88ee19d8f83c0dd290672904a329af372e1
         0x1ef2826857080229c5a1055df9c949aa9953da6f9f304da1e1acc893431c3895)
 CB_ADDRS=(0x00000110dCdEdC9581cb5eCB8467282f2926534d 0xBA5ED110eFDBa3D005bfC882d75358ACBbB85842)
 MAINNET_RPC="${CELO_RPC:-https://forno.celo.org}"
-STAKE="${STAKE:-1}"; DEPOSIT="${DEPOSIT:-3}"      # CELO, testnet sizes
+STAKE="${STAKE:-1}"; DEPOSIT="${DEPOSIT:-1}"      # CELO, testnet sizes
+TANK="${TANK:-2}"                                 # CELO, the qa sarraf's tank
 DEP_JSON="$QA_DEPLOYMENTS/$CHAIN_ID.json"
 
 need_keys() { [ -n "${DEPLOYER_KEY:-}" ] && [ -f "$QA_KEYS" ] || { echo "no testnet keys: run $0 keys"; exit 1; }; }
@@ -86,7 +87,7 @@ deploy)
   top_up "$MAINTAINER" "$(python3 -c "print($STAKE + $DEPOSIT + 0.5)")"
   top_up "$(addr "$EXECUTOR_KEY")" 1.5
   top_up "$(addr "$UTILITY_KEY")" 0.3
-  top_up "$SARRAF" 0.3
+  top_up "$SARRAF" "$(python3 -c "print($TANK + 0.3)")"
 
   echo "== 2. Coinbase Smart Wallet v1.1 (replayed from Celo mainnet)"
   for i in 0 1; do
@@ -126,6 +127,10 @@ deploy)
     qa_send "$PM" "deposit()" --value "${DEPOSIT}ether" --private-key "$MAINTAINER_KEY"
   fi
   echo "  deposit $(cast from-wei "$(cast call "$PM" 'getDeposit()(uint256)' --rpc-url "$RPC" | cut -d' ' -f1)") CELO"
+
+  if [ "$(cast call "$PM" 'tankOf(address)(uint256)' "$SARRAF" --rpc-url "$RPC" | cut -d' ' -f1)" = 0 ]; then
+    qa_send "$PM" "depositFor(address)" "$SARRAF" --value "${TANK}ether" --private-key "$SARRAF_KEY"
+  fi
 
   echo "== 6. qa sarraf $SARRAF backs 50,000 test USDT"
   POOL=$(dep reservePool); USDT=$(dep usdt)
