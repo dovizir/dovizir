@@ -4,6 +4,7 @@ import { ConnectButton } from "@/components/connect-button";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { PersonaSwitcher } from "@/components/persona-switcher";
 import { DeskNav } from "@/components/desk/desk-nav";
+import { WordsBanner, WordsStep } from "@/components/recovery/words";
 
 /** Sarraf desk shell: desktop-first dashboard chrome with a side rail. */
 export default function DeskLayout() {
@@ -35,7 +36,11 @@ export default function DeskLayout() {
           {/* Phones: the side rail is hidden, so the sections scroll in a strip. */}
           <DeskNav variant="strip" />
         </header>
-        <main className="px-lg py-xl md:px-xl"><Outlet /></main>
+        <main className="flex flex-col gap-lg px-lg py-xl md:px-xl">
+          <WordsBanner href="/desk/account-recovery" />
+          <WordsStep audience="desk" />
+          <div><Outlet /></div>
+        </main>
       </div>
     </div>
   );

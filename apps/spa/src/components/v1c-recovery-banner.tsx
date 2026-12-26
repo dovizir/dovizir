@@ -13,12 +13,13 @@ export function V1cRecoveryBanner() {
   const locale = useLocale();
   const { address } = useAccount();
   const { addresses } = useAddresses();
-  const { pending, readyAt, refetch } = usePendingRecovery();
+  const tr = useTranslations("recovery");
+  const { pending, readyAt, dovizir, refetch } = usePendingRecovery();
   const { writeContractAsync } = useWriteContract();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const cancelRef = useRef<HTMLButtonElement>(null);
-  // Opened from the "recovery started" notification (/security#cancel-recovery):
+  // Opened from the "recovery started" notification (/recovery#cancel-recovery):
   // bring the cancel action into view and focus it.
   useEffect(() => {
     if (pending && window.location.hash === "#cancel-recovery") {
@@ -47,7 +48,9 @@ export function V1cRecoveryBanner() {
     <section id="cancel-recovery" role="alert" className="flex flex-col gap-sm rounded-lg border-2 border-danger bg-danger/10 p-lg">
       <h2 className="text-base font-bold text-danger">{t("recoveryBannerTitle")}</h2>
       <p className="text-sm text-foreground">
-        {t("recoveryBannerBody", { when: new Date(readyAt * 1000).toLocaleString(locale) })}
+        {dovizir
+          ? tr("pendingDovizir", { when: new Date(readyAt * 1000).toLocaleString(locale) })
+          : t("recoveryBannerBody", { when: new Date(readyAt * 1000).toLocaleString(locale) })}
       </p>
       {error && <p className="text-xs text-danger">{t("requestFailed")}</p>}
       <button

@@ -72,7 +72,7 @@ async function assertNoAddress(page, where) {
   }
 }
 async function privacySweep(page, who) {
-  for (const path of ["/", "/pay", "/receive", "/cash-in", "/cash-out", "/redeem", "/rates", "/security", "/orders", "/help", "/help/pay", "/help/lostPhone"]) {
+  for (const path of ["/", "/pay", "/receive", "/cash-in", "/cash-out", "/redeem", "/rates", "/security", "/recovery", "/orders", "/help", "/help/pay", "/help/lostPhone"]) {
     await page.goto(`${BASE}${path}`);
     await page.locator("main, header").first().waitFor();
     await page.waitForTimeout(1500);
@@ -157,6 +157,9 @@ async function persona(browser, name, opts = {}) {
   const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal",
     hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
   personas.set(name, { page, cdp, authenticatorId });
+  // The registration step (12 words) can be postponed; do so wherever it blocks another action.
+  if (name !== "desk")
+    await page.addLocatorHandler(page.getByTestId("words-step"), (d) => d.getByRole("button", { name: /^(Later|بعداً)$/ }).click());
   pageNames.set(page, name);
   page.setDefaultTimeout(60_000);
   return page;
@@ -239,7 +242,23 @@ async function passAlerts(page) {
   await alerts.getByRole("button", { name: /^(Done|Continue without alerts)$/ }).click();
   await alerts.waitFor({ state: "detached" });
 }
-/** /security: the switch opens the consent screen; only its own button turns recovery on. */
+/** The desk's registration step: read the 12 words, confirm three, save. */
+async function writeWords(page) {
+  await page.getByTestId("words-step").getByRole("button", { name: "Write down my 12 words" }).click();
+  const dialog = page.getByTestId("words-setup");
+  const words = (await dialog.locator("[data-word]").allTextContents()).map((w) => w.trim());
+  await dialog.getByRole("button", { name: "I wrote them down" }).click();
+  for (const input of await dialog.locator("[data-testid^=word-check-]").all())
+    await input.fill(words[Number((await input.getAttribute("data-testid")).split("-").pop()) - 1]);
+  await dialog.getByRole("button", { name: "Turn on recovery words" }).click();
+  await dialog.waitFor({ state: "detached", timeout: 120_000 });
+}
+/** /recovery, with the device list open (the spare-device card). */
+async function openRecovery(page, query = "") {
+  await page.goto(`${BASE}/recovery${query}`);
+  await page.getByTestId("spare-manage").click();
+}
+/** /recovery: the switch opens the consent screen; only its own button turns recovery on. */
 async function turnOnRecovery(page) {
   await page.getByTestId("recovery-choice").getByRole("button", { name: "Turn on recovery by my sarraf" }).click();
   await page.getByTestId("recovery-consent").getByRole("button", { name: "Turn on recovery" }).click();
@@ -309,7 +328,10 @@ try {
   const native0 = await pub.getBalance({ address: deskAddr });
   await desk.goto(`${BASE}/desk`);
   await desk.getByText("Become a sarraf").waitFor();
-  await expectChecklist(desk, { account: "done", gas: "done", backing: "todo", certified: "locked" }, "funded with CELO");
+  await expectChecklist(desk, { account: "done", gas: "done", words: "todo", backing: "todo", certified: "locked" }, "funded with CELO");
+  await desk.reload();
+  await writeWords(desk);
+  await expectChecklist(desk, { words: "done", backing: "todo" }, "recovery words written");
   await desk.getByPlaceholder("0.00").first().fill(String(depositUsdt));
   await shot(desk, "desk-become-sarraf");
   await desk.getByRole("button", { name: "Deposit USDT" }).click();
@@ -398,6 +420,9 @@ try {
   const DEP4 = JSON.parse(execFileSync("cat", [DEP_FILE], { encoding: "utf8" }));
   const recoverer4 = () => pub.readContract({ address: DEP4.recoveryModule, abi: [{ type: "function", name: "recovererOf", stateMutability: "view", inputs: [{ type: "address" }], outputs: [{ type: "address" }] }], functionName: "recovererOf", args: [custAddr] });
   const consent = cust.getByTestId("recovery-consent");
+  await cust.goto(`${BASE}/`);
+  await cust.getByTestId("words-step").getByRole("button", { name: "Later" }).click({ timeout: 90_000 });
+  await cust.getByTestId("words-banner").waitFor();
   await shots360(cust, "recovery-consent", async () => {
     await cust.goto(`${BASE}/`);
     await consent.waitFor({ timeout: 90_000 });
@@ -505,7 +530,7 @@ try {
   });
   await expectChecklist(desk, { account: "done", gas: "done", backing: "done", certified: "done", rates: "done", invite: "done", member: "done" }, "rates posted: COMPLETE");
   await desk.getByTestId("desk-checklist").getByText("All done. Your desk is ready for customers.").waitFor();
-  await desk.getByTestId("desk-checklist").getByText("7 of 7 done").waitFor();
+  await desk.getByTestId("desk-checklist").getByText("8 of 8 done").waitFor();
   await shot(desk, "desk-checklist-complete");
   await cust.goto(`${BASE}/`);
   await cust.getByTestId("balance-irr").waitFor({ timeout: 60_000 });
@@ -546,7 +571,7 @@ try {
     await cust.getByTestId("activity-show-full").click();
     await cust.getByTestId("activity-party").first().waitFor();
   });
-  await shots360(cust, "security", async () => { await cust.goto(`${BASE}/security`); await cust.getByTestId("own-address").waitFor(); });
+  await shots360(cust, "security", async () => { await cust.goto(`${BASE}/recovery`); await cust.getByTestId("own-address").waitFor(); });
 
   step("7c. the desk redeems the 20 paid back: supply −20, fee 0.18");
   const R2 = (sig, args) => r(dep.reservePool, sig, args);
@@ -705,7 +730,7 @@ try {
     await cust.waitForURL((u) => u.pathname === lands, { timeout: 30_000 });
     await noCourier(cust, path);
   }
-  for (const path of ["/", `/pay?to=${deskPay}&amount=1`, "/receive", "/security", "/cash-out", "/help"]) {
+  for (const path of ["/", `/pay?to=${deskPay}&amount=1`, "/receive", "/security", "/recovery", "/cash-out", "/help"]) {
     await cust.goto(`${BASE}${path}`);
     await noCourier(cust, path);
   }
@@ -781,26 +806,26 @@ try {
   await cust.locator("[data-testid=push-toggle] [role=switch][aria-checked=false]").waitFor();
   console.log("  ✓ turned off again: DELETE /push/subscribe with the session → 200");
 
-  step("7j. add a device: only from /security, warning + the new device's code (Persian digits); then remove it");
+  step("7j. add a device: only from /recovery, warning + the new device's code (Persian digits); then remove it");
   const OWN7 = [{ type: "function", name: "ownerAtIndex", stateMutability: "view", inputs: [{ type: "uint256" }], outputs: [{ type: "bytes" }] },
     { type: "function", name: "nextOwnerIndex", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
     { type: "function", name: "isOwnerPublicKey", stateMutability: "view", inputs: [{ type: "bytes32" }, { type: "bytes32" }], outputs: [{ type: "bool" }] }];
   const tablet = await persona(browser, "tablet");
-  await tablet.goto(`${BASE}/security`);
+  await tablet.goto(`${BASE}/recovery`);
   await tablet.getByRole("button", { name: "Create a key on this phone" }).click();
   const tabletKey = (await tablet.getByText(/^dvzkey:[0-9a-f]{64}:[0-9a-f]{64}$/).first().textContent()).trim();
   const [tx, ty] = tabletKey.split(":").slice(1).map((h) => `0x${h}`);
   const code = (await tablet.getByTestId("device-code").textContent()).trim();
   const isOwner = () => pub.readContract({ address: custAddr, abi: OWN7, functionName: "isOwnerPublicKey", args: [tx, ty] });
   // A link carrying a key does nothing: the flow has to be started by hand.
-  await cust.goto(`${BASE}/security?key=${encodeURIComponent(tabletKey)}#${encodeURIComponent(tabletKey)}`);
+  await openRecovery(cust, `?key=${encodeURIComponent(tabletKey)}#${encodeURIComponent(tabletKey)}`);
   await cust.getByTestId("devices").waitFor();
   await cust.waitForTimeout(1500);
   if (await cust.locator("textarea").count() || await cust.getByTestId("add-device-warning").count()) throw new Error("a link started the add-device flow");
   const warning = cust.getByTestId("add-device-warning");
   const openWarning = async (loc) => {
     const m = messages(loc);
-    await cust.goto(`${BASE}/security`);
+    await openRecovery(cust);
     await cust.getByRole("button", { name: m.v1h.addStart }).click();
     await cust.locator("textarea").fill(tabletKey);
     await cust.getByRole("button", { name: m.v1h.addContinue }).click();
@@ -822,7 +847,7 @@ try {
   const kinds = await ownerRows.evaluateAll((els) => els.map((e) => e.dataset.removable).sort());
   if (kinds.join() !== "ok,recovery,thisDevice") throw new Error(`owner rows: ${kinds}`);
   await shots360(cust, "devices-list", async () => {
-    await cust.goto(`${BASE}/security`);
+    await openRecovery(cust);
     await cust.locator('[data-testid=owner][data-removable=ok]').waitFor({ timeout: 60_000 });
     await cust.getByTestId("devices").scrollIntoViewIfNeeded();
   });
@@ -848,12 +873,12 @@ try {
     }
   };
   const phone2 = await persona(browser, "new-phone");
-  await phone2.goto(`${BASE}/security`);
+  await phone2.goto(`${BASE}/recovery`);
   await phone2.getByRole("button", { name: "Create a key on this phone" }).click();
   const keyText = (await phone2.getByText(/^dvzkey:[0-9a-f]{64}:[0-9a-f]{64}$/).first().textContent()).trim();
   const [newX, newY] = keyText.split(":").slice(1).map((h) => `0x${h}`);
   await shots360(phone2, "new-phone-key", async () => {
-    await phone2.goto(`${BASE}/security`);
+    await phone2.goto(`${BASE}/recovery`);
     await phone2.getByTestId("device-code").scrollIntoViewIfNeeded();
   });
   async function deskStartRecovery(label) {
@@ -893,7 +918,7 @@ try {
     const req = await deskStartRecovery(`request ${n + 1}`);
     if ((await pub.getBalance({ address: custAddr })) !== 0n) throw new Error("the member holds CELO: a veto could self-pay");
     const from = await pub.getBlockNumber();
-    await cust.goto(`${BASE}/security`);
+    await openRecovery(cust);
     const banner = cust.locator("#cancel-recovery");
     await banner.getByText(/Someone started a recovery/).waitFor({ timeout: 60_000 });
     if (n === 1) await shot(cust, "member-veto-banner");
@@ -995,7 +1020,7 @@ try {
     await pub.simulateContract({ address: dep.recoveryModule, abi: RQ, functionName: "execute", args: [custAddr], account: deskAddr }); // executable now
     console.log("  request 4 is past its 72 h: executable");
   }
-  await cust.goto(`${BASE}/security`);
+  await openRecovery(cust);
   const choice = cust.getByTestId("recovery-choice");
   await cust.locator("[data-testid=recovery-choice][data-on=true]").waitFor({ timeout: 60_000 });
   // OFF asks first; Cancel is the focused default and changes nothing.
@@ -1025,7 +1050,7 @@ try {
   // ...and the home never nags about it: the member turned it off.
   await homeWithoutRecoveryPrompt(cust);
   console.log("  ✓ no recovery prompt after the member's own opt-out");
-  await cust.goto(`${BASE}/security`);
+  await openRecovery(cust);
   await cust.locator("[data-testid=recovery-choice][data-on=false]").waitFor({ timeout: 60_000 });
   await turnOnRecovery(cust);
   await cust.locator("[data-testid=recovery-choice][data-on=true]").waitFor({ timeout: 120_000 });
@@ -1075,7 +1100,7 @@ try {
   if (!(await own("isOwnerAddress", [dep.recoveryModule]))) throw new Error("the RecoveryModule was removed");
   if (afterOwners.length !== 2) throw new Error(`owners after recovery: ${afterOwners.length} (want 2: the new key + the module)`);
   console.log(`  ✓ recovery executed on-chain: owners ${ownersBefore.length} → ${afterOwners.length} (new phone key + RecoveryModule); the ${oldKeys.length} old passkey(s) removed`);
-  await phone2.goto(`${BASE}/security`);
+  await phone2.goto(`${BASE}/recovery`);
   // The new phone is not signed in: it scans or pastes the account code its sarraf shows.
   await phone2.getByRole("button", { name: "Use my account on this phone" }).locator("xpath=preceding-sibling::input[1]").fill(custAddr);
   await phone2.getByRole("button", { name: "Use my account on this phone" }).click();
@@ -1090,7 +1115,7 @@ try {
   console.log(`  new phone paid 5 from the recovered account → balance ${Number(bal2) / 1e6} USDT (expect 144: 150 − 1 − 5)`);
   step("9. leave and rejoin: leaving cleared recovery, so the member is asked (once, dismissible) to switch it on again");
   const sarrafOf = () => r(dep.memberRegistry, ["sarrafOf", ["address"], "address"], [custAddr]);
-  await phone2.goto(`${BASE}/security`);
+  await phone2.goto(`${BASE}/recovery`);
   await phone2.locator("[data-testid=recovery-choice][data-on=true]").waitFor({ timeout: 60_000 }).catch(async () => {
     await turnOnRecovery(phone2);
     await phone2.locator("[data-testid=recovery-choice][data-on=true]").waitFor({ timeout: 120_000 });
@@ -1131,7 +1156,7 @@ try {
   await phone2.goto(`${BASE}/`);
   await phone2.getByText(`@${handle}`).first().waitFor({ timeout: 60_000 });
   if (await prompt.count()) throw new Error("the prompt is still shown with recovery on");
-  await phone2.goto(`${BASE}/security`);
+  await phone2.goto(`${BASE}/recovery`);
   await phone2.getByTestId("recovery-choice").getByRole("button", { name: "Turn off recovery" }).click();
   await phone2.getByTestId("recovery-off-confirm").getByRole("button", { name: "Turn off", exact: true }).click();
   await phone2.locator("[data-testid=recovery-choice][data-on=false]").waitFor({ timeout: 120_000 });
@@ -1221,7 +1246,7 @@ try {
   step("11. privacy: every member screen again, after orders, recovery and fees");
   await privacySweep(phone2, "new-phone");
   // The one place a member may read their own address, closed until asked for.
-  await phone2.goto(`${BASE}/security`);
+  await phone2.goto(`${BASE}/recovery`);
   const ownBox = phone2.getByTestId("own-address");
   if (await phone2.getByTestId("own-address-value").count()) throw new Error("the address is shown before the box is opened");
   await ownBox.locator("summary").click();

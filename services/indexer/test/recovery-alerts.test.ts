@@ -250,3 +250,24 @@ describe("recovery alerts: reorged-out initiations", () => {
     expect(w.sent).toHaveLength(1);
   });
 });
+
+describe("Dovizir recovery alerts", () => {
+  const dovizir = () =>
+    ev("DovizirRecoveryInitiated", { account: WHO, recoverer: OTHER, x: "0x1", y: "0x2", readyAt: String(T0 + 168 * H) }, 11, T0, 1);
+
+  it("a sarraf cancel closes only the sarraf's schedule; an execute closes both", async () => {
+    const w = world();
+    w.device();
+    record(w.db, [initiated(), dovizir()]);
+    record(w.db, [ev("RecoveryCancelled", { account: WHO }, 12)]);
+    await w.alerter.tick();
+    await w.push.idle();
+    expect(w.sent).toHaveLength(1);
+    w.clock.t = T0 + 156 * H; // the last reminder of a 7-day request
+    await w.alerter.tick();
+    await w.push.idle();
+    expect(w.sent).toHaveLength(2);
+    record(w.db, [ev("RecoveryExecuted", { account: WHO, x: "0x1", y: "0x2" }, 13)]);
+    expect(w.db.prepare("SELECT COUNT(*) AS n FROM recovery_alerts WHERE closed = 0").get()).toEqual({ n: 0 });
+  });
+});

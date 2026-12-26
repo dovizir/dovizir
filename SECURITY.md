@@ -8,7 +8,26 @@ Dovizir v1 is early software. **Nothing limits what a bug or a stolen account ca
 - **The contracts are not audited.**
 - **The pause lasts at most 72 hours** (then a 7-day cooldown) and **cannot fix a bug:** the contracts are immutable.
 - **Tether can freeze the reserve** (the USDT held by the pool).
+- **An account without recovery words holds less than 1,000** (hawala, all tranches), enforced by `IouToken` on every way of receiving. It is a limit on receiving, not a custody guarantee: see "Account recovery".
 - Account-takeover protections (outflow limits, a delay for new recipients, stronger recovery) are not built yet.
+
+## Account recovery
+Every method is another way into the account. Whatever gets in has full control; Coinbase Smart Wallet owners are equal.
+
+| Method | On by | Takes effect | Main risk |
+|---|---|---|---|
+| Spare device (passkey) | the account | at once | whoever unlocks it |
+| Twelve words (secp256k1 owner, BIP-39/44, made and kept on the device) | the account, required to hold 1,000+ | at once | anyone who reads them; phishing |
+| Sarraf (`RecoveryModule`) | on-chain opt-in | 72 h, cancellable | a dishonest sarraf |
+| Dovizir, phone + email (`RecoveryModule`) | on-chain opt-in plus two verified contacts | 7 days, cancellable | SIM swap and email takeover together, a dishonest or compromised Dovizir |
+| Hardware wallet (desk) | the account | at once | the device with its PIN, or its own backup words |
+
+- **The server holds no recovery key.** It only queues a request after one-time codes on both phone and email; a person reviews it and signs `initiateDovizir` with a dedicated wallet (`dovizirRecoverer`, replaceable only by the maintainer). The chain enforces the opt-in, the 7-day wait, the veto and at most 5 starts a day for all accounts together.
+- **The two recoveries cannot overtake each other.** A request filed while the other is pending becomes ready at least 72 h after the earlier one.
+- **A recovery removes every other owner**: other devices, the twelve words, the hardware wallet. The 1,000 limit returns until new words are set up.
+- **The no-words limit cannot force anyone to keep words.** An account can remove the key itself (the app refuses from 1,000 up, the contract cannot). It keeps what it holds and can send or redeem it, but receives nothing until words are back. A custom smart contract that claims to have words only removes its own protection.
+- **What the limit reveals:** a payer who tries amounts can learn how close to 1,000 a recipient without words is (balances are public on chain anyway).
+- **Residual risks we accept:** a dishonest maintainer can appoint a recovery key and start recovery of any account that opted in (not of others), and the only defence is the owner's veto within 7 days; a compromised server can put false requests in the queue, serve a false app, or suppress push alerts (the chain's events are also watched by `ops/prod/health.mjs`); someone who knows a person's phone and email can use up their hourly code attempts; contacts are stored only as keyed hashes, so after a server restart the "recovery started" message is not repeated to them (push still is).
 
 ## Reporting a vulnerability
 - **Email:** security@dovizir.com. Include what you found, how to reproduce it, and the impact you expect.

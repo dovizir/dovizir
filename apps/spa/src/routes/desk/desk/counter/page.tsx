@@ -1,5 +1,7 @@
 "use client";
 
+import { RecipientBlockedNote } from "@/components/recovery/holding-note";
+import { useRecipientBlocked } from "@/lib/recovery/state";
 import { useState } from "react";
 import { HelpLink } from "@/components/help/help-link";
 import { useTranslations } from "next-intl";
@@ -36,6 +38,7 @@ export default function CounterPage() {
   const { address: desk } = useAccount();
   const held = useSarrafState().data?.held;
   const short = held !== undefined && units > held;
+  const blocked = useRecipientBlocked(target.state === "found" ? target.address : null, units);
 
   return (
     <div className="flex flex-col gap-xl">
@@ -54,8 +57,9 @@ export default function CounterPage() {
             <Msg tone="danger">{t("counterShort", { held: `\u2066${formatUsdt(held)} USDT\u2069`, amount: `\u2066${formatUsdt(units - held)} USDT\u2069` })}</Msg>
           </div>
         ) : null}
+        {blocked && <RecipientBlockedNote />}
         <button type="button" className={btnCls}
-          disabled={target.state !== "found" || units === 0n || short || tx.state.status === "pending"}
+          disabled={target.state !== "found" || units === 0n || short || blocked || tx.state.status === "pending"}
           onClick={() => tx.send({ address: a.reservePool, abi: issueAbi, functionName: "issue", args: [target.address!, units] })}>
           {t("counterIssue")}
         </button>

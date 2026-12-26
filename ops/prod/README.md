@@ -52,6 +52,12 @@ The paymaster's fee caps are **immutable** and chosen per chain by `DeployV1`. O
 
 Rehearse first: `ops/prod/dress-rehearsal.sh` runs this very script on a fork (with a throwaway keystore as `DEPLOYER` and the confirmation piped in). Optionally rehearse on Celo Sepolia too (`RPC_URL` on 11142220; set `USDT` to a 6-dp test token).
 
+### Account recovery
+- **Recovery signer.** `RECOVERY_SIGNER=0x… ops/prod/deploy-mainnet.sh` names the wallet that signs Dovizir's phone + email recoveries: a hardware wallet of its own, never the maintainer's or the deployer's, holding a little CELO. Unset, that recovery is off until the maintainer calls `RecoveryModule.setDovizirRecoverer(address)`; the same call replaces a lost or stolen key (its pending requests stop being executable).
+- **Reviewing.** Open `/admin?tab=recovery` with that wallet. Check the person by some way other than the two codes (call them and have them read the 12-digit code on the new phone, and compare it with the queue), then sign; 7 days later press "Complete the recovery". `health.mjs` alerts on every `DovizirRecoveryInitiated`: one you did not sign means the key is stolen.
+- **SMS and email.** There is no provider yet, so phone + email recovery is **not offered** in production (`/recovery/dovizir/config` says so). To add one, implement `CodeSender` in `services/indexer/src/code-sender.ts`, select it with `RECOVERY_CODE_SENDER`, and put its credentials in the secrets env. `RECOVERY_SENDS_PER_DAY` (default 500) caps the bill. `RECOVERY_CODE_SENDER=dev` writes codes to a file and stops the indexer at startup on any chain but 31337 and Celo Sepolia.
+- **Recovery words** need nothing from the server except the lookup of an account by its key (`/recovery/by-key`).
+
 ## 2. Go live: the hosting stack (after `deploy-mainnet.sh`)
 
 > **Domain (decided 2026-12-19):** the app is served at **`https://app.dovizir.com`**

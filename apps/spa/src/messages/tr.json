@@ -661,14 +661,14 @@
     "haveAccount": "Zaten hesabınız var mı? Bu telefonu ekleyin",
     "recoveryChoiceTitle": "Sarrafınız aracılığıyla kurtarma",
     "recoveryChoiceOn": "Açık. 72 saat sonra sarrafınız ({sarraf}) hesabınızı yeni bir cihaza taşıyabilir. Zamanında iptal etmezseniz paranızın kontrolü onda olur.",
-    "recoveryChoiceOff": "Kapalı. Bu telefonu kaybederseniz hesabınızı kimse kurtaramaz. Sarrafınızın yardım edebilmesi için açın.",
+    "recoveryChoiceOff": "Kapalı. Sarrafınız hesabınızı kurtaramaz. Yardım edebilmesi için açın.",
     "recoveryTurnOff": "Kurtarmayı kapat",
     "recoveryTurnOn": "Sarrafım aracılığıyla kurtarmayı aç",
     "recoveryOffConfirmTitle": "Kurtarma kapatılsın mı?",
-    "recoveryOffConfirmBody": "Bu telefonu kaybederseniz hesabınızı ve içindeki parayı kimse, sarrafınız bile, kurtaramaz. Kurtarmayı istediğiniz zaman yeniden açabilirsiniz.",
+    "recoveryOffConfirmBody": "Sarrafınız artık hesabınızı kurtaramayacak. Başka yolunuz yoksa ve telefonu kaybederseniz para gider. İstediğiniz zaman yeniden açabilirsiniz.",
     "recoveryOffConfirm": "Kapat",
     "recoveryPromptTitle": "Kurtarma kapalı",
-    "recoveryPromptBody": "Önceki sarrafınızdan ayrılmanız kurtarmayı kapattı. Bu telefonu şimdi kaybederseniz hesabınızı kimse kurtaramaz. Sarrafınız için kurtarmayı açabilirsiniz.",
+    "recoveryPromptBody": "Önceki sarrafınızdan ayrılmak sarraf ile kurtarmayı kapattı. Yeni sarrafınız için açabilirsiniz.",
     "recoveryPromptCta": "Kurtarmayı ayarla",
     "recoveryPromptDismiss": "Şimdi değil",
     "payToPlaceholder": "@kullanıcı",
@@ -1080,6 +1080,10 @@
       "deskCashin": {
         "title": "Dükkân yatırması sizi bekliyor",
         "body": "Bir nakit yatırma kontrolünüzü bekliyor."
+      },
+      "recoveryContacts": {
+        "title": "Kurtarma telefonu veya e-postası değişti",
+        "body": "Siz değilseniz Hesap kurtarma sayfasını açıp kapatın."
       }
     }
   },
@@ -1235,7 +1239,10 @@
       "memberAction": "Üyeler",
       "etaDays": "yaklaşık {days} gün {hours} saat",
       "etaHours": "yaklaşık {hours} saat",
-      "etaMinutes": "bir saatten az"
+      "etaMinutes": "bir saatten az",
+      "words": "12 kurtarma kelimesi yazıldı",
+      "wordsHint": "Zorunlu. Bunlar olmadan masanız 1.000 tutamaz, yani onaylanamaz.",
+      "wordsAction": "Yaz"
     },
     "invite": {
       "title": "Müşteri davet edin",
@@ -1254,7 +1261,7 @@
       "start": {
         "title": "Masanızla ilk adımlar",
         "summary": "Yeni hesaptan ilk müşterinize hizmet etmeye kadar adımlar.",
-        "body": "Masanız telefonunuzda çalışır. Şifre yok, not alınacak gizli kelime listesi de yok: anahtarınız telefonunuzun parmak izi, yüz tanıma veya ekran kilididir.\n\n1. **Hesabınızı oluşturun.** Uygulamayı açın, Davetsiz devam et düğmesine dokunun ve cüzdanınızı oluşturun. Sonra masayı açın.\n2. **Ağ ücretleri için CELO ekleyin.** Masanız onay alana kadar küçük ağ ücretlerini kendiniz, CELO ile (Celo ağının parası) ödersiniz. Ana Celo ağında masa hesabınızda en az 1.5 CELO tutun. Hesap adresiniz Gişe sayfasında görünür.\n3. **USDT yatırın.** Aynı tutarda havale (dijital dolar) masa hesabınıza gelir. Müşterilere verdiğiniz budur.\n4. **Onayı bekleyin.** Teminatınız 7 gün yerinde kalmalı. Sonra Değerlendir düğmesine dokunun.\n5. **Kurlarınızı yayımlayın**; böylece müşteriler fiyatları kendi para birimlerinde görür.\n6. **Müşterileri davet edin**; davet bağlantınızı veya QR kodunuzu kullanın.\n7. **İlk üyenizi onaylayın**; bunu Üyeler sayfasında yaparsınız.\n\nPanonuzdaki kontrol listesi siz ilerledikçe bu adımları kendiliğinden işaretler."
+        "body": "Masanız telefonunuzda çalışır. Şifre yoktur: parmak iziniz, yüzünüz veya ekran kilidiniz anahtarınızdır. Telefon kaybolursa geri dönebilmek için 12 kurtarma kelimesi de yazarsınız.\n\n1. **Hesabınızı oluşturun.** Uygulamayı açın, Davetsiz devam et düğmesine dokunun ve cüzdanınızı oluşturun. Sonra masayı açın.\n2. **Ağ ücretleri için CELO ekleyin.** Masanız onay alana kadar küçük ağ ücretlerini kendiniz, CELO ile (Celo ağının parası) ödersiniz. Ana Celo ağında masa hesabınızda en az 1.5 CELO tutun. Hesap adresiniz Gişe sayfasında görünür.\n3. **12 kurtarma kelimenizi yazın** (Hesap kurtarma sayfası). Bunlar olmadan masanız 1.000 tutamaz, yani onaylanamaz.\n4. **USDT yatırın.** Aynı tutarda havale (dijital dolar) masa hesabınıza gelir. Müşterilere verdiğiniz budur.\n5. **Onayı bekleyin.** Teminatınız 7 gün yerinde kalmalı. Sonra Değerlendir düğmesine dokunun.\n6. **Kurlarınızı yayımlayın**; böylece müşteriler fiyatları kendi para birimlerinde görür.\n7. **Müşterileri davet edin**; davet bağlantınızı veya QR kodunuzu kullanın.\n8. **İlk üyenizi onaylayın**; bunu Üyeler sayfasında yaparsınız.\n\nPanonuzdaki kontrol listesi siz ilerledikçe bu adımları kendiliğinden işaretler."
       },
       "backing": {
         "title": "Yatırma ve 7 günlük bekleme",
@@ -1289,7 +1296,7 @@
       "recovery": {
         "title": "Bir müşteri telefonunu kaybederse",
         "summary": "Hesabını 72 saatlik güvenlik beklemesiyle yeni bir telefona taşıyın.",
-        "body": "Müşterinin cüzdanı kendi telefonunda durur. Telefonunu kaybederse hesabını yeni bir telefona taşıyabilirsiniz. Aynı hesap, aynı bakiye ve aynı @kullanıcı adı onda kalır.\n\n1. Müşteri yeni telefonda **Güvenlik** sayfasını açar ve **Bu telefonda anahtar oluştur** düğmesine dokunur. Bir anahtar kodu görünür.\n2. **Kurtarma** sayfasını açın. Müşterinin @kullanıcı adını veya hesap adresini girin, sonra yeni telefondaki anahtar kodunu tarayın ya da yapıştırın.\n3. **Kurtarmayı başlat (72 saat bekleme)** düğmesine dokunun.\n4. 72 saat boyunca müşterinin diğer cihazlarında bir uyarı görünür ve oradan iptal edilebilir. Siz de isteği geri çekebilirsiniz.\n5. 72 saat sonra **Kurtarmayı tamamla** düğmesine dokunun. Müşteri yeni telefonda Güvenlik bölümünü açar, Kurtarma sayfanızdaki hesap kodunu tarar ve **Hesabımı bu telefonda kullan** düğmesine dokunur.\n\n**Sizin sorumluluğunuz.** Kurtarma, bir hesabı yeni bir telefona teslim eder. Başlatmadan önce kişinin kimliğini yüz yüze, büyük bir nakit ödemedeki kadar dikkatle kontrol edin. Bir telefon araması veya mesaj yüzünden asla kurtarma başlatmayın. 72 saatlik bekleme gerçek sahibinin bir hatayı durdurmasını sağlar, ama yalnızca elinde başka bir cihaz varsa.\n\nKurtarma yalnızca onu sizin için kendisi açmış olan üyelerinizde çalışır. Uygulama bunu onların yerine asla yapmaz: siz onayladıktan sonra ya da daha sonra Güvenlik bölümünden kendileri seçer. Bu, 72 saat içinde iptal etmezlerse paralarının kontrolünün sizde olacağı anlamına gelir; buna göre davranın. Kayıp telefon içindir: hırsızın elinde kilidi açık telefon varsa kurtarma yardımcı olmayabilir."
+        "body": "Müşterinin cüzdanı kendi telefonunda durur. Telefonunu kaybederse hesabını yeni bir telefona taşıyabilirsiniz. Aynı hesap, aynı bakiye ve aynı @kullanıcı adı onda kalır.\n\n1. Müşteri yeni telefonda **Hesap kurtarma** sayfasını açar ve **Bu telefonda anahtar oluştur** düğmesine dokunur. Bir anahtar kodu görünür.\n2. **Kurtarma** sayfasını açın. Müşterinin @kullanıcı adını veya hesap adresini girin, sonra yeni telefondaki anahtar kodunu tarayın ya da yapıştırın.\n3. **Kurtarmayı başlat (72 saat bekleme)** düğmesine dokunun.\n4. 72 saat boyunca müşterinin diğer cihazlarında bir uyarı görünür ve oradan iptal edilebilir. Siz de isteği geri çekebilirsiniz.\n5. 72 saat sonra **Kurtarmayı tamamla** düğmesine dokunun. Müşteri yeni telefonda Güvenlik bölümünü açar, Kurtarma sayfanızdaki hesap kodunu tarar ve **Hesabımı bu telefonda kullan** düğmesine dokunur.\n\n**Sizin sorumluluğunuz.** Kurtarma, bir hesabı yeni bir telefona teslim eder. Başlatmadan önce kişinin kimliğini yüz yüze, büyük bir nakit ödemedeki kadar dikkatle kontrol edin. Bir telefon araması veya mesaj yüzünden asla kurtarma başlatmayın. 72 saatlik bekleme gerçek sahibinin bir hatayı durdurmasını sağlar, ama yalnızca elinde başka bir cihaz varsa.\n\nKurtarma yalnızca onu sizin için kendisi açmış olan üyelerinizde çalışır. Uygulama bunu onların yerine asla yapmaz: siz onayladıktan sonra ya da daha sonra Hesap kurtarma bölümünden kendileri seçer. Bu, 72 saat içinde iptal etmezlerse paralarının kontrolünün sizde olacağı anlamına gelir; buna göre davranın. Kayıp telefon içindir: hırsızın elinde kilidi açık telefon varsa kurtarma yardımcı olmayabilir."
       },
       "fees": {
         "title": "Komisyon: 0.9% ve nereye gittiği",
@@ -1299,12 +1306,12 @@
       "security": {
         "title": "Masanızı güvende tutmak",
         "summary": "Telefonunuz masanızın anahtarıdır.",
-        "body": "Telefonunuz masanızın ve paranızın anahtarıdır. Ona kasanızın anahtarı gibi davranın.\n\n- **Telefonunuzu kilitleyin**; güçlü bir PIN, parmak izi veya yüz tanıma kullanın. Telefonunuzun kilidini açabilen herkes masanızı kullanabilir.\n- **Kilidi açık telefonunuzu asla** bir müşteriye veya yabancıya vermeyin.\n- **İkinci bir cihaz ekleyin.** Güvenlik bölümündeki Cihaz ekle ile ikinci bir telefon veya tablet masa hesabınızı kullanabilir. Kendi hesabınızı başka hiçbir masa kurtaramaz, bu yüzden telefonunuzu kaybederseniz yedeğiniz ikinci cihazdır.\n- **Yalnızca kendi başlattığınız işlemi imzalayın.** Telefonunuz parmak izinizi veya yüzünüzü istediğinde bir şey imzalıyordur. Bunu yalnızca uygulamada az önce başlattığınız bir işlem için yapın.\n- **Uygulamayı yer imlerinizden açın**, mesajlardaki bağlantılardan değil.\n\n**Asla istemeyeceğimiz şeyler.** Dovizir sizden asla PIN'inizi, parmak izinizi veya telefonunuza gelen bir kodu istemez. Masanızı “doğrulamak” veya “kilidini açmak” için USDT ya da dijital dolar göndermenizi asla istemeyiz; başkası adına üye onaylamanızı veya kurtarma başlatmanızı da asla istemeyiz. Gizli kelime listesi yoktur: biri sizden böyle bir liste yazmanızı isterse bu bir dolandırıcılıktır."
+        "body": "Telefonunuz masanızın ve paranızın anahtarıdır. Ona kasanızın anahtarı gibi davranın.\n\n- **Telefonunuzu kilitleyin**; güçlü bir PIN, parmak izi veya yüz tanıma kullanın. Telefonunuzun kilidini açabilen herkes masanızı kullanabilir.\n- **Kilidi açık telefonunuzu asla** bir müşteriye veya yabancıya vermeyin.\n- **Geri dönüş yolunuz olsun.** 12 kurtarma kelimenizi yazın ve kâğıdı güvende tutun. Hesap kurtarma altında ikinci cihaz, donanım cüzdanı veya telefon ve e-posta ile kurtarma da ekleyebilirsiniz. Başka bir masa sizin hesabınızı kurtaramaz.\n- **Yalnızca kendi başlattığınız işlemi imzalayın.** Telefonunuz parmak izinizi veya yüzünüzü istediğinde bir şey imzalıyordur. Bunu yalnızca uygulamada az önce başlattığınız bir işlem için yapın.\n- **Uygulamayı yer imlerinizden açın**, mesajlardaki bağlantılardan değil.\n\n**Asla istemeyeceklerimiz.** Dovizir PIN'inizi, parmak izinizi, 12 kelimenizi veya tek kullanımlık kodu asla istemez. Masanızı \"doğrulamak\" veya \"açmak\" için USDT ya da dijital dolar göndermenizi, başkası için üye onaylamanızı veya kurtarma başlatmanızı asla istemeyiz. Kelimelerinizi veya kodu isteyen dolandırıcıdır."
       },
       "disappears": {
         "title": "Dovizir ortadan kaybolursa ne olur?",
         "summary": "USDT'niz bizde değil, sözleşmede durur.",
-        "body": "Yatırdığınız USDT'yi Dovizir tutmaz. Herkese açık Celo ağındaki bir sözleşmede durur ve Dovizir'den hiç kimse onu hareket ettiremez.\n\n- Her havale o USDT üzerinde bir alacaktır. Elinde havale olan herkes, bu uygulama ve sunucularımız olmadan, aynı 0.9% komisyonla doğrudan sözleşmeden USDT'ye çevirebilir.\n- Dovizir acil bir durumda sistemi duraklatabilir, ama her seferinde en fazla 72 saat; sonra yeniden duraklatabilmek için 7 gün beklemek zorundadır. Parayı daha uzun süre donduramaz.\n- Limitler yalnızca içeri giren parayı sınırlar. Kimsenin para göndermesini veya USDT'ye çevirmesini asla engellemez.\n- Sözleşme kodu yayımlandıktan sonra değiştirilemez.\n- Uygulama ve sunucusu yalnızca işleri kolaylaştırır: defterinizi gösterir, teklifleri ve dekontları taşır, kurları listeler. Ortadan kalksalar bile para ve kurallar blokzincirde kalır.\n\nBir masa onayını kaybederse üyeleri bakiyelerini birebir, kendilerini kabul eden başka bir onaylı masaya taşıyabilir."
+        "body": "Yatırdığınız USDT'yi Dovizir tutmaz. Herkese açık Celo ağındaki bir sözleşmede durur ve Dovizir'den hiç kimse onu hareket ettiremez.\n\n- Her havale o USDT üzerinde bir alacaktır. Elinde havale olan herkes, bu uygulama ve sunucularımız olmadan, aynı 0.9% komisyonla doğrudan sözleşmeden USDT'ye çevirebilir.\n- Dovizir acil bir durumda sistemi duraklatabilir, ama her seferinde en fazla 72 saat; sonra yeniden duraklatabilmek için 7 gün beklemek zorundadır. Parayı daha uzun süre donduramaz.\n- Limitler yalnızca içeri giren parayı sınırlar. Kimsenin para göndermesini veya USDT'ye çevirmesini asla engellemez.\n- Sözleşme kodu yayımlandıktan sonra değiştirilemez.\n- Uygulama ve sunucusu yalnızca işleri kolaylaştırır: defterinizi gösterir, teklifleri ve dekontları taşır, kurları listeler. Ortadan kalksalar bile para ve kurallar blokzincirde kalır.\n\nBir masa onayını kaybederse üyeleri bakiyelerini birebir, kendilerini kabul eden başka bir onaylı masaya taşıyabilir.\n\nKendinizin seçtiği bir istisna: Dovizir ile kurtarmayı (telefon ve e-posta) açarsanız, iptal etmediğiniz sürece Dovizir 7 gün sonra hesabınızı yeni bir telefona taşıyabilir. Siz açmadıkça kapalıdır."
       },
       "shopCashIn": {
         "title": "Dükkânlarınızda nakit yatırma",
@@ -1321,7 +1328,7 @@
       "join": {
         "title": "Bir sarrafa katılmak",
         "summary": "Davet bağlantısından kendi cüzdanınıza.",
-        "body": "1. Davet bağlantısını veya QR kodunu sarrafınızdan yüz yüze ya da güvendiğiniz birinden alın.\n2. Açın. Sarrafın adını ve **Onaylı** rozetini kontrol edin, sonra **Bu sarrafla katıl** düğmesine dokunun.\n3. **Cüzdanımı oluştur** düğmesine dokunun. Telefonunuz parmak izinizi, yüzünüzü veya ekran kilidinizi ister. Şifre yok, not alınacak bir şey yok.\n4. Adınızı yazın ve **İstek gönder** düğmesine dokunun. Masadaysanız sarraf bunun yerine ekranınızdaki kodu tarayabilir.\n5. Sarraf sizi onaylayınca sayfa kendiliğinden güncellenir. Sonra bir **@kullanıcı adı** seçin: insanların size ödeme yaparken kullanabileceği kısa bir ad.\n\nSarrafınız sizi onaylamadan önce kimliğinizi görmek isteyebilir.\n\n**Sarrafınızdan ayrılmak.** **Güvenlik**'i açın ve Sarrafınız bölümünde **Bu sarraftan ayrıl**'a dokunun. Bakiyeniz cüzdanınızda kalır ve o sarrafta yine nakde çevrilebilir. Başka bir sarraf sizi ekleyene kadar @kullanıcı adınız ödeme almaz ve ücretsiz işlemler durur. Kimlik doğrulamanız artık geçerli sayılmaz ve hesap kurtarma kapatılır (devam eden kurtarma iptal edilir). 72 saat boyunca sizi yalnızca belirttiğiniz sarraf ekleyebilir."
+        "body": "1. Davet bağlantısını veya QR kodunu sarrafınızdan yüz yüze ya da güvendiğiniz birinden alın.\n2. Açın. Sarrafın adını ve **Onaylı** rozetini kontrol edin, sonra **Bu sarrafla katıl** düğmesine dokunun.\n3. **Cüzdanımı oluştur**'a dokunun. Telefonunuz parmak izi, yüz veya ekran kilidi ister. Şifre yoktur. Sarrafınız onayladıktan sonra 12 kurtarma kelimenizi yazın: o zamana kadar hesabınız 1.000'den az tutabilir.\n4. Adınızı yazın ve **İstek gönder** düğmesine dokunun. Masadaysanız sarraf bunun yerine ekranınızdaki kodu tarayabilir.\n5. Sarraf sizi onaylayınca sayfa kendiliğinden güncellenir. Sonra bir **@kullanıcı adı** seçin: insanların size ödeme yaparken kullanabileceği kısa bir ad.\n\nSarrafınız sizi onaylamadan önce kimliğinizi görmek isteyebilir.\n\n**Sarrafınızdan ayrılmak.** **Güvenlik**'i açın ve Sarrafınız bölümünde **Bu sarraftan ayrıl**'a dokunun. Bakiyeniz cüzdanınızda kalır ve o sarrafta yine nakde çevrilebilir. Başka bir sarraf sizi ekleyene kadar @kullanıcı adınız ödeme almaz ve ücretsiz işlemler durur. Kimlik doğrulamanız artık geçerli sayılmaz ve hesap kurtarma kapatılır (devam eden kurtarma iptal edilir). 72 saat boyunca sizi yalnızca belirttiğiniz sarraf ekleyebilir."
       },
       "pay": {
         "title": "Ödeme yapmak ve almak",
@@ -1341,12 +1348,12 @@
       "lostPhone": {
         "title": "Telefonunuzu mu kaybettiniz?",
         "summary": "Sarrafınız hesabınızı yeni bir telefona taşıyabilir.",
-        "body": "Aynı bakiye ve aynı @kullanıcı adı sizde kalır.\n\n1. Yeni telefonda uygulamayı açın, **Güvenlik** bölümüne gidin ve **Bu telefonda anahtar oluştur** düğmesine dokunun.\n2. Yeni telefonu sarrafınıza götürün. Sarraf kimliğinizi kontrol eder ve anahtarınızla bir kurtarma başlatır.\n3. Kurtarma **72 saat** sonra tamamlanır. Bu bekleme sizi korur: başka biri hesabınızı almaya çalışırsa diğer cihazlarınızda bir uyarı görünür ve **İptal et — bu ben değildim** düğmesine dokunabilirsiniz.\n4. İşlem bitince yeni telefonda Güvenlik bölümünü açın, sarrafınızın gösterdiği hesap kodunu tarayın ve **Hesabımı bu telefonda kullan** düğmesine dokunun.\n\n**Daha iyisi: şimdi ikinci bir cihaz ekleyin.** Güvenlik bölümündeki Cihaz ekle ile diğer telefonunuz veya tabletiniz aynı hesabı kullanabilir. O zaman bir telefonu kaybetmek sorun olmaz.\n\nKurtarma uyarısı görürseniz ve siz istemediyseniz hemen iptal edin ve sarrafınızı arayın.\n\n**Bu yalnızca kurtarmayı açtıysanız çalışır.** Uygulama sarrafınız sizi onayladıktan sonra bir kez sorar; Güvenlik bölümünden değiştirebilirsiniz. Açıksa sarrafınız 72 saat sonra hesabınızı yeni bir cihaza taşıyabilir; zamanında iptal etmezseniz paranızın kontrolü onda olur. Uyarıyı görmek için bildirimleri açın."
+        "body": "Geri dönmenin bir yolunu seçin. Telefonu kaybetmeden **önce** Hesap kurtarma altında kurun.\n\n- **12 kurtarma kelimesi:** yeni telefonda Hesap kurtarma'yı açın, kelimeleri yazın, hemen geri dönersiniz.\n- **Yedek cihaz:** yeni telefonun kodunu diğer cihazınıza girip ekleyin.\n- **Sarrafınız:** kimliğinizi kontrol eder ve kurtarmayı başlatır. **72 saat** sürer.\n- **Telefon ve e-posta:** yalnızca açtıysanız. İki kodu girin, Dovizir inceler; **7 gün** sürer.\n\nSarraf veya Dovizir ile kurtarma diğer anahtarlarınızı siler; sonrasında yeni kelimeler yazın. İstemediğiniz bir kurtarma uyarısı görürseniz hemen iptal edin."
       },
       "safety": {
         "title": "Güvenlik ve dolandırıcılık",
         "summary": "Sahte masaları ve sahte istekleri nasıl fark edersiniz.",
-        "body": "- **Yalnızca sarrafınızdan yüz yüze aldığınız bir bağlantı veya QR koduyla katılın**, ya da güvendiğiniz birinden aldığınız. Sahte masa bağlantıları vardır.\n- **Onaylı ibaresine bakın.** Bir daveti açtığınızda uygulama masanın onaylı olup olmadığını gösterir, değilse sizi uyarır. Bu uyarıyı görürseniz katılmayın ve para göndermeyin. Onaysız bir masaya giden para yatırma veya çekme bağlantısı yok sayılır ve uygulama onun yerine kendi sarrafınızı kullanır.\n- **Dovizir'den hiç kimse sizden asla** PIN'inizi, parmak izinizi veya telefonunuza gelen bir kodu istemez; cüzdanınızı “kilidini açmak”, “doğrulamak” veya “yükseltmek” için para göndermenizi de istemez.\n- **Çalınacak gizli kelime listesi yoktur.** Anahtarınız telefonunuzun güvenli çipinde kalır. Biri sizden bir kelime listesi yazmanızı isterse bu bir dolandırıcılıktır.\n- **Telefonunuzu kilitli tutun** ve başkalarının onu kilidi açıkken kullanmasına izin vermeyin.\n- **Beklemediğiniz bir kurtarma uyarısı mı?** İptal'e dokunun ve sarrafınızı arayın.\n- **Uygulama sizi başka bir sarrafın eklediğini mi söylüyor?** Onun için kurtarma açılmadı. **Güvenlik**'ten o sarraftan ayrılın ve seçtiğiniz sarrafa katılın.\n- **Ödemeler geri alınamaz.** Ödemeden önce @kullanıcı adını kontrol edin."
+        "body": "- **Yalnızca sarrafınızdan yüz yüze aldığınız bir bağlantı veya QR koduyla katılın**, ya da güvendiğiniz birinden aldığınız. Sahte masa bağlantıları vardır.\n- **Onaylı ibaresine bakın.** Bir daveti açtığınızda uygulama masanın onaylı olup olmadığını gösterir, değilse sizi uyarır. Bu uyarıyı görürseniz katılmayın ve para göndermeyin. Onaysız bir masaya giden para yatırma veya çekme bağlantısı yok sayılır ve uygulama onun yerine kendi sarrafınızı kullanır.\n- **12 kelimeniz paranızdır.** Kâğıdı evde saklayın. Dovizir'den kimse ve hiçbir sarraf bunları istemez. Yalnızca geri dönmek için, kendi yeni telefonunuzda, uygulamanın içinde yazın.\n- **Çalınacak gizli kelime listesi yoktur.** Anahtarınız telefonunuzun güvenli çipinde kalır. Biri sizden bir kelime listesi yazmanızı isterse bu bir dolandırıcılıktır.\n- **Telefonunuzu kilitli tutun** ve başkalarının onu kilidi açıkken kullanmasına izin vermeyin.\n- **Beklemediğiniz bir kurtarma uyarısı mı?** İptal'e dokunun ve sarrafınızı arayın.\n- **Uygulama sizi başka bir sarrafın eklediğini mi söylüyor?** Onun için kurtarma açılmadı. **Güvenlik**'ten o sarraftan ayrılın ve seçtiğiniz sarrafa katılın.\n- **Ödemeler geri alınamaz.** Ödemeden önce @kullanıcı adını kontrol edin."
       },
       "shopCashIn": {
         "title": "Dükkânda nakitle havale almak",
@@ -1425,7 +1432,7 @@
     "consentOnTitle": "Açarsanız",
     "consentOnBody": "72 saat sonra sarrafınız hesabınızı yeni bir cihaza taşıyabilir. Zamanında iptal etmezseniz paranızın kontrolü onda olur.",
     "consentOffTitle": "Kapalı bırakırsanız",
-    "consentOffBody": "Kimse hesabınızı taşıyamaz. Ama bu telefonu kaybeder ve ikinci cihazınız yoksa paranız kalıcı olarak gider.",
+    "consentOffBody": "Sarrafınız hesabınızı taşıyamaz. Bu telefonu kaybederseniz başka bir yola ihtiyacınız olur: 12 kelimeniz, yedek cihaz ya da telefon ve e-posta ile kurtarma.",
     "consentLater": "Bunu istediğiniz zaman Güvenlik bölümünden değiştirebilirsiniz.",
     "consentTurnOn": "Kurtarmayı aç",
     "consentKeepOff": "Kapalı kalsın",
@@ -1624,5 +1631,120 @@
     "opsPayoutHint": "Ücretleri çekmek için {fn} ile ödeme önerin. 7 gün bekler.",
     "costPay": "Yatırdığınız",
     "costGet": "Aldığınız (havale)"
+  },
+  "recovery": {
+    "title": "Hesap kurtarma",
+    "intro": "Bu telefonu kaybederseniz geri dönmenin yolları bunlar. Birini açmadan önce riskini okuyun. Hesaba girebilen her şey paranızın tam kontrolüne sahiptir.",
+    "lostIntro": "Zaten sahip olduğunuz hesaba geri dönün. Daha önce hazırladığınız yolu seçin.",
+    "recoveryRemoves": "Sarrafınız veya Dovizir ile kurtarma diğer tüm anahtarları siler: 12 kelime, donanım cüzdanı ve yedek cihazlar. Sonrasında yeniden kurun.",
+    "lostToggle": "Bu yeni bir telefon: başka bir hesaba gir",
+    "linkHint": "12 kelime, yedek cihaz, sarraf, telefon ve e-posta: hangisi açık ve her birinin riski ne.",
+    "myRecovery": "Kendi kurtarmam",
+    "on": "Açık",
+    "off": "Kapalı",
+    "risk": "Risk:",
+    "failed": "Olmadı. Lütfen tekrar deneyin.",
+    "wrongCode": "Kod yanlış veya süresi dolmuş.",
+    "limited": "Çok fazla deneme. Bekleyip tekrar deneyin.",
+    "needsSarraf": "Sarrafınız sizi onayladıktan sonra yapabilirsiniz.",
+    "needsPasskey": "Bunun için bu telefonda geçiş anahtarlı bir cüzdan gerekir.",
+    "spareTitle": "Yedek cihaz",
+    "spareWhat": "Bu hesabı kullanabilen ikinci bir telefon veya tablet.",
+    "spareRisk": "O cihazın kilidini açan paranızın tamamını harcayabilir. Bu telefon kadar iyi koruyun; aynı çantada değil, evde saklayın.",
+    "spareManage": "Cihaz ekle veya gör",
+    "manageInCard": "Bunu bu sayfadaki kendi bölümünden değiştirin.",
+    "wordsTitle": "On iki kurtarma kelimesi",
+    "wordsRequired": "Zorunlu. Bunlar olmadan bu hesap yalnızca 1.000'den az tutabilir.",
+    "wordsWhat": "12 İngilizce kelimeyi kâğıda yazarsınız. Yeni bir telefonda hesabınızı hemen geri getirirler.",
+    "wordsRisk": "Onları okuyan herkes paranızın tamamını hemen, her yerden alabilir. Bunu kimse geri alamaz. Kâğıdı kaybederseniz bir daha gösterilemez.",
+    "wordsStart": "12 kelimemi yaz",
+    "later": "Sonra",
+    "wordsShowTitle": "Bu kelimeleri sırasıyla kâğıda yazın",
+    "wordsShowWarn": "Yalnızca bir kez gösterilir. Fotoğraf, ekran görüntüsü veya mesaj yok. Dovizir ve sarrafınız bunları asla istemez.",
+    "wordsWrote": "Yazdım",
+    "wordsCheckTitle": "Kâğıdınızı kontrol edin",
+    "wordN": "{n}. kelime",
+    "wordsWrong": "Kâğıdınızla eşleşmiyor.",
+    "wordsSave": "Kurtarma kelimelerini aç",
+    "wordsBack": "Kelimeleri tekrar göster",
+    "wordsReplace": "Yeni kelimeler oluştur",
+    "wordsRemove": "Kelimeleri kaldır",
+    "wordsRemoveBlocked": "1.000 veya daha fazla tutuyorsunuz, bu yüzden kelimeler burada kaldırılamaz. Önce gönderin veya bozdurun.",
+    "wordsRemoveConfirm": "Kâğıttaki kelimeler artık çalışmayacak ve bu hesap yalnızca 1.000'den az tutabilecek.",
+    "cancel": "İptal",
+    "removedByRecovery": "Bir kurtarma bunu kaldırdı. Yeniden kurun.",
+    "bannerTitle": "12 kurtarma kelimenizi yazın",
+    "bannerBody": "Bunu yapana kadar bu hesap 1.000'den az tutabilir.",
+    "bannerCta": "Şimdi yap",
+    "limitSelf": "Kurtarma kelimelerinizi yazmadan 1.000 veya daha fazla tutamazsınız.",
+    "limitOther": "Bu kişi henüz bu kadar alamaz. Önce kurtarma kelimelerini yazması gerekiyor.",
+    "sarrafTitle": "Sarrafınız",
+    "sarrafWhat": "Sarrafınız sizi yüz yüze doğrular ve hesabınızı yeni telefonunuza taşır.",
+    "sarrafRisk": "72 saat sonra sarrafınız hesabınızı taşıyabilir. Zamanında iptal etmezseniz paranız onun kontrolüne geçer.",
+    "sarrafDesk": "Bir sarrafın kendi hesabını başka bir sarraf kurtaramaz.",
+    "dovizirTitle": "Dovizir, telefon ve e-posta ile",
+    "dovizirWhat": "Dovizir hem telefonunuza hem e-postanıza gelen kodu doğrular, sonra bir kişi inceler. 7 gün sonra yeni telefonunuz hesabı devralır.",
+    "dovizirRisk": "Hem telefon numaranızı (SIM değiştirme) hem e-postanızı ele geçiren biri ya da dürüst olmayan veya saldırıya uğramış Dovizir, hesabınızı almaya başlayabilir. Tek savunmanız 7 gün içinde iptal etmektir.",
+    "dovizirAck": "7 gün içinde iptal etmezsem Dovizir'in ya da numaramı ve e-postamı kontrol eden birinin hesabımı alabileceğini anlıyorum.",
+    "dovizirUnavailable": "Henüz sunulmuyor: burada SMS veya e-posta hizmeti yok.",
+    "turnOn": "Aç",
+    "turnOff": "Kapat",
+    "changeContacts": "Telefon veya e-postayı değiştir",
+    "done": "Tamam.",
+    "phone": "Telefon numarası (+ ve ülke koduyla)",
+    "email": "E-posta",
+    "phoneCode": "SMS'teki kod",
+    "emailCode": "E-postadaki kod",
+    "sendCodes": "Kodları gönder",
+    "confirmCodes": "Onayla ve aç",
+    "hardwareTitle": "Donanım cüzdanı (sarraflar)",
+    "hardwareWhat": "Ledger veya Trezor gibi bir cihaz, sarraf hesabının bir anahtarı olur.",
+    "hardwareRisk": "Cihazı elinde tutup PIN'ini bilen veya yedek kelimelerine sahip olan, sarraf hesabını hemen kontrol eder. Cihazın yedek kelimelerini güvende tutun.",
+    "hardwareDeskOnly": "Sarraflar bunu masanın kurtarma sayfasından kurar.",
+    "hardwareAddress": "Donanım cüzdanı:",
+    "hardwareNoWallet": "Bu tarayıcıda cüzdan bulunamadı. Cüzdanınızın tarayıcı eklentisi olan bir bilgisayar kullanın.",
+    "hardwareConnect": "Donanım cüzdanını bağla",
+    "hardwareAck": "Bu benim kendi donanım cüzdanım; kimse eklememi istemedi.",
+    "hardwareAdd": "İmzala ve ekle",
+    "lostWordsTitle": "12 kelimemi kullan",
+    "lostWarn": "Yalnızca burada, kendi yeni telefonunuzda yazın. Dovizir'den kimse ve hiçbir sarraf bunu istemez.",
+    "lostWordsLabel": "Boşlukla ayrılmış 12 kelime",
+    "lostBadWords": "Bunlar geçerli kurtarma kelimeleri değil. Yazımı ve sırayı kontrol edin.",
+    "lostFind": "Hesabımı bul",
+    "lostNotFound": "Hesap bulunamadı. Hesap kodunu sakladıysanız buraya yapıştırın.",
+    "lostRemoveOld": "Kayıp telefonu ve diğer tüm cihazları kaldır",
+    "lostTake": "Hesabımı bu telefonda kullan",
+    "lostDovizirTitle": "Telefonumu ve e-postamı kullan",
+    "codesMaybe": "Bunlar kurtarma için kayıtlıysa her birine bir kod gönderildi.",
+    "lostRequest": "Kurtarma isteğini gönder",
+    "again": "Baştan başla",
+    "stateReview": "Dovizir'in incelemesi bekleniyor.",
+    "stateStarted": "Başladı. İptal edilmezse hesabınız {when} sonrasında bu telefona geçer.",
+    "stateDone": "Hazır.",
+    "stateRejected": "Dovizir bu isteği reddetti.",
+    "stateCancelled": "İptal edildi.",
+    "newPhoneCode": "Dovizir sorarsa bu telefonun kodu:",
+    "lostHardwareTitle": "Donanım cüzdanımı kullan",
+    "lostHardwareHint": "Donanım cüzdanı küçük bir ağ ücretini CELO ile öder.",
+    "lostHardwareGo": "Bu telefonu donanım cüzdanıyla ekle",
+    "pendingDovizir": "Hesabınız için bir Dovizir kurtarması bekliyor; {when} sonrasında tamamlanabilir. Siz değilseniz şimdi iptal edin.",
+    "adminTab": "Kurtarma",
+    "adminTitle": "Kurtarma istekleri",
+    "adminHint": "Sunucu yalnızca iki kodun girildiğini kanıtlar. İmzalamadan önce kişiyi başka yoldan doğrulayın.",
+    "adminSigner": "Kurtarma cüzdanı",
+    "adminNotSigner": "İmzalamak için kurtarma cüzdanını bağlayın. Diğer cüzdanlar yalnızca bakıp reddedebilir.",
+    "adminEmpty": "İstek yok.",
+    "adminAccount": "Hesap",
+    "adminFiled": "Gönderildi",
+    "adminContactsSet": "İletişim kaydı",
+    "adminCode": "Yeni telefonun kodu",
+    "adminSarraf": "Sarrafı",
+    "adminAlsoSarraf": "Sarrafın da bekleyen bir isteği var, {when} hazır olacak. İmzalamadan önce nedenini sorun.",
+    "adminOptedOut": "Bu hesapta bu kurtarma kapalı.",
+    "adminStarted": "İmzalandı. {when} sonrasında tamamlanabilir.",
+    "adminComplete": "Kurtarmayı tamamla",
+    "adminCheck": "Bu kişiyi bu kodlar dışında bir yoldan doğruladım.",
+    "adminStart": "İmzala: 7 günlük kurtarmayı başlat",
+    "adminReject": "Reddet"
   }
 }

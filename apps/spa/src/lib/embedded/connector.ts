@@ -11,15 +11,13 @@ import {
   type EIP1193Provider,
   type Hex,
 } from "viem";
-import { getChain, getRpcUrl, readPaymasterCaps, sendSponsoredUserOperation, SponsorshipError, type PaymasterCaps } from "@dovizir/sdk";
-import { createBundlerClient } from "viem/account-abstraction";
+import { getChain, getRpcUrl } from "@dovizir/sdk";
 import {
   getEmbeddedAccount,
   hasEmbeddedWallet,
   peekEmbeddedAddress,
 } from "./account";
-// @ts-expect-error — plain-JS config module, tested standalone (aa-config.test.mjs)
-import { resolveAaConfig } from "./aa-config.mjs";
+import { aaConfig, sendFromAccount } from "./send";
 import {
   createCredential,
   getSmartAccount,
@@ -48,10 +46,7 @@ function buildProvider(): EIP1193Provider {
   // Active only when a bundler is configured AND the browser does WebAuthn.
   // Everything else falls through to the legacy embedded key, which is the
   // degradation rule: an unset bundler must not strand anyone.
-  const aa = resolveAaConfig({
-    NEXT_PUBLIC_BUNDLER_URL: process.env.NEXT_PUBLIC_BUNDLER_URL,
-    NEXT_PUBLIC_PAYMASTER_URL: process.env.NEXT_PUBLIC_PAYMASTER_URL,
-  }) as { enabled: boolean; bundlerUrls: string[]; paymasterUrl?: string };
+  const aa = aaConfig();
   const aaActive = () => aa.enabled && supportsPasskeys();
   /**
    * The pre-v1 embedded wallet keeps a RAW private key in localStorage. That is
@@ -76,43 +71,6 @@ function buildProvider(): EIP1193Provider {
     }
     return aaAccount;
   }
-  const bundler = () =>
-    createBundlerClient({
-      client: pub,
-      // First endpoint of the fallback list; rotation on failure arrives with
-      // the multi-endpoint transport.
-      transport: http(aa.bundlerUrls[0]),
-      paymaster: aa.paymasterUrl ? true : undefined,
-    });
-
-  // v1: DovizirPaymaster — an on-chain policy, no signing service. When set,
-  // every write is a SPONSORED UserOperation (see @dovizir/sdk sponsor.ts).
-  const paymaster = (process.env.NEXT_PUBLIC_PAYMASTER_ADDRESS || undefined) as Address | undefined;
-  const plainBundler = (account: NonNullable<typeof aaAccount>) =>
-    createBundlerClient({ account, client: pub, transport: http(aa.bundlerUrls[0]) });
-  /** The deployed paymaster's caps (immutables; chain-specific), read once. */
-  let capsP: Promise<PaymasterCaps> | undefined;
-  const caps = () => (capsP ??= readPaymasterCaps(pub, paymaster!).catch((e) => { capsP = undefined; throw e; }));
-  /** The chain's fees (2x base + a small tip); sponsor.ts clamps them to the caps. */
-  const fees = async () => {
-    const block = await pub.getBlock();
-    const tip = 1_000_000n; // 0.001 gwei
-    return { maxFeePerGas: (block.baseFeePerGas ?? 0n) * 2n + tip, maxPriorityFeePerGas: tip };
-  };
-  /**
-   * After a confirmed op, wait (bounded) until OUR RPC also sees the account
-   * deployed. Public RPCs (Celo's forno) load-balance over replicas that can lag
-   * a block: the next op would otherwise be built with initCode again and fail
-   * AA10 "sender already constructed". viem caches isDeployed once true.
-   */
-  async function settled(acct: { isDeployed: () => Promise<boolean> }, block: bigint) {
-    const nap = () => new Promise((r) => setTimeout(r, 500));
-    for (let i = 0; i < 30 && !(await acct.isDeployed()); i++) await nap();
-    // …and one block past the op, so reads (allowances, balances) and the
-    // bundler's simulation of a follow-up op see its effects.
-    for (let i = 0; i < 30 && (await pub.getBlockNumber({ cacheTime: 0 })) <= block; i++) await nap();
-  }
-
   const walletFor = () =>
     createWalletClient({ account: legacyAccount(), chain, transport: http(rpc) });
 
@@ -163,31 +121,9 @@ function buildProvider(): EIP1193Provider {
             // when a paymaster is configured. The tx hash handed back is the
             // REAL settlement hash, so receipt-watching code works unchanged.
             const call = { to: tx.to as Address, data: tx.data ?? ("0x" as Hex), value: tx.value ? BigInt(tx.value) : 0n };
-            if (paymaster) {
-              const b = plainBundler(acct);
-              // Exactly the call the user made: nothing is ever batched in
-              // (recovery is switched on only by the member's own choice).
-              const calls = [call];
-              let hash: Hex;
-              try {
-                hash = await sendSponsoredUserOperation({ bundler: b, account: acct, calls, paymaster, fees, caps: await caps() });
-              } catch (e) {
-                // Not sponsorable (e.g. a sarraf topping up backing before it
-                // is certified): self-pay ONLY if the account holds ETH;
-                // otherwise surface the paymaster's reason.
-                const refused = e instanceof SponsorshipError || /AA3\d|Paymaster:/.test(String((e as Error)?.message ?? e));
-                if (!refused || (await pub.getBalance({ address: acct.address })) === 0n) throw e;
-                hash = await b.sendUserOperation({ account: acct, calls, ...(await fees()) });
-              }
-              const receipt = await b.waitForUserOperationReceipt({ hash });
-              await settled(acct, receipt.receipt.blockNumber);
-              return receipt.receipt.transactionHash;
-            }
-            const b = bundler();
-            const hash = await b.sendUserOperation({ account: acct, calls: [call] });
-            const receipt = await b.waitForUserOperationReceipt({ hash });
-            await settled(acct, receipt.receipt.blockNumber);
-            return receipt.receipt.transactionHash;
+            // Exactly the call the user made: nothing is ever batched in
+            // (recovery is switched on only by the member's own choice).
+            return sendFromAccount(acct as never, [call]);
           }
           return walletFor().sendTransaction({
             to: tx.to,

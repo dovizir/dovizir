@@ -24,6 +24,8 @@ contract EvaluateForTest is Test {
         vm.warp(1_800_000_000);
         usdt = new MockUsdt();
         v = (new DeployV1()).deploy(address(this), maintainer, address(usdt));
+        // Plain-key actors can never register words: assumed (HoldingLimit.t.sol tests the limit).
+        vm.mockCall(address(v.recoveryModule), abi.encodeWithSignature("hasRecoveryWords(address)"), abi.encode(true));
     }
 
     function _dep(address who, uint256 amount) internal {

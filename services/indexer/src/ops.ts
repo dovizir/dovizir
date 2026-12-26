@@ -50,6 +50,8 @@ export const DEFAULT_SARRAF_CAP = 2n ** 256n - 1n;
 // ------------------------------------------------------------------ types
 
 export interface PendingRecovery {
+  /** Who filed it; for "dovizir" the `sarraf` field is the recovery signer. */
+  kind: "sarraf" | "dovizir";
   account: string;
   handle: string | null;
   sarraf: string;
@@ -171,6 +173,8 @@ export function opsFromEvents(
 
   // ---- recoveries ----
   const rec = new Map<string, { sarraf: string; startedAt: number; readyAt: number; txHash: string; started: boolean }>();
+  // Dovizir's own requests, keyed apart: an account can have one of each.
+  const dov = new Map<string, { sarraf: string; startedAt: number; readyAt: number; txHash: string; started: boolean }>();
   let issuanceFees = 0n;
   // ---- payouts ----
   const pay = new Map<string, PendingPayout>();
@@ -189,12 +193,19 @@ export function opsFromEvents(
         break;
       case "recoveryModule": {
         const acct = lc(e.args.account);
-        if (e.event === "RecoveryInitiated")
+        if (e.event === "DovizirRecoveryInitiated")
+          dov.set(acct, { sarraf: lc(e.args.recoverer), startedAt: e.blockTime, readyAt: Number(e.args.readyAt), txHash: e.txHash, started: false });
+        else if (e.event === "DovizirRecoveryCancelled") dov.delete(acct);
+        else if (e.event === "RecoveryInitiated")
           rec.set(acct, { sarraf: lc(e.args.sarraf), startedAt: e.blockTime, readyAt: Number(e.args.readyAt), txHash: e.txHash, started: false });
         else if (e.event === "RecoveryProgress") {
-          const r = rec.get(acct);
+          const r = rec.get(acct) ?? dov.get(acct);
           if (r) r.started = true;
-        } else if (e.event === "RecoveryCancelled" || e.event === "RecoveryExecuted") rec.delete(acct);
+        } else if (e.event === "RecoveryCancelled") rec.delete(acct);
+        else if (e.event === "RecoveryExecuted") {
+          rec.delete(acct);
+          dov.delete(acct);
+        }
         break;
       }
       case "feeTreasury":
@@ -227,8 +238,12 @@ export function opsFromEvents(
     }
   }
 
-  const recoveries: PendingRecovery[] = [...rec.entries()]
-    .map(([account, r]) => ({
+  const recoveries: PendingRecovery[] = [
+    ...[...rec].map((e) => [...e, "sarraf" as const] as const),
+    ...[...dov].map((e) => [...e, "dovizir" as const] as const),
+  ]
+    .map(([account, r, kind]) => ({
+      kind,
       account,
       handle: handleOf.get(account) ?? null,
       sarraf: r.sarraf,

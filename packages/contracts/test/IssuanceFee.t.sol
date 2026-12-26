@@ -29,6 +29,8 @@ contract IssuanceFeeTest is Test {
         usdt = new MockUsdt();
         dep = new DeployV1();
         v = dep.deploy(address(this), maintainer, address(usdt));
+        // Plain-key actors can never register words: assumed (HoldingLimit.t.sol tests the limit).
+        vm.mockCall(address(v.recoveryModule), abi.encodeWithSignature("hasRecoveryWords(address)"), abi.encode(true));
         vm.startPrank(maintainer);
         v.guard.setDefaultSarrafCap(type(uint256).max);
         v.guard.setDefaultWalletCap(type(uint256).max);

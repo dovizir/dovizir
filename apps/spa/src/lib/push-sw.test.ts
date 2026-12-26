@@ -41,7 +41,8 @@ describe("push routing map", () => {
     [{ t: "rejected", id: ID }, `/orders/${ID}`],
     [{ t: "settled" }, "/orders"],
     [{ t: "joined" }, "/"],
-    [{ t: "recovery" }, "/security#cancel-recovery"],
+    [{ t: "recovery" }, "/recovery#cancel-recovery"],
+    [{ t: "recovery-contacts" }, "/recovery#dovizir"],
     [{ t: "something-new" }, "/"],
     [null, "/"],
   ])("%j → %s", (data, route) => {
@@ -120,7 +121,7 @@ describe("service worker events", () => {
     handlers.push({ data: { json: () => ({ t: "recovery" }) }, waitUntil: (p: Promise<unknown>) => (wait = p) });
     await wait;
     expect(showNotification).toHaveBeenCalledWith(en.v1push.n.recovery.title, expect.objectContaining({
-      requireInteraction: true, renotify: true, tag: "recovery", data: { url: "/security#cancel-recovery" },
+      requireInteraction: true, renotify: true, tag: "recovery", data: { url: "/recovery#cancel-recovery" },
     }));
   });
 

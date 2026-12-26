@@ -18,6 +18,23 @@ contract DeployV1Test is Test {
         maintainer = makeAddr("maintainer");
         dep = new DeployV1();
         v = dep.deploy(address(this), maintainer, address(usdt));
+        // These tests' actors are plain keys, which can never register recovery
+        // words: say they all have them. The limit itself is checked below.
+        vm.mockCall(address(v.recoveryModule), abi.encodeWithSignature("hasRecoveryWords(address)"), abi.encode(true));
+    }
+
+    function test_noWordsLimit_isWired() public {
+        vm.clearMockedCalls();
+        assertEq(address(v.iou.holdingGate()), address(v.recoveryModule));
+        assertEq(v.iou.NO_WORDS_LIMIT(), 1_000e6);
+        address sarraf = makeAddr("wordless");
+        usdt.mint(sarraf, 1_000e6);
+        vm.startPrank(sarraf);
+        usdt.approve(address(v.pool), 1_000e6);
+        vm.expectRevert(bytes("IouToken: recovery words needed"));
+        v.pool.deposit(1_000e6);
+        v.pool.deposit(1_000e6 - 1);
+        vm.stopPrank();
     }
 
     // ------------------------------------------------------------- wiring

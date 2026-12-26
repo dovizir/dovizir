@@ -74,6 +74,8 @@ contract DeployV1FundLockTest is ArmBase {
         MockUsdt u = new MockUsdt();
         DeployV1 dep = new DeployV1();
         DeployV1.V1 memory v = dep.deploy(address(dep), makeAddr("maintainer"), address(u));
+        // Plain-key actors can never register words: assumed (HoldingLimit.t.sol tests the limit).
+        vm.mockCall(address(v.recoveryModule), abi.encodeWithSignature("hasRecoveryWords(address)"), abi.encode(true));
         address s = makeAddr("s");
         address m = makeAddr("m");
         u.mint(s, 100_000e6);
@@ -120,6 +122,8 @@ contract DeployV1FundLockTest is ArmBase {
         MockUsdt u = new MockUsdt();
         DeployV1 dep = new DeployV1();
         DeployV1.V1 memory v = dep.deploy(address(dep), makeAddr("maintainer"), address(u));
+        // Plain-key actors can never register words: assumed (HoldingLimit.t.sol tests the limit).
+        vm.mockCall(address(v.recoveryModule), abi.encodeWithSignature("hasRecoveryWords(address)"), abi.encode(true));
         vm.startPrank(v.maintainer);
         uint256 id = v.treasury.propose(makeAddr("x"), 1e6, "typo");
         v.treasury.cancel(id);

@@ -90,6 +90,7 @@ export function eventNotices(logs, state, { fmtUsdt = (v) => String(v) } = {}) {
   logs.forEach((l, i) => {
     const a = l.args ?? {};
     if (l.eventName === "RecoveryCancelled" || l.eventName === "RecoveryExecuted") closedAfter.set(`r:${String(a.account).toLowerCase()}`, i);
+    if (l.eventName === "DovizirRecoveryCancelled" || l.eventName === "RecoveryExecuted") closedAfter.set(`d:${String(a.account).toLowerCase()}`, i);
     if (l.eventName === "PayoutCancelled" || l.eventName === "PayoutExecuted") closedAfter.set(`p:${a.id}`, i);
   });
   const closed = (k, i) => (closedAfter.get(k) ?? -1) > i;
@@ -105,6 +106,15 @@ export function eventNotices(logs, state, { fmtUsdt = (v) => String(v) } = {}) {
         if (closed(`r:${String(a.account).toLowerCase()}`, i)) break;
         once(`recovery:${String(a.account).toLowerCase()}:${l.transactionHash}`,
           `NEW RECOVERY on ${a.account} by sarraf ${short(a.sarraf)}, executable ${when(a.readyAt)} (72h veto window)`);
+        break;
+      case "DovizirRecoveryInitiated":
+        // Every one is signed by the recovery wallet: an unexpected one means that key is stolen.
+        if (closed(`d:${String(a.account).toLowerCase()}`, i)) break;
+        once(`dovizir-recovery:${String(a.account).toLowerCase()}:${l.transactionHash}`,
+          `NEW DOVIZIR RECOVERY on ${a.account} signed by ${short(a.recoverer)}, executable ${when(a.readyAt)} (7d veto window). Did you sign this?`);
+        break;
+      case "DovizirRecovererChanged":
+        once(`dovizir-key:${l.transactionHash}`, `DOVIZIR RECOVERY KEY CHANGED to ${a.recoverer}`);
         break;
       case "PayoutProposed":
         if (closed(`p:${a.id}`, i)) break;

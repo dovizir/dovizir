@@ -4,6 +4,9 @@
 
 > ⚠️ Security: unaudited, immutable contracts. No balance, sarraf or total limits by default; a pause lasts at most 72 h and cannot fix a bug; Tether can freeze the reserve. See `SECURITY.md`.
 
+## Account recovery
+One Recovery page lists every way back into an account, each with its state and risk: a spare device, twelve recovery words, the sarraf, Dovizir by phone and email (opt-in), and for sarraf desks a hardware wallet. An account without recovery words holds less than 1,000 hawala (enforced on chain). See `SECURITY.md`, "Account recovery".
+
 ## Money model
 There is no backing separate from hawala, and no hawala without an owner. A sarraf's `deposit(x)` USDT mints `x` of its own hawala (tranche) to the sarraf; each tranche's supply always equals the USDT held for it, as one number. The sarraf gives that hawala to its own members while certified; returned hawala stays with it, to give out again or redeem. USDT comes back only by redeeming hawala you hold (0.9%), and a sarraf redeems its own at the earliest 24 h after its last deposit.
 
@@ -25,6 +28,7 @@ pnpm install --frozen-lockfile
 (cd packages/contracts && forge test)
 (cd services/indexer && npx vitest run)
 (cd apps/spa && npx vitest run && npm run check && npx vite)
+# every recovery path in a browser, against a local anvil stack (see ops/qa/e2e-recovery.mjs)
 ```
 
 ## Going live
