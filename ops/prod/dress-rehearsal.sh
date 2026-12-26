@@ -90,7 +90,7 @@ trap cleanup EXIT
 fail() { echo "   ✗ $*"; exit 1; }
 
 echo "== 1. fork Celo mainnet → $RPC (block time 1 s, base fee held at 200 gwei)"
-anvil --fork-url "$FORK_URL" --port "$APORT" --celo --block-time 1 --base-fee "$BASE_FEE" --silent > "$T/anvil.log" 2>&1 & ANVIL_PID=$!
+anvil --fork-url "$FORK_URL" --port "$APORT" --block-time 1 --base-fee "$BASE_FEE" --silent > "$T/anvil.log" 2>&1 & ANVIL_PID=$!
 for _ in $(seq 90); do cast chain-id --rpc-url "$RPC" >/dev/null 2>&1 && break; sleep 1; done
 [ "$(cast chain-id --rpc-url "$RPC")" = 42220 ] || fail "fork is not chain 42220"
 # Celo's base fee does not decay on empty blocks the way anvil's EIP-1559 does.
@@ -98,9 +98,12 @@ for _ in $(seq 90); do cast chain-id --rpc-url "$RPC" >/dev/null 2>&1 && break; 
     cast rpc anvil_setNextBlockBaseFeePerGas "$BASE_FEE" --rpc-url "$RPC" >/dev/null 2>&1; sleep 0.4
   done ) & PIN_PID=$!
 
-# anvil's public dev addresses carry code (EIP-7702 delegations) on real Celo,
-# which sweeps what a payout sends them (the executor's refunds): clear it on the fork.
-for k in "$DEPLOYER_KEY" "$MAINTAINER_KEY" "$EXECUTOR_KEY" "$UTILITY_KEY"; do
+# anvil's public dev addresses carry code (EIP-7702 delegations) on real Celo:
+# clear it for the two that sign contract setup. The executor keeps its own: it
+# sweeps part of each refund (see EXECUTOR_FAST_BURN below), and with it cleared
+# Alto 0.0.21 resubmits landed bundles ("nonce too low"), which then revert
+# (AA25). Seen the same way on the release before the tanks.
+for k in "$DEPLOYER_KEY" "$MAINTAINER_KEY"; do
   cast rpc anvil_setCode "$(cast wallet address "$k")" 0x --rpc-url "$RPC" >/dev/null
 done
 
@@ -210,8 +213,10 @@ grep -q '<script>' "$PROD_HOME/www/index.html" && fail "inline <script> in index
 echo "   ✓ no inline script in the shell"
 
 echo "== 7. health.mjs"
+# EXECUTOR_FAST_BURN=4 (production: 2): here the swept refunds alone come to
+# about 2 CELO over the e2e. Reverted bundles still alert at production's limit.
 HEALTH=(env APP_URL="$ROOT/" INDEXER_URL="$ROOT/_indexer" BUNDLER_URL="$ROOT/_bundler/rpc" RPC_URL="$RPC"
-  DEPLOYMENT="$DEP" HEALTH_STATE="$PROD_HOME/logs/health-state.json" EXECUTOR="$(cast wallet address "$EXECUTOR_KEY")" node "$REPO/ops/prod/health.mjs")
+  EXECUTOR_FAST_BURN=4 DEPLOYMENT="$DEP" HEALTH_STATE="$PROD_HOME/logs/health-state.json" EXECUTOR="$(cast wallet address "$EXECUTOR_KEY")" node "$REPO/ops/prod/health.mjs")
 "${HEALTH[@]}" | sed 's/^/   /'
 
 if [ "$QUICK" = 0 ]; then
