@@ -19,7 +19,7 @@ import { recoveryModuleAbi } from "@/lib/v1c/abis";
 import { useMySarraf } from "@/lib/v1c/hooks";
 
 /** A second passkey is a spare device. */
-function SpareCard() {
+function SpareCard({ audience }: { audience: "customer" | "desk" }) {
   const t = useTranslations("recovery");
   const [open, setOpen] = useState(false);
   const [passkeys, setPasskeys] = useState(0);
@@ -80,7 +80,7 @@ export function RecoveryPage({ audience }: { audience: "customer" | "desk" }) {
           <p className="rounded-md bg-surface-alt p-md text-sm text-muted">{t("recoveryRemoves")}</p>
           <PushToggle />
           <WordsCard audience={audience} />
-          <SpareCard />
+          <SpareCard audience={audience} />
           <SarrafCard audience={audience} />
           <DovizirCard audience={audience} />
           {audience === "desk" ? (
