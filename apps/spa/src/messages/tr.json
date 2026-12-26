@@ -51,7 +51,7 @@
   "home": {
     "title": "Ana sayfa",
     "balanceLabel": "Bakiyeniz",
-    "balanceHint": "Sarrafınızda tutulan USDT ile 1:1 teminatlı",
+    "balanceHint": "Dovizir sözleşmesinde kilitli USDT ile 1:1 teminatlı",
     "activityTitle": "Son işlemler",
     "activityEmpty": "Henüz işlem yok",
     "activityShowFull": "Son işlemleri göster",
@@ -60,7 +60,7 @@
     "quickDeposit": "Yatır",
     "quickSend": "Gönder",
     "quickRedeem": "Bozdur",
-    "balanceHintNamed": "{name} nezdinde tutulan USDT ile 1:1 teminatlı",
+    "balanceHintNamed": "{name} havalesi, kilitli USDT ile 1:1 teminatlı",
     "activityIssued": "Sarrafınızda nakit yatırma",
     "activityRedeemed": "Sarrafınızda bozduruldu",
     "activityMember": "Bir Dovizir üyesi"
@@ -563,13 +563,13 @@
   "onboarding": {
     "join": {
       "title": "Sarrafınız, giriş kapınız",
-      "subtitle": "Bu sarraf aracılığıyla davet edildiniz. Bakiyeniz onda durur ve transferlerinizin masrafını o karşılar.",
+      "subtitle": "Bu sarraf aracılığıyla davet edildiniz. Kimliğinizi o doğrular ve paranızı o bozdurur.",
       "certified": "Onaylı",
       "members": "{count} üye",
       "noSarrafTitle": "Henüz bağlı bir sarraf yok",
       "noSarrafHint": "Sarrafınızın davet bağlantısını açın veya QR kodunu tarayarak onun üzerinden katılın.",
       "benefitDaily": "Gönderim ve ödeme ücretsiz — asla ağ ücreti yok",
-      "benefitPurchases": "Bakiyeniz sarrafınızda tutulan USDT ile 1:1 karşılanır",
+      "benefitPurchases": "Bakiyeniz sarrafta değil, sözleşmede kilitli USDT ile 1:1 karşılanır",
       "benefitPrivacy": "Cüzdanınızı sizinle yalnızca sarrafınız ilişkilendirebilir",
       "cta": "Bu sarrafla katıl",
       "ctaNoSarraf": "Davetsiz devam et"
@@ -579,7 +579,7 @@
       "subtitle": "Kurtarma kodu yok. Parola yok. Parmak iziniz veya yüzünüz cüzdanı bu cihazda açar.",
       "pointDevice": "Anahtarlar telefonunuzun güvenli çipinde kalır",
       "pointNothing": "Yazacak ya da ezberleyecek bir şey yok",
-      "pointFree": "Oluşturması ücretsiz — masrafları sarrafınız karşılar",
+      "pointFree": "Oluşturması ücretsiz — ağ ücretlerini Dovizir karşılar",
       "cta": "Cüzdanımı oluştur",
       "creating": "Cihazınız bekleniyor…",
       "failed": "Cihazınız onayı tamamlamadı. Lütfen tekrar deneyin."

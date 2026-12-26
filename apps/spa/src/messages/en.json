@@ -51,7 +51,7 @@
   "home": {
     "title": "Home",
     "balanceLabel": "Your balance",
-    "balanceHint": "Backed 1:1 by USDT held at your sarraf",
+    "balanceHint": "Backed 1:1 by USDT locked in the Dovizir contract",
     "activityTitle": "Recent activity",
     "activityEmpty": "No activity yet",
     "activityShowFull": "Show full history",
@@ -60,7 +60,7 @@
     "quickDeposit": "Deposit",
     "quickSend": "Send",
     "quickRedeem": "Redeem",
-    "balanceHintNamed": "Backed 1:1 by USDT held at {name}",
+    "balanceHintNamed": "Hawala from {name}, backed 1:1 by locked USDT",
     "activityIssued": "Cash in at your sarraf",
     "activityRedeemed": "Redeemed at your sarraf",
     "activityMember": "A Dovizir member"
@@ -563,13 +563,13 @@
   "onboarding": {
     "join": {
       "title": "Your sarraf, your gateway",
-      "subtitle": "You were invited through this money changer. They hold your balance and sponsor your transfers.",
+      "subtitle": "You were invited through this money changer. They check who you are and exchange your money.",
       "certified": "Certified",
       "members": "{count} members",
       "noSarrafTitle": "No sarraf linked yet",
       "noSarrafHint": "Open your sarraf's invite link or scan their QR code to join through them.",
       "benefitDaily": "Sending and paying are free — no gas, ever",
-      "benefitPurchases": "Your balance is backed 1:1 by USDT held at your sarraf",
+      "benefitPurchases": "Your balance is backed 1:1 by USDT locked in a contract, not held by the sarraf",
       "benefitPrivacy": "Only your sarraf can link your wallet to you",
       "cta": "Join with this sarraf",
       "ctaNoSarraf": "Continue without an invite"
@@ -579,7 +579,7 @@
       "subtitle": "No recovery codes. No passwords. Your fingerprint or face unlocks your wallet on this device.",
       "pointDevice": "Keys stay in your phone's secure chip",
       "pointNothing": "Nothing to write down or remember",
-      "pointFree": "Free to create — your sarraf covers the costs",
+      "pointFree": "Free to create — Dovizir covers the network fees",
       "cta": "Create my wallet",
       "creating": "Waiting for your device…",
       "failed": "Your device didn't finish the confirmation. Please try again."
