@@ -29,3 +29,6 @@ evm_version = "cancun"
 # 0xfd. Without this the call hits an empty account, "succeeds" and moves
 # nothing: every swap to CELO then looks short ("swap below minimum").
 celo = true
+# Tests create the whole DeployV1 script (over 130 KB of code) as one contract,
+# which costs more than a block allows. Nothing on chain does that.
+disable_block_gas_limit = true
