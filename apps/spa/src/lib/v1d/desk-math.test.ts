@@ -95,13 +95,15 @@ describe("headroomAfterRedeem", () => {
   });
 });
 
-describe("entryThreshold (audit A1, #78)", () => {
-  it("is the floor, but never below MIN_ENTRY_TWAB", async () => {
-    const { entryThreshold } = await import("./desk-math");
-    expect(entryThreshold(0n, 1_000_000_000n)).toBe(1_000_000_000n);
-    expect(entryThreshold(4n, 1_000_000_000n)).toBe(1_000_000_000n);
-    expect(entryThreshold(5_000_000_000n, 1_000_000_000n)).toBe(5_000_000_000n);
-    expect(entryThreshold(7n, 0n)).toBe(7n); // a registry without the constant
+describe("pendingFloorRise", () => {
+  const DAY = 86400;
+  it("reaches newcomers after 30 days and certified desks after 60", async () => {
+    const { pendingFloorRise } = await import("./desk-math");
+    expect(pendingFloorRise(0n, 0, true, 0)).toBeUndefined();
+    expect(pendingFloorRise(9n, 0, false, 30 * DAY - 1)).toEqual({ floor: 9n, at: 30 * DAY });
+    expect(pendingFloorRise(9n, 0, false, 30 * DAY)).toBeUndefined();
+    expect(pendingFloorRise(9n, 0, true, 30 * DAY)).toEqual({ floor: 9n, at: 60 * DAY });
+    expect(pendingFloorRise(9n, 0, true, 60 * DAY)).toBeUndefined();
   });
 });
 

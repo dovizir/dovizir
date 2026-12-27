@@ -142,7 +142,11 @@ contract DepositMintsTest is RedTeamBase {
 
     function test_decertified_cannotHandOut() public {
         _certified();
-        _deposit(rival, 10_000_000e6); // floor => $1M
+        vm.warp(vm.getBlockTimestamp() + 1 days); // its own redeem lock
+        uint256 extra = _held(sarraf) - 1_000e6;
+        vm.prank(sarraf);
+        v.pool.redeem(sarraf, extra);
+        vm.warp(vm.getBlockTimestamp() + 7 days);
         for (uint256 i; i < 3; ++i) {
             vm.warp(vm.getBlockTimestamp() + 1 days);
             vm.prank(sarraf);

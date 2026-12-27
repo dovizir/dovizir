@@ -1254,7 +1254,7 @@
       "backing": {
         "title": "Depositing and the 7-day wait",
         "summary": "What a deposit gives you, and why certification takes a week.",
-        "body": "**A deposit** is USDT that you put into the Dovizir contract on the Celo network. USDT is a widely used digital currency that follows the US dollar. For every USDT you deposit, one hawala (digital dollar) is created in your desk account. There is no other way to make hawala, and there is never hawala without an owner: at first the owner is you, then the customer you give it to.\n\n**Why 7 days?** Certification looks at the average of your total hawala (what you hold plus what is with others) over the last 7 days, not at one moment. This stops someone from borrowing money for a few minutes just to look big. Keep it in place and the average climbs day by day.\n\n**The floor.** To be certified, your 7-day average must reach the floor. The floor is one fifth of all hawala of all desks together, and never more than 1,000,000 USDT. Your own deposit counts in that total, so the floor rises a little when you deposit. It is also never less than 1,000 USDT: while the total is still small, you need a 7-day average of at least 1,000 USDT.\n\n**Evaluate.** When the bar on your dashboard reaches the floor, tap Evaluate. You can evaluate once every 24 hours.\n\n**Staying certified.** If your average later falls below 90% of the floor (or below 900 USDT, if that is higher) on three evaluations in a row, your desk loses certification. Then you cannot give hawala to customers or approve new members until you are certified again. Dovizir can also run this evaluation for your desk; nobody else can. It uses up your same 24-hour wait, so it cannot make the drop happen faster.\n\n**Getting USDT back.** The only way is to redeem hawala you hold: **Redeem to USDT (optional)** on the Counter page. It costs 0.9%, which goes to the insurance fund. You can redeem 24 hours after your last deposit at the earliest, and not while the system is paused. While you are certified nothing is locked, but your certification follows your 7-day average.\n\n**Cap.** By default there is no sarraf cap. Dovizir can set one, and it then limits how much you can deposit. Your dashboard then shows the cap and the room left under it."
+        "body": "**A deposit** is USDT that you put into the Dovizir contract on the Celo network. USDT is a widely used digital currency that follows the US dollar. For every USDT you deposit, one hawala (digital dollar) is created in your desk account. There is no other way to make hawala, and there is never hawala without an owner: at first the owner is you, then the customer you give it to.\n\n**Why 7 days?** Certification looks at the average of your total hawala (what you hold plus what is with others) over the last 7 days, not at one moment. This stops someone from borrowing money for a few minutes just to look big. Keep it in place and the average climbs day by day.\n\n**The floor.** To be certified, your 7-day average must reach the floor: a fixed amount, 5,000 USDT at the start, whatever other desks hold. Dovizir can change it. A lower floor applies at once. A higher one, never above 50,000 USDT, is announced first: it applies to new desks after 30 days and to certified desks after 60.\n\n**Evaluate.** When the bar on your dashboard reaches the floor, tap Evaluate. You can evaluate once every 24 hours.\n\n**Staying certified.** If your average later falls below 90% of the floor on three evaluations in a row, your desk loses certification. Do not wait for that: as soon as your total hawala **right now** is below 90% of the floor, you cannot give hawala to customers, approve new members or start a recovery until you deposit more. Your customers can still send and redeem. Dovizir can also run this evaluation for your desk; nobody else can. It uses up your same 24-hour wait, so it cannot make the drop happen faster.\n\n**Getting USDT back.** The only way is to redeem hawala you hold: **Redeem to USDT (optional)** on the Counter page. It costs 0.9%, which goes to the insurance fund. You can redeem 24 hours after your last deposit at the earliest, and not while the system is paused. While you are certified nothing is locked, but your certification follows your 7-day average.\n\n**Cap.** By default there is no sarraf cap. Dovizir can set one, and it then limits how much you can deposit. Your dashboard then shows the cap and the room left under it."
       },
       "invite": {
         "title": "Inviting your first customers",
@@ -1832,5 +1832,18 @@
     "adminConfirm": "Delete this pledge?",
     "adminLoading": "Loading…",
     "adminFailed": "Could not load the list."
+  },
+  "cert": {
+    "min": "Certification minimum",
+    "keep": "Keep at least",
+    "low": "Your total hawala is below {amount}. Until you deposit more you cannot add members, send hawala to customers or start a recovery. Your customers are not affected.",
+    "riseCertified": "From {date} the minimum for your desk rises to {amount}.",
+    "riseNewcomer": "From {date} the minimum to get certified rises to {amount}.",
+    "adminTitle": "Certification minimum",
+    "adminHint": "Lowering applies at once. A rise (at most 50,000 USDT) reaches new desks after 30 days and certified desks after 60.",
+    "adminNewcomers": "For new desks",
+    "adminCertified": "For certified desks",
+    "adminNew": "New minimum (USDT)",
+    "adminRise": "Announced: {amount} for certified desks from {date}."
   }
 }

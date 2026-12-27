@@ -108,17 +108,4 @@ contract KycRegistryTest is ArmBase {
         assertEq(by, sarrafA);
         assertGt(at, 0);
     }
-
-    // helper: push sarrafA below the floor and evaluate until decertified
-    function _decertify(address sarraf) internal {
-        _certify(sarrafB);
-        vm.prank(sarrafB);
-        sarrafRegistry.setAccepting(true);
-        _deposit(outsider, 50_000_000e6);
-        for (uint256 i; i < 3; ++i) {
-            vm.warp(block.timestamp + 1 days + 1);
-            vm.prank(sarraf);
-            sarrafRegistry.evaluate();
-        }
-    }
 }

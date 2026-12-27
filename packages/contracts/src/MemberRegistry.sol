@@ -3,6 +3,11 @@ pragma solidity ^0.8.24;
 
 import {IMemberRegistry, ISarrafRegistry} from "dovizir-acceptance/interfaces/IDovizir.sol";
 
+/// {SarrafRegistry.isLive}: certified and backed above the line right now.
+interface ILiveSarraf {
+    function isLive(address sarraf) external view returns (bool);
+}
+
 /// Called on {MemberRegistry.leave}: the recovery module clears the account's
 /// recoverer and cancels a pending (not yet executing) request.
 interface IRecoveryOnLeave {
@@ -11,7 +16,8 @@ interface IRecoveryOnLeave {
 
 /// @title MemberRegistry — single-sponsor membership records
 /// @notice Implements the frozen IMemberRegistry:
-///  - onboarding is Sarraf-initiated and requires the caller to be CERTIFIED;
+///  - onboarding is Sarraf-initiated and requires the caller to be CERTIFIED
+///    and backed above the line right now;
 ///  - a member belongs to exactly one sponsoring Sarraf at a time;
 ///  - removal only by the current sponsor;
 ///  - rehoming only through the ReservePool's migrate flow (pool-only caller).
@@ -77,6 +83,7 @@ contract MemberRegistry is IMemberRegistry {
     /// its REJOIN_COOLDOWN, may only be added by the sarraf it named.
     function addMember(address member) external {
         require(sarrafRegistry.isCertified(msg.sender), "MemberRegistry: caller not certified");
+        require(ILiveSarraf(address(sarrafRegistry)).isLive(msg.sender), "MemberRegistry: backing too low");
         require(member != address(0), "MemberRegistry: zero member");
         require(_sarrafOf[member] == address(0), "MemberRegistry: already sponsored");
         Exit memory e = exitOf[member];

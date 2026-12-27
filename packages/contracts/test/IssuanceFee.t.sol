@@ -401,7 +401,7 @@ contract IssuanceFeeTest is Test {
     // ------------------------------------------------------------- insurance
 
     function test_insurancePayoutsStillWait_andCannotTouchTheCosts() public {
-        _certify(other, member, 2_000e6);
+        _certify(other, member, 6_000e6);
         vm.prank(other);
         v.pool.issue(member, 900e6);
         vm.prank(member);

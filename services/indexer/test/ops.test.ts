@@ -118,18 +118,18 @@ describe("opsFromEvents", () => {
     expect(s1).toMatchObject({ cap: "200000000000", utilisationBps: 30000, name: "Golestan" });
     expect(s2.cap).toBe(DEFAULT_SARRAF_CAP.toString());
     expect(s2.utilisationBps).toBe(0); // no default sarraf cap: nothing to use up
-    // floor = 810k / 5 = 162k; S2's 7-day TWAB is 210k → certified band. S1 600k → certified.
-    expect(p.floor).toBe("162000000000");
+    // the floor is fixed at 5,000: both 7-day averages are far above it.
+    expect(p.floor).toBe("5000000000");
+    expect(p.exitFloor).toBe("4500000000");
     expect(p.nearFloor).toEqual([]);
     expect(p.pause).toEqual({ paused: false, pausedUntil: NOW - 4 * DAY, cooldownEndsAt: NOW + 3 * DAY, canPause: false });
   });
 
   it("a certified sarraf whose TWAB slips under the floor is near-floor", () => {
     const evs = fixture();
-    evs.push(ev("reservePool", "Redeemed", { sarraf: S2, to: M2, amount: "60000000000" }, NOW - 8 * DAY)); // 150k < 162k... floor now 750k/5=150k
-    evs.push(ev("reservePool", "Redeemed", { sarraf: S2, to: M2, amount: "10000000000" }, NOW - 8 * DAY)); // 140k vs floor 148k
+    evs.push(ev("reservePool", "Redeemed", { sarraf: S2, to: M2, amount: "205400000000" }, NOW - 8 * DAY)); // 210k -> 4.6k
     const p = opsFromEvents(evs, NOW).protocol;
-    expect(p.floor).toBe("148000000000");
+    expect(p.floor).toBe("5000000000");
     expect(p.sarrafs.find((s) => s.sarraf === S2)!.band).toBe("at-risk");
     expect(p.nearFloor).toEqual([S2]);
   });

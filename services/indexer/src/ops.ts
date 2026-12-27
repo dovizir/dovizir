@@ -25,7 +25,7 @@ import { allEvents, getLastBlock, type DB } from "./db.js";
 import {
   certBand,
   certStatus,
-  certificationFloor,
+  certificationFloors,
   exitFloor,
   knownSarrafs,
   sarrafSupply,
@@ -310,7 +310,7 @@ export function opsFromEvents(
   const burnPerDay = own1 > avg7 ? own1 : avg7;
 
   // ---- protocol ----
-  const floor = certificationFloor(events);
+  const floors = certificationFloors(events, now);
   let tvl = 0n;
   const sarrafs: SarrafRow[] = knownSarrafs(events).map((s) => {
     const supply = sarrafSupply(events, s);
@@ -326,7 +326,7 @@ export function opsFromEvents(
       cap: cap.toString(),
       utilisationBps: cap === 0n ? 0 : Number((supply * 10_000n) / cap),
       twab: tw.toString(),
-      band: certBand(tw, floor),
+      band: certBand(tw, certifiedNow.has(s) ? floors.certified : floors.entry),
     };
   });
   sarrafs.sort((a, b) => b.utilisationBps - a.utilisationBps);
@@ -340,8 +340,8 @@ export function opsFromEvents(
     issuanceFeesCollected: issuanceFees.toString(),
     protocol: {
       tvl: tvl.toString(),
-      floor: floor.toString(),
-      exitFloor: exitFloor(floor).toString(),
+      floor: floors.entry.toString(),
+      exitFloor: exitFloor(floors.certified).toString(),
       certifiedCount: certifiedNow.size,
       defaultSarrafCap: defaultCap.toString(),
       pause: { paused, pausedUntil, cooldownEndsAt, canPause: !paused && now >= cooldownEndsAt },

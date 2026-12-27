@@ -12,12 +12,10 @@ import type { Checkpoint, IndexedEvent } from "./types.js";
 
 export const REDEEM_FEE_BPS = 90n; // ReservePool FEE_BPS (0.9%), frozen
 export const BPS_DENOMINATOR = 10_000n;
-export const FLOOR_CAP = 1_000_000_000_000n; // 1_000_000e6 (SarrafRegistry.FLOOR_CAP)
+/** SarrafRegistry.DEFAULT_FLOOR: the certification minimum until a FloorChanged event. */
+export const DEFAULT_FLOOR = 5_000_000_000n;
 export const EXIT_BPS = 9_000n; // 90% of floor — decertification band (hysteresis)
 export const TWAB_WINDOW = 7 * 24 * 3600; // 7 days, seconds
-/** SarrafRegistry.MIN_ENTRY_TWAB ($1k): the entry minimum, and (audit D-B) the
- *  base of the exit band too: exit = 90% of max(floor, MIN_ENTRY_TWAB). */
-export const MIN_ENTRY_TWAB = 1_000_000_000n;
 
 function lc(a: string | undefined): string {
   return (a ?? "").toLowerCase();
@@ -280,7 +278,7 @@ export function supplyCheckpoints(events: IndexedEvent[], sarraf: string): Check
   return cps;
 }
 
-/** Network supply = all USDT in the pool (drives the certification floor). */
+/** Network supply = all USDT in the pool. */
 export function totalDeposits(events: IndexedEvent[]): bigint {
   let total = 0n;
   for (const e of events) {
@@ -292,16 +290,39 @@ export function totalDeposits(events: IndexedEvent[]): bigint {
   return total;
 }
 
-/** Certification floor = min(totalDeposits / 5, FLOOR_CAP). */
-export function certificationFloor(events: IndexedEvent[]): bigint {
-  const fifth = totalDeposits(events) / 5n;
-  return fifth < FLOOR_CAP ? fifth : FLOOR_CAP;
+export interface CertificationFloors {
+  /** SarrafRegistry.floor(): what a newcomer must average. */
+  entry: bigint;
+  /** SarrafRegistry.certifiedFloor(): what a certified sarraf is held to. */
+  certified: bigint;
+  /** A rise that certified sarrafs are not yet held to; times in unix seconds. */
+  pending?: { floor: bigint; newcomersAt: number; certifiedAt: number };
 }
 
-/** The entry threshold the chain applies: max(floor, MIN_ENTRY_TWAB). Feed
- *  this (not the raw floor) to exitFloor/certBand to mirror SarrafRegistry. */
-export function effectiveFloor(floor: bigint): bigint {
-  return floor > MIN_ENTRY_TWAB ? floor : MIN_ENTRY_TWAB;
+/**
+ * The certification minimum at `now`, replayed from FloorChanged(floor,
+ * newcomersAt, certifiedAt): a lowering has both times equal to its block, a
+ * rise has them in the future (SarrafRegistry.setFloor).
+ */
+export function certificationFloors(events: IndexedEvent[], now: number): CertificationFloors {
+  let base = DEFAULT_FLOOR;
+  let next: CertificationFloors["pending"];
+  for (const e of events) {
+    if (e.contract !== "sarrafRegistry" || e.event !== "FloorChanged") continue;
+    const floor = BigInt(e.args.floor);
+    const newcomersAt = Number(e.args.newcomersAt);
+    const certifiedAt = Number(e.args.certifiedAt);
+    if (newcomersAt === certifiedAt) {
+      base = floor;
+      next = undefined;
+    } else {
+      if (next && e.blockTime >= next.certifiedAt) base = next.floor;
+      next = { floor, newcomersAt, certifiedAt };
+    }
+  }
+  if (next && now >= next.certifiedAt) return { entry: next.floor, certified: next.floor };
+  const entry = next && now >= next.newcomersAt ? next.floor : base;
+  return { entry, certified: base, pending: next };
 }
 
 /** 90%-of-floor decertification band (hysteresis lower edge). */
@@ -354,6 +375,12 @@ export function certStatus(events: IndexedEvent[], sarraf: string): boolean {
 
 // ------------------------------------------------------------- network stats
 
+/** The later of wall-clock and the latest block time: on a time-warped dev
+ *  chain block time runs ahead; on a real chain the two coincide. */
+export function chainNow(events: IndexedEvent[], now: number): number {
+  return events.length ? Math.max(now, events[events.length - 1].blockTime) : now;
+}
+
 export interface NetworkStats {
   /** All hawala in existence == all USDT in the pool. */
   totalSupply: string;
@@ -373,7 +400,7 @@ export function knownSarrafs(events: IndexedEvent[]): string[] {
   return [...set];
 }
 
-export function networkStats(events: IndexedEvent[]): NetworkStats {
+export function networkStats(events: IndexedEvent[], now: number): NetworkStats {
   let totalFees = 0n;
   let claimsPaid = 0n;
   for (const e of events) {
@@ -390,7 +417,7 @@ export function networkStats(events: IndexedEvent[]): NetworkStats {
     claimsPaid: claimsPaid.toString(),
     sarrafCount: knownSarrafs(events).length,
     memberCount: members.size,
-    certificationFloor: certificationFloor(events).toString(),
+    certificationFloor: certificationFloors(events, chainNow(events, now)).entry.toString(),
   };
 }
 

@@ -10,7 +10,7 @@ import { guardAbi, paymasterAbi, poolAbi, registryAbi } from "@/lib/v1d/abi";
 import { fmt6, short, useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { indexer, indexerAdmin, logoUrl, saveSarrafProfile } from "@/lib/indexer";
 import { fileToBase64 } from "@/lib/ramp";
-import { hasCap } from "@/lib/v1d/desk-math";
+import { hasCap, pendingFloorRise } from "@/lib/v1d/desk-math";
 import { sha256Base64 } from "@/lib/ramp-auth";
 import { buildSarrafProfileUpdateTypedData, getChain, getChainId, recoveryModuleAbi } from "@dovizir/sdk";
 import { useSearchParams } from "react-router-dom";
@@ -47,6 +47,54 @@ function CapSetter({ label, fn, current }: { label: string; fn: "setDefaultWalle
         <button className={btnCls} disabled={cap === null || tx.state.status === "pending"}
           onClick={async () => { await tx.send({ address: a.protocolGuard, abi: guardAbi, functionName: fn, args: [cap!] }); qc.invalidateQueries({ queryKey: ["v1d-admin"] }); }}>
           {t("set")}
+        </button>
+      </div>
+      <TxStatus state={tx.state} />
+    </div>
+  );
+}
+
+/** The certification minimum: lowering at once, raising with 30 and 60 days' notice. */
+function FloorAdmin() {
+  const t = useTranslations("cert");
+  const tv = useTranslations("v1d");
+  const a = useV1();
+  const pc = usePublicClient();
+  const qc = useQueryClient();
+  const tx = useTx();
+  const date = useFeeDate();
+  const [v, setV] = useState("");
+  const q = useQuery({
+    queryKey: ["cert-floor"],
+    enabled: !!pc,
+    queryFn: async () => {
+      const read = (functionName: "floor" | "certifiedFloor" | "scheduledFloor" | "MAX_FLOOR" | "MIN_ENTRY_TWAB" | "floorRaisedAt") =>
+        pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName }) as Promise<bigint>;
+      const [entry, held, scheduled, max, min, raisedAt, block] = await Promise.all([
+        read("floor"), read("certifiedFloor"), read("scheduledFloor"), read("MAX_FLOOR"), read("MIN_ENTRY_TWAB"), read("floorRaisedAt"), pc!.getBlock(),
+      ]);
+      return { entry, held, max, min, pending: pendingFloorRise(scheduled, Number(raisedAt), true, Number(block.timestamp)) };
+    },
+  });
+  if (!q.data) return <p className="text-sm text-muted">…</p>;
+  const { entry, held, max, min, pending } = q.data;
+  let next: bigint | null = null;
+  try { next = v ? parseUnits(v, 6) : null; } catch { /* invalid */ }
+  // While a rise is under way only the current minimum (or lower) is accepted.
+  const ok = next !== null && next >= min && next <= max && (next <= held || !pending);
+  return (
+    <div data-testid="admin-floor">
+      <Row label={t("adminNewcomers")} value={`${fmt6(entry)} USDT`} />
+      <Row label={t("adminCertified")} value={`${fmt6(held)} USDT`} />
+      {pending ? <p className="py-xs text-xs text-danger">{t("adminRise", { amount: `\u2068${fmt6(pending.floor)} USDT\u2069`, date: date(pending.at) })}</p> : null}
+      <div className="mt-xs flex gap-sm">
+        <input dir="ltr" inputMode="decimal" className={inputCls} placeholder={t("adminNew")} aria-label={t("adminNew")} value={v} onChange={(e) => setV(e.target.value)} />
+        <button className={btnCls} disabled={!ok || tx.state.status === "pending"}
+          onClick={async () => {
+            await tx.send({ address: a.sarrafRegistry, abi: registryAbi, functionName: "setFloor", args: [next!] });
+            void qc.invalidateQueries({ queryKey: ["cert-floor"] });
+          }}>
+          {tv("set")}
         </button>
       </div>
       <TxStatus state={tx.state} />
@@ -343,6 +391,7 @@ export default function AdminPage() {
   const qc = useQueryClient();
   const pauseTx = useTx();
   const tg = useTranslations("v1g3");
+  const tc = useTranslations("cert");
   const tf = useTranslations("fee");
   const to = useTranslations("v1ops");
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -455,6 +504,10 @@ export default function AdminPage() {
         <CapSetter label={t("defaultSarrafCap")} fn="setDefaultSarrafCap" current={d.ds} />
         <h3 className="mt-md text-sm font-medium text-foreground">{t("overrides")}</h3>
         <Override />
+      </Card>
+
+      <Card title={tc("adminTitle")} hint={tc("adminHint")}>
+        <FloorAdmin />
       </Card>
 
       <Card title={tf("title")} hint={tf("adminHint")}>

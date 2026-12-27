@@ -23,27 +23,21 @@ contract ReservePoolArmTest is ArmBase {
 
     function test_totalDeposits_tracksDepositRedeemAndSurvivesMigrate() public {
         assertEq(pool.totalDeposits(), 100_000e6); // from _certify
-        _issueBacked(sarrafA, memberA1, 40_000e6);
-        assertEq(pool.totalDeposits(), 140_000e6);
+        _issueBacked(sarrafA, memberA1, 4_000e6);
+        assertEq(pool.totalDeposits(), 104_000e6);
 
         vm.prank(memberA1);
-        pool.redeem(sarrafA, 15_000e6);
-        assertEq(pool.totalDeposits(), 125_000e6, "redeem shrinks TVL by the full amount");
+        pool.redeem(sarrafA, 1_000e6);
+        assertEq(pool.totalDeposits(), 103_000e6, "redeem shrinks TVL by the full amount");
 
         // Migration moves attribution but not TVL.
         _certify(sarrafB);
         vm.prank(sarrafB);
         sarrafRegistry.setAccepting(true);
-        _deposit(outsider, 50_000_000e6); // push floor to the cap
-        for (uint256 i; i < 3; ++i) {
-            vm.warp(block.timestamp + 1 days + 1);
-            vm.prank(sarrafA);
-            sarrafRegistry.evaluate();
-        }
-        assertFalse(sarrafRegistry.isCertified(sarrafA));
+        _decertify(sarrafA);
         uint256 tvlBefore = pool.totalDeposits();
         vm.prank(memberA1);
-        pool.migrate(sarrafA, sarrafB, 10_000e6);
+        pool.migrate(sarrafA, sarrafB, 1_000e6);
         assertEq(pool.totalDeposits(), tvlBefore, "migrate conserves TVL");
     }
 
@@ -104,45 +98,34 @@ contract ReservePoolArmTest is ArmBase {
     // -------------------------------------------------------------- migrate
 
     function _setupMigration() internal {
-        _issueBacked(sarrafA, memberA1, 50_000e6);
+        _issueBacked(sarrafA, memberA1, 3_000e6);
         _certify(sarrafB);
         vm.prank(sarrafB);
         sarrafRegistry.setAccepting(true);
-        _deposit(outsider, 50_000_000e6);
-        for (uint256 i; i < 3; ++i) {
-            vm.warp(block.timestamp + 1 days + 1);
-            vm.prank(sarrafA);
-            sarrafRegistry.evaluate();
-        }
-        assertFalse(sarrafRegistry.isCertified(sarrafA));
+        _decertify(sarrafA);
     }
 
     function test_migrate_toDecertifiedAcceptingSarraf_reverts() public {
         _setupMigration();
         // sarrafB loses certification too; accepting alone is not consent the
         // protocol honors ("consenting CERTIFIED one").
-        for (uint256 i; i < 3; ++i) {
-            vm.warp(block.timestamp + 1 days + 1);
-            vm.prank(sarrafB);
-            sarrafRegistry.evaluate();
-        }
-        assertFalse(sarrafRegistry.isCertified(sarrafB));
+        _decertify(sarrafB);
 
         vm.prank(memberA1);
         vm.expectRevert(bytes("ReservePool: toSarraf not certified"));
-        pool.migrate(sarrafA, sarrafB, 10_000e6);
+        pool.migrate(sarrafA, sarrafB, 1_000e6);
     }
 
     function test_migrate_nonMemberHolder_movesValueWithoutRehome() public {
         _setupMigration();
         // Hand tranche IOU to a non-member holder.
         vm.prank(memberA1);
-        iou.safeTransferFrom(memberA1, recipient1, _id(sarrafA), 20_000e6, "");
+        iou.safeTransferFrom(memberA1, recipient1, _id(sarrafA), 2_000e6, "");
 
         vm.prank(recipient1);
-        pool.migrate(sarrafA, sarrafB, 20_000e6);
+        pool.migrate(sarrafA, sarrafB, 2_000e6);
 
-        assertEq(iou.balanceOf(recipient1, _id(sarrafB)), 20_000e6, "holder migrated 1:1");
+        assertEq(iou.balanceOf(recipient1, _id(sarrafB)), 2_000e6, "holder migrated 1:1");
         assertEq(registry.sarrafOf(recipient1), address(0), "no membership conjured for a holder");
         assertEq(registry.sarrafOf(memberA1), sarrafA, "unrelated member untouched");
     }
@@ -151,10 +134,10 @@ contract ReservePoolArmTest is ArmBase {
         _setupMigration();
         _addMember(sarrafB, memberA2);
         vm.prank(memberA1);
-        iou.safeTransferFrom(memberA1, memberA2, _id(sarrafA), 5_000e6, "");
+        iou.safeTransferFrom(memberA1, memberA2, _id(sarrafA), 500e6, "");
 
         vm.prank(memberA2);
-        pool.migrate(sarrafA, sarrafB, 5_000e6);
+        pool.migrate(sarrafA, sarrafB, 500e6);
         assertEq(registry.sarrafOf(memberA2), sarrafB, "sponsor unchanged (was already B)");
     }
 
@@ -162,7 +145,7 @@ contract ReservePoolArmTest is ArmBase {
         _setupMigration();
         vm.prank(memberA1);
         vm.expectRevert(bytes("IouToken: burn exceeds balance"));
-        pool.migrate(sarrafA, sarrafB, 50_000e6 + 1);
+        pool.migrate(sarrafA, sarrafB, 3_000e6 + 1);
     }
 
     // ------------------------------------------------------- insurance fund

@@ -4,36 +4,28 @@ pragma solidity ^0.8.24;
 import {AcceptanceBase} from "./AcceptanceBase.sol";
 import {ISarrafRegistry} from "../src/interfaces/IDovizir.sol";
 
-/// ISarrafRegistry acceptance: TWAB certification floor min(totalDeposits/5,
-/// $1M), 100%-enter / 90%-exit hysteresis over 3 consecutive evaluations,
+/// ISarrafRegistry acceptance: TWAB certification floor fixed at 5,000,
+/// 100%-enter / 90%-exit hysteresis over 3 consecutive evaluations,
 /// 24h evaluate rate limit, accepting flag (IDovizir.sol; PROTOCOL.md §1).
 ///
 /// Interpretations recorded in README.md:
 ///  - evaluate() evaluates msg.sender; the 24h rate limit is per sarraf.
 ///  - "consecutive evaluations" means successive evaluate() CALLS (however
 ///    far apart in time, as long as each pair is >= 24h apart).
-///  - floor() reads SPOT totalDeposits (only the sarraf's own balance is
-///    time-weighted).
+///  - floor() does not depend on anyone's deposits.
 contract SarrafRegistryTest is AcceptanceBase {
-    uint256 internal constant LOW_BAR = (1_000_000e6 * 90) / 100; // 90% of capped floor
+    uint256 internal constant LOW_BAR = (FLOOR * 90) / 100;
 
-    /// IDovizir.sol: floor = min(totalDeposits/5, 1_000_000e6). Checked at 0,
-    /// below the cap, exactly at the cap boundary, and beyond it.
-    function test_floor_isMinOfTotalDepositsOverFiveAndOneMillionCap() public {
-        assertEq(sarrafRegistry.floor(), 0, "no deposits => floor 0");
+    /// The floor is a fixed amount: no deposit, however large, moves it.
+    function test_floor_isFixed_whateverOthersDeposit() public {
+        assertEq(sarrafRegistry.floor(), FLOOR, "no deposits => same floor");
 
         _deposit(sarrafA, 250_000e6);
         _deposit(sarrafB, 250_000e6);
-        assertEq(sarrafRegistry.floor(), 100_000e6, "500k total => floor 100k");
+        assertEq(sarrafRegistry.floor(), FLOOR, "500k total => same floor");
 
-        _deposit(whale, 2_000_000e6);
-        assertEq(sarrafRegistry.floor(), 500_000e6, "2.5M total => floor 500k");
-
-        _deposit(whale, 7_500_000e6);
-        assertEq(sarrafRegistry.floor(), FLOOR_CAP, "10M total => floor capped at $1M");
-
-        _deposit(whale, 5_000_000e6);
-        assertEq(sarrafRegistry.floor(), FLOOR_CAP, "cap binds for any larger TVL");
+        _deposit(whale, 15_000_000e6);
+        assertEq(sarrafRegistry.floor(), FLOOR, "15.5M total => same floor");
     }
 
     /// IDovizir.sol: certified iff 7-day TWAB of deposit >= floor; entering
@@ -53,17 +45,17 @@ contract SarrafRegistryTest is AcceptanceBase {
         assertTrue(sarrafRegistry.isCertified(sarrafA));
     }
 
-    /// IDovizir.sol: certification requires TWAB >= floor — a small sarraf in
-    /// a large pool (floor at the $1M cap) is denied.
+    /// Certification requires TWAB >= floor, however large the rest of the
+    /// pool is.
     function test_certification_twabBelowFloor_denied() public {
-        _deposit(whale, 10_000_000e6); // floor => $1M cap
-        _deposit(sarrafB, 100_000e6);
+        _deposit(whale, 10_000_000e6);
+        _deposit(sarrafB, FLOOR - 1);
         vm.warp(block.timestamp + 7 days);
 
         vm.prank(sarrafB);
         sarrafRegistry.evaluate();
 
-        assertFalse(sarrafRegistry.isCertified(sarrafB), "TWAB 100k < floor 1M must not certify");
+        assertFalse(sarrafRegistry.isCertified(sarrafB), "TWAB one unit under the floor must not certify");
     }
 
     /// IDovizir.sol: "evaluate() callable at most once per 24h period" (per
@@ -106,7 +98,8 @@ contract SarrafRegistryTest is AcceptanceBase {
     /// calls, not calendar days.
     function test_hysteresis_threeConsecutiveLowEvaluations_decertify() public {
         _certify(sarrafA); // TWAB 100k
-        _deposit(whale, 10_000_000e6); // floor => $1M; 100k < 900k = low
+        _redeemOwn(sarrafA, 99_000e6); // balance 1k
+        vm.warp(block.timestamp + 7 days); // TWAB 1k < 4.5k = low
         assertLt(sarrafRegistry.twabOf(sarrafA), LOW_BAR, "fixture: below 90% of floor");
 
         vm.warp(block.timestamp + 1 days + 1);
@@ -134,7 +127,8 @@ contract SarrafRegistryTest is AcceptanceBase {
     function test_hysteresis_recoveredEvaluationResetsConsecutiveLowCounter() public {
         _certify(sarrafA); // deposits 100k
         _addMember(sarrafA, memberA1);
-        _deposit(whale, 10_000_000e6); // floor => $1M
+        _redeemOwn(sarrafA, 99_000e6); // balance 1k
+        vm.warp(block.timestamp + 7 days); // TWAB 1k = low
 
         // low #1 and low #2
         vm.warp(block.timestamp + 1 days + 1);
@@ -145,21 +139,20 @@ contract SarrafRegistryTest is AcceptanceBase {
         sarrafRegistry.evaluate();
         assertTrue(sarrafRegistry.isCertified(sarrafA), "2 lows: still certified");
 
-        // recovery: top up to 1.1M and hold the full window => TWAB 1.1M >= 900k
-        _deposit(sarrafA, 1_000_000e6);
+        // recovery: top up to 51k and hold the full window => TWAB 51k >= 4.5k
+        _deposit(sarrafA, 50_000e6);
         vm.warp(block.timestamp + 7 days);
         assertGe(sarrafRegistry.twabOf(sarrafA), LOW_BAR, "fixture: recovered above 90% of floor");
         vm.prank(sarrafA);
         sarrafRegistry.evaluate(); // recovered evaluation
         assertTrue(sarrafRegistry.isCertified(sarrafA), "2 low + 1 recovered != drop");
 
-        // drain backing again: issue to a member who redeems 1.05M => balance 50k
+        // drain backing again: issue to a member who redeems 50k => balance 1k
         vm.prank(sarrafA);
-        pool.issue(memberA1, 1_050_000e6);
+        pool.issue(memberA1, 50_000e6);
         vm.prank(memberA1);
-        pool.redeem(sarrafA, 1_050_000e6);
-        vm.warp(block.timestamp + 7 days); // TWAB decays to 50k; floor still capped at 1M
-        assertEq(sarrafRegistry.floor(), FLOOR_CAP, "fixture: floor still at cap");
+        pool.redeem(sarrafA, 50_000e6);
+        vm.warp(block.timestamp + 7 days); // TWAB decays to 1k
         assertLt(sarrafRegistry.twabOf(sarrafA), LOW_BAR, "fixture: low again");
 
         // If the recovery had NOT reset the counter, this evaluation would be
@@ -185,16 +178,17 @@ contract SarrafRegistryTest is AcceptanceBase {
     /// TWAB exactly at 90% is not "low", so certification survives any number
     /// of evaluations.
     function test_hysteresis_twabExactlyAtNinetyPercentOfFloor_isNotLow() public {
-        _deposit(sarrafA, 900_000e6); // == 90% of the capped floor
+        _deposit(sarrafA, FLOOR);
         vm.warp(block.timestamp + 7 days);
         vm.prank(sarrafA);
-        sarrafRegistry.evaluate(); // floor is 180k here => certified
+        sarrafRegistry.evaluate(); // exactly the floor => certified
         assertTrue(sarrafRegistry.isCertified(sarrafA));
 
-        _deposit(whale, 10_000_000e6); // floor => $1M; 90% bar = 900k == TWAB
+        _redeemOwn(sarrafA, FLOOR - LOW_BAR); // balance == 90% bar
+        vm.warp(block.timestamp + 7 days); // TWAB == the bar
         for (uint256 i; i < 3; ++i) {
             vm.warp(block.timestamp + 1 days + 1);
-            assertEq(sarrafRegistry.twabOf(sarrafA), 900_000e6, "fixture: TWAB pinned at the bar");
+            assertEq(sarrafRegistry.twabOf(sarrafA), LOW_BAR, "fixture: TWAB pinned at the bar");
             vm.prank(sarrafA);
             sarrafRegistry.evaluate();
         }
@@ -217,5 +211,10 @@ contract SarrafRegistryTest is AcceptanceBase {
         vm.prank(sarrafA);
         sarrafRegistry.setAccepting(false);
         assertFalse(sarrafRegistry.isAccepting(sarrafA));
+    }
+
+    function _redeemOwn(address sarraf, uint256 amount) internal {
+        vm.prank(sarraf);
+        pool.redeem(sarraf, amount);
     }
 }

@@ -318,7 +318,7 @@ try {
   const deskAddr = await createWallet(desk, "/welcome", "Continue without an invite");
   console.log(`  desk account ${deskAddr}`);
   await expectChecklist(desk, { account: "done", gas: "todo", backing: "todo", certified: "locked", rates: "todo", invite: "todo", member: "locked" }, "new desk, no CELO");
-  // The floor is min(TVL/5, $1M) and includes our own deposit: d ≥ TVL/4 ≈ 1.25 × floor.
+  // The floor is a fixed amount (5,000 unless changed): deposit well above it.
   const DEP = JSON.parse(execFileSync("cat", [DEP_FILE], { encoding: "utf8" }));
   const floor0 = await pub.readContract({ address: DEP.sarrafRegistry, abi: [{ type: "function", name: "floor", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] }], functionName: "floor" });
   const depositUsdt = Math.max(50_000, Math.ceil((Number(floor0) / 1e6) * 1.5 / 1000) * 1000 + 1000);

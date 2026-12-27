@@ -8,7 +8,7 @@
 One Recovery page lists every way back into an account, each with its state and risk: a spare device, twelve recovery words, the sarraf, Dovizir by phone and email (opt-in), and for sarraf desks a hardware wallet. An account without recovery words holds less than 1,000 hawala (enforced on chain). See `SECURITY.md`, "Account recovery".
 
 ## Money model
-There is no backing separate from hawala, and no hawala without an owner. A sarraf's `deposit(x)` USDT mints `x` of its own hawala (tranche) to the sarraf; each tranche's supply always equals the USDT held for it, as one number. The sarraf gives that hawala to its own members while certified; returned hawala stays with it, to give out again or redeem. USDT comes back only by redeeming hawala you hold (0.9%), and a sarraf redeems its own at the earliest 24 h after its last deposit.
+There is no backing separate from hawala, and no hawala without an owner. A sarraf's `deposit(x)` USDT mints `x` of its own hawala (tranche) to the sarraf; each tranche's supply always equals the USDT held for it, as one number. A sarraf is certified while its own hawala averages at least a fixed minimum over 7 days (5,000 USDT; the maintainer may change it, at most 50,000, a rise only with 30 days' notice for new sarrafs and 60 for certified ones), whatever other sarrafs hold. The sarraf gives that hawala to its own members while certified and holding at least 90% of the minimum at that moment; returned hawala stays with it, to give out again or redeem. USDT comes back only by redeeming hawala you hold (0.9%), and a sarraf redeems its own at the earliest 24 h after its last deposit.
 
 ## Layout
 - `packages/contracts/`: Solidity (Foundry), the v1 contracts and `DeployV1`.

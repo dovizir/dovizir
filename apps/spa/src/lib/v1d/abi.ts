@@ -60,6 +60,11 @@ export const registryAbi = parseAbi([
   "function lastEvaluatedAt(address sarraf) view returns (uint64)",
   "function TWAB_WINDOW() view returns (uint256)",
   "function MIN_ENTRY_TWAB() view returns (uint256)",
+  "function MAX_FLOOR() view returns (uint256)",
+  "function certifiedFloor() view returns (uint256)",
+  "function scheduledFloor() view returns (uint256)",
+  "function floorRaisedAt() view returns (uint64)",
+  "function setFloor(uint256 newFloor)",
   "function evaluate()",
   // Audit D-B
   "function evaluateFor(address sarraf)",

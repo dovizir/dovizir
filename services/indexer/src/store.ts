@@ -17,8 +17,13 @@ export interface SarrafView {
   withCustomers: string;
   certifiedOnChain: boolean;
   twab: string;
+  /** The minimum this desk is judged by: the newcomers' one until it is certified. */
   certificationFloor: string;
   exitFloor: string;
+  /** Certified and backed, now, at or above exitFloor (SarrafRegistry.isLive). */
+  live: boolean;
+  /** An announced rise of the minimum, if certified desks are not yet held to it. */
+  pendingFloor?: { floor: string; newcomersAt: number; certifiedAt: number };
   certBand: d.CertBand;
   memberCount: number;
   members: string[];
@@ -29,14 +34,16 @@ export interface SarrafView {
 export function sarrafView(events: IndexedEvent[], sarraf: string, now: number): SarrafView {
   const supply = d.sarrafSupply(events, sarraf);
   const held = d.heldBySarraf(events, sarraf);
-  const floor = d.certificationFloor(events);
   // TWAB reference clock: the later of wall-clock and the latest block time. On
   // a time-warped dev chain (anvil evm_increaseTime) block time runs ahead of
   // wall-clock, so the block clock is authoritative; on a real chain the two
   // coincide, and a genuinely idle chain lets wall-clock extend the last
   // balance forward (correct decay behaviour).
-  const latestBlockTime = events.length ? events[events.length - 1].blockTime : now;
-  const twabNow = Math.max(now, latestBlockTime);
+  const twabNow = d.chainNow(events, now);
+  const floors = d.certificationFloors(events, twabNow);
+  const certified = d.certStatus(events, sarraf);
+  const floor = certified ? floors.certified : floors.entry;
+  const exit = d.exitFloor(floors.certified);
   const twabValue = d.twab(d.supplyCheckpoints(events, sarraf), twabNow);
   const members = d.membersOf(events, sarraf);
   const lastBlock = events.length ? events[events.length - 1].blockNumber : 0;
@@ -46,12 +53,13 @@ export function sarrafView(events: IndexedEvent[], sarraf: string, now: number):
     supply: supply.toString(),
     held: held.toString(),
     withCustomers: (supply - held).toString(),
-    certifiedOnChain: d.certStatus(events, sarraf),
+    certifiedOnChain: certified,
     twab: twabValue.toString(),
     certificationFloor: floor.toString(),
-    // Audit D-B: the chain's exit band is 90% of max(floor, MIN_ENTRY_TWAB).
-    exitFloor: d.exitFloor(d.effectiveFloor(floor)).toString(),
-    certBand: d.certBand(twabValue, d.effectiveFloor(floor)),
+    exitFloor: exit.toString(),
+    live: certified && supply >= exit,
+    pendingFloor: floors.pending && { ...floors.pending, floor: floors.pending.floor.toString() },
+    certBand: d.certBand(twabValue, floor),
     memberCount: members.length,
     members,
     pnl: d.sarrafPnl(events, sarraf),
@@ -120,7 +128,7 @@ export function snapshot(db: DB, now: number): Snapshot {
   return {
     chainHeadBlock: lastBlock,
     eventCount: events.length,
-    stats: d.networkStats(events),
+    stats: d.networkStats(events, now),
     sarrafs,
   };
 }

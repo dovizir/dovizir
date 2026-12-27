@@ -361,13 +361,19 @@ whose hawala average drops below the exit line (see "Decertifying a drained desk
 `/admin` → **Operations** tab shows the same things live (indexer `GET /admin/ops`, maintainer read session).
 `node --test ops/prod/health.test.mjs` covers the notice, burn-rate, reverted-bundle and executor-burn rules.
 
+### The certification minimum (maintainer)
+5,000 USDT of a desk's own hawala, averaged over 7 days. Change it on `/admin` or with
+`SarrafRegistry.setFloor(amount)` (6 decimals), between 1,000 and 50,000 USDT. A lowering applies at once. A rise
+reaches new desks after 30 days and certified desks after 60; to drop an announced rise, set the current minimum
+(`certifiedFloor()`) again.
+
 ### Decertifying a drained desk (maintainer)
 `SarrafRegistry.evaluateFor(desk)` is **maintainer-only** (the `ProtocolGuard` maintainer). A desk's own
 `evaluate()` is unchanged. Call it when a **certified** desk's hawala has shrunk and it is not evaluating
 itself: it (and its customers) redeemed it away (and with it keeps the exemption from any wallet cap, and the paymaster
 budget of a certified desk), or it is abandoned. It applies only the on-chain rule (7-day average below
-`exitThreshold()`), so it is not a fraud lever; for that, set a cap on the desk or pause. Check first: if the floor
-is high only because of one new large deposit, wait. Three low evaluations, at least 24h apart, decertify:
+`exitThreshold()`), so it is not a fraud lever; for that, set a cap on the desk or pause. A desk below that line
+already cannot add members, hand out hawala or start a recovery. Three low evaluations, at least 24h apart, decertify:
 
 ```bash
 REG=$(jq -r .sarrafRegistry packages/contracts/deployments/42220.json); DESK=0x<desk>

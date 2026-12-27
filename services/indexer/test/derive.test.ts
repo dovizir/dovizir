@@ -131,25 +131,35 @@ describe("members and balances", () => {
 });
 
 describe("certification floor + TWAB hysteresis bands", () => {
-  it("floor = min(totalDeposits/5, cap)", () => {
-    const events = demoLoopEvents();
-    // net deposits = 999_600e6 → /5 = 199_920e6, under the 1M cap
-    expect(d.certificationFloor(events)).toBe(199_920_000_000n);
+  const changed = (floor: bigint, newcomersAt: number, certifiedAt: number, blockTime: number) => ({
+    contract: "sarrafRegistry" as const,
+    event: "FloorChanged",
+    blockNumber: 1,
+    blockTime,
+    logIndex: 0,
+    txHash: "0xf",
+    args: { floor: floor.toString(), newcomersAt: String(newcomersAt), certifiedAt: String(certifiedAt) },
+  });
+  const DAY = 86_400;
+
+  it("the floor is fixed: deposits never move it", () => {
+    expect(d.certificationFloors(demoLoopEvents(), 0)).toEqual({ entry: d.DEFAULT_FLOOR, certified: d.DEFAULT_FLOOR });
   });
 
-  it("caps the floor at 1M when a fifth of deposits exceeds it", () => {
-    const events = [
-      {
-        contract: "reservePool" as const,
-        event: "Deposited",
-        blockNumber: 1,
-        blockTime: 0,
-        logIndex: 0,
-        txHash: "0xa",
-        args: { sarraf: SARRAF, amount: (10_000_000_000_000n).toString() }, // 10M
-      },
-    ];
-    expect(d.certificationFloor(events)).toBe(d.FLOOR_CAP);
+  it("a rise reaches newcomers after 30 days and certified sarrafs after 60", () => {
+    const events = [changed(20_000_000_000n, 30 * DAY, 60 * DAY, 0)];
+    expect(d.certificationFloors(events, 30 * DAY - 1)).toMatchObject({ entry: d.DEFAULT_FLOOR, certified: d.DEFAULT_FLOOR });
+    expect(d.certificationFloors(events, 30 * DAY)).toMatchObject({ entry: 20_000_000_000n, certified: d.DEFAULT_FLOOR });
+    expect(d.certificationFloors(events, 30 * DAY).pending).toEqual({ floor: 20_000_000_000n, newcomersAt: 30 * DAY, certifiedAt: 60 * DAY });
+    expect(d.certificationFloors(events, 60 * DAY)).toEqual({ entry: 20_000_000_000n, certified: 20_000_000_000n });
+  });
+
+  it("a lowering applies at once and drops an announced rise; a later rise starts from the one before", () => {
+    const rise = changed(20_000_000_000n, 30 * DAY, 60 * DAY, 0);
+    const cancelled = [rise, changed(2_000_000_000n, DAY, DAY, DAY)];
+    expect(d.certificationFloors(cancelled, 90 * DAY)).toEqual({ entry: 2_000_000_000n, certified: 2_000_000_000n, pending: undefined });
+    const twice = [rise, changed(30_000_000_000n, 100 * DAY, 130 * DAY, 70 * DAY)];
+    expect(d.certificationFloors(twice, 80 * DAY)).toMatchObject({ entry: 20_000_000_000n, certified: 20_000_000_000n });
   });
 
   it("constant balance held across the window yields exactly that balance (TWAB)", () => {
@@ -186,7 +196,7 @@ describe("certification floor + TWAB hysteresis bands", () => {
 
 describe("network stats", () => {
   it("aggregates totals, fees and the sarraf/member counts", () => {
-    const s = d.networkStats(demoLoopEvents());
+    const s = d.networkStats(demoLoopEvents(), 0);
     expect(s.totalSupply).toBe("999600000000");
     expect(s.totalFees).toBe("3600000");
     expect(s.sarrafCount).toBe(1);

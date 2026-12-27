@@ -1,5 +1,6 @@
 "use client";
 
+import { CertNotice } from "@/components/desk/cert-notice";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
@@ -144,6 +145,7 @@ export default function MembersPage() {
 
   return (
     <div className="flex flex-col gap-xl">
+      <CertNotice />
       <InviteCard />
       <Card title={t("membersTitle")} hint={t("membersHint")} help={<HelpLink audience="desk" article="invite" />}>
         {memberCount.data !== undefined ? <p className="mb-md text-xs text-muted">{t("memberCount")}: <span dir="ltr">{memberCount.data}</span></p> : null}

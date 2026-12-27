@@ -1254,7 +1254,7 @@
       "backing": {
         "title": "Yatırma ve 7 günlük bekleme",
         "summary": "Yatırma size ne verir ve onay neden bir hafta sürer.",
-        "body": "**Yatırma**, Celo ağındaki Dovizir sözleşmesine koyduğunuz USDT'dir. USDT, ABD dolarını takip eden ve yaygın kullanılan bir dijital paradır. Yatırdığınız her USDT için masa hesabınızda bir havale (dijital dolar) oluşur. Havale oluşturmanın başka yolu yoktur ve sahipsiz havale olmaz: önce sahibi sizsiniz, sonra verdiğiniz müşteri.\n\n**Neden 7 gün?** Onay, tek bir ana değil, toplam havalenizin (sizde olan ve başkalarında olan) son 7 gündeki ortalamasına bakar. Böylece kimse büyük görünmek için birkaç dakikalığına borç para alamaz. Yerinde tutun, ortalama gün gün yükselir.\n\n**Taban.** Onay almak için 7 günlük ortalamanızın tabana ulaşması gerekir. Taban, tüm masaların toplam havalesinin beşte biridir ve hiçbir zaman 1.000.000 USDT'yi geçmez. Kendi yatırdığınız para da bu toplama girer, yani yatırdığınızda taban biraz yükselir. Taban hiçbir zaman 1.000 USDT'nin altına da inmez: toplam henüz azken, 7 günlük ortalamanızın en az 1.000 USDT olması gerekir.\n\n**Değerlendir.** Panonuzdaki çubuk tabana ulaşınca Değerlendir düğmesine dokunun. 24 saatte bir değerlendirme yapabilirsiniz.\n\n**Onaylı kalmak.** Ortalamanız daha sonra art arda üç değerlendirmede tabanın 90%'ının (ya da daha yüksekse 900 USDT'nin) altına düşerse masanız onayını kaybeder. O zaman yeniden onay alana kadar müşterilere havale veremez ve yeni üye onaylayamazsınız. Bu değerlendirmeyi masanız için Dovizir de çalıştırabilir; başka hiç kimse çalıştıramaz. Sizin 24 saatlik beklemenizi kullanır; bu yüzden onay kaybını hızlandıramaz.\n\n**USDT'yi geri almak.** Tek yol, elinizdeki havaleyi çevirmektir: Gişe sayfasındaki **USDT'ye çevir (isteğe bağlı)**. Ücreti 0.9%'dur ve sigorta fonuna gider. En erken son yatırmanızdan 24 saat sonra çevirebilirsiniz; sistem duraklatılmışken çeviremezsiniz. Onaylıyken hiçbir tutar kilitli kalmaz, ama onayınız 7 günlük ortalamanıza bağlıdır.\n\n**Limit.** Varsayılan olarak sarraf limiti yoktur. Dovizir bir limit belirleyebilir; o zaman ne kadar yatırabileceğiniz bununla sınırlanır. Bu durumda panonuz limiti ve altında kalan payı gösterir."
+        "body": "**Yatırma**, Celo ağındaki Dovizir sözleşmesine koyduğunuz USDT'dir. USDT, ABD dolarını takip eden ve yaygın kullanılan bir dijital paradır. Yatırdığınız her USDT için masa hesabınızda bir havale (dijital dolar) oluşur. Havale oluşturmanın başka yolu yoktur ve sahipsiz havale olmaz: önce sahibi sizsiniz, sonra verdiğiniz müşteri.\n\n**Neden 7 gün?** Onay, tek bir ana değil, toplam havalenizin (sizde olan ve başkalarında olan) son 7 gündeki ortalamasına bakar. Böylece kimse büyük görünmek için birkaç dakikalığına borç para alamaz. Yerinde tutun, ortalama gün gün yükselir.\n\n**Taban.** Onay almak için 7 günlük ortalamanızın tabana ulaşması gerekir: diğer masalar ne kadar tutarsa tutsun, sabit bir tutar, başlangıçta 5.000 USDT. Dovizir bunu değiştirebilir. Daha düşük taban hemen geçerlidir. Hiçbir zaman 50.000 USDT'yi geçmeyen daha yüksek taban önceden duyurulur: yeni masalara 30 gün, onaylı masalara 60 gün sonra uygulanır.\n\n**Değerlendir.** Panonuzdaki çubuk tabana ulaşınca Değerlendir düğmesine dokunun. 24 saatte bir değerlendirme yapabilirsiniz.\n\n**Onaylı kalmak.** Ortalamanız daha sonra art arda üç değerlendirmede tabanın 90%'ının altına düşerse masanız onayını kaybeder. Bunu beklemeyin: toplam havaleniz **şu anda** tabanın 90%'ının altına düşer düşmez, daha fazla yatırana kadar müşterilere havale veremez, yeni üye onaylayamaz ve kurtarma başlatamazsınız. Müşterileriniz yine gönderebilir ve bozdurabilir. Bu değerlendirmeyi masanız için Dovizir de çalıştırabilir; başka hiç kimse çalıştıramaz. Sizin 24 saatlik beklemenizi kullanır; bu yüzden onay kaybını hızlandıramaz.\n\n**USDT'yi geri almak.** Tek yol, elinizdeki havaleyi çevirmektir: Gişe sayfasındaki **USDT'ye çevir (isteğe bağlı)**. Ücreti 0.9%'dur ve sigorta fonuna gider. En erken son yatırmanızdan 24 saat sonra çevirebilirsiniz; sistem duraklatılmışken çeviremezsiniz. Onaylıyken hiçbir tutar kilitli kalmaz, ama onayınız 7 günlük ortalamanıza bağlıdır.\n\n**Limit.** Varsayılan olarak sarraf limiti yoktur. Dovizir bir limit belirleyebilir; o zaman ne kadar yatırabileceğiniz bununla sınırlanır. Bu durumda panonuz limiti ve altında kalan payı gösterir."
       },
       "invite": {
         "title": "İlk müşterilerinizi davet etmek",
@@ -1832,5 +1832,18 @@
     "adminConfirm": "Bu taahhüt silinsin mi?",
     "adminLoading": "Yükleniyor…",
     "adminFailed": "Liste yüklenemedi."
+  },
+  "cert": {
+    "min": "Onay tabanı",
+    "keep": "En az tutun",
+    "low": "Toplam havaleniz {amount} altında. Daha fazla yatırana kadar üye ekleyemez, müşterilere havale gönderemez ve kurtarma başlatamazsınız. Müşterileriniz etkilenmez.",
+    "riseCertified": "{date} tarihinden itibaren masanız için taban {amount} olur.",
+    "riseNewcomer": "{date} tarihinden itibaren onay tabanı {amount} olur.",
+    "adminTitle": "Onay tabanı",
+    "adminHint": "Düşürme hemen geçerlidir. Yükseltme (en çok 50.000 USDT) yeni masalara 30 gün, onaylı masalara 60 gün sonra uygulanır.",
+    "adminNewcomers": "Yeni masalar için",
+    "adminCertified": "Onaylı masalar için",
+    "adminNew": "Yeni taban (USDT)",
+    "adminRise": "Duyuruldu: {date} tarihinden itibaren onaylı masalar için {amount}."
   }
 }
