@@ -203,6 +203,10 @@ async function maintainerPage(browser) {
       return acct.signTypedData({ domain: td.domain, types, primaryType: td.primaryType, message: td.message });
     }
     if (method === "personal_sign") return acct.signMessage({ message: { raw: params[0] } });
+    // The fork rehearsal pins Celo's 200 gwei base fee, but anvil prices an
+    // unlocked account's transaction from its own decayed one: it would sit
+    // unmined. A real wallet prices its own.
+    if (method === "eth_sendTransaction") params = [{ ...params[0], maxFeePerGas: "0x746a528800", maxPriorityFeePerGas: "0x3b9aca00" }];
     const res = await fetch(RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: params ?? [] }) });
     const j = await res.json();
     if (j.error) throw new Error(j.error.message);
@@ -1252,7 +1256,7 @@ try {
     {
       const at390 = async (page, path, ready, name, prepare) => {
         await page.setViewportSize({ width: 390, height: 844 });
-        for (const loc of ["en", "fa"]) {
+        for (const loc of ["fa", "en"]) {
           await page.addInitScript((l) => { try { localStorage.setItem("dovizir.locale", l); } catch {} }, loc);
           await page.goto(`${BASE}${path}`);
           if (prepare) await prepare(page);
