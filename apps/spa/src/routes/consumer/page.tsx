@@ -80,6 +80,12 @@ export default function HomePage() {
     return (
       <div className="flex flex-col gap-xl">
         <V1cRecoveryBanner />
+        <MigrateBanner />
+        {total > 0n ? (
+          <p className="rounded-md bg-surface p-lg text-sm text-foreground shadow-sm" data-testid="await-balance">
+            {t("balanceLabel")}: <bdi className="font-bold">{formatIou(total)} USDT</bdi>
+          </p>
+        ) : null}
         <V1cAwaitingApproval />
       </div>
     );

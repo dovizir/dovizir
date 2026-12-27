@@ -173,6 +173,29 @@ export const memberRegistryAbi = [
   },
   {
     "type": "function",
+    "name": "onMove",
+    "inputs": [
+      {
+        "name": "holder",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "fromSarraf",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "toSarraf",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "recovery",
     "inputs": [],
     "outputs": [

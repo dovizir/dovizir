@@ -341,9 +341,24 @@ contract CostClaimsTest is Test {
         assertEq(usdt.balanceOf(maintainer), 0);
     }
 
-    /// Suspended or otherwise not certified NOW (the suspension switch is
-    /// mocked here: whatever isCertified/isLive say, the vote counts).
-    function test_votingIgnoresTheStandingAtTheTimeOfTheVote() public {
+    /// A desk Dovizir suspended still votes on Dovizir's own costs.
+    function test_suspendedDesksStillVote() public {
+        _fill(500_000e6);
+        vm.startPrank(maintainer);
+        v.sarrafRegistry.suspend(b, "x");
+        v.sarrafRegistry.suspend(c, "x");
+        vm.stopPrank();
+        _wait(7 days);
+        assertTrue(v.sarrafRegistry.isSuspended(b) && v.sarrafRegistry.isSuspended(c));
+        uint256 id = _file(500_000e6);
+        _no(b, id);
+        _no(c, id);
+        _blocked(id);
+    }
+
+    /// Nor does losing certification silence a desk (mocked: the vote asks only
+    /// whether it was ever certified).
+    function test_votingIgnoresCertificationAtTheTimeOfTheVote() public {
         _fill(500_000e6);
         uint256 id = _file(500_000e6);
         address reg = address(v.sarrafRegistry);

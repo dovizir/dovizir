@@ -15,7 +15,7 @@ interface IMultiOwnable {
     function isOwnerAddress(address account) external view returns (bool);
 }
 
-/// {SarrafRegistry.isLive}: certified and backed above the line right now.
+/// {SarrafRegistry.isLive}: certified, backed above the line, not suspended.
 interface ILiveSarraf {
     function isLive(address sarraf) external view returns (bool);
 }
@@ -192,6 +192,16 @@ contract RecoveryModule {
             delete _requests[account];
             emit RecoveryCancelled(account);
         }
+    }
+
+    /// Hawala moved away from `fromSarraf`: that sarraf is no longer the
+    /// account's recoverer, and its request not yet executing is dropped (also
+    /// when it removed the member just before). A request already executing
+    /// carries on: the move itself must never be blocked.
+    function onMove(address account, address fromSarraf) external {
+        require(msg.sender == address(memberRegistry), "Recovery: only registry");
+        if (_requests[account].started || recovererOf[account] != fromSarraf) return;
+        _setRecoverer(account, address(0));
     }
 
     /// Only the account's own sarraf, and only if the account chose it. A new

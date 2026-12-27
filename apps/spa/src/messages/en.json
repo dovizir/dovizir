@@ -1254,7 +1254,7 @@
       "backing": {
         "title": "Depositing and the 7-day wait",
         "summary": "What a deposit gives you, and why certification takes a week.",
-        "body": "**A deposit** is USDT that you put into the Dovizir contract on the Celo network. USDT is a widely used digital currency that follows the US dollar. For every USDT you deposit, one hawala (digital dollar) is created in your desk account. There is no other way to make hawala, and there is never hawala without an owner: at first the owner is you, then the customer you give it to.\n\n**Why 7 days?** Certification looks at the average of your total hawala (what you hold plus what is with others) over the last 7 days, not at one moment. This stops someone from borrowing money for a few minutes just to look big. Keep it in place and the average climbs day by day.\n\n**The floor.** To be certified, your 7-day average must reach the floor: a fixed amount, 5,000 USDT at the start, whatever other desks hold. Dovizir can change it. A lower floor applies at once. A higher one, never above 50,000 USDT, is announced first: it applies to new desks after 30 days and to certified desks after 60.\n\n**Evaluate.** When the bar on your dashboard reaches the floor, tap Evaluate. You can evaluate once every 24 hours.\n\n**Staying certified.** If your average later falls below 90% of the floor on three evaluations in a row, your desk loses certification. Do not wait for that: as soon as your total hawala **right now** is below 90% of the floor, you cannot give hawala to customers, approve new members or start a recovery until you deposit more. Your customers can still send and redeem. Dovizir can also run this evaluation for your desk; nobody else can. It uses up your same 24-hour wait, so it cannot make the drop happen faster.\n\n**Getting USDT back.** The only way is to redeem hawala you hold: **Redeem to USDT (optional)** on the Counter page. It costs 0.9%, which goes to the insurance fund. You can redeem 24 hours after your last deposit at the earliest, and not while the system is paused. While you are certified nothing is locked, but your certification follows your 7-day average.\n\n**Cap.** By default there is no sarraf cap. Dovizir can set one, and it then limits how much you can deposit. Your dashboard then shows the cap and the room left under it."
+        "body": "**A deposit** is USDT that you put into the Dovizir contract on the Celo network. USDT is a widely used digital currency that follows the US dollar. For every USDT you deposit, one hawala (digital dollar) is created in your desk account. There is no other way to make hawala, and there is never hawala without an owner: at first the owner is you, then the customer you give it to.\n\n**Why 7 days?** Certification looks at the average of your total hawala (what you hold plus what is with others) over the last 7 days, not at one moment. This stops someone from borrowing money for a few minutes just to look big. Keep it in place and the average climbs day by day.\n\n**The floor.** To be certified, your 7-day average must reach the floor: a fixed amount, 5,000 USDT at the start, whatever other desks hold. Dovizir can change it. A lower floor applies at once. A higher one, never above 50,000 USDT, is announced first: it applies to new desks after 30 days and to certified desks after 60.\n\n**Evaluate.** When the bar on your dashboard reaches the floor, tap Evaluate. You can evaluate once every 24 hours.\n\n**Staying certified.** If your average later falls below 90% of the floor on three evaluations in a row, your desk loses certification. Do not wait for that: as soon as your total hawala **right now** is below 90% of the floor, you cannot give hawala to customers, approve new members or start a recovery until you deposit more. Your customers can still send and redeem. Dovizir can also run this evaluation for your desk; nobody else can. It uses up your same 24-hour wait, so it cannot make the drop happen faster.\n\n**Suspension.** Dovizir can suspend a desk, with a public reason, after 7 days' notice. A suspended desk cannot add members, send hawala to customers, start a recovery or take in customers from other desks. No money is touched, and its customers can send, cash out or move as before.\n\n**Getting USDT back.** The only way is to redeem hawala you hold: **Redeem to USDT (optional)** on the Counter page. It costs 0.9%, which goes to the insurance fund. You can redeem 24 hours after your last deposit at the earliest, and not while the system is paused. While you are certified nothing is locked, but your certification follows your 7-day average.\n\n**Cap.** By default there is no sarraf cap. Dovizir can set one, and it then limits how much you can deposit. Your dashboard then shows the cap and the room left under it."
       },
       "invite": {
         "title": "Inviting your first customers",
@@ -1299,7 +1299,7 @@
       "disappears": {
         "title": "What if Dovizir disappears?",
         "summary": "Your USDT is in the contract, not with us.",
-        "body": "The USDT you deposit is not held by Dovizir. It sits in a contract on the public Celo network, and no one at Dovizir can move it.\n\n- Every hawala is a claim on that USDT. Anyone who holds one can redeem it for USDT straight from the contract, at the same 0.9% fee, without this app and without our servers.\n- Dovizir can pause the system in an emergency, but for at most 72 hours at a time, and then must wait 7 days before it can pause again. It cannot freeze money for longer.\n- Limits (caps) only limit money coming in. They never stop anyone from sending or redeeming.\n- The contract code cannot be changed after it is deployed.\n- The app and its server only make things easier: they show your book, carry quotes and receipts, and list rates. If they go away, the money and the rules stay on the blockchain.\n\nIf a desk loses certification, its members can move their balance one for one to another certified desk that accepts them.\n\nOne exception you choose yourself: if you switch on recovery by Dovizir (phone and email), Dovizir can move your account to a new phone after 7 days unless you cancel. It is off unless you turn it on."
+        "body": "The USDT you deposit is not held by Dovizir. It sits in a contract on the public Celo network, and no one at Dovizir can move it.\n\n- Every hawala is a claim on that USDT. Anyone who holds one can redeem it for USDT straight from the contract, at the same 0.9% fee, without this app and without our servers.\n- Dovizir can pause the system in an emergency, but for at most 72 hours at a time, and then must wait 7 days before it can pause again. It cannot freeze money for longer.\n- Limits (caps) only limit money coming in. They never stop anyone from sending or redeeming.\n- The contract code cannot be changed after it is deployed.\n- The app and its server only make things easier: they show your book, carry quotes and receipts, and list rates. If they go away, the money and the rules stay on the blockchain.\n\nMembers can move their balance one for one, with no fee, to any certified desk that accepts them, at any time.\n\nOne exception you choose yourself: if you switch on recovery by Dovizir (phone and email), Dovizir can move your account to a new phone after 7 days unless you cancel. It is off unless you turn it on."
       },
       "shopCashIn": {
         "title": "Cash-in at your shops",
@@ -1316,7 +1316,7 @@
       "join": {
         "title": "Joining a sarraf",
         "summary": "From an invite link to your own wallet.",
-        "body": "1. Get the invite link or QR code from your sarraf, in person or from someone you trust.\n2. Open it. Check the sarraf's name and the **Certified** badge, then tap **Join with this sarraf**.\n3. Tap **Create my wallet**. Your phone asks for your fingerprint, face or screen lock. There is no password. After your sarraf approves you, write down your 12 recovery words: until then your account can hold less than 1,000.\n4. Type your name and tap **Send request**. If you are at the desk, the sarraf can scan the code on your screen instead.\n5. When the sarraf approves you, the page updates by itself. Then choose an **@handle**, a short name people can use to pay you.\n\nYour sarraf may ask to see your ID before approving you.\n\n**Leaving your sarraf.** Open **Security** and tap **Leave this sarraf** under Your sarraf. Your balance stays in your wallet and can still be cashed out at that sarraf. Until another sarraf adds you, your @handle does not receive payments and free transactions stop. Your identity check no longer counts, and account recovery is switched off (a recovery in progress is cancelled). For 72 hours, only the sarraf you name can add you."
+        "body": "1. Get the invite link or QR code from your sarraf, in person or from someone you trust.\n2. Open it. Check the sarraf's name and the **Certified** badge, then tap **Join with this sarraf**.\n3. Tap **Create my wallet**. Your phone asks for your fingerprint, face or screen lock. There is no password. After your sarraf approves you, write down your 12 recovery words: until then your account can hold less than 1,000.\n4. Type your name and tap **Send request**. If you are at the desk, the sarraf can scan the code on your screen instead.\n5. When the sarraf approves you, the page updates by itself. Then choose an **@handle**, a short name people can use to pay you.\n\nYour sarraf may ask to see your ID before approving you.\n\n**Leaving your sarraf.** Open **Security** and tap **Leave this sarraf** under Your sarraf. Your balance stays in your wallet and can still be cashed out at that sarraf. Until another sarraf adds you, your @handle does not receive payments and free transactions stop. Your identity check no longer counts, and account recovery is switched off (a recovery in progress is cancelled). For 72 hours, only the sarraf you name can add you.\n\n**Moving to another sarraf.** On the home screen open **Move to another sarraf**. It is free and one for one, at any time (not during an emergency pause). Only sarrafs that accept new customers are listed. Moving ends your membership with the old sarraf; send the new one a join request. Until it approves you, you can move again and protect your account, but you cannot pay from this app without your own network coin. Recovery by your old sarraf is switched off and your identity check does not carry over."
       },
       "pay": {
         "title": "Paying and receiving",
@@ -1353,8 +1353,8 @@
   "v1ef": {
     "lowStreak": "Low evaluations in a row",
     "lowStreakHint": "Only your desk and Dovizir can evaluate it, once a day. Three low evaluations in a row (7-day average of your hawala under 90% of the floor) end certification.",
-    "acceptTitle": "Take in customers from closed desks",
-    "acceptHint": "When another desk loses certification, its customers can move their hawala to you with no fee. Turn this on to accept them.",
+    "acceptTitle": "Take in customers from other desks",
+    "acceptHint": "Customers of any desk can move their hawala to you at any time, with no fee. They then ask to join: approve them as usual, after checking who they are.",
     "accepting": "Accepting",
     "notAccepting": "Not accepting",
     "acceptOn": "Start accepting",
@@ -1363,7 +1363,10 @@
     "movedHint": "Your hawala is still fully backed. You can move it to another certified sarraf with no fee, or cash it out as usual.",
     "pickSarraf": "Move to",
     "noneAccepting": "No other sarraf is accepting customers right now. Your money is safe, and you can still cash it out.",
-    "move": "Move {amount} USDT with no fee"
+    "move": "Move {amount} USDT with no fee",
+    "moveTitle": "Move to another sarraf",
+    "moveHint": "Free, at any time. Your hawala moves one for one. You leave your old sarraf, and the new one must approve you before you can pay without your own gas. Identity checks and sarraf recovery do not carry over.",
+    "pickFrom": "Move from"
   },
   "v1leave": {
     "mismatchTitle": "A different sarraf added your account",
@@ -1846,6 +1849,28 @@
     "adminCertified": "For certified desks",
     "adminNew": "New minimum (USDT)",
     "adminRise": "Announced: {amount} for certified desks from {date}."
+  },
+  "suspend": {
+    "deskNow": "Dovizir has suspended your desk since {date}. You cannot add members, send hawala to customers, start a recovery or take in customers. No money is affected.",
+    "deskAnnounced": "Dovizir will suspend your desk from {date}. From then you cannot add members, send hawala to customers, start a recovery or take in customers. No money is affected.",
+    "adminTitle": "Suspend a desk",
+    "adminHint": "Applies 7 days after you announce it; you can cancel or lift it at once. It stops new members, hand-outs, recoveries and moves to that desk. It never touches money or blocks customers.",
+    "adminWho": "Desk address",
+    "adminNone": "Not suspended.",
+    "adminNow": "Suspended since {date}.",
+    "adminAnnounced": "Suspension announced for {date}.",
+    "adminReason": "Reason",
+    "adminPublic": "The reason stays public on the blockchain. Write no names or personal details.",
+    "adminAnnounce": "Announce suspension (7 days' notice)",
+    "adminLift": "Lift suspension",
+    "adminCancel": "Cancel suspension",
+    "memberNowTitle": "Your sarraf is suspended",
+    "memberSoonTitle": "Your sarraf will be suspended",
+    "memberNow": "Dovizir suspended your sarraf on {date}. Your money is safe: you can still send it, cash it out, or move to another sarraf with no fee.",
+    "memberSoon": "Dovizir will suspend your sarraf from {date}. Your money is safe. You can move to another sarraf with no fee, now or later.",
+    "reason": "Reason",
+    "memberRecovery": "While suspended, your sarraf cannot start recovering your account. One started before can still finish unless you cancel it.",
+    "deskRecovery": "A recovery filed before the suspension can still be completed."
   },
   "claims": {
     "title": "Running-cost claims",

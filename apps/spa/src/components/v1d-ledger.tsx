@@ -27,7 +27,7 @@ export function useSarrafState() {
     refetchInterval: 15_000,
     queryFn: async () => {
       const me = address!;
-      const [certified, supply, held, lastDeposit, cap, twab, floor, last, usdt, lowStreak, accepting, block, certifiedFloor, exit, scheduled, raisedAt] = await Promise.all([
+      const [certified, supply, held, lastDeposit, cap, twab, floor, last, usdt, lowStreak, accepting, block, certifiedFloor, exit, scheduled, raisedAt, suspendedFrom] = await Promise.all([
         pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "isCertified", args: [me] }),
         pc!.readContract({ address: a.reservePool, abi: poolAbi, functionName: "backingOf", args: [me] }),
         pc!.readContract({ address: a.iouToken, abi: iouAbi, functionName: "balanceOf", args: [me, trancheIdOf(me)] }),
@@ -44,12 +44,15 @@ export function useSarrafState() {
         pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "exitThreshold" }),
         pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "scheduledFloor" }),
         pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "floorRaisedAt" }),
+        pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "suspendedFrom", args: [me] }),
       ]);
       // The redeem lock is judged on chain time (a warped dev chain runs ahead).
       const now = Math.max(Math.floor(Date.now() / 1000), Number(block.timestamp));
+      const suspendedAt = Number(suspendedFrom);
+      const suspended = suspendedAt !== 0 && Number(block.timestamp) >= suspendedAt;
       // `entry`: what evaluate() needs of a newcomer. `live`: SarrafRegistry.isLive.
       const pendingFloor = pendingFloorRise(scheduled, Number(raisedAt), certified, Number(block.timestamp));
-      return { certified, supply, held, lastDepositAt: Number(lastDeposit), now, cap, twab, floor, entry: floor, certifiedFloor, exit, live: certified && supply >= exit, pendingFloor, last: Number(last), usdt, lowStreak: Number(lowStreak), accepting };
+      return { certified, supply, held, lastDepositAt: Number(lastDeposit), now, cap, twab, floor, entry: floor, certifiedFloor, exit, live: certified && !suspended && supply >= exit, suspendedAt, suspended, pendingFloor, last: Number(last), usdt, lowStreak: Number(lowStreak), accepting };
     },
   });
 }
@@ -158,7 +161,7 @@ function DepositForm({ blocked = false }: { blocked?: boolean }) {
   );
 }
 
-/** Audit D-B: opt in to receiving members of decertified desks (migrate). */
+/** Opt in to receiving other desks' customers (ReservePool.migrate). */
 export function AcceptingPanel() {
   const t = useTranslations("v1ef");
   const a = useV1();

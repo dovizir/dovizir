@@ -121,7 +121,7 @@ contract HoldingLimitTest is ArmBase {
         pool.deposit(4_000e6);
     }
 
-    function test_migrate_intoTheLimit_isRefused() public {
+    function test_migrate_isNoInflow_soTheLimitDoesNotStopIt() public {
         _setUpWords(acct);
         _give(address(acct), 2_000e6);
         _certify(sarrafB);
@@ -129,10 +129,9 @@ contract HoldingLimitTest is ArmBase {
         sarrafRegistry.setAccepting(true);
         vm.prank(address(acct));
         acct.removeOwnerAtIndex(2, abi.encode(words));
-        vm.mockCall(address(sarrafRegistry), abi.encodeWithSignature("isCertified(address)", sarrafA), abi.encode(false));
         vm.prank(address(acct));
-        vm.expectRevert(BLOCKED);
-        pool.migrate(sarrafA, sarrafB, 2_000e6);
+        pool.migrate(sarrafA, sarrafB, 2_000e6); // same total, other tranche
+        assertEq(iou.totalBalanceOf(address(acct)), 2_000e6);
     }
 
     /// Removing the key brings the limit back; what is held is never trapped.

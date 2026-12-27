@@ -29,8 +29,8 @@ after a deposit) swaps the credit for CELO and adds it to the sarraf's tank as
   sarraf's own CELO;
 - 2 CELO of it per member (about $0.10), at most 200 CELO, is held back from
   ordinary operations,
-  so account-security calls (keys, recovery, leaving, moving off a decertified
-  desk) can still be paid when the tank is otherwise empty. These are bounded
+  so account-security calls (keys, recovery, leaving) and moving to another
+  sarraf can still be paid when the tank is otherwise empty. These are bounded
   per account, as the maintainer's fallback is. **The maintainer's fallback
   stays** for a tank with no reserve left, so a member is never trapped.
 
