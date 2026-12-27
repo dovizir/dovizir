@@ -119,6 +119,8 @@ export interface ShopDeps {
   reader: (req: { headers: Record<string, unknown> }) => string | null;
   maintainer: () => Promise<string | null>;
   now?: () => number;
+  /** Still certified: a sarraf that is not cannot judge, so the maintainer does. */
+  canJudge?: (sarraf: string) => boolean;
   /** The head block's time: the contract's deadlines are judged on it. */
   chainNow?: () => Promise<number>;
 }
@@ -185,6 +187,7 @@ export function registerShopRoutes(app: FastifyInstance, deps: ShopDeps): void {
       return {
         ...rest,
         role: who === buyer ? "buyer" : who === shop ? "shop" : who === sarraf ? "sarraf" : "maintainer",
+        sarrafCanJudge: sarraf !== buyer && sarraf !== shop && (deps.canJudge?.(sarraf) ?? true),
         buyerHandle: handleOfAccount(db, buyer),
         shopHandle: handleOfAccount(db, shop),
         details: text(detailsHash),

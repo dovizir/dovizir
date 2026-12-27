@@ -1964,6 +1964,7 @@
       "shop": "Shop",
       "sarraf": "Sarraf",
       "maintainer": "Dovizir"
-    }
+    },
+    "claimAmount": "Amount to take now"
   }
 }

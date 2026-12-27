@@ -31,6 +31,8 @@ export interface ShopOrderRow {
   since: number;
   toBuyer: string;
   details: string | null;
+  /** False: the maintainer may rule without waiting. */
+  sarrafCanJudge: boolean;
   steps: ShopStepRow[];
 }
 

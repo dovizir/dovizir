@@ -251,6 +251,8 @@ contract DeployV1 is Script {
         for (uint256 i; i < devExempt.length; ++i) exempt[i] = devExempt[i];
         exempt[devExempt.length] = address(v.shopEscrow);
         v.iou.initHoldingGate(address(v.recoveryModule), exempt);
+        // A buyer's report, dispute and appeal are sponsored whatever its sarraf does.
+        v.paymaster.initShopEscrow(address(v.shopEscrow));
         v.pool.initGuard(address(v.guard));
         v.pool.initFeeTreasury(address(v.costs));
         v.costs.init(address(v.pool), IGasTanks(address(v.paymaster)), v.tankSwap);

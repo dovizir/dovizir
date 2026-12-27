@@ -478,7 +478,7 @@ contract ShopEscrowTest is ShopBase {
         vm.expectRevert("Shop: not due");
         escrow.settle(99);
         vm.expectRevert("Shop: nothing to claim");
-        escrow.claim(tid);
+        escrow.claim(tid, 1);
         vm.stopPrank();
     }
 
@@ -543,13 +543,13 @@ contract ShopEscrowTest is ShopBase {
         assertEq(_bal(address(escrow)), 100e6);
         vm.prank(shop);
         vm.expectRevert("IouToken: recovery words needed");
-        escrow.claim(tid);
+        escrow.claim(tid, 100e6);
         vm.prank(buyer);
         vm.expectRevert("Shop: nothing to claim");
-        escrow.claim(tid);
+        escrow.claim(tid, 100e6);
         gate.set(shop, true);
         vm.prank(shop);
-        escrow.claim(tid);
+        escrow.claim(tid, 100e6);
         assertEq(_bal(shop), 1_050e6);
         assertEq(_bal(address(escrow)), 0);
     }
@@ -577,10 +577,10 @@ contract ShopEscrowTest is ShopBase {
         assertEq(escrow.owed(shop, tid), 100e6);
         vm.prank(shop);
         vm.expectRevert("Guard: paused");
-        escrow.claim(tid);
+        escrow.claim(tid, 100e6);
         vm.warp(block.timestamp + 72 hours);
         vm.prank(shop);
-        escrow.claim(tid);
+        escrow.claim(tid, 100e6);
         assertEq(_bal(shop), 100e6);
     }
 
@@ -638,7 +638,7 @@ contract Greedy {
             try e.settle(target) {
                 revert("settled twice");
             } catch {}
-            try e.claim(tid) {
+            try e.claim(tid, 1) {
                 revert("claimed");
             } catch {}
         }
@@ -743,7 +743,7 @@ contract ShopEscrowInvariantTest is ShopBase {
         else if (a == 10) call = abi.encodeCall(escrow.decide, (id, value, bytes32(0)));
         else if (a == 11) call = abi.encodeCall(escrow.appeal, (id, bytes32(0)));
         else if (a == 12) call = abi.encodeCall(escrow.settle, (id));
-        else call = abi.encodeCall(escrow.claim, (tid));
+        else call = abi.encodeCall(escrow.claim, (tid, value));
         vm.prank(actors[who % 4]);
         (bool ok,) = address(escrow).call(call);
         ok;

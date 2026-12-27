@@ -21,8 +21,18 @@
 
 A dispute nobody ever rules on (7 + 30 days) refunds the buyer. The shop may
 give a full refund at any time before the order closes. The sarraf is the one
-the shop had when the order was paid; a suspended sarraf, or one that is a party
-to the order, cannot judge.
+the shop had when the order was paid; a decertified or suspended sarraf, or one
+that is a party to the order, cannot judge, and its shops take no new payments.
+
+## The buyer can always act
+
+A report, dispute or appeal is sponsored even if the buyer's sarraf removed the
+buyer, emptied its network-fee balance or used up the day's quota: the paymaster
+charges the judging sarraf (locked CELO included), else the maintainer. Only the
+buyer of an order in the matching state, one call at a time, 2 tries per order
+and step, 20 a day per judging sarraf. A sarraf that fills its own 20 a day with
+fake orders can still crowd a buyer out; the buyer can then send the call paying
+the network fee, or ask the maintainer to suspend the sarraf.
 
 ## Money
 
@@ -31,7 +41,7 @@ to the order, cannot judge.
 - A wallet without recovery words holds under 1,000. A shop cannot accept an
   order that could take it to 1,000 or more without them.
 - A payout the recipient cannot take (that rule, or a pause) is booked in
-  `owed` and claimed later with `claim`. It never goes to the other side.
+  `owed` and claimed later with `claim`, in parts if need be. It never goes to the other side.
 
 ## Registry and privacy
 
@@ -46,6 +56,4 @@ to the order's buyer, shop, sarraf and the maintainer.
   "apply it now".
 - No push notifications for order steps.
 - No proof of delivery: the shop records it, the buyer can say "not received".
-- A member whose sarraf's network-fee balance is empty cannot report a problem
-  in the app (the deadline keeps running); the call itself is open to them if
-  they pay the network fee.
+- The shop's answer and appeal are not protected this way.

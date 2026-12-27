@@ -60,8 +60,8 @@ export function OrderView({ order: o, now }: { order: ShopOrderRow; now: number 
     if (s === "disputed" || s === "appealed") add({ fn: "addEvidence", label: t("actEvidence"), worded: true });
   }
   const judging =
-    (o.role === "sarraf" && s === "disputed" && within(SHOP_WINDOWS.sarraf)) ||
-    (o.role === "maintainer" && (s === "appealed" || s === "disputed"));
+    (o.role === "sarraf" && s === "disputed" && o.sarrafCanJudge && within(SHOP_WINDOWS.sarraf)) ||
+    (o.role === "maintainer" && (s === "appealed" || (s === "disputed" && (!o.sarrafCanJudge || !within(SHOP_WINDOWS.sarraf)))));
   if (judging) add({ fn: "decide", label: t("actDecide"), primary: true, worded: true, amount: true });
   if (due !== 0 && now >= due) add({ fn: "settle", label: t("actSettle"), primary: true });
 

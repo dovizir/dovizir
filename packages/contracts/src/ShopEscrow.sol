@@ -171,7 +171,8 @@ contract ShopEscrow {
     /// @notice Whether a payment to `shop` would be accepted now.
     function isOpen(address shop) public view returns (bool) {
         Shop storage s = shops[shop];
-        return s.enabled && members.sarrafOf(shop) == s.sarraf;
+        return s.enabled && members.sarrafOf(shop) == s.sarraf && sarrafs.isCertified(s.sarraf)
+            && !_suspended(s.sarraf);
     }
 
     // ------------------------------------------------------------------- pay
@@ -309,7 +310,7 @@ contract ShopEscrow {
     }
 
     /// The sarraf or the maintainer rules. The shop's sarraf first (unless it
-    /// is suspended or is itself a party); the maintainer on appeal, when the
+    /// is decertified, suspended or itself a party); the maintainer on appeal, when the
     /// sarraf cannot judge, or when it has not within {SARRAF_WINDOW}.
     function decide(uint256 id, uint256 toBuyer, bytes32 reasonHash) external nonReentrant {
         Order storage o = _orders[id];
@@ -380,13 +381,34 @@ contract ShopEscrow {
         else _close(id, o, o.toBuyer);
     }
 
+    // ------------------------------------------------------------ sponsorship
+
+    /// @notice The judge of order `id` when `who`, its buyer, may take the
+    /// deadline-bound step `selector` right now; zero otherwise. The paymaster
+    /// sponsors exactly these even when the buyer's sarraf will not.
+    function buyerStep(uint256 id, address who, bytes4 selector) external view returns (address) {
+        Order storage o = _orders[id];
+        if (who != o.buyer) return address(0);
+        Status st = o.status;
+        uint256 age = block.timestamp - o.since;
+        bool ok;
+        if (selector == this.reportProblem.selector) {
+            ok = st == Status.Shipped || (st == Status.Delivered && age < RELEASE_WINDOW);
+        } else if (selector == this.dispute.selector) {
+            ok = (st == Status.Answered && age < REPLY_WINDOW) || (st == Status.Problem && age >= ANSWER_WINDOW);
+        } else if (selector == this.appeal.selector) {
+            ok = st == Status.Decided && age < APPEAL_WINDOW;
+        }
+        return ok ? o.sarraf : address(0);
+    }
+
     // ----------------------------------------------------------------- claims
 
-    /// @notice Take hawala that could not be delivered when an order closed.
-    function claim(uint256 trancheId) external nonReentrant {
-        uint256 amount = owed[msg.sender][trancheId];
-        require(amount > 0, "Shop: nothing to claim");
-        owed[msg.sender][trancheId] = 0;
+    /// @notice Take hawala that could not be delivered when an order closed, in
+    /// parts if a limit allows only that much at a time.
+    function claim(uint256 trancheId, uint256 amount) external nonReentrant {
+        require(amount > 0 && amount <= owed[msg.sender][trancheId], "Shop: nothing to claim");
+        owed[msg.sender][trancheId] -= amount;
         iou.safeTransferFrom(address(this), msg.sender, trancheId, amount, "");
         emit Claimed(msg.sender, trancheId, amount);
     }
@@ -436,7 +458,7 @@ contract ShopEscrow {
     }
 
     function _canJudge(Order storage o) internal view returns (bool) {
-        return o.sarraf != o.buyer && o.sarraf != o.shop && !_suspended(o.sarraf);
+        return o.sarraf != o.buyer && o.sarraf != o.shop && sarrafs.isCertified(o.sarraf) && !_suspended(o.sarraf);
     }
 
     /// False on a registry that has no suspensions.

@@ -83,6 +83,12 @@ export default function HomePage() {
       <div className="flex flex-col gap-xl">
         <V1cRecoveryBanner />
         <V1cAwaitingApproval />
+        {/* A removed buyer must still reach its orders: deadlines keep running. */}
+        {SHOP_ESCROW ? (
+          <Link href="/shopping" data-testid="home-shopping" className="rounded-md bg-surface p-lg text-center text-sm font-medium text-foreground shadow-sm">
+            {tShop("title")}
+          </Link>
+        ) : null}
       </div>
     );
   }

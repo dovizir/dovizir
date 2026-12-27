@@ -13,7 +13,7 @@ export function ShopAdminSection() {
   const now = me.data?.now ?? 0;
   const orders =
     me.data?.orders.filter(
-      (o) => o.role === "maintainer" && (o.status === "appealed" || (o.status === "disputed" && now >= o.since + SHOP_WINDOWS.sarraf)),
+      (o) => o.role === "maintainer" && (o.status === "appealed" || (o.status === "disputed" && (!o.sarrafCanJudge || now >= o.since + SHOP_WINDOWS.sarraf))),
     ) ?? [];
   return (
     <Card title={t("appeals")} hint={t("appealsHint")}>

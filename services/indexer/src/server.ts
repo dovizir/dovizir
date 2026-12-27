@@ -416,6 +416,7 @@ async function main() {
     db,
     reader,
     maintainer,
+    canJudge: (sarraf) => isCertified(sarraf),
     chainNow: async () => Number((await chainClient.getBlock({ blockTag: "latest" })).timestamp),
   });
 

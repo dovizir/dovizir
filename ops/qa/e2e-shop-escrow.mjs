@@ -350,6 +350,27 @@ try {
   if ((await balance(DEP.shopEscrow)) !== held0) throw new Error("escrow holds more than before");
   ok("refunded: buyer +25, escrow empty");
 
+  step("5b. the sarraf removes the buyer: the report is still sponsored");
+  const fourth = await pay(5, "Dates, 1 kg");
+  await go(shop, `/shopping/${fourth}`);
+  await press(shop, "accept");
+  await shop.locator(order("accepted")).waitFor();
+  await press(shop, "ship");
+  await shop.locator(order("shipped")).waitFor();
+  const cast = (...args) => execFileSync("cast", [...args, "--rpc-url", RPC], { encoding: "utf8" });
+  cast("rpc", "anvil_impersonateAccount", deskAddr);
+  cast("rpc", "anvil_setBalance", deskAddr, "0x8ac7230489e80000");
+  cast("send", DEP.memberRegistry, "removeMember(address)", custAddr, "--from", deskAddr, "--unlocked");
+  cast("rpc", "anvil_setBalance", deskAddr, "0x0");
+  await cust.goto(`${BASE}/`);
+  await cust.getByTestId("home-shopping").click();
+  await cust.getByTestId(`shop-order-${fourth}`).click();
+  await cust.getByTestId("shop-text").fill("Nothing arrived.");
+  await press(cust, "reportProblem");
+  await cust.locator(order("problem")).waitFor();
+  ok("removed buyer reported the problem from the app");
+  await shot(cust, "buyer-removed-report", order("problem"));
+
   step("6. help");
   await go(cust, "/help/shopping");
   await shot(cust, "help-buyer", "[data-testid=help-article]");
