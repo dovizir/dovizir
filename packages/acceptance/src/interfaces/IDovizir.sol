@@ -45,7 +45,8 @@ interface IMemberRegistry {
     function sarrafOf(address member) external view returns (address); // 0x0 if none
     function isMember(address member) external view returns (bool);
 
-    /// Re-homing: called by the new Sarraf's open-acceptance flow (see IReservePool.migrate).
+    /// Re-homing: pool-only. A migration ends the old sponsorship instead of re-homing;
+    /// the new Sarraf adds the member (see IReservePool.migrate).
     function rehome(address member, address newSarraf) external;
 
     event MemberAdded(address indexed member, address indexed sarraf);

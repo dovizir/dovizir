@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import {Test} from "forge-std/Test.sol";
 import {DeployV1} from "../script/DeployV1.s.sol";
 import {MockUsdt} from "../src/MockUsdt.sol";
-import {RecoveryModule} from "../src/RecoveryModule.sol";
+import {MockSmartAccount} from "./RecoveryModule.t.sol";
 
 /// Moving to another sarraf is always free; suspension takes 7 days' notice,
 /// stops what a sarraf can do and nothing a member can do.
@@ -75,7 +75,7 @@ contract SuspendAndMoveTest is Test {
 
     // ------------------------------------------------------------- free moving
 
-    function test_move_fromACertifiedSarraf_oneToOne_noFee_rehomes() public {
+    function test_move_fromACertifiedSarraf_oneToOne_noFee_endsMembership() public {
         uint256 poolUsdt = usdt.balanceOf(address(v.pool));
         uint256 held = v.iou.totalBalanceOf(member);
         _move(a, b, HELD);
@@ -85,9 +85,42 @@ contract SuspendAndMoveTest is Test {
         assertEq(usdt.balanceOf(address(v.pool)), poolUsdt, "no fee leaves");
         assertEq(v.pool.backingOf(a), 8_000e6);
         assertEq(v.pool.backingOf(b), 12_000e6);
+        assertEq(v.memberRegistry.sarrafOf(member), address(0), "nobody joins by moving");
+        assertEq(v.memberRegistry.memberCount(a), 0);
+        assertEq(v.memberRegistry.memberCount(b), 0);
+        vm.prank(a); // the sarraf left cannot grab it back
+        vm.expectRevert("MemberRegistry: rejoin reserved");
+        v.memberRegistry.addMember(member);
+        vm.prank(b); // the one moved to approves
+        v.memberRegistry.addMember(member);
         assertEq(v.memberRegistry.sarrafOf(member), b);
-        _move(b, a, HELD); // and back, at once
-        assertEq(v.memberRegistry.sarrafOf(member), a);
+    }
+
+    function test_move_again_beforeApproval_reservesForTheNewTarget() public {
+        _move(a, b, HELD);
+        _move(b, a, HELD);
+        vm.prank(b);
+        vm.expectRevert("MemberRegistry: rejoin reserved");
+        v.memberRegistry.addMember(member);
+        vm.prank(a);
+        v.memberRegistry.addMember(member);
+    }
+
+    /// Review F4: removed just before the move, the old sarraf still loses
+    /// its recovery power.
+    function test_removedThenMoved_dropsTheOldSarrafsRecovery() public {
+        vm.prank(member);
+        v.recoveryModule.setRecoverer(a);
+        vm.prank(a);
+        v.recoveryModule.initiate(member, bytes32(uint256(1)), bytes32(uint256(2)));
+        vm.prank(a);
+        v.memberRegistry.removeMember(member);
+        _move(a, b, HELD);
+        assertEq(v.recoveryModule.recovererOf(member), address(0));
+        assertEq(v.recoveryModule.requestOf(member).readyAt, 0);
+        vm.prank(a);
+        vm.expectRevert("MemberRegistry: rejoin reserved");
+        v.memberRegistry.addMember(member);
     }
 
     function test_move_holderWhoIsNotAMember() public {
@@ -144,6 +177,8 @@ contract SuspendAndMoveTest is Test {
         assertEq(v.recoveryModule.recovererOf(member), address(0));
         assertEq(v.recoveryModule.requestOf(member).readyAt, 0);
         _move(b, a, HELD);
+        vm.prank(a);
+        v.memberRegistry.addMember(member);
         vm.warp(block.timestamp + 72 hours);
         vm.expectRevert("Recovery: no request");
         v.recoveryModule.execute(member);
@@ -223,16 +258,28 @@ contract SuspendAndMoveTest is Test {
         _move(b, a, 1e6);
     }
 
-    function test_suspended_cannotExecuteARecoveryFiledEarlier() public {
-        vm.prank(member);
+    /// Review F3: a recovery filed before the suspension still completes, so
+    /// a suspension cannot strand a member who lost a phone.
+    function test_suspended_recoveryFiledBeforeStillExecutes_noNewOne() public {
+        bytes[] memory owners = new bytes[](2);
+        owners[0] = abi.encode(bytes32(uint256(0xA1)), bytes32(uint256(0xA2)));
+        owners[1] = abi.encode(address(v.recoveryModule));
+        MockSmartAccount acct = new MockSmartAccount(owners);
+        vm.prank(a);
+        v.memberRegistry.addMember(address(acct));
+        vm.prank(address(acct));
         v.recoveryModule.setRecoverer(a);
         _suspend(a);
-        vm.warp(block.timestamp + 5 days);
+        vm.warp(block.timestamp + 6 days);
         vm.prank(a);
-        v.recoveryModule.initiate(member, bytes32(uint256(1)), bytes32(uint256(2))); // still in the notice
+        v.recoveryModule.initiate(address(acct), bytes32(uint256(1)), bytes32(uint256(2)));
         vm.warp(block.timestamp + 72 hours);
-        vm.expectRevert("Recovery: sarraf suspended");
-        v.recoveryModule.execute(member);
+        assertTrue(v.sarrafRegistry.isSuspended(a));
+        assertTrue(v.recoveryModule.execute(address(acct)));
+        assertTrue(acct.isOwnerPublicKey(bytes32(uint256(1)), bytes32(uint256(2))));
+        vm.prank(a);
+        vm.expectRevert("Recovery: backing too low");
+        v.recoveryModule.initiate(address(acct), bytes32(uint256(3)), bytes32(uint256(4)));
     }
 
     function test_suspended_membersAndMoneyAreUntouched() public {
@@ -246,8 +293,8 @@ contract SuspendAndMoveTest is Test {
         v.iou.safeTransferFrom(member, friend, id, 100e6, ""); // send
         v.pool.redeem(a, 100e6); // cash out on chain
         v.iou.safeTransferFrom(member, a, id, 100e6, ""); // pay the desk
-        v.pool.migrate(a, b, 100e6); // move
         v.memberRegistry.leave(address(0));
+        v.pool.migrate(a, b, 100e6); // move
         vm.stopPrank();
         // the desk keeps its own money too
         vm.prank(a);

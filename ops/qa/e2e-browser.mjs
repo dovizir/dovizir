@@ -1327,14 +1327,34 @@ try {
       await openMove(phone2);
       await phone2.getByTestId("move-to").selectOption(sarrafSlug(addr));
       await phone2.getByTestId("move-go").click();
-      await until("moved", async () => (await sarrafOf()) === addr.toLowerCase());
+      await until("left the old sarraf", async () => (await sarrafOf()) === zeroAddress);
+    };
+    /** Moving joins nothing: the member asks, the new desk approves. */
+    const approve = async (page, addr) => {
+      await phone2.goto(`${BASE}/`);
+      await phone2.getByTestId("await-balance").waitFor({ timeout: 60_000 });
+      await phone2.getByLabel(messages(LOCALE).v1c.yourName).fill("Sara Karimi");
+      await phone2.getByRole("button", { name: messages(LOCALE).v1c.sendRequest }).click();
+      await phone2.getByText(messages(LOCALE).v1c.requestSent).waitFor({ timeout: 60_000 });
+      await page.goto(`${BASE}/desk/members`);
+      await page.getByRole("button", { name: /Show requests|Show/ }).first().click();
+      await page.getByText("Sara Karimi").first().waitFor({ timeout: 60_000 });
+      await page.getByLabel("ID checked").first().check();
+      await page.getByRole("button", { name: "Approve" }).first().click();
+      await until("approved by the new sarraf", async () => (await sarrafOf()) === addr.toLowerCase());
     };
 
     const before = await held();
     await both(phone2, "/", "move-open", openMove);
     await moveTo(otherAddr);
     if ((await held()) !== before) throw new Error("the move changed what the member holds");
-    console.log("  ✓ the member moved from a certified desk: same balance, new sarraf, sponsored");
+    console.log("  ✓ the member moved from a certified desk: same balance, sponsored, nobody's member yet");
+    await both(phone2, "/", "moved-awaiting", async (page) => {
+      await page.getByTestId("await-balance").waitFor({ timeout: 60_000 });
+      await page.getByTestId("move-sarraf").waitFor({ timeout: 90_000 });
+    });
+    await approve(other, otherAddr);
+    console.log("  ✓ the new desk approved the join request");
 
     const act = async (addr, button, reason) => {
       await adm.goto(`${BASE}/admin`);
@@ -1359,6 +1379,7 @@ try {
     await both(other, "/desk", "suspend-desk", notice);
     await both(phone2, "/", "suspend-member", openMove);
     await moveTo(deskAddr);
+    await approve(desk, deskAddr);
     console.log("  ✓ suspended: the desk and the member see it, and the member moved away free");
     await act(otherAddr, "admin-unsuspend");
     console.log("  ✓ lifted at once");

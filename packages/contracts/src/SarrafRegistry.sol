@@ -27,9 +27,9 @@ interface IGuardMaintainer {
 ///    depends on it;
 ///  - the maintainer may SUSPEND a sarraf after {SUSPEND_NOTICE} of public
 ///    notice, and cancel or lift it at once. A suspended sarraf is not live: it
-///    cannot add members, hand out hawala, start or execute a recovery, or
-///    receive a migration. No member or holder loses anything by it, and no
-///    funds are touched;
+///    cannot add members, hand out hawala, start a recovery or receive a
+///    migration (a recovery it filed before can still be executed). No member
+///    or holder loses anything by it, and no funds are touched;
 ///  - the maintainer (the ProtocolGuard's) may change the minimum between 1,000
 ///    and 50,000 USDT. Lowering applies at once. A rise is announced, applies to
 ///    newcomers after 30 days and to certified sarrafs after 60;

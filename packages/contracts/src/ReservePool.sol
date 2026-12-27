@@ -39,8 +39,8 @@ interface IIouHandOut {
 ///    {REDEEM_LOCK} after its last deposit;
 ///  - {migrate} moves a holder from ANY sarraf's tranche to a consenting, live
 ///    one 1:1, at any time the system is not paused, with no fee or charge
-///    (supply is unchanged): move the USDT attribution and the tranche, and
-///    rehome the holder's membership when sponsored by `fromSarraf`. A sarraf
+///    (supply is unchanged): move the USDT attribution and the tranche. A member
+///    of `fromSarraf` leaves it; nobody becomes a member by moving. A sarraf
 ///    cannot migrate its own tranche (it redeems it, subject to the lock).
 /// v1 guard hook (see ProtocolGuard). View-only: it can veto, never move funds.
 interface IPoolGuardHook {
@@ -261,11 +261,9 @@ contract ReservePool is IReservePool {
         if (address(guard) != address(0)) guard.checkIssue(toSarraf, _supply[toSarraf]);
         sarrafRegistry.checkpoint(toSarraf, _supply[toSarraf]);
 
-        // Open-acceptance rehoming: if the holder is a member sponsored by the
-        // sarraf they are leaving, they re-home to the accepting one.
-        if (memberRegistry.sarrafOf(msg.sender) == fromSarraf) {
-            memberRegistry.rehome(msg.sender, toSarraf);
-        }
+        // Ends the old membership and its recovery; starts none (that costs the
+        // new sarraf gas, so it is its choice: {MemberRegistry.addMember}).
+        memberRegistry.onMove(msg.sender, fromSarraf, toSarraf);
         emit Migrated(msg.sender, fromSarraf, toSarraf, amount);
         // Last: the receiver hook calls back into a contract holder. Not a
         // burn and a mint: the holder's total is unchanged, so no inflow rule

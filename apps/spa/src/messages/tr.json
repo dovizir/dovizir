@@ -1316,7 +1316,7 @@
       "join": {
         "title": "Bir sarrafa katılmak",
         "summary": "Davet bağlantısından kendi cüzdanınıza.",
-        "body": "1. Davet bağlantısını veya QR kodunu sarrafınızdan yüz yüze ya da güvendiğiniz birinden alın.\n2. Açın. Sarrafın adını ve **Onaylı** rozetini kontrol edin, sonra **Bu sarrafla katıl** düğmesine dokunun.\n3. **Cüzdanımı oluştur**'a dokunun. Telefonunuz parmak izi, yüz veya ekran kilidi ister. Şifre yoktur. Sarrafınız onayladıktan sonra 12 kurtarma kelimenizi yazın: o zamana kadar hesabınız 1.000'den az tutabilir.\n4. Adınızı yazın ve **İstek gönder** düğmesine dokunun. Masadaysanız sarraf bunun yerine ekranınızdaki kodu tarayabilir.\n5. Sarraf sizi onaylayınca sayfa kendiliğinden güncellenir. Sonra bir **@kullanıcı adı** seçin: insanların size ödeme yaparken kullanabileceği kısa bir ad.\n\nSarrafınız sizi onaylamadan önce kimliğinizi görmek isteyebilir.\n\n**Sarrafınızdan ayrılmak.** **Güvenlik**'i açın ve Sarrafınız bölümünde **Bu sarraftan ayrıl**'a dokunun. Bakiyeniz cüzdanınızda kalır ve o sarrafta yine nakde çevrilebilir. Başka bir sarraf sizi ekleyene kadar @kullanıcı adınız ödeme almaz ve ücretsiz işlemler durur. Kimlik doğrulamanız artık geçerli sayılmaz ve hesap kurtarma kapatılır (devam eden kurtarma iptal edilir). 72 saat boyunca sizi yalnızca belirttiğiniz sarraf ekleyebilir.\n\n**Başka bir sarrafa geçmek.** Ana ekranda **Başka bir sarrafa geç** bölümünü açın. Her zaman ücretsiz ve bire birdir (acil durdurma sırasında olmaz). Yalnızca yeni müşteri kabul eden sarraflar listelenir. Geçince eski sarrafınız üzerinden kurtarma kapanır ve kimlik onayınız taşınmaz."
+        "body": "1. Davet bağlantısını veya QR kodunu sarrafınızdan yüz yüze ya da güvendiğiniz birinden alın.\n2. Açın. Sarrafın adını ve **Onaylı** rozetini kontrol edin, sonra **Bu sarrafla katıl** düğmesine dokunun.\n3. **Cüzdanımı oluştur**'a dokunun. Telefonunuz parmak izi, yüz veya ekran kilidi ister. Şifre yoktur. Sarrafınız onayladıktan sonra 12 kurtarma kelimenizi yazın: o zamana kadar hesabınız 1.000'den az tutabilir.\n4. Adınızı yazın ve **İstek gönder** düğmesine dokunun. Masadaysanız sarraf bunun yerine ekranınızdaki kodu tarayabilir.\n5. Sarraf sizi onaylayınca sayfa kendiliğinden güncellenir. Sonra bir **@kullanıcı adı** seçin: insanların size ödeme yaparken kullanabileceği kısa bir ad.\n\nSarrafınız sizi onaylamadan önce kimliğinizi görmek isteyebilir.\n\n**Sarrafınızdan ayrılmak.** **Güvenlik**'i açın ve Sarrafınız bölümünde **Bu sarraftan ayrıl**'a dokunun. Bakiyeniz cüzdanınızda kalır ve o sarrafta yine nakde çevrilebilir. Başka bir sarraf sizi ekleyene kadar @kullanıcı adınız ödeme almaz ve ücretsiz işlemler durur. Kimlik doğrulamanız artık geçerli sayılmaz ve hesap kurtarma kapatılır (devam eden kurtarma iptal edilir). 72 saat boyunca sizi yalnızca belirttiğiniz sarraf ekleyebilir.\n\n**Başka bir sarrafa geçmek.** Ana ekranda **Başka bir sarrafa geç** bölümünü açın. Her zaman ücretsiz ve bire birdir (acil durdurma sırasında olmaz). Yalnızca yeni müşteri kabul eden sarraflar listelenir. Geçince eski sarraftaki üyeliğiniz biter; yenisine katılma isteği gönderin. O onaylayana kadar yeniden taşınabilir ve hesabınızı koruyabilirsiniz, ama kendi ağ coininiz olmadan bu uygulamadan ödeme yapamazsınız. Eski sarrafınız üzerinden kurtarma kapanır ve kimlik onayınız taşınmaz."
       },
       "pay": {
         "title": "Ödeme yapmak ve almak",
@@ -1354,7 +1354,7 @@
     "lowStreak": "Art arda düşük değerlendirme",
     "lowStreakHint": "Bir masayı yalnızca kendisi ve Dovizir, günde bir kez değerlendirebilir. Art arda üç düşük değerlendirme (7 günlük ortalama havale tabanın %90'ının altında) onayı sona erdirir.",
     "acceptTitle": "Diğer masaların müşterilerini kabul et",
-    "acceptHint": "Her masanın müşterisi istediği zaman, komisyonsuz ve size sormadan size taşınabilir. Üyeniz olurlar: ağ ücretlerini siz ödersiniz ve kim olduklarını yine sizin kontrol etmeniz gerekir.",
+    "acceptHint": "Her masanın müşterisi havalesini istediği zaman komisyonsuz olarak size taşıyabilir. Ardından katılma isteği gönderir: kim olduğunu kontrol edip her zamanki gibi onaylayın.",
     "accepting": "Kabul ediyor",
     "notAccepting": "Kabul etmiyor",
     "acceptOn": "Kabul etmeye başla",
@@ -1365,7 +1365,7 @@
     "noneAccepting": "Şu an müşteri kabul eden başka bir sarraf yok. Paranız güvende ve yine de para çekebilirsiniz.",
     "move": "{amount} USDT'yi komisyonsuz taşı",
     "moveTitle": "Başka bir sarrafa geç",
-    "moveHint": "İstediğiniz zaman komisyonsuz geçebilirsiniz. Havaleniz bire bir taşınır ve yeni sarraf sizin sarrafınız olur. Kimlik onayınız ve eski sarrafınız üzerinden kurtarma taşınmaz.",
+    "moveHint": "Ücretsiz, her zaman. Havaleniz bire bir taşınır. Eski sarrafınızdan ayrılırsınız; yenisi onaylayana kadar kendi ağ coininiz olmadan ödeme yapamazsınız. Kimlik onayı ve sarraf üzerinden kurtarma taşınmaz.",
     "pickFrom": "Nereden"
   },
   "v1leave": {
@@ -1867,6 +1867,8 @@
     "memberSoonTitle": "Sarrafınız askıya alınacak",
     "memberNow": "Dovizir sarrafınızı {date} tarihinden beri askıya aldı. Paranız güvende: gönderebilir, nakde çevirebilir veya komisyonsuz olarak başka bir sarrafa geçebilirsiniz.",
     "memberSoon": "Dovizir sarrafınızı {date} tarihinden itibaren askıya alacak. Paranız güvende. Şimdi veya sonra komisyonsuz olarak başka bir sarrafa geçebilirsiniz.",
-    "reason": "Gerekçe"
+    "reason": "Gerekçe",
+    "memberRecovery": "Askıdaki sarrafınız hesabınız için yeni kurtarma başlatamaz. Önceden başlatılmış olan, iptal etmezseniz yine tamamlanabilir.",
+    "deskRecovery": "Askıdan önce açılmış bir kurtarma yine tamamlanabilir."
   }
 }

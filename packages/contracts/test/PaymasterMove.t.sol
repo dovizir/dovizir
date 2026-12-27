@@ -7,10 +7,29 @@ import {DovizirPaymaster, UserOperation} from "../src/DovizirPaymaster.sol";
 /// Gas never stops a member moving to another sarraf, and moving back and forth
 /// is rate limited for sponsorship.
 contract PaymasterMoveTest is PaymasterBase {
+    uint256 internal constant HELD = 10e6;
+
+    function setUp() public override {
+        super.setUp();
+        _certify(sarrafB);
+        vm.prank(sarrafB);
+        sarrafRegistry.setAccepting(true);
+        _issueBacked(sarrafA, memberA1, HELD);
+    }
+
+    function _mig(address from, address to, uint256 amount) internal view returns (bytes memory) {
+        return _exec(address(pool), 0, abi.encodeWithSignature("migrate(address,address,uint256)", from, to, amount));
+    }
+
     function _moveData() internal view returns (bytes memory) {
-        return _exec(
-            address(pool), 0, abi.encodeWithSignature("migrate(address,address,uint256)", sarrafA, sarrafB, 1)
-        );
+        return _mig(sarrafA, sarrafB, 1e6);
+    }
+
+    /// A member of sarrafA holding enough to move.
+    function _holder(uint256 i) internal returns (address m) {
+        m = address(uint160(0x9000 + i));
+        _addMember(sarrafA, m);
+        _issueBacked(sarrafA, m, 1e6);
     }
 
     function _move(address who) internal view returns (UserOperation memory) {
@@ -86,9 +105,7 @@ contract PaymasterMoveTest is PaymasterBase {
         uint256 perDay = pm.MOVES_PER_DAY();
         uint256 accepted;
         for (uint256 i; i < 3 * perDay; ++i) {
-            address m = address(uint160(0x9000 + i));
-            vm.prank(sarrafA);
-            registry.addMember(m);
+            address m = _holder(i);
             try ep.validate(pm, _move(m)) returns (bytes memory, uint256) {
                 accepted++;
             } catch {}
@@ -100,9 +117,74 @@ contract PaymasterMoveTest is PaymasterBase {
         _drainTank();
         DovizirPaymaster.Call[] memory calls = new DovizirPaymaster.Call[](2);
         calls[0] = DovizirPaymaster.Call(
-            address(pool), 0, abi.encodeWithSignature("migrate(address,address,uint256)", sarrafA, sarrafB, 1)
+            address(pool), 0, abi.encodeWithSignature("migrate(address,address,uint256)", sarrafA, sarrafB, 1e6)
         );
         calls[1] = DovizirPaymaster.Call(address(iou), 0, "");
         _refused(_op(memberA1, _batch(calls)), "Paymaster: tank empty");
+    }
+
+    // ------------------------------------------- review F1/F2/F4: regressions
+
+    /// A move that could only revert is not paid for.
+    function test_move_thatCannotHappen_isNotSponsored() public {
+        _drainTank();
+        string memory why = "Paymaster: move cannot happen";
+        _refused(_op(memberA1, _mig(address(1), address(2), 1e6)), why); // nothing there
+        _refused(_op(memberA1, _mig(sarrafA, sarrafB, HELD + 1)), why); // more than held
+        _refused(_op(memberA1, _mig(sarrafA, sarrafB, 1e6 - 1)), why); // dust
+        _refused(_op(memberA1, _mig(sarrafA, sarrafA, 1e6)), why);
+        _refused(_op(memberA1, _mig(sarrafA, outsider, 1e6)), why); // not certified
+        vm.prank(sarrafB);
+        sarrafRegistry.setAccepting(false);
+        _refused(_move(memberA1), why);
+    }
+
+    function test_move_maintainerPaysAtMostSixPerAccount_forGood() public {
+        _drainTank();
+        for (uint256 i; i < pm.MAINTAINER_MOVES_PER_ACCOUNT(); ++i) {
+            vm.warp(block.timestamp + 2 days);
+            _run(_move(memberA1));
+        }
+        vm.warp(block.timestamp + 30 days);
+        _refused(_move(memberA1), "Paymaster: move limit");
+    }
+
+    /// Accounts that are nobody's member count against the sarraf they leave.
+    function test_move_budgetOfNonMembers_isPerSarrafLeft() public {
+        address evil = makeAddr("evil");
+        _certify(evil);
+        for (uint256 i; i < 2 * pm.MOVES_PER_DAY(); ++i) {
+            address m = address(uint160(0x7000 + i));
+            _addMember(evil, m);
+            _issueBacked(evil, m, 1e6);
+            vm.prank(evil);
+            registry.removeMember(m);
+            _validate(_op(m, _mig(evil, sarrafB, 1e6)));
+        }
+        address honest = makeAddr("honest");
+        _addMember(sarrafA, honest);
+        _issueBacked(sarrafA, honest, 1e6);
+        vm.prank(sarrafA);
+        registry.removeMember(honest);
+        _validate(_op(honest, _mig(sarrafA, sarrafB, 1e6)));
+    }
+
+    /// Moving in is not joining: the target pays nothing for a stranger.
+    function test_move_makesNobodyAMember_soTheTargetPaysNothing() public {
+        pm.depositFor{value: 1 ether}(sarrafB);
+        uint256 tank = pm.tankOf(sarrafB);
+        _run(_move(memberA1));
+        vm.prank(memberA1);
+        pool.migrate(sarrafA, sarrafB, HELD);
+        assertEq(registry.sarrafOf(memberA1), address(0));
+        _refused(_op(memberA1, _exec(address(iou))), "Paymaster: not a member");
+        // it can still move again and secure the account, as a removed member
+        vm.prank(sarrafA);
+        sarrafRegistry.setAccepting(true);
+        vm.warp(block.timestamp + 2 days);
+        uint256 fund = pm.maintainerFund();
+        _run(_op(memberA1, _mig(sarrafB, sarrafA, HELD)));
+        assertLt(pm.maintainerFund(), fund);
+        assertEq(pm.tankOf(sarrafB), tank);
     }
 }

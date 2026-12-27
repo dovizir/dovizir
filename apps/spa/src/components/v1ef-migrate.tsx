@@ -13,11 +13,13 @@ import { fmt6, useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { sarrafSlug } from "@dovizir/sdk";
 import { sarrafLabel } from "@/lib/directory";
 import { indexer } from "@/lib/indexer";
+import { setJoinedSarraf } from "@/lib/embedded/account";
 
 /**
  * Moving to another sarraf is always there and always free (ReservePool.migrate:
- * 1:1, from any sarraf to a live one that accepts, and the membership moves
- * too). Quiet while all is well; opened, with the reason, when the member's own
+ * 1:1, from any sarraf to a live one that accepts). It ends the old membership
+ * and starts none: the device's chosen sarraf becomes the target, so the
+ * "awaiting approval" screen sends it the join request. Quiet while all is well; opened, with the reason, when the member's own
  * sarraf is suspended (or about to be) or no longer certified.
  */
 export function MigrateBanner() {
@@ -75,7 +77,7 @@ export function MigrateBanner() {
           notice = { suspendedAt, now: Number(block.timestamp), certified: certified as boolean, reason };
         }
       }
-      return { held, targets, names, notice };
+      return { own, held, targets, names, notice };
     },
   });
 
@@ -118,7 +120,9 @@ export function MigrateBanner() {
           data-testid="move-go"
           disabled={!target || tx.state.status === "pending"}
           onClick={async () => {
-            await tx.send({ address: a.reservePool, abi: poolAbi, functionName: "migrate", args: [source.sarraf, target as Hex, source.balance] });
+            const done = await tx.send({ address: a.reservePool, abi: poolAbi, functionName: "migrate", args: [source.sarraf, target as Hex, source.balance] });
+            // Leaving one's own sarraf: ask the new one to approve.
+            if (done && (s.own === zeroAddress || s.own.toLowerCase() === source.sarraf)) setJoinedSarraf(target as Hex);
             qc.invalidateQueries();
           }}
         >
@@ -145,6 +149,7 @@ export function MigrateBanner() {
         title={notice.suspendedAt ? ts(inForce ? "memberNowTitle" : "memberSoonTitle") : t("movedTitle")}
         hint={notice.suspendedAt ? ts(inForce ? "memberNow" : "memberSoon", { date: date(notice.suspendedAt) }) : t("movedHint")}
       >
+        {notice.suspendedAt ? <p className="mb-sm text-xs text-muted">{ts("memberRecovery")}</p> : null}
         {notice.reason ? <p className="mb-sm text-sm text-foreground">{ts("reason")}: <bdi dir="auto">{notice.reason}</bdi></p> : null}
         {form}
       </Card>

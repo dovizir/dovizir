@@ -23,7 +23,7 @@ export function CertNotice() {
     <div className="flex flex-col gap-sm">
       {s.suspendedAt ? (
         <div data-testid="desk-suspension">
-          <Msg tone="danger">{ts(s.suspended ? "deskNow" : "deskAnnounced", { date: date(s.suspendedAt) })}</Msg>
+          <Msg tone="danger">{ts(s.suspended ? "deskNow" : "deskAnnounced", { date: date(s.suspendedAt) })} {ts("deskRecovery")}</Msg>
         </div>
       ) : null}
       {low ? (

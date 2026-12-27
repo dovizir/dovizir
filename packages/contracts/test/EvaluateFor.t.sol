@@ -108,7 +108,9 @@ contract EvaluateForTest is Test {
         vm.prank(member);
         v.pool.migrate(a, b, 2_000e6);
         assertEq(v.iou.balanceOf(member, uint256(uint160(b))), 2_000e6, "1:1, no fee");
-        assertEq(v.memberRegistry.sarrafOf(member), b, "rehomed");
+        assertEq(v.memberRegistry.sarrafOf(member), address(0), "left a");
+        vm.prank(b);
+        v.memberRegistry.addMember(member);
     }
 
     // ------------------------------------------------------- safety rails

@@ -18,7 +18,6 @@ interface IMultiOwnable {
 /// {SarrafRegistry.isLive}: certified, backed above the line, not suspended.
 interface ILiveSarraf {
     function isLive(address sarraf) external view returns (bool);
-    function isSuspended(address sarraf) external view returns (bool);
 }
 
 /// @title RecoveryModule — opt-in passkey recovery (v1)
@@ -195,14 +194,14 @@ contract RecoveryModule {
         }
     }
 
-    /// MemberRegistry.rehome: a member that moves to another sarraf drops the
-    /// old one as recoverer, with its pending request (else moving back would
-    /// re-arm it). A request already executing carries on: the move itself must
-    /// never be blocked.
-    function onRehome(address account) external {
+    /// Hawala moved away from `fromSarraf`: that sarraf is no longer the
+    /// account's recoverer, and its request not yet executing is dropped (also
+    /// when it removed the member just before). A request already executing
+    /// carries on: the move itself must never be blocked.
+    function onMove(address account, address fromSarraf) external {
         require(msg.sender == address(memberRegistry), "Recovery: only registry");
-        if (_requests[account].started) return;
-        if (recovererOf[account] != address(0)) _setRecoverer(account, address(0));
+        if (_requests[account].started || recovererOf[account] != fromSarraf) return;
+        _setRecoverer(account, address(0));
     }
 
     /// Only the account's own sarraf, and only if the account chose it. A new
@@ -326,8 +325,6 @@ contract RecoveryModule {
             // ...and still the one the account chose (audit 2026-12 A2: an
             // opt-out during the delay must stop the pending request too).
             require(recovererOf[account] == r.initiatedBy, "Recovery: opt-in withdrawn");
-            // A rotation already begun is finished; none starts while suspended.
-            require(!ILiveSarraf(address(sarrafRegistry)).isSuspended(r.initiatedBy), "Recovery: sarraf suspended");
             if (_dovizir[account].readyAt != 0) _dropDovizir(account);
         }
         return _rotate(account, r);
@@ -403,8 +400,7 @@ contract RecoveryModule {
     function _sarrafLive(address account) internal view returns (bool) {
         Request storage r = _requests[account];
         return r.readyAt != 0 && recovererOf[account] == r.initiatedBy
-            && memberRegistry.sarrafOf(account) == r.initiatedBy
-            && !ILiveSarraf(address(sarrafRegistry)).isSuspended(r.initiatedBy);
+            && memberRegistry.sarrafOf(account) == r.initiatedBy;
     }
 
     function _dovizirLive(address account) internal view returns (bool) {

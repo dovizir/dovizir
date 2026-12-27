@@ -1316,7 +1316,7 @@
       "join": {
         "title": "Joining a sarraf",
         "summary": "From an invite link to your own wallet.",
-        "body": "1. Get the invite link or QR code from your sarraf, in person or from someone you trust.\n2. Open it. Check the sarraf's name and the **Certified** badge, then tap **Join with this sarraf**.\n3. Tap **Create my wallet**. Your phone asks for your fingerprint, face or screen lock. There is no password. After your sarraf approves you, write down your 12 recovery words: until then your account can hold less than 1,000.\n4. Type your name and tap **Send request**. If you are at the desk, the sarraf can scan the code on your screen instead.\n5. When the sarraf approves you, the page updates by itself. Then choose an **@handle**, a short name people can use to pay you.\n\nYour sarraf may ask to see your ID before approving you.\n\n**Leaving your sarraf.** Open **Security** and tap **Leave this sarraf** under Your sarraf. Your balance stays in your wallet and can still be cashed out at that sarraf. Until another sarraf adds you, your @handle does not receive payments and free transactions stop. Your identity check no longer counts, and account recovery is switched off (a recovery in progress is cancelled). For 72 hours, only the sarraf you name can add you.\n\n**Moving to another sarraf.** On the home screen open **Move to another sarraf**. It is free and one for one, at any time (not during an emergency pause). Only sarrafs that accept new customers are listed. Moving switches off recovery by your old sarraf, and your identity check does not carry over."
+        "body": "1. Get the invite link or QR code from your sarraf, in person or from someone you trust.\n2. Open it. Check the sarraf's name and the **Certified** badge, then tap **Join with this sarraf**.\n3. Tap **Create my wallet**. Your phone asks for your fingerprint, face or screen lock. There is no password. After your sarraf approves you, write down your 12 recovery words: until then your account can hold less than 1,000.\n4. Type your name and tap **Send request**. If you are at the desk, the sarraf can scan the code on your screen instead.\n5. When the sarraf approves you, the page updates by itself. Then choose an **@handle**, a short name people can use to pay you.\n\nYour sarraf may ask to see your ID before approving you.\n\n**Leaving your sarraf.** Open **Security** and tap **Leave this sarraf** under Your sarraf. Your balance stays in your wallet and can still be cashed out at that sarraf. Until another sarraf adds you, your @handle does not receive payments and free transactions stop. Your identity check no longer counts, and account recovery is switched off (a recovery in progress is cancelled). For 72 hours, only the sarraf you name can add you.\n\n**Moving to another sarraf.** On the home screen open **Move to another sarraf**. It is free and one for one, at any time (not during an emergency pause). Only sarrafs that accept new customers are listed. Moving ends your membership with the old sarraf; send the new one a join request. Until it approves you, you can move again and protect your account, but you cannot pay from this app without your own network coin. Recovery by your old sarraf is switched off and your identity check does not carry over."
       },
       "pay": {
         "title": "Paying and receiving",
@@ -1354,7 +1354,7 @@
     "lowStreak": "Low evaluations in a row",
     "lowStreakHint": "Only your desk and Dovizir can evaluate it, once a day. Three low evaluations in a row (7-day average of your hawala under 90% of the floor) end certification.",
     "acceptTitle": "Take in customers from other desks",
-    "acceptHint": "Customers of any desk can move to you at any time, with no fee and without asking first. They become your members: you pay their network fees, and you still need to check who they are.",
+    "acceptHint": "Customers of any desk can move their hawala to you at any time, with no fee. They then ask to join: approve them as usual, after checking who they are.",
     "accepting": "Accepting",
     "notAccepting": "Not accepting",
     "acceptOn": "Start accepting",
@@ -1365,7 +1365,7 @@
     "noneAccepting": "No other sarraf is accepting customers right now. Your money is safe, and you can still cash it out.",
     "move": "Move {amount} USDT with no fee",
     "moveTitle": "Move to another sarraf",
-    "moveHint": "You can move at any time with no fee. Your hawala moves one for one and the new sarraf becomes yours. Your identity check and recovery by your old sarraf do not carry over.",
+    "moveHint": "Free, at any time. Your hawala moves one for one. You leave your old sarraf, and the new one must approve you before you can pay without your own gas. Identity checks and sarraf recovery do not carry over.",
     "pickFrom": "Move from"
   },
   "v1leave": {
@@ -1867,6 +1867,8 @@
     "memberSoonTitle": "Your sarraf will be suspended",
     "memberNow": "Dovizir suspended your sarraf on {date}. Your money is safe: you can still send it, cash it out, or move to another sarraf with no fee.",
     "memberSoon": "Dovizir will suspend your sarraf from {date}. Your money is safe. You can move to another sarraf with no fee, now or later.",
-    "reason": "Reason"
+    "reason": "Reason",
+    "memberRecovery": "While suspended, your sarraf cannot start recovering your account. One started before can still finish unless you cancel it.",
+    "deskRecovery": "A recovery filed before the suspension can still be completed."
   }
 }
