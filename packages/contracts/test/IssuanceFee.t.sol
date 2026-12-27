@@ -116,8 +116,6 @@ contract IssuanceFeeTest is Test {
         assertEq(v.pool.backingOf(sarraf), 99_900_000, "one number: the charge is neither backing nor hawala");
         assertEq(usdt.balanceOf(address(costs)), 100_000);
         assertEq(costs.totalCharged(), 100_000);
-        assertEq(usdt.balanceOf(address(v.treasury)), 0, "not the insurance payer");
-        assertEq(v.fund.totalReserves(), 0);
     }
 
     function test_rounding_upAndNeverAtZeroRate() public {
@@ -348,22 +346,52 @@ contract IssuanceFeeTest is Test {
         assertEq(costs.funds(), 500e6, "moves nothing");
     }
 
-    // ------------------------------------------------------------- insurance
+    // ------------------------------------------------------------- redeem fee
 
-    function test_insurancePayoutsStillWait_andCannotTouchTheCosts() public {
+    function _redeem900() internal returns (uint256 fee) {
         _certify(other, member, 6_000e6);
         vm.prank(other);
         v.pool.issue(member, 900e6);
+        uint256 before = costs.funds();
         vm.prank(member);
         v.pool.redeem(other, 900e6);
-        uint256 reserves = v.fund.totalReserves();
+        return costs.funds() - before;
+    }
+
+    function test_redeemFee_startsAtPoint2_toTheCostTreasury() public {
+        assertEq(v.guard.redeemFeeBps(), 20);
+        assertEq(v.pool.redeemFeeBps(), 20);
+        assertEq(v.guard.MAX_REDEEM_FEE_BPS(), 50);
+        assertEq(_redeem900(), 1_800_000);
+        assertEq(costs.totalRedeemFees(), 1_800_000);
+    }
+
+    function test_redeemFee_lowersAtOnce_raisesAfter30Days_neverAbove50() public {
+        vm.expectRevert("Guard: not maintainer");
+        v.guard.raiseRedeemFee(30);
+        vm.startPrank(maintainer);
+        vm.expectRevert("Guard: bad raise");
+        v.guard.raiseRedeemFee(51);
+        vm.expectRevert("Guard: bad raise");
+        v.guard.raiseRedeemFee(20);
+        vm.expectRevert("Guard: not a decrease");
+        v.guard.lowerRedeemFee(20);
+        v.guard.raiseRedeemFee(50);
+        assertEq(v.guard.redeemFeeBps(), 20, "not yet");
+        vm.warp(vm.getBlockTimestamp() + 30 days - 1);
+        assertEq(v.guard.redeemFeeBps(), 20);
+        vm.warp(vm.getBlockTimestamp() + 1);
+        assertEq(v.pool.redeemFeeBps(), 50);
+        v.guard.lowerRedeemFee(0);
+        assertEq(v.pool.redeemFeeBps(), 0);
+        vm.stopPrank();
+    }
+
+    function test_redeemFee_zeroRate_redeemsInFull() public {
         vm.prank(maintainer);
-        uint256 id = v.treasury.propose(maintainer, uint96(reserves), "maintenance");
-        vm.expectRevert("Treasury: delay not over");
-        v.treasury.execute(id);
-        vm.warp(vm.getBlockTimestamp() + 7 days);
-        v.treasury.execute(id);
-        assertEq(usdt.balanceOf(maintainer), reserves);
+        v.guard.lowerRedeemFee(0);
+        assertEq(_redeem900(), 0);
+        assertEq(usdt.balanceOf(member), 900e6);
     }
 
     function test_poolTreasuryWiring_onceByDeployer() public {

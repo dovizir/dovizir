@@ -677,7 +677,7 @@ try {
   await cust.getByRole("button", { name: "Accept quote" }).waitFor({ timeout: 90_000 });
   const firm = digits(await cust.getByText("You receive").locator("xpath=following-sibling::span").first().textContent());
   if (firm !== indicative) throw new Error(`desk quote ${firm} ≠ customer's net indicative ${indicative}`);
-  console.log(`  ✓ desk's suggested quote = the customer's net figure (${firm} Toman, after the 0.9% fee)`);
+  console.log(`  ✓ desk's suggested quote = the customer's net figure (${firm} Toman, after the redeem fee)`);
   await shot(cust, "customer-cashout-quote");
   await cust.getByRole("button", { name: "Accept quote" }).click();
   await cust.getByRole("button", { name: "Send USDT on-chain" }).click({ timeout: 90_000 });

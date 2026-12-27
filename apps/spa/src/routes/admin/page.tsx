@@ -20,9 +20,9 @@ import { PledgeRegister } from "./pledges";
 import { DONOR_PLEDGES } from "@/lib/support/flag";
 import { SHOP_ESCROW } from "@/lib/shop/flag";
 import { ShopAdminSection } from "@/components/shop/admin-section";
-import { TreasuryFigures, useChargeRate, useFeeDate } from "@/components/desk/issuance-fee";
+import { TreasuryFigures, useChargeRate, useFeeDate, useRedeemRate } from "@/components/desk/issuance-fee";
 import { CostClaimsAdmin } from "@/components/desk/cost-claims";
-import { MAX_FEE_BPS, bpsPercent } from "@/lib/v1d/issuance-fee";
+import { MAX_FEE_BPS, MAX_REDEEM_BPS, bpsPercent } from "@/lib/v1d/issuance-fee";
 
 /** The chain's gas coin (CELO in production). */
 const COIN = getChain().nativeCurrency.symbol;
@@ -161,38 +161,42 @@ function SuspendAdmin() {
   );
 }
 
-/** The deposit charge: the rate, raising (30 days' notice) or lowering it. */
-function IssuanceFeeAdmin() {
+/** A fee rate: raising it (30 days' notice) or lowering it (at once). */
+function RateAdmin({ testid, useRate, queryKey, max, raise, lower }: {
+  testid: string;
+  useRate: () => ReturnType<typeof useChargeRate>;
+  queryKey: string;
+  max: bigint;
+  raise: "raiseIssuanceFee" | "raiseRedeemFee";
+  lower: "lowerIssuanceFee" | "lowerRedeemFee";
+}) {
   const t = useTranslations("fee");
   const a = useV1();
   const tx = useTx();
   const date = useFeeDate();
   const qc = useQueryClient();
   const [v, setV] = useState("");
-  const q = useChargeRate();
+  const q = useRate();
   if (!q.data) return <p className="text-sm text-muted">{q.isError ? t("unreadable") : t("loading")}</p>;
   const { bps: rate, pending } = q.data;
   const next = /^\d{1,2}$/.test(v) ? BigInt(v) : null;
   const up = next !== null && next > rate;
   return (
-    <div data-testid="admin-issuance-fee">
+    <div data-testid={testid}>
       <Row label={t("adminRate")} value={`${bpsPercent(rate)}% (${rate} bps)`} />
       {pending ? <p className="py-xs text-xs text-danger">{t("pending", { rate: `${bpsPercent(pending.bps)}%`, date: date(pending.at) })}</p> : null}
       <div className="mt-xs flex gap-sm">
         <input dir="ltr" inputMode="numeric" className={inputCls} placeholder={t("adminNewRate")} aria-label={t("adminNewRate")} value={v} onChange={(e) => setV(e.target.value)} />
-        <button className={btnCls} disabled={next === null || next === rate || next > MAX_FEE_BPS || tx.state.status === "pending"}
+        <button className={btnCls} disabled={next === null || next === rate || next > max || tx.state.status === "pending"}
           onClick={async () => {
-            await tx.send({ address: a.protocolGuard, abi: guardAbi, functionName: up ? "raiseIssuanceFee" : "lowerIssuanceFee", args: [next!] });
-            void qc.invalidateQueries({ queryKey: ["charge-rate"] });
+            await tx.send({ address: a.protocolGuard, abi: guardAbi, functionName: up ? raise : lower, args: [next!] });
+            void qc.invalidateQueries({ queryKey: [queryKey] });
           }}>
           {up ? t("adminRaise") : t("adminLower")}
         </button>
       </div>
-      <p className="mt-xs text-xs text-muted">{t("adminRules")}</p>
+      <p className="mt-xs text-xs text-muted">{t("adminRules", { ceiling: `\u2066${bpsPercent(max)}%\u2069` })}</p>
       <TxStatus state={tx.state} />
-      <div className="mt-md border-t border-border pt-sm text-sm">
-        <TreasuryFigures />
-      </div>
     </div>
   );
 }
@@ -584,7 +588,14 @@ export default function AdminPage() {
       </Card>
 
       <Card title={tf("title")} hint={tf("adminHint")}>
-        <IssuanceFeeAdmin />
+        <RateAdmin testid="admin-issuance-fee" useRate={useChargeRate} queryKey="charge-rate" max={MAX_FEE_BPS} raise="raiseIssuanceFee" lower="lowerIssuanceFee" />
+      </Card>
+
+      <Card title={tf("redeemTitle")} hint={tf("redeemHint")}>
+        <RateAdmin testid="admin-redeem-fee" useRate={useRedeemRate} queryKey="redeem-rate" max={MAX_REDEEM_BPS} raise="raiseRedeemFee" lower="lowerRedeemFee" />
+        <div className="mt-md border-t border-border pt-sm text-sm">
+          <TreasuryFigures />
+        </div>
       </Card>
 
       <Card title={tq("title")} hint={tq("adminHint")}>

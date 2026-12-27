@@ -357,7 +357,7 @@ run, after which the bounded block scan reads only the executor's own txs.
 
 It also sends a **one-shot notice** (once each; the alerted keys live in `$PROD_LOGS/health-state.json`, next to
 `health.log`) for: every new pending passkey recovery (`RecoveryInitiated`: the member has 72h to veto, and may not
-notice a malicious sarraf), every FeeTreasury payout proposed (7-day delay), every CostTreasury cost claim and payment,
+notice a malicious sarraf), every announced redeem-fee raise, every CostTreasury cost claim and payment,
 charity list or swap change and announced charge raise, every pause, and every certified desk
 whose hawala average drops below the exit line (see "Decertifying a drained desk"). The maintainer's
 `/admin` → **Operations** tab shows the same things live (indexer `GET /admin/ops`, maintainer read session).
@@ -449,7 +449,7 @@ rules it describes are deployed. Both are needed: `FEATURE_DONOR_PLEDGES=1` for 
 backups) and are shown only on `/admin?tab=pledges` to the maintainer, who can delete them.
 
 ## Tron payouts (v1: manual, no bot)
-Many customers hold USDT‑TRC20. In v1 the sarraf pays Tron payouts by hand from their own Tron wallet; there is no hot-key bot, a security decision. The sarraf refills that Tron float in bulk by redeeming hawala they hold (0.9%) and sending the USDT through the Legacy Mesh:
+Many customers hold USDT‑TRC20. In v1 the sarraf pays Tron payouts by hand from their own Tron wallet; there is no hot-key bot, a security decision. The sarraf refills that Tron float in bulk by redeeming hawala they hold (less the redeem fee) and sending the USDT through the Legacy Mesh:
 - 0.03% + about $8.50 per send;
 - one weekly refill of about $20k costs about 0.07%;
 - each payout then costs only Tron energy, about $0.65–4.

@@ -82,9 +82,9 @@
     "title": "Bozdur",
     "subtitle": "Dovizir havalenizi USDT'ye çevirin",
     "fromSarraf": "Dilimden bozdur",
-    "feeNote": "{feeBps} bozdurma komisyonu sigorta havuzunu besler",
+    "feeNote": "{feeBps} bozdurma komisyonu Dovizir'in işletme giderlerini karşılar",
     "youRedeem": "Bozdurduğunuz",
-    "fee": "Sigorta komisyonu ({feeBps})",
+    "fee": "Bozdurma komisyonu ({feeBps})",
     "youReceive": "Alacağınız",
     "redeemNow": "Bozdur",
     "exitHint": "Bozdurma çıkış kapısıdır — günlük ödemeler ücretsizdir"
@@ -204,7 +204,7 @@
     "connectPrompt": "Sarraf cüzdanınızı bağlayın",
     "syncedBlock": "Eşitlenen blok",
     "feesEarned": "Kazanılan komisyon",
-    "feesToFund": "Sigorta fonuna aktarıldı",
+    "feesToFund": "İşletme giderlerine gider",
     "certification": "Onay durumu",
     "certified": "Onaylı",
     "notCertified": "Onaysız",
@@ -220,9 +220,6 @@
     "redemptionVolume": "Bozdurma hacmi",
     "spread": "Makas",
     "claimsPaid": "Ödenen hasarlar",
-    "feeSplit": "Komisyon paylaşımı",
-    "maintenance": "bakım",
-    "overseeing": "denetim",
     "redemptions": "Bozdurmalar",
     "members": "Üyeler",
     "noMembers": "Henüz üye eklenmedi",
@@ -803,7 +800,7 @@
     "compareRates": "Kurları karşılaştır",
     "feeLabel": "Para çekme komisyonu ({feePct})",
     "netLabel": "Komisyon sonrası çekilen tutar",
-    "feeNote": "Para çekmede bozdurmayla aynı {feePct} komisyon uygulanır; bu komisyon sigorta havuzunu besler.",
+    "feeNote": "Para çekmede bozdurmayla aynı {feePct} komisyon uygulanır; Dovizir'in işletme giderlerini karşılar.",
     "payMethodIn": "Nasıl ödeyeceksiniz",
     "payMethodOut": "Ödemeyi nasıl alacaksınız",
     "method_card": "Karttan karta",
@@ -826,18 +823,16 @@
     "noRecentIn": "Henüz ödeme yok.",
     "amount": "Tutar (USDT)",
     "max": "Tümü",
-    "fee": "Komisyon (%0,9)",
-    "feeTo": "Sigorta fonuna gider; denetim ve bakım arasında yarı yarıya bölünür.",
+    "fee": "Komisyon ({fee})",
+    "feeTo": "Dovizir'in işletme giderlerine gider.",
     "net": "Alacağınız",
     "headroomAfter": "Sonra kalan limit",
     "overBalance": "Kendi masanızdan elinizde tuttuğunuz havaleden fazla.",
     "redeemCta": "{amount} USDT geri al, {net} teslim al",
     "indexerDown": "Dizinleyiciye ulaşılamıyor. Geri geldiğinde burada görünecek.",
     "feesTitle": "Komisyonlar",
-    "feesExplain": "Havalenizin her geri alımının %0,9'u sigorta fonuna gider: yarısı denetime, yarısı bakıma.",
+    "feesExplain": "Havaleniz her USDT'ye çevrildiğinde bir komisyon alınır. Dovizir'in işletme giderlerini karşılar; bir yıllık gideri aşan kısım hayır kurumlarına gider.",
     "feesGenerated": "Havalenizden doğan geri alım komisyonları",
-    "overseeing": "Denetim payı",
-    "maintenance": "Bakım payı",
     "redeemedTotal": "Toplam geri alım",
     "circulationTitle": "Müşterilerde",
     "circulationHint": "Masanızın havalesi şu an kimde.",
@@ -863,7 +858,7 @@
     "tier2": "2 · Dükkân",
     "membersListTitle": "Üyeleriniz",
     "noMembersYet": "Henüz üye yok.",
-    "orderFee": "Geri alırken komisyon (%0,9)",
+    "orderFee": "Geri alırken komisyon ({fee})",
     "orderNet": "Size net USDT",
     "manualKyc": "Belgeler doğrulandı (seviye 1)",
     "sentTotal": "Müşterilere toplam gönderilen",
@@ -1136,18 +1131,6 @@
     "utility": "Yardımcı",
     "notConfigured": "Ayarlanmadı",
     "lowAt": "{amount} altında uyar",
-    "payTitle": "Bekleyen FeeTreasury ödemeleri",
-    "payHint": "Bir ödeme, herhangi biri yürütebilmeden önce 7 gün bekler. Sizin planlamadığınız her ödemeyi iptal edin.",
-    "payEmpty": "Bekleyen ödeme yok.",
-    "payReady": "Şimdi yürütülebilir",
-    "colTo": "Alıcı",
-    "colReady": "Yürütülebilir tarih",
-    "colReason": "Gerekçe",
-    "fund": "Sigorta fonu",
-    "fundTotal": "Toplam",
-    "fundOverseeing": "Denetim payı",
-    "fundMaintenance": "Bakım payı",
-    "pendingTotal": "Bekleyen ödemelerin toplamı",
     "protoTitle": "Protokol",
     "pauseState": "Duraklatma",
     "running": "Çalışıyor",
@@ -1254,7 +1237,7 @@
       "backing": {
         "title": "Yatırma ve 7 günlük bekleme",
         "summary": "Yatırma size ne verir ve onay neden bir hafta sürer.",
-        "body": "**Yatırma**, Celo ağındaki Dovizir sözleşmesine koyduğunuz USDT'dir. USDT, ABD dolarını takip eden ve yaygın kullanılan bir dijital paradır. Yatırdığınız her USDT için masa hesabınızda bir havale (dijital dolar) oluşur. Havale oluşturmanın başka yolu yoktur ve sahipsiz havale olmaz: önce sahibi sizsiniz, sonra verdiğiniz müşteri.\n\n**Neden 7 gün?** Onay, tek bir ana değil, toplam havalenizin (sizde olan ve başkalarında olan) son 7 gündeki ortalamasına bakar. Böylece kimse büyük görünmek için birkaç dakikalığına borç para alamaz. Yerinde tutun, ortalama gün gün yükselir.\n\n**Taban.** Onay almak için 7 günlük ortalamanızın tabana ulaşması gerekir: diğer masalar ne kadar tutarsa tutsun, sabit bir tutar, başlangıçta 5.000 USDT. Dovizir bunu değiştirebilir. Daha düşük taban hemen geçerlidir. Hiçbir zaman 50.000 USDT'yi geçmeyen daha yüksek taban önceden duyurulur: yeni masalara 30 gün, onaylı masalara 60 gün sonra uygulanır.\n\n**Değerlendir.** Panonuzdaki çubuk tabana ulaşınca Değerlendir düğmesine dokunun. 24 saatte bir değerlendirme yapabilirsiniz.\n\n**Onaylı kalmak.** Ortalamanız daha sonra art arda üç değerlendirmede tabanın 90%'ının altına düşerse masanız onayını kaybeder. Bunu beklemeyin: toplam havaleniz **şu anda** tabanın 90%'ının altına düşer düşmez, daha fazla yatırana kadar müşterilere havale veremez, yeni üye onaylayamaz ve kurtarma başlatamazsınız. Müşterileriniz yine gönderebilir ve bozdurabilir. Bu değerlendirmeyi masanız için Dovizir de çalıştırabilir; başka hiç kimse çalıştıramaz. Sizin 24 saatlik beklemenizi kullanır; bu yüzden onay kaybını hızlandıramaz.\n\n**Askıya alma.** Dovizir bir masayı, herkese açık bir gerekçeyle ve 7 gün önceden duyurarak askıya alabilir. Askıdaki masa üye ekleyemez, müşterilere havale veremez, kurtarma başlatamaz ve başka masaların müşterilerini alamaz. Hiçbir paraya dokunulmaz; müşterileri eskisi gibi gönderebilir, para çekebilir veya taşınabilir.\n\n**USDT'yi geri almak.** Tek yol, elinizdeki havaleyi çevirmektir: Gişe sayfasındaki **USDT'ye çevir (isteğe bağlı)**. Ücreti 0.9%'dur ve sigorta fonuna gider. En erken son yatırmanızdan 24 saat sonra çevirebilirsiniz; sistem duraklatılmışken çeviremezsiniz. Onaylıyken hiçbir tutar kilitli kalmaz, ama onayınız 7 günlük ortalamanıza bağlıdır.\n\n**Limit.** Varsayılan olarak sarraf limiti yoktur. Dovizir bir limit belirleyebilir; o zaman ne kadar yatırabileceğiniz bununla sınırlanır. Bu durumda panonuz limiti ve altında kalan payı gösterir."
+        "body": "**Yatırma**, Celo ağındaki Dovizir sözleşmesine koyduğunuz USDT'dir. USDT, ABD dolarını takip eden ve yaygın kullanılan bir dijital paradır. Yatırdığınız her USDT için masa hesabınızda bir havale (dijital dolar) oluşur. Havale oluşturmanın başka yolu yoktur ve sahipsiz havale olmaz: önce sahibi sizsiniz, sonra verdiğiniz müşteri.\n\n**Neden 7 gün?** Onay, tek bir ana değil, toplam havalenizin (sizde olan ve başkalarında olan) son 7 gündeki ortalamasına bakar. Böylece kimse büyük görünmek için birkaç dakikalığına borç para alamaz. Yerinde tutun, ortalama gün gün yükselir.\n\n**Taban.** Onay almak için 7 günlük ortalamanızın tabana ulaşması gerekir: diğer masalar ne kadar tutarsa tutsun, sabit bir tutar, başlangıçta 5.000 USDT. Dovizir bunu değiştirebilir. Daha düşük taban hemen geçerlidir. Hiçbir zaman 50.000 USDT'yi geçmeyen daha yüksek taban önceden duyurulur: yeni masalara 30 gün, onaylı masalara 60 gün sonra uygulanır.\n\n**Değerlendir.** Panonuzdaki çubuk tabana ulaşınca Değerlendir düğmesine dokunun. 24 saatte bir değerlendirme yapabilirsiniz.\n\n**Onaylı kalmak.** Ortalamanız daha sonra art arda üç değerlendirmede tabanın 90%'ının altına düşerse masanız onayını kaybeder. Bunu beklemeyin: toplam havaleniz **şu anda** tabanın 90%'ının altına düşer düşmez, daha fazla yatırana kadar müşterilere havale veremez, yeni üye onaylayamaz ve kurtarma başlatamazsınız. Müşterileriniz yine gönderebilir ve bozdurabilir. Bu değerlendirmeyi masanız için Dovizir de çalıştırabilir; başka hiç kimse çalıştıramaz. Sizin 24 saatlik beklemenizi kullanır; bu yüzden onay kaybını hızlandıramaz.\n\n**Askıya alma.** Dovizir bir masayı, herkese açık bir gerekçeyle ve 7 gün önceden duyurarak askıya alabilir. Askıdaki masa üye ekleyemez, müşterilere havale veremez, kurtarma başlatamaz ve başka masaların müşterilerini alamaz. Hiçbir paraya dokunulmaz; müşterileri eskisi gibi gönderebilir, para çekebilir veya taşınabilir.\n\n**USDT'yi geri almak.** Tek yol, elinizdeki havaleyi çevirmektir: Gişe sayfasındaki **USDT'ye çevir (isteğe bağlı)**. Komisyon başlangıçta 0.2%'dir, asla 0.5%'i geçmez ve Dovizir'in işletme giderlerini karşılar. En erken son yatırmanızdan 24 saat sonra çevirebilirsiniz; sistem duraklatılmışken çeviremezsiniz. Onaylıyken hiçbir tutar kilitli kalmaz, ama onayınız 7 günlük ortalamanıza bağlıdır.\n\n**Limit.** Varsayılan olarak sarraf limiti yoktur. Dovizir bir limit belirleyebilir; o zaman ne kadar yatırabileceğiniz bununla sınırlanır. Bu durumda panonuz limiti ve altında kalan payı gösterir."
       },
       "invite": {
         "title": "İlk müşterilerinizi davet etmek",
@@ -1264,12 +1247,12 @@
       "counter": {
         "title": "Gişede para yatırma ve para çekme",
         "summary": "Müşteri nakit verir, siz havale gönderirsiniz; müşteri size öder, siz nakit verirsiniz.",
-        "body": "**Para yatırma: müşteri size nakit verir.**\n\n1. Nakdi alın.\n2. **Gişe** sayfasını açın. Müşterinin @kullanıcı adını veya adresini ve USDT cinsinden tutarı girin.\n3. **Müşteriye gönder** düğmesine dokunun. Dijital dolarlar hesabınızdan müşterinin cüzdanına geçer.\n\nYalnızca kendi üyelerinize ve yalnızca elinizde olan kadar gönderebilirsiniz. Daha fazlası için panodan USDT yatırın.\n\n**Para çekme: müşteri nakit ister.**\n\n1. Gişe sayfasında ödeme kodunuzu gösterin. Müşteri kodu tarar ya da @kullanıcı adınızı yazar ve telefonundan size öder.\n2. Ödeme Gişeye son ödemeler listesinde görünene kadar bekleyin. Sonra nakdi teslim edin.\n\n**Müşterilerin size ödediği** para masa hesabınızda sizin havaleniz olarak kalır. Sıradaki müşteriye verin ya da USDT istiyorsanız **USDT'ye çevir (isteğe bağlı)** bölümünü kullanın: 0.9% sigorta fonuna gider, kalanı size gelir."
+        "body": "**Para yatırma: müşteri size nakit verir.**\n\n1. Nakdi alın.\n2. **Gişe** sayfasını açın. Müşterinin @kullanıcı adını veya adresini ve USDT cinsinden tutarı girin.\n3. **Müşteriye gönder** düğmesine dokunun. Dijital dolarlar hesabınızdan müşterinin cüzdanına geçer.\n\nYalnızca kendi üyelerinize ve yalnızca elinizde olan kadar gönderebilirsiniz. Daha fazlası için panodan USDT yatırın.\n\n**Para çekme: müşteri nakit ister.**\n\n1. Gişe sayfasında ödeme kodunuzu gösterin. Müşteri kodu tarar ya da @kullanıcı adınızı yazar ve telefonundan size öder.\n2. Ödeme Gişeye son ödemeler listesinde görünene kadar bekleyin. Sonra nakdi teslim edin.\n\n**Müşterilerin size ödediği** para masa hesabınızda sizin havaleniz olarak kalır. Sıradaki müşteriye verin ya da USDT istiyorsanız **USDT'ye çevir (isteğe bağlı)** bölümünü kullanın: bozdurma komisyonu (başlangıçta 0.2%) düşüldükten sonra size gelir."
       },
       "remote": {
         "title": "Banka havalesiyle uzaktan talepler",
         "summary": "Teklif, kabul, banka bilgileri, dekont, onay.",
-        "body": "Gişenizde olmayan müşteriler banka havalesiyle para yatırabilir veya çekebilir. Her talep aynı adımlardan geçer ve ikiniz de talebin hangi aşamada olduğunu görürsünüz.\n\n**Uzaktan para yatırma: müşteri size bankadan öder.**\n\n1. Müşteri teklif ister. İstek **Teklif talepleri** kutunuza düşer.\n2. Fiyat, yayımladığınız kurdan otomatik doldurulur; isterseniz talebin büyüklüğüne göre değiştirin. **İmzala ve teklif gönder** düğmesine dokunun. Teklif, belirlediğiniz süre boyunca geçerlidir.\n3. Müşteri kabul edince **Talepler** sayfasını açın ve banka veya kart bilgilerinizi paylaşın.\n4. Müşteri parayı gönderir ve banka dekontunu yükler.\n5. Anlaşılan tutarın gerçekten geldiğini kendi banka hesabınızda kontrol edin. Ancak ondan sonra **Onayla ve gönder** düğmesine dokunun. Dijital dolarlar hesabınızdan müşteriye gider.\n\n**Uzaktan para çekme: siz müşteriye bankadan ödersiniz.**\n\n1. Müşteri teklif ister ve banka bilgilerini verir. Teklif talepleri kutusundan bir teklif gönderin. Önerilen fiyat, USDT'ye çevirirken sizin ödediğiniz 0.9% komisyondan sonra kalan tutar üzerinden hesaplanır.\n2. Müşteri kabul eder ve size dijital doları gönderir.\n3. Anlaşılan tutarı müşterinin hesabına ödeyin, sonra ödeme dekontunuzu **Talepler** sayfasına yükleyin. Talep kapanır.\n\n**Asla yalnızca dekont resmine bakarak onaylamayın.** Dekontlar sahte olabilir. Her zaman banka hesabınızı kontrol edin."
+        "body": "Gişenizde olmayan müşteriler banka havalesiyle para yatırabilir veya çekebilir. Her talep aynı adımlardan geçer ve ikiniz de talebin hangi aşamada olduğunu görürsünüz.\n\n**Uzaktan para yatırma: müşteri size bankadan öder.**\n\n1. Müşteri teklif ister. İstek **Teklif talepleri** kutunuza düşer.\n2. Fiyat, yayımladığınız kurdan otomatik doldurulur; isterseniz talebin büyüklüğüne göre değiştirin. **İmzala ve teklif gönder** düğmesine dokunun. Teklif, belirlediğiniz süre boyunca geçerlidir.\n3. Müşteri kabul edince **Talepler** sayfasını açın ve banka veya kart bilgilerinizi paylaşın.\n4. Müşteri parayı gönderir ve banka dekontunu yükler.\n5. Anlaşılan tutarın gerçekten geldiğini kendi banka hesabınızda kontrol edin. Ancak ondan sonra **Onayla ve gönder** düğmesine dokunun. Dijital dolarlar hesabınızdan müşteriye gider.\n\n**Uzaktan para çekme: siz müşteriye bankadan ödersiniz.**\n\n1. Müşteri teklif ister ve banka bilgilerini verir. Teklif talepleri kutusundan bir teklif gönderin. Önerilen fiyat, USDT'ye çevirirken sizin ödediğiniz 0.2% komisyondan sonra kalan tutar üzerinden hesaplanır.\n2. Müşteri kabul eder ve size dijital doları gönderir.\n3. Anlaşılan tutarı müşterinin hesabına ödeyin, sonra ödeme dekontunuzu **Talepler** sayfasına yükleyin. Talep kapanır.\n\n**Asla yalnızca dekont resmine bakarak onaylamayın.** Dekontlar sahte olabilir. Her zaman banka hesabınızı kontrol edin."
       },
       "rates": {
         "title": "Kurlarınızı belirlemek",
@@ -1287,9 +1270,9 @@
         "body": "Müşterinin cüzdanı kendi telefonunda durur. Telefonunu kaybederse hesabını yeni bir telefona taşıyabilirsiniz. Aynı hesap, aynı bakiye ve aynı @kullanıcı adı onda kalır.\n\n1. Müşteri yeni telefonda **Hesap kurtarma** sayfasını açar ve **Bu telefonda anahtar oluştur** düğmesine dokunur. Bir anahtar kodu görünür.\n2. **Kurtarma** sayfasını açın. Müşterinin @kullanıcı adını veya hesap adresini girin, sonra yeni telefondaki anahtar kodunu tarayın ya da yapıştırın.\n3. **Kurtarmayı başlat (72 saat bekleme)** düğmesine dokunun.\n4. 72 saat boyunca müşterinin diğer cihazlarında bir uyarı görünür ve oradan iptal edilebilir. Siz de isteği geri çekebilirsiniz.\n5. 72 saat sonra **Kurtarmayı tamamla** düğmesine dokunun. Müşteri yeni telefonda Güvenlik bölümünü açar, Kurtarma sayfanızdaki hesap kodunu tarar ve **Hesabımı bu telefonda kullan** düğmesine dokunur.\n\n**Sizin sorumluluğunuz.** Kurtarma, bir hesabı yeni bir telefona teslim eder. Başlatmadan önce kişinin kimliğini yüz yüze, büyük bir nakit ödemedeki kadar dikkatle kontrol edin. Bir telefon araması veya mesaj yüzünden asla kurtarma başlatmayın. 72 saatlik bekleme gerçek sahibinin bir hatayı durdurmasını sağlar, ama yalnızca elinde başka bir cihaz varsa.\n\nKurtarma yalnızca onu sizin için kendisi açmış olan üyelerinizde çalışır. Uygulama bunu onların yerine asla yapmaz: siz onayladıktan sonra ya da daha sonra Hesap kurtarma bölümünden kendileri seçer. Bu, 72 saat içinde iptal etmezlerse paralarının kontrolünün sizde olacağı anlamına gelir; buna göre davranın. Kayıp telefon içindir: hırsızın elinde kilidi açık telefon varsa kurtarma yardımcı olmayabilir."
       },
       "fees": {
-        "title": "Komisyon: 0.9% ve nereye gittiği",
+        "title": "Komisyon: 0.2% ve nereye gittiği",
         "summary": "Geri çevirmede bir komisyon; ağ büyüyünce yatırmada da küçük bir ücret.",
-        "body": "Müşteriler tek bir komisyonla karşılaşır: dijital dolar her yeniden USDT'ye çevrildiğinde **0.9%**. Hesaplar arasında para göndermek ve ödemek ücretsizdir.\n\n- Komisyon masanıza değil, Celo ağındaki bir sözleşme olan **sigorta fonuna** gider.\n- Fon iki eşit yarıya bölünür: biri sistemin **denetimi**, diğeri **bakımı** için.\n- Müşterilerin gişede size ödediği parayı USDT'ye çevirdiğinizde 0.9%'u siz ödersiniz. Bunu nakit çekme fiyatınıza katabilirsiniz.\n- Uzaktan para çekmede önerilen teklif, komisyonu müşterinin tutarından zaten düşer.\n\nKazancınız, bugün olduğu gibi alış ve satış kurlarınız arasındaki farktan gelir. Masanızın ve üyelerinizin ağ ücretlerini ağ ücreti bakiyenizden siz ödersiniz; üyeleriniz hiçbir şey ödemez. Bakiye biterse, siz ekleme yapana kadar gönderemezler. Paraları güvende kalır.\n\n**Yatırma ücreti (yalnızca bürolar).** Her yatırmadan bir ücret alınır, başlangıçta **%0,1**, kalanı için havale alırsınız. Hiçbir zaman %0,3'ü geçmez; daha yüksek oran 30 gün önceden duyurulur. Önce büronuzun ağ ücreti bakiyesini yaklaşık 5 USDT ve üye başına 0,10 USDT'ye kadar doldurur; bu kısım yalnızca ücret öder, geri alınamaz. Kalanı Dovizir'in işletme giderlerine gider; bu da yalnızca belgeli taleplerle olur ve sertifikalı büroların bunları reddetmek için 7 günü vardır (tüm karşılığın üçte birinden fazla hayır oyuyla). Bir yıllık gideri, en az 100.000 USDT'yi, aşan kısım hayır kurumlarına verilir. Gişe sayfası oranı ve bu rakamları, her yatırmadan önce de alacağınız tutarı gösterir."
+        "body": "Müşteriler tek bir komisyonla karşılaşır: dijital dolar her yeniden USDT'ye çevrildiğinde bozdurma komisyonu, başlangıçta **0.2%**. Asla 0.5%'i geçmez ve artış 30 gün önceden duyurulur. Hesaplar arasında para göndermek ve ödemek ücretsizdir.\n\n- Komisyon masanıza değil, Dovizir'in **işletme giderlerine** gider. Bir yıllık gideri aşan kısım hayır kurumlarına gider.\n- Müşterilerin gişede size ödediği parayı USDT'ye çevirdiğinizde 0.2%'u siz ödersiniz. Bunu nakit çekme fiyatınıza katabilirsiniz.\n- Uzaktan para çekmede önerilen teklif, komisyonu müşterinin tutarından zaten düşer.\n\nKazancınız, bugün olduğu gibi alış ve satış kurlarınız arasındaki farktan gelir. Masanızın ve üyelerinizin ağ ücretlerini ağ ücreti bakiyenizden siz ödersiniz; üyeleriniz hiçbir şey ödemez. Bakiye biterse, siz ekleme yapana kadar gönderemezler. Paraları güvende kalır.\n\n**Yatırma ücreti (yalnızca bürolar).** Her yatırmadan bir ücret alınır, başlangıçta **%0,1**, kalanı için havale alırsınız. Hiçbir zaman %0,3'ü geçmez; daha yüksek oran 30 gün önceden duyurulur. Önce büronuzun ağ ücreti bakiyesini yaklaşık 5 USDT ve üye başına 0,10 USDT'ye kadar doldurur; bu kısım yalnızca ücret öder, geri alınamaz. Kalanı Dovizir'in işletme giderlerine gider; bu da yalnızca belgeli taleplerle olur ve sertifikalı büroların bunları reddetmek için 7 günü vardır (tüm karşılığın üçte birinden fazla hayır oyuyla). Bir yıllık gideri, en az 100.000 USDT'yi, aşan kısım hayır kurumlarına verilir. Gişe sayfası oranı ve bu rakamları, her yatırmadan önce de alacağınız tutarı gösterir."
       },
       "security": {
         "title": "Masanızı güvende tutmak",
@@ -1299,7 +1282,7 @@
       "disappears": {
         "title": "Dovizir ortadan kaybolursa ne olur?",
         "summary": "USDT'niz bizde değil, sözleşmede durur.",
-        "body": "Yatırdığınız USDT'yi Dovizir tutmaz. Herkese açık Celo ağındaki bir sözleşmede durur ve Dovizir'den hiç kimse onu hareket ettiremez.\n\n- Her havale o USDT üzerinde bir alacaktır. Elinde havale olan herkes, bu uygulama ve sunucularımız olmadan, aynı 0.9% komisyonla doğrudan sözleşmeden USDT'ye çevirebilir.\n- Dovizir acil bir durumda sistemi duraklatabilir, ama her seferinde en fazla 72 saat; sonra yeniden duraklatabilmek için 7 gün beklemek zorundadır. Parayı daha uzun süre donduramaz.\n- Limitler yalnızca içeri giren parayı sınırlar. Kimsenin para göndermesini veya USDT'ye çevirmesini asla engellemez.\n- Sözleşme kodu yayımlandıktan sonra değiştirilemez.\n- Uygulama ve sunucusu yalnızca işleri kolaylaştırır: defterinizi gösterir, teklifleri ve dekontları taşır, kurları listeler. Ortadan kalksalar bile para ve kurallar blokzincirde kalır.\n\nÜyeler bakiyelerini istedikleri zaman, bire bir ve komisyonsuz olarak, kendilerini kabul eden herhangi bir onaylı masaya taşıyabilir.\n\nKendinizin seçtiği bir istisna: Dovizir ile kurtarmayı (telefon ve e-posta) açarsanız, iptal etmediğiniz sürece Dovizir 7 gün sonra hesabınızı yeni bir telefona taşıyabilir. Siz açmadıkça kapalıdır."
+        "body": "Yatırdığınız USDT'yi Dovizir tutmaz. Herkese açık Celo ağındaki bir sözleşmede durur ve Dovizir'den hiç kimse onu hareket ettiremez.\n\n- Her havale o USDT üzerinde bir alacaktır. Elinde havale olan herkes, bu uygulama ve sunucularımız olmadan, aynı 0.2% komisyonla doğrudan sözleşmeden USDT'ye çevirebilir.\n- Dovizir acil bir durumda sistemi duraklatabilir, ama her seferinde en fazla 72 saat; sonra yeniden duraklatabilmek için 7 gün beklemek zorundadır. Parayı daha uzun süre donduramaz.\n- Limitler yalnızca içeri giren parayı sınırlar. Kimsenin para göndermesini veya USDT'ye çevirmesini asla engellemez.\n- Sözleşme kodu yayımlandıktan sonra değiştirilemez.\n- Uygulama ve sunucusu yalnızca işleri kolaylaştırır: defterinizi gösterir, teklifleri ve dekontları taşır, kurları listeler. Ortadan kalksalar bile para ve kurallar blokzincirde kalır.\n\nÜyeler bakiyelerini istedikleri zaman, bire bir ve komisyonsuz olarak, kendilerini kabul eden herhangi bir onaylı masaya taşıyabilir.\n\nKendinizin seçtiği bir istisna: Dovizir ile kurtarmayı (telefon ve e-posta) açarsanız, iptal etmediğiniz sürece Dovizir 7 gün sonra hesabınızı yeni bir telefona taşıyabilir. Siz açmadıkça kapalıdır."
       },
       "shopCashIn": {
         "title": "Dükkânlarınızda nakit yatırma",
@@ -1336,7 +1319,7 @@
       "fees": {
         "title": "Komisyonlar",
         "summary": "Neler ücretsiz, neler ücretli.",
-        "body": "- **Cüzdan oluşturmak, para göndermek ve ödemek:** ücretsiz. Ağ ücretlerini sarrafınız karşılar.\n- **Para çekmek:** tutarın 0.9%'u. Bu komisyon sarrafınıza değil, sistemin denetimini ve bakımını karşılayan Dovizir sigorta fonuna gider. Bankadan para çekerken ekran, onaylamadan önce komisyonu ve size kalacak tutarı gösterir. Gişede fiyatı sarrafınıza sorun.\n- **Döviz kuru:** sarrafınız, her döviz bürosu gibi kendi kurlarıyla alıp satar. Kurları kur tablosunda karşılaştırın."
+        "body": "- **Cüzdan oluşturmak, para göndermek ve ödemek:** ücretsiz. Ağ ücretlerini sarrafınız karşılar.\n- **Para çekmek:** küçük bir komisyon, başlangıçta 0.2% ve asla 0.5%'ten fazla değil. Dovizir'in işletme giderlerini karşılar, sarrafınıza gitmez. Bankadan para çekerken ekran, onaylamadan önce komisyonu ve size kalacak tutarı gösterir. Gişede fiyatı sarrafınıza sorun.\n- **Döviz kuru:** sarrafınız, her döviz bürosu gibi kendi kurlarıyla alıp satar. Kurları kur tablosunda karşılaştırın."
       },
       "lostPhone": {
         "title": "Telefonunuzu mu kaybettiniz?",
@@ -1616,7 +1599,7 @@
     "pending": "{date} tarihinden itibaren {rate} olacak.",
     "credit": "Ücretlerinizden {amount} ağ ücreti bakiyenize aktarılmayı bekliyor.",
     "refill": "Ağ ücreti bakiyeme aktar",
-    "whereTitle": "Ücretler nereye gidiyor",
+    "whereTitle": "Para nereye gidiyor",
     "held": "Giderler için tutulan",
     "takenAll": "Giderler için toplam çekilen",
     "toCharity": "Hayır kurumlarına verilen",
@@ -1624,10 +1607,15 @@
     "unpaid": "Ücretsiz verilen emek",
     "charityRule": "Bir yıllık onaylı giderin ({reserve} tutulur, asla 100.000 USDT altına inmez) ve ödenmemiş borcun üzerindeki para hayır kurumlarına gider.",
     "adminRaise": "Artışı duyur",
-    "adminRules": "En çok 30 baz puan (%0,3). İndirim, duyurulmuş artışı da iptal eder.",
+    "adminRules": "En fazla {ceiling}. İndirim, duyurulan artışı da iptal eder.",
     "opsGasCredit": "Ağ ücretine çevrilmeyi bekleyen",
     "owed": "Onaylanmış, henüz ödenmemiş giderler",
-    "approvedYear": "Son 12 ayda onaylanan giderler"
+    "approvedYear": "Son 12 ayda onaylanan giderler",
+    "redeemTitle": "Bozdurma komisyonu",
+    "redeemHint": "Havale her USDT'ye çevrildiğinde alınır. Artış, duyurudan 30 gün sonra; indirim hemen uygulanır.",
+    "redeemActive": "USDT'ye her çevirmenin {rate} kadarı (asla {ceiling} üzerinde değil).",
+    "redeemPending": "{date} tarihinden itibaren bozdurma komisyonu {rate} olacak.",
+    "redeemFees": "Alınan bozdurma komisyonları"
   },
   "recovery": {
     "title": "Hesap kurtarma",
@@ -1815,12 +1803,12 @@
     "orgBacking": "Teminat bizde değil, blokzincirdeki bir sözleşmede durur.",
     "orgCharity": "Yazılımın bakımını, Birleşik Krallık'ta hayır kurumu olarak kayıtlı, kâr amacı gütmeyen bir kuruluş yapar. Kâr almaz, yalnızca giderlerini karşılar.",
     "moneyTitle": "Giderler nasıl karşılanır",
-    "money": "Sarraf para yatırdığında tek bir küçük komisyon: %0,1. Bir ay önceden bildirilerek en fazla %0,3'e çıkabilir.",
+    "money": "İki küçük komisyon: sarraf para yatırdığında %0,1 (en fazla %0,3) ve havale yeniden USDT'ye çevrildiğinde %0,2 (en fazla %0,5). Her artış bir ay önceden duyurulur.",
     "moneyCap": "Yöneticiye yalnızca belgeli giderler ödenir; sertifikalı bürolar bunları reddedebilir. Bir yıllık gideri aşan para, Dovizir'deki hayır kurumlarına gider.",
     "givenTitle": "Şimdiye kadar verilen",
     "given": "Baş geliştirici, maaşının 100.000 dolara kadar olan kısmını almıyor. Bu para geliştiriciye geri ödenmeyecek. Bir gün geri kazanılırsa hayır işlerine gider.",
     "needTitle": "Hâlâ gerekli olan",
-    "needServers": "Sunucular nakit para ister: yılda yaklaşık 15.000 dolar. Önce yatırma komisyonundan ödenir.",
+    "needServers": "Sunucular nakit ister, yılda yaklaşık 15.000 dolar. Bu komisyonlar önce onları karşılar.",
     "needGap": "İlk aylarda yatırılan para azdır. İlk yıl yaklaşık 15.000 dolara varan bir açık olmasını muhtemel görüyoruz. Bu bir tahmindir, söz değil. Sonraki yıllarda maaşlar için de yardım gerekebilir.",
     "formTitle": "İlginizi kaydedin",
     "formHint": "Taahhüt bir ödeme değildir. Yalnızca gerektiğinde isteriz. Bağış, borç ya da yatırım değildir: getirisi yoktur ve geri ödenmez. Bağışlar herkese açık gösterilir.",
@@ -1884,7 +1872,7 @@
   },
   "claims": {
     "title": "İşletme gideri talepleri",
-    "hint": "Dovizir giderlerini yalnızca belge karşılığında alır. Sertifikalı olan ya da olmuş büroların hayır oyu vermek için {days} günü vardır. Hayır oyları tüm karşılığın üçte birini geçerse talep reddedilir; aksi halde onaylanır.",
+    "hint": "Dovizir giderleri yalnızca belge karşılığı ödenir. Onaylı olan veya olmuş masaların hayır oyu için {days} günü vardır. Hayır oyları toplam teminatın üçte birini aşarsa ya da köklü masaların (90 gün kesintisiz onaylı ve teminatlı) yarısından fazlası hayır derse talep reddedilir. Aksi halde onaylanır.",
     "adminHint": "Tutarı belgesiyle birlikte kaydedin. Büroların reddetmek için 7 günü vardır. Henüz ödenemeyen kısım borç olarak kalır. 7 günde en çok 5 talep.",
     "none": "Henüz talep yok.",
     "notice": "Bir gider talebi oylamaya açık. İtirazınız varsa kaydından sonraki {days} gün içinde Gişe sayfasında hayır oyu verin. Sessizlik onay sayılır.",
@@ -1904,7 +1892,8 @@
     "link": "Belgenin herkese açık bağlantısı (https)",
     "note": "Kısa açıklama",
     "fileButton": "Talebi kaydet",
-    "pay": "Onaylanan talepleri öde"
+    "pay": "Onaylanan talepleri öde",
+    "countShare": "Karşı çıkan köklü masalar: {total} masadan {no} (yarıdan fazlasıyla reddedilir)"
   },
   "shopping": {
     "title": "İnternetten alışveriş",

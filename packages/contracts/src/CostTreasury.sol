@@ -33,10 +33,13 @@ interface ISarrafBacking {
     function firstCertifiedAt(address sarraf) external view returns (uint64);
     function twabAt(address sarraf, uint256 time) external view returns (uint256);
     function totalTwab() external view returns (uint256);
+    function standingCount(uint256 since) external view returns (uint256);
+    function wasStanding(address sarraf, uint256 at, uint256 since) external view returns (bool);
 }
 
-/// @title CostTreasury — deposit charges and donations, run at cost
-/// @notice Holds USDT from the ReservePool's deposit charge and from donations.
+/// @title CostTreasury — deposit charges, redeem fees and donations, run at cost
+/// @notice Holds USDT from the ReservePool's deposit charge and redeem fee, and
+/// from donations. A redeem fee is simply added to the funds.
 ///  - A charge first tops up the paying sarraf's own gas: up to {REFILL_TARGET}
 ///    plus {RESERVE_PER_MEMBER} per member is set aside as its {gasCredit} and
 ///    later bought as LOCKED CELO by {refill} (anyone; never during a deposit).
@@ -48,8 +51,13 @@ interface ISarrafBacking {
 ///    weighted by its backing averaged over the window before the claim was
 ///    filed. Its standing at the time of voting does not matter, so no
 ///    suspension, floor change or movement of hawala can switch the vote off. It is
-///    REJECTED only if "no" is more than one third ({REJECT_DIVISOR}) of all
-///    backing; otherwise it is approved, so silence passes. A rejected claim is
+///    REJECTED if "no" is more than one third ({REJECT_DIVISOR}) of all
+///    backing, OR if more than half of the long-standing sarrafs, counted one
+///    each, vote no; otherwise it is approved, so silence passes. Long-standing:
+///    certified and backed above the line without a break for {LONG_STANDING}
+///    when the claim was filed, and not suspended then. With fewer than
+///    {MIN_STANDING} of them the count is off, so money deposited for a week
+///    cannot make "no" unreachable. A rejected claim is
 ///    never paid or owed; it can only be filed again, for a new vote. Approved
 ///    claims are paid oldest first ({payClaims}, anyone); what cannot be paid
 ///    stays owed;
@@ -68,6 +76,10 @@ contract CostTreasury {
     /// A claim is rejected if "no" is MORE than 1/REJECT_DIVISOR of all backing.
     uint256 public constant REJECT_DIVISOR = 3;
     uint256 public constant MIN_RESERVE = 100_000e6;
+    /// The one-each count: how long a sarraf must have stood, and how many
+    /// such sarrafs there must be for the count to apply.
+    uint256 public constant LONG_STANDING = 90 days;
+    uint256 public constant MIN_STANDING = 3;
     uint256 public constant MAX_TEXT = 200;
     uint256 public constant REFILL_TARGET = 5e6;
     uint256 public constant RESERVE_PER_MEMBER = 100_000; // 0.10 USDT
@@ -86,6 +98,8 @@ contract CostTreasury {
     struct Claim {
         uint64 filedAt;
         bool withdrawn;
+        uint32 standing; // long-standing sarrafs when filed
+        uint32 noStanding; // how many of them voted no
         uint256 amount;
         uint256 paid;
         uint256 no;
@@ -130,6 +144,7 @@ contract CostTreasury {
     uint256 public totalOwed;
 
     uint256 public totalCharged;
+    uint256 public totalRedeemFees;
     uint256 public totalDonated;
     uint256 public totalPaidForCosts;
     uint256 public totalToCharity;
@@ -137,6 +152,7 @@ contract CostTreasury {
 
     event Charged(address indexed sarraf, uint256 amount, uint256 toGas);
     event Refilled(address indexed sarraf, uint256 usdtAmount, uint256 celoAmount);
+    event RedeemFeeReceived(uint256 amount);
     event Donated(address indexed from, uint256 amount, string note);
     event SacrificeRecorded(uint256 amount, string note);
     event ClaimFiled(
@@ -265,6 +281,13 @@ contract CostTreasury {
         emit SwapProposed(swap_, pendingSwapAt);
     }
 
+    /// The pool has just sent the `amount` redeem fee here.
+    function recordFee(uint256 amount) external {
+        require(msg.sender == reservePool, "Costs: only pool");
+        totalRedeemFees += amount;
+        emit RedeemFeeReceived(amount);
+    }
+
     // ------------------------------------------------------- giving and costs
 
     /// Adds to the treasury. It is a gift: nothing is ever paid back.
@@ -307,6 +330,9 @@ contract CostTreasury {
         c.filedAt = uint64(block.timestamp);
         c.amount = amount;
         c.totalBacking = sarrafs.totalTwab();
+        if (block.timestamp > LONG_STANDING) {
+            c.standing = uint32(sarrafs.standingCount(block.timestamp - LONG_STANDING));
+        }
         c.docHash = docHash;
         c.link = link;
         c.note = note;
@@ -323,7 +349,10 @@ contract CostTreasury {
         require(sarrafs.firstCertifiedAt(msg.sender) != 0, "Costs: not a certified sarraf");
         require(!hasVoted[id][msg.sender], "Costs: already voted");
         uint256 weight = sarrafs.twabAt(msg.sender, c.filedAt);
-        require(weight != 0, "Costs: no backing when filed");
+        bool counted = c.filedAt > LONG_STANDING
+            && sarrafs.wasStanding(msg.sender, c.filedAt, c.filedAt - LONG_STANDING);
+        require(weight != 0 || counted, "Costs: no backing when filed");
+        if (counted) c.noStanding += 1;
         hasVoted[id][msg.sender] = true;
         c.no += weight;
         emit ClaimOpposed(id, msg.sender, weight);
@@ -378,7 +407,8 @@ contract CostTreasury {
     }
 
     function _rejected(Claim storage c) internal view returns (bool) {
-        return c.no * REJECT_DIVISOR > c.totalBacking;
+        if (c.no * REJECT_DIVISOR > c.totalBacking) return true;
+        return c.standing >= MIN_STANDING && uint256(c.noStanding) * 2 > c.standing;
     }
 
     /// Approved and not yet paid: what the maintainer is owed.

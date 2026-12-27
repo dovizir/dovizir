@@ -1,7 +1,9 @@
-# Deposit charge and running-costs treasury
+# Deposit charge, redeem fee and running-costs treasury
 
 A charge on every deposit pays the depositing sarraf's network fees first and
-Dovizir's running costs second. The 0.9% redeem fee is unchanged.
+Dovizir's running costs second. A redeem fee also goes to running costs. There
+is no insurance fund: buyer protection for online shopping is the escrow
+(`shop-escrow.md`), and protocol insurance is future work.
 
 ## The charge
 
@@ -16,6 +18,21 @@ Dovizir's running costs second. The 0.9% redeem fee is unchanged.
 `deposit(amount)` mints `amount - fee` hawala and sends `fee` to the
 `CostTreasury` in the same transaction. The fee is `ceil(amount * bps / 10000)`.
 `issue`, transfers, `migrate` and redemptions are not charged.
+
+## The redeem fee
+
+| Rule | Value | Where |
+|---|---|---|
+| Taken from | every redemption, rounded down | `ReservePool.redeem` |
+| Rate at deployment | 20 bps (0.2%) | `ProtocolGuard.INITIAL_REDEEM_FEE_BPS` |
+| Ceiling | 50 bps (0.5%) | `ProtocolGuard.MAX_REDEEM_FEE_BPS` |
+| Lowering | at once; drops an announced raise | `ProtocolGuard.lowerRedeemFee` |
+| Raising | applies 30 days after it is announced | `ProtocolGuard.raiseRedeemFee` |
+| Goes to | the `CostTreasury`, whole | `CostTreasury.recordFee` |
+
+It is added to the treasury's funds under the same claim, reserve and charity
+rules as everything else; none of it is set aside for gas. v1 deploys no
+`InsuranceFund` and no `FeeTreasury`, so no key can take it any other way.
 
 ## The sarraf's gas comes first
 
@@ -53,9 +70,13 @@ or price never blocks a deposit.
   suspension, a floor rise or hawala leaving cannot switch the vote off. The
   weight is the sarraf's backing averaged over the certification
   window up to the moment of filing, the same instant for everyone, so moving
-  hawala afterwards cannot vote twice. The claim is **rejected** only if "no" is
-  more than **one third** of all backing (averaged the same way). Otherwise it is
-  approved: silence passes. There is no override; a rejected claim is never paid
+  hawala afterwards cannot vote twice. The claim is **rejected** if "no" is
+  more than **one third** of all backing (averaged the same way), **or** if more
+  than half of the **long-standing** sarrafs, counted one each, vote no.
+  Long-standing means certified and backed at or above the exit line without a
+  break for **90 days** when the claim was filed, and not suspended then
+  (`SarrafRegistry.standingCount`); with fewer than **3** of them this second
+  route is off. Otherwise the claim is approved: silence passes. There is no override; a rejected claim is never paid
   or owed, and can only be filed again for a new vote.
 - `payClaims()` (anyone) pays approved claims to the maintainer, oldest first.
   What the funds cannot cover stays owed. The maintainer can withdraw a claim.
@@ -74,16 +95,18 @@ or price never blocks a deposit.
 - The chain cannot check a document. It fixes its hash and shows its link; the
   sarrafs have to read it. **If nobody votes, any amount passes**, and a claim can
   take all the treasury's funds (and later income until it is paid).
-- Rejecting needs more than a third of **all** backing, including backing of
-  addresses that are not certified and cannot vote. A maintainer who holds enough
-  backing, or enough sarrafs who do not vote, makes rejection impossible. That
-  money is only needed for **about 7 days**: it counts by its average up to the
-  filing and can be redeemed right after, at the cost of the deposit charge and
-  redeem fee (about 1% of it).
+- Money can still be padded into "all backing" for **about 7 days** (it counts
+  by its average up to the filing and can be redeemed right after), which puts
+  the one-third route out of reach. The one-each route is what remains. It does
+  not exist in the first 90 days, or with fewer than 3 long-standing sarrafs.
+- The one-each route can be gamed by setting up more puppet sarrafs than there
+  are real ones, each holding the minimum (about 4,500 USDT) for 90 days, in
+  public. Suspending real sarrafs (7 days' public notice) removes them from the
+  count, and can switch the route off.
+- A real sarraf whose backing drops below the line even briefly starts its 90
+  days again. After the minimum changes, `SarrafRegistry.sync(sarraf)` (anyone)
+  brings its standing up to date; otherwise the next backing change does.
 - A rejected claim can be filed again, again and again.
 - The maintainer chooses the first charity list and is its first governor.
-- The 0.9% redeem fee goes to the `InsuranceFund`, whose payer (`FeeTreasury`)
-  lets the maintainer pay it out with a 7-day public delay. **The sarrafs' vote
-  does not apply to that money.**
 - The maintainer can lower the sarraf cap, pause (bounded) and change the
   paymaster's top-up swap, as before.

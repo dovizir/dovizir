@@ -5,7 +5,8 @@ interface IClaimsFund {
     function payClaim(address victim, uint256 amount) external;
 }
 
-/// @title FeeTreasury — the InsuranceFund's payer in v1 (review D1)
+/// @title FeeTreasury — the InsuranceFund's payer (review D1)
+/// @dev NOT DEPLOYED: v1 has no InsuranceFund.
 /// @notice v1 has no NoteVault, and the InsuranceFund pays out only to its
 /// one-time-set `noteVault` slot. Pointing that slot at the burn address would
 /// lock every 0.9% fee forever; pointing it at the maintainer directly would

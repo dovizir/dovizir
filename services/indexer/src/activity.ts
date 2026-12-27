@@ -49,9 +49,8 @@ export interface SarrafActivity {
     returned: string;
     redeemed: string;
     fees: string;
-    /** Issuance fees this sarraf paid (not part of `fees` or its split). */
+    /** Issuance fees this sarraf paid (not part of `fees`). */
     issuanceFees?: string;
-    feeSplit: { maintenance: string; overseeing: string };
     redemptionCount: number;
   };
 }
@@ -122,7 +121,6 @@ export function sarrafActivity(events: IndexedEvent[], sarraf: string, limit = 2
       redeemed: pnl.redemptionVolume,
       fees: pnl.feesGenerated,
       ...(issuanceFees > 0n ? { issuanceFees: issuanceFees.toString() } : {}),
-      feeSplit: pnl.feeSplit,
       redemptionCount: pnl.redemptionCount,
     },
   };

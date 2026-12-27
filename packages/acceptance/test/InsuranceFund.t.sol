@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import {AcceptanceBase} from "./AcceptanceBase.sol";
 import {IInsuranceFund} from "../src/interfaces/IDovizir.sol";
 
-/// IInsuranceFund acceptance: 90 bps fee receipt with 50/50
+/// IInsuranceFund acceptance: 20 bps fee receipt with 50/50
 /// overseeing/maintenance split bookkeeping, NoteVault-only payClaim
 /// (IDovizir.sol; PROTOCOL.md §1).
 contract InsuranceFundTest is AcceptanceBase {
@@ -25,30 +25,30 @@ contract InsuranceFundTest is AcceptanceBase {
     /// IDovizir.sol: fee accounting splits 50/50 into overseeingShare and
     /// maintenanceShare (bookkeeping only in M1).
     function test_feeReceipt_evenFee_splitsFiftyFifty() public {
-        uint256 fee = _generateFee(20_000e6); // fee = 180e6, even
-        assertEq(fee, 180e6, "fixture sanity");
-        assertEq(fund.overseeingShare(), 90e6, "half to overseeing");
-        assertEq(fund.maintenanceShare(), 90e6, "half to maintenance");
-        assertEq(fund.totalReserves(), 180e6);
+        uint256 fee = _generateFee(20_000e6); // fee = 40e6, even
+        assertEq(fee, 40e6, "fixture sanity");
+        assertEq(fund.overseeingShare(), 20e6, "half to overseeing");
+        assertEq(fund.maintenanceShare(), 20e6, "half to maintenance");
+        assertEq(fund.totalReserves(), 40e6);
     }
 
     /// FROZEN ROUNDING RULE (README.md): for an odd-wei fee, maintenanceShare
     /// takes the rounded-DOWN half (fee/2); overseeingShare takes the
     /// remainder (fee - fee/2), i.e. the extra wei.
     function test_feeReceipt_oddFee_maintenanceRoundsDown() public {
-        uint256 fee = _generateFee(1_000); // fee = 1_000*90/10_000 = 9 (odd)
-        assertEq(fee, 9, "fixture sanity: odd fee");
-        assertEq(fund.maintenanceShare(), 4, "maintenance = fee/2 rounded down");
-        assertEq(fund.overseeingShare(), 5, "overseeing = fee - fee/2 (extra wei)");
-        assertEq(fund.totalReserves(), 9);
+        uint256 fee = _generateFee(1_500); // fee = 1_500*20/10_000 = 3 (odd)
+        assertEq(fee, 3, "fixture sanity: odd fee");
+        assertEq(fund.maintenanceShare(), 1, "maintenance = fee/2 rounded down");
+        assertEq(fund.overseeingShare(), 2, "overseeing = fee - fee/2 (extra wei)");
+        assertEq(fund.totalReserves(), 3);
     }
 
     /// IDovizir.sol: totalReserves == overseeingShare + maintenanceShare
     /// across multiple receipts (mix of odd and even fees).
     function test_totalReserves_equalsShareSum_acrossMultipleFees() public {
         uint256 f1 = _generateFee(20_000e6); // even
-        uint256 f2 = _generateFee(1_000); // odd (9)
-        uint256 f3 = _generateFee(3_000); // odd (27)
+        uint256 f2 = _generateFee(1_500); // odd (3)
+        uint256 f3 = _generateFee(3_500); // odd (7)
         assertEq(fund.totalReserves(), f1 + f2 + f3, "reserves accumulate every fee");
         assertEq(
             fund.totalReserves(),
@@ -90,7 +90,7 @@ contract InsuranceFundTest is AcceptanceBase {
     /// reserves drop by the claim, and the share split still partitions the
     /// remaining reserves.
     function test_payClaim_byNoteVault_paysVictimUsdt_keepsShareSumConsistent() public {
-        uint256 reserves = _generateFee(1_000_000e6); // fee = 9_000e6
+        uint256 reserves = _generateFee(4_500_000e6); // fee = 9_000e6
         assertEq(reserves, 9_000e6, "fixture sanity");
 
         vm.prank(address(vault));

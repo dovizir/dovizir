@@ -22,7 +22,6 @@ export type ContractName =
   | "escrow"
   // v1 operations sources (GET /admin/ops). Optional: zero address = not indexed.
   | "recoveryModule"
-  | "feeTreasury"
   | "costTreasury"
   | "shopEscrow"
   | "protocolGuard"

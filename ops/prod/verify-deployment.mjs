@@ -36,9 +36,9 @@ const SYM = [42220, 11142220].includes(chainId) ? "CELO" : "ETH";
 if (TETHER[chainId]) ok(getAddress(d.usdt) === getAddress(TETHER[chainId]), `backing token is Tether's USDT on chain ${chainId}`);
 
 console.log("code present");
-for (const k of ["usdt", "iouToken", "sarrafRegistry", "memberRegistry", "insuranceFund", "reservePool", "kycRegistry",
-  "recoveryModule", "protocolGuard", "paymaster", "entryPoint", "cbFactory", "feeTreasury", "costTreasury", "tankSwap", "shopEscrow"]) {
-  if (!d[k]) { ok(k === "feeTreasury" ? true : false, `${k} listed`); continue; }
+for (const k of ["usdt", "iouToken", "sarrafRegistry", "memberRegistry", "reservePool", "kycRegistry",
+  "recoveryModule", "protocolGuard", "paymaster", "entryPoint", "cbFactory", "costTreasury", "tankSwap", "shopEscrow"]) {
+  if (!d[k]) { ok(false, `${k} listed`); continue; }
   if (k === "tankSwap" && BigInt(d[k]) === 0n) { console.log("  · no USDT top-up swap on this chain"); continue; }
   ok((await pub.getCode({ address: d[k] }))?.length > 2, `${k} ${d[k]}`);
 }
@@ -50,18 +50,9 @@ ok(eq(await r(d.iouToken, "guard() view returns (address)"), d.protocolGuard), "
 ok(eq(await r(d.reservePool, "guard() view returns (address)"), d.protocolGuard), "ReservePool.guard = ProtocolGuard");
 ok(eq(await r(d.reservePool, "usdt() view returns (address)"), d.usdt), "ReservePool.usdt = backing token");
 ok(eq(await r(d.reservePool, "iou() view returns (address)"), d.iouToken), "ReservePool.iou = IouToken");
-ok(eq(await r(d.reservePool, "insuranceFund() view returns (address)"), d.insuranceFund), "ReservePool.insuranceFund");
+ok(eq(await r(d.reservePool, "redeemFeeSink() view returns (address)"), d.costTreasury), "ReservePool.redeemFeeSink = CostTreasury (no insurance fund)");
 ok(eq(await r(d.memberRegistry, "reservePool() view returns (address)"), d.reservePool), "MemberRegistry.reservePool");
 ok(eq(await r(d.sarrafRegistry, "reservePool() view returns (address)"), d.reservePool), "SarrafRegistry.reservePool");
-ok(eq(await r(d.insuranceFund, "reservePool() view returns (address)"), d.reservePool), "InsuranceFund.reservePool");
-const payer = await r(d.insuranceFund, "noteVault() view returns (address)");
-if (d.feeTreasury) {
-  ok(eq(payer, d.feeTreasury), "InsuranceFund payer = FeeTreasury (7-day timelock)");
-  ok(eq(await r(d.feeTreasury, "fund() view returns (address)"), d.insuranceFund), "FeeTreasury.fund = InsuranceFund");
-  ok(eq(await r(d.feeTreasury, "maintainer() view returns (address)"), d.maintainer), "FeeTreasury.maintainer");
-} else {
-  ok(false, `InsuranceFund payer is ${payer} — fees would be LOCKED (review D1); no FeeTreasury deployed`);
-}
 
 console.log("guard rails");
 ok(eq(await r(d.protocolGuard, "maintainer() view returns (address)"), d.maintainer), "ProtocolGuard.maintainer");
@@ -82,6 +73,9 @@ const refusal = (account) => pub.simulateContract({ account, address: d.sarrafRe
   .then(() => "no revert", (e) => e.shortMessage ?? String(e));
 ok((await refusal(DEAD)).includes("SarrafRegistry: not maintainer"), "evaluateFor refuses a third party");
 ok((await refusal(d.maintainer)).includes("SarrafRegistry: not certified"), "evaluateFor is the maintainer's");
+
+const redeemBps = await r(d.protocolGuard, "redeemFeeBps() view returns (uint256)");
+ok((await r(d.protocolGuard, "MAX_REDEEM_FEE_BPS() view returns (uint256)")) === 50n && redeemBps <= 50n, `redeem fee ${redeemBps} bps (ceiling 50)`);
 
 console.log("deposit charge");
 // A fresh deployment: 0.1%, ceiling 0.3%. Later runs
@@ -157,7 +151,7 @@ if (BigInt(swap) !== 0n) {
 }
 const rate5 = BigInt(swap) !== 0n ? await r(swap, "quoteUsdtToCelo(uint256) view returns (uint256)", [5_000_000n]) : 0n;
 if (BigInt(swap) !== 0n) console.log(`  · 5 USDT buys ${Number(rate5) / 1e18} ${SYM} at the pool's spot price`);
-for (const k of ["insuranceFund", "protocolGuard", "paymaster"])
+for (const k of ["protocolGuard", "paymaster"])
   ok(!(await r(P, "isTarget(address) view returns (bool)", [d[k]])), `not a target: ${k}`);
 const dep = await r(P, "getDeposit() view returns (uint256)");
 const [, , , , info] = [0, 0, 0, 0, await pub.readContract({ address: d.entryPoint, abi: parseAbi(["function getDepositInfo(address) view returns ((uint112 deposit, bool staked, uint112 stake, uint32 unstakeDelaySec, uint48 withdrawTime))"]), functionName: "getDepositInfo", args: [P] })];

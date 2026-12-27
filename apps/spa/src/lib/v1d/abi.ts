@@ -35,6 +35,11 @@ export const guardAbi = parseAbi([
   "function raiseIssuanceFee(uint256 bps)",
   "function pendingFeeBps() view returns (uint256)",
   "function pendingFeeAt() view returns (uint64)",
+  "function redeemFeeBps() view returns (uint256)",
+  "function lowerRedeemFee(uint256 bps)",
+  "function raiseRedeemFee(uint256 bps)",
+  "function pendingRedeemBps() view returns (uint256)",
+  "function pendingRedeemAt() view returns (uint64)",
 ]);
 export const poolAbi = parseAbi([
   "function backingOf(address sarraf) view returns (uint256)",
@@ -43,7 +48,7 @@ export const poolAbi = parseAbi([
   "function redeem(address sarraf, uint256 amount)",
   "function issue(address to, uint256 amount)",
   "function migrate(address fromSarraf, address toSarraf, uint256 amount)",
-  "function FEE_BPS() view returns (uint256)",
+  "function redeemFeeBps() view returns (uint256)",
   // A sarraf redeems its own tranche 24h after its last deposit at the earliest.
   "function lastDepositAt(address sarraf) view returns (uint64)",
 ]);
@@ -93,7 +98,7 @@ export const costTreasuryAbi = parseAbi([
   "function approvedLastYear() view returns (uint256)",
   "function totalPaidForCosts() view returns (uint256)",
   "function claimCount() view returns (uint256)",
-  "function claimAt(uint256) view returns ((uint64 filedAt, bool withdrawn, uint256 amount, uint256 paid, uint256 no, uint256 totalBacking, bytes32 docHash, string link, string note))",
+  "function claimAt(uint256) view returns ((uint64 filedAt, bool withdrawn, uint32 standing, uint32 noStanding, uint256 amount, uint256 paid, uint256 no, uint256 totalBacking, bytes32 docHash, string link, string note))",
   "function isRejected(uint256) view returns (bool)",
   "function hasVoted(uint256, address) view returns (bool)",
   "function fileClaim(uint256 amount, bytes32 docHash, string link, string note) returns (uint256)",
@@ -103,6 +108,7 @@ export const costTreasuryAbi = parseAbi([
   "function totalDonated() view returns (uint256)",
   "function totalToCharity() view returns (uint256)",
   "function totalSacrificed() view returns (uint256)",
+  "function totalRedeemFees() view returns (uint256)",
   "function gasCredit(address) view returns (uint256)",
   "function refill(address sarraf)",
 ]);

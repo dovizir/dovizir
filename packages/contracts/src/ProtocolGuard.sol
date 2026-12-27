@@ -26,12 +26,18 @@ import {SarrafRegistry} from "./SarrafRegistry.sol";
 /// {CostTreasury}). The ReservePool takes it from the first deposit. It starts
 /// at 0.1% and can never exceed 0.3%. Lowering it is immediate; raising it
 /// takes effect only {FEE_NOTICE} after it is announced on chain.
+///
+/// Redeem fee RATE (it goes to the {CostTreasury}): 0.2% at first, never above
+/// 0.5%, changed the same way.
 contract ProtocolGuard {
     uint256 public constant PAUSE_MAX = 72 hours;
     uint256 public constant COOLDOWN = 7 days;
     /// The deposit charge: 0.1% at first, 0.3% at most.
     uint256 public constant INITIAL_ISSUANCE_FEE_BPS = 10;
     uint256 public constant MAX_ISSUANCE_FEE_BPS = 30;
+    /// The redeem fee: 0.2% at first, 0.5% at most.
+    uint256 public constant INITIAL_REDEEM_FEE_BPS = 20;
+    uint256 public constant MAX_REDEEM_FEE_BPS = 50;
     /// Notice before a higher rate applies.
     uint256 public constant FEE_NOTICE = 30 days;
 
@@ -53,6 +59,13 @@ contract ProtocolGuard {
     uint256 public pendingFeeBps;
     uint64 public pendingFeeAt;
 
+    /// As {_feeBps}, {pendingFeeBps} and {pendingFeeAt}, for the redeem fee.
+    uint256 internal _redeemBps = INITIAL_REDEEM_FEE_BPS;
+    uint256 public pendingRedeemBps;
+    uint64 public pendingRedeemAt;
+
+    event RedeemFeeLowered(uint256 bps);
+    event RedeemFeeRaiseScheduled(uint256 bps, uint64 effectiveAt);
     event IssuanceFeeLowered(uint256 bps);
     event IssuanceFeeRaiseScheduled(uint256 bps, uint64 effectiveAt);
     event DefaultWalletCapSet(uint256 cap);
@@ -96,6 +109,11 @@ contract ProtocolGuard {
     /// The rate the ReservePool applies now.
     function issuanceFeeBps() public view returns (uint256) {
         return pendingFeeAt != 0 && block.timestamp >= pendingFeeAt ? pendingFeeBps : _feeBps;
+    }
+
+    /// The redeem fee rate the ReservePool applies now.
+    function redeemFeeBps() public view returns (uint256) {
+        return pendingRedeemAt != 0 && block.timestamp >= pendingRedeemAt ? pendingRedeemBps : _redeemBps;
     }
 
     // ------------------------------------------------------------ hook checks
@@ -175,6 +193,24 @@ contract ProtocolGuard {
         pendingFeeBps = bps;
         pendingFeeAt = uint64(block.timestamp + FEE_NOTICE);
         emit IssuanceFeeRaiseScheduled(bps, pendingFeeAt);
+    }
+
+    /// Lower the redeem fee at once. Also drops any announced raise.
+    function lowerRedeemFee(uint256 bps) external onlyMaintainer {
+        require(bps < redeemFeeBps(), "Guard: not a decrease");
+        _redeemBps = bps;
+        (pendingRedeemBps, pendingRedeemAt) = (0, 0);
+        emit RedeemFeeLowered(bps);
+    }
+
+    /// Announce a higher redeem fee; it applies {FEE_NOTICE} from now.
+    function raiseRedeemFee(uint256 bps) external onlyMaintainer {
+        uint256 current = redeemFeeBps();
+        require(bps > current && bps <= MAX_REDEEM_FEE_BPS, "Guard: bad raise");
+        _redeemBps = current;
+        pendingRedeemBps = bps;
+        pendingRedeemAt = uint64(block.timestamp + FEE_NOTICE);
+        emit RedeemFeeRaiseScheduled(bps, pendingRedeemAt);
     }
 
     function pause() external onlyMaintainer {

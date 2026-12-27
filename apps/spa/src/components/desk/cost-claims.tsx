@@ -10,11 +10,12 @@ import { useFeeDate } from "@/components/desk/issuance-fee";
 import { useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { costTreasuryAbi } from "@/lib/v1d/abi";
 import { groupUsdt as num, parseUsdt } from "@/lib/v1d/desk-math";
-import { MAX_CLAIM_TEXT, VOTING_DAYS, claimStatus, noShare, safeLink } from "@/lib/v1d/claims";
+import { LONG_STANDING, MAX_CLAIM_TEXT, MIN_STANDING, VOTING_DAYS, claimStatus, noShare, safeLink } from "@/lib/v1d/claims";
 
 const backingAbi = parseAbi([
   "function firstCertifiedAt(address) view returns (uint64)",
   "function twabAt(address sarraf, uint256 time) view returns (uint256)",
+  "function wasStanding(address sarraf, uint256 at, uint256 since) view returns (bool)",
 ]);
 /** The newest claims shown; older ones stay readable on chain. */
 const SHOWN = 8;
@@ -52,7 +53,12 @@ export function useCostClaims(desk?: Hex) {
             desk && since !== 0n && status === "voting"
               ? await pc!.readContract({ ...r, functionName: "twabAt", args: [desk, claim.filedAt] })
               : 0n;
-          return { id, ...claim, rejected, voted, status, canVote: weight > 0n && !voted };
+          // A long-standing desk counts one-each even with no weight.
+          const counted =
+            desk && since !== 0n && status === "voting" && claim.filedAt > LONG_STANDING
+              ? await pc!.readContract({ ...r, functionName: "wasStanding", args: [desk, claim.filedAt, claim.filedAt - LONG_STANDING] })
+              : false;
+          return { id, ...claim, rejected, voted, status, canVote: (weight > 0n || counted) && !voted };
         }),
       );
       return { claims };
@@ -97,6 +103,9 @@ function ClaimItem({ claim: c, maintainer }: { claim: Claim; maintainer: boolean
       )}
       <p className="text-xs text-muted">{t("fingerprint")} <span dir="ltr" className="break-all">{c.docHash}</span></p>
       <p className="text-xs text-muted">{t("noShare", { share: iso(`${noShare(c.no, c.totalBacking)}%`) })}</p>
+      {c.standing >= MIN_STANDING ? (
+        <p className="text-xs text-muted" data-testid="claim-count">{t("countShare", { no: c.noStanding, total: c.standing })}</p>
+      ) : null}
       {c.voted ? <p className="text-xs font-medium text-foreground">{t("youVotedNo")}</p> : null}
       {c.canVote && !maintainer ? (
         <button

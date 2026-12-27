@@ -91,7 +91,6 @@ export function eventNotices(logs, state, { fmtUsdt = (v) => String(v) } = {}) {
     const a = l.args ?? {};
     if (l.eventName === "RecoveryCancelled" || l.eventName === "RecoveryExecuted") closedAfter.set(`r:${String(a.account).toLowerCase()}`, i);
     if (l.eventName === "DovizirRecoveryCancelled" || l.eventName === "RecoveryExecuted") closedAfter.set(`d:${String(a.account).toLowerCase()}`, i);
-    if (l.eventName === "PayoutCancelled" || l.eventName === "PayoutExecuted") closedAfter.set(`p:${a.id}`, i);
   });
   const closed = (k, i) => (closedAfter.get(k) ?? -1) > i;
   const once = (key, text) => {
@@ -116,10 +115,8 @@ export function eventNotices(logs, state, { fmtUsdt = (v) => String(v) } = {}) {
       case "DovizirRecovererChanged":
         once(`dovizir-key:${l.transactionHash}`, `DOVIZIR RECOVERY KEY CHANGED to ${a.recoverer}`);
         break;
-      case "PayoutProposed":
-        if (closed(`p:${a.id}`, i)) break;
-        once(`payout:${a.id}`,
-          `FeeTreasury payout #${a.id} scheduled: ${fmtUsdt(a.amount)} USDT to ${a.to}, executable ${when(a.readyAt)}${a.reason ? ` (${a.reason})` : ""}`);
+      case "RedeemFeeRaiseScheduled":
+        once(`redeem-fee:${l.transactionHash}`, `REDEEM FEE RAISE announced: ${a.bps} bps from ${when(a.effectiveAt)}`);
         break;
       case "IssuanceFeeRaiseScheduled":
         once(`charge:${l.transactionHash}`, `DEPOSIT CHARGE RAISE announced: ${a.bps} bps from ${when(a.effectiveAt)}`);

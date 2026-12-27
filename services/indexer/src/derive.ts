@@ -10,7 +10,6 @@
  */
 import type { Checkpoint, IndexedEvent } from "./types.js";
 
-export const REDEEM_FEE_BPS = 90n; // ReservePool FEE_BPS (0.9%), frozen
 export const BPS_DENOMINATOR = 10_000n;
 /** SarrafRegistry.DEFAULT_FLOOR: the certification minimum until a FloorChanged event. */
 export const DEFAULT_FLOOR = 5_000_000_000n;
@@ -48,27 +47,6 @@ export function heldBySarraf(events: IndexedEvent[], sarraf: string): bigint {
   return memberBalance(events, sarraf, trancheIdOf(sarraf));
 }
 
-// ------------------------------------------------------------------ fee split
-
-export interface FeeSplit {
-  fee: bigint;
-  /** maintenance takes fee/2 (rounds down), matching InsuranceFund.recordFee. */
-  maintenance: bigint;
-  /** overseeing takes the remainder. */
-  overseeing: bigint;
-}
-
-/** Mirrors InsuranceFund.recordFee: half = fee/2 (down); overseeing = fee − half. */
-export function splitFee(fee: bigint): FeeSplit {
-  const half = fee / 2n;
-  return { fee, maintenance: half, overseeing: fee - half };
-}
-
-/** Fee a single redemption sends to the fund (90bps, rounds down). */
-export function redeemFee(amount: bigint): bigint {
-  return (amount * REDEEM_FEE_BPS) / BPS_DENOMINATOR;
-}
-
 // ------------------------------------------------------------------- P&L
 
 const ZERO = "0x0000000000000000000000000000000000000000";
@@ -100,9 +78,8 @@ export interface SarrafPnl {
   /** Own hawala that came back to the sarraf. */
   returnedVolume: string;
   redemptionVolume: string;
-  /** Total fees this sarraf's redemptions routed to the fund. */
+  /** Total fees this sarraf's redemptions paid to the cost treasury. */
   feesGenerated: string;
-  feeSplit: { maintenance: string; overseeing: string };
   /** Effective fee bps against redemption volume (spread proxy). */
   spreadBps: number;
   redemptionCount: number;
@@ -130,7 +107,6 @@ export function sarrafPnl(events: IndexedEvent[], sarraf: string): SarrafPnl {
       redemptionCount += 1;
     }
   }
-  const split = splitFee(feesGenerated);
   const spreadBps =
     redemptionVolume === 0n
       ? 0
@@ -142,10 +118,6 @@ export function sarrafPnl(events: IndexedEvent[], sarraf: string): SarrafPnl {
     returnedVolume: returnedVolume.toString(),
     redemptionVolume: redemptionVolume.toString(),
     feesGenerated: feesGenerated.toString(),
-    feeSplit: {
-      maintenance: split.maintenance.toString(),
-      overseeing: split.overseeing.toString(),
-    },
     spreadBps,
     redemptionCount,
   };
@@ -423,8 +395,8 @@ export function networkStats(events: IndexedEvent[], now: number): NetworkStats 
   let totalFees = 0n;
   let claimsPaid = 0n;
   for (const e of events) {
-    if (e.contract === "insuranceFund" && e.event === "FeeReceived") {
-      totalFees += BigInt(e.args.amount);
+    if (e.contract === "reservePool" && e.event === "Redeemed") {
+      totalFees += BigInt(e.args.fee);
     } else if (e.contract === "insuranceFund" && e.event === "ClaimPaid") {
       claimsPaid += BigInt(e.args.amount);
     }

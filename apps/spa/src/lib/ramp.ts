@@ -229,7 +229,7 @@ export function formatLocaleNumber(n: number, locale: string): string {
 export interface CashOutBreakdown {
   /** Hawala the customer sends. */
   gross: bigint;
-  /** 0.9% redemption fee (ReservePool.FEE_BPS, rounds down). */
+  /** Redemption fee at the rate in force (rounds down). */
   fee: bigint;
   /** What is cashed out after the fee. */
   net: bigint;
@@ -238,28 +238,29 @@ export interface CashOutBreakdown {
 }
 
 /**
- * Cash-out = redemption through the sarraf: the same 0.9% fee ReservePool.redeem
- * charges (split 50/50 maintenance / overseeing in the InsuranceFund) comes off
- * the gross, and the fiat is for the net.
+ * Cash-out = redemption through the sarraf: the same fee ReservePool.redeem
+ * charges (`bps` is the pool's rate now) comes off the gross, and the fiat is
+ * for the net.
  */
-export function cashOutBreakdown(gross: bigint, rate?: string | null): CashOutBreakdown {
-  const split = computeRedeemSplit(gross < 0n ? 0n : gross);
+export function cashOutBreakdown(gross: bigint, rate?: string | null, bps?: bigint): CashOutBreakdown {
+  const split = computeRedeemSplit(gross < 0n ? 0n : gross, bps);
   return { ...split, fiatNet: fiatEquivalent(split.net, rate) };
 }
 
 /**
  * The desk's suggested fiat for an RFQ. Cash-in: the sell rate on the gross.
- * Cash-out: the buy rate on the amount NET of the 0.9% fee — the figure the
+ * Cash-out: the buy rate on the amount NET of the redeem fee — the figure the
  * customer was shown on /cash-out (cashOutBreakdown().fiatNet).
  */
 export function deskSuggestedFiat(
   direction: RampDirection,
   usdtBaseUnits: bigint,
   rates: { buyRate?: string | null; sellRate?: string | null } | null | undefined,
+  bps?: bigint,
 ): number | null {
   if (!rates) return null;
   if (direction === "on-ramp") return fiatEquivalent(usdtBaseUnits, rates.sellRate);
-  return cashOutBreakdown(usdtBaseUnits, rates.buyRate).fiatNet;
+  return cashOutBreakdown(usdtBaseUnits, rates.buyRate, bps).fiatNet;
 }
 
 export type SarrafSource = "override" | "own" | "none";

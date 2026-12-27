@@ -20,6 +20,7 @@ import {
   type OrderRecord,
 } from "@/lib/ramp";
 import { formatUsdt, redeemQuote } from "@/lib/v1d/desk-math";
+import { useRedeemBps, useRedeemPct } from "@/components/desk/issuance-fee";
 
 /** Sarraf desk: pending on/off-ramp orders → review receipt → confirm/issue. */
 export default function DeskOrdersPage() {
@@ -65,6 +66,8 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
   const tDir = useTranslations("ramp.direction");
   const tCommon = useTranslations("common");
   const tg = useTranslations("v1g2");
+  const redeemBps = useRedeemBps();
+  const feePct = useRedeemPct();
   const tg3 = useTranslations("v1g3");
   const locale = useLocale();
   const { address } = useAccount();
@@ -200,13 +203,13 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
         )}
       </div>
 
-      {/* cash-out: what redeeming this hawala costs the desk (ReservePool 0.9%) */}
+      {/* cash-out: what redeeming this hawala costs the desk */}
       {o.direction === "off-ramp" && (() => {
-        const q = redeemQuote(BigInt(o.usdtAmount));
+        const q = redeemQuote(BigInt(o.usdtAmount), redeemBps);
         return (
           <div className="mt-sm grid grid-cols-2 gap-md rounded-md bg-surface-alt p-md text-xs" data-testid="order-fee">
             <div>
-              <span className="text-muted">{tg("orderFee")}: </span>
+              <span className="text-muted">{tg("orderFee", { fee: feePct })}: </span>
               <span dir="ltr" className="font-medium text-foreground">{formatUsdt(q.fee)} USDT</span>
             </div>
             <div>

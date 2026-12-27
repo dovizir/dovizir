@@ -17,8 +17,6 @@ import {
   fetchOps,
   indexerLevel,
   OpsError,
-  payoutLevel,
-  payoutsLevel,
   paymasterLevel,
   protocolLevel,
   recoveriesLevel,
@@ -253,44 +251,6 @@ function Wallets({ d }: { d: OpsPayload }) {
   );
 }
 
-function Treasury({ d }: { d: OpsPayload }) {
-  const t = useTranslations("v1ops");
-  const f = useFmt();
-  const tr = d.treasury;
-  return (
-    <OpsCard testId="ops-treasury" title={t("payTitle")} level={payoutsLevel(tr.pending)} hint={t("payHint")}>
-      {!tr.pending.length ? (
-        <p className="text-sm text-muted">{t("payEmpty")}</p>
-      ) : (
-        <ul className="flex flex-col gap-sm">
-          {tr.pending.map((p) => (
-            <li key={p.id} className={`rounded-md border border-border border-s-4 p-sm ${TONE[payoutLevel(p)].border}`}>
-              <div className="flex flex-wrap items-center justify-between gap-sm">
-                <span className="text-sm font-semibold text-foreground"><Ltr>#{p.id}</Ltr> · {f.usdt(p.amount)}</span>
-                <Chip level={payoutLevel(p)}>{p.secondsLeft > 0 ? f.dur(p.secondsLeft) : t("payReady")}</Chip>
-              </div>
-              <Line label={t("colTo")}>{f.addr(p.to)}</Line>
-              <Line label={t("colReady")}>{f.when(p.readyAt)}</Line>
-              {p.reason ? <Line label={t("colReason")}><span dir="auto">{p.reason}</span></Line> : null}
-            </li>
-          ))}
-        </ul>
-      )}
-      <h3 className="mt-md text-sm font-medium text-foreground">{t("fund")}</h3>
-      {tr.fund ? (
-        <>
-          <Line label={t("fundTotal")}>{f.usdt(tr.fund.total)}</Line>
-          <Line label={t("fundOverseeing")}>{f.usdt(tr.fund.overseeing)}</Line>
-          <Line label={t("fundMaintenance")}>{f.usdt(tr.fund.maintenance)}</Line>
-          {tr.pending.length ? <Line label={t("pendingTotal")}>{f.usdt(tr.pendingTotal)}</Line> : null}
-        </>
-      ) : (
-        <p className="text-xs text-muted">{t("readError")}</p>
-      )}
-    </OpsCard>
-  );
-}
-
 function Protocol({ d }: { d: OpsPayload }) {
   const t = useTranslations("v1ops");
   const td = useTranslations("v1d");
@@ -464,7 +424,6 @@ export function OpsDashboard() {
           <Wallets d={d} />
           <Indexer d={d} />
         </div>
-        <Treasury d={d} />
         <IssuanceFees d={d} />
         <Protocol d={d} />
       </div>

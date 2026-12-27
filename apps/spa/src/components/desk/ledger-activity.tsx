@@ -16,7 +16,7 @@ export type SarrafActivity = {
   held: string;
   /** Customers and other holders; never the desk itself. */
   circulation: { holder: string; balance: string; member: boolean }[];
-  totals: { sent: string; returned: string; redeemed: string; fees: string; issuanceFees?: string; feeSplit: { maintenance: string; overseeing: string }; redemptionCount: number };
+  totals: { sent: string; returned: string; redeemed: string; fees: string; issuanceFees?: string; redemptionCount: number };
 };
 
 const KIND_KEY: Record<Kind, string> = {
@@ -62,8 +62,6 @@ export function LedgerActivity() {
       <Card title={t("feesTitle")} hint={t("feesExplain")}>
         <div data-testid="ledger-fees">
           <Row label={t("feesGenerated")} value={u(d.totals.fees)} />
-          <Row label={t("overseeing")} value={u(d.totals.feeSplit.overseeing)} />
-          <Row label={t("maintenance")} value={u(d.totals.feeSplit.maintenance)} />
           <Row label={t("sentTotal")} value={u(d.totals.sent)} />
           <Row label={t("returnedTotal")} value={u(d.totals.returned)} />
           {d.totals.issuanceFees && d.totals.issuanceFees !== "0" ? <Row label={tf("ledgerPaid")} value={u(d.totals.issuanceFees)} /> : null}

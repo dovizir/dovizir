@@ -33,8 +33,8 @@ abstract contract AcceptanceBase is Test {
     uint256 internal constant GENESIS_TS = 1_800_000_000;
     /// Certification minimum: a fixed 5,000 mock USDT (6 decimals).
     uint256 internal constant FLOOR = 5_000e6;
-    /// PROTOCOL.md §1 / IInsuranceFund: redemption fee = 90 bps.
-    uint256 internal constant FEE_BPS = 90;
+    /// PROTOCOL.md §1 / IInsuranceFund: redemption fee = 20 bps.
+    uint256 internal constant FEE_BPS = 20;
     /// Deposit used by the _certify helper (well above FLOOR).
     uint256 internal constant CERT_DEPOSIT = 100_000e6;
 
@@ -104,7 +104,7 @@ abstract contract AcceptanceBase is Test {
         return uint256(uint160(sarraf));
     }
 
-    /// 90 bps redemption fee, integer division => rounds DOWN (frozen spec,
+    /// 20 bps redemption fee, integer division => rounds DOWN (frozen spec,
     /// see README.md).
     function _fee(uint256 amount) internal pure returns (uint256) {
         return (amount * FEE_BPS) / 10_000;

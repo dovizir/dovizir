@@ -96,11 +96,11 @@ contract DeployV1Test is Test {
         v.pool.issue(member, 2_000e6);
         assertEq(v.iou.balanceOf(member, v.pool.trancheId(sarraf)), 2_000e6, "member holds 2000");
 
-        // Redeem 1000 USDT: 0.9% fee, member gets 991.
+        // Redeem 1000 USDT: 0.2% fee, member gets 998.
         vm.prank(member);
         v.pool.redeem(sarraf, 1_000e6);
-        assertEq(usdt.balanceOf(member), 991e6, "member receives 991");
-        assertEq(usdt.balanceOf(address(v.fund)), 9e6, "fund receives 9 fee");
+        assertEq(usdt.balanceOf(member), 998e6, "member receives 998");
+        assertEq(v.costs.totalRedeemFees(), 2e6, "the treasury receives the 2 fee");
     }
 
     // ------------------------------------------------- no wallet cap at launch

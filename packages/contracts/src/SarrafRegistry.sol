@@ -108,6 +108,23 @@ contract SarrafRegistry is ISarrafRegistry {
 
     /// When the sarraf's announced suspension applies (0 = none).
     mapping(address => uint64) public suspendedFrom;
+    /// Every sarraf with an announced suspension (only the maintainer adds).
+    address[] internal _suspensions;
+    mapping(address => uint256) internal _suspensionAt; // index + 1
+
+    /// A stretch during which a sarraf was certified AND backed by at least
+    /// {exitThreshold}, without a break. `id` orders all stretches by start.
+    struct Standing {
+        uint64 start;
+        uint64 end; // 0 = still running
+        uint64 id;
+    }
+
+    mapping(address => Standing[]) internal _standing;
+    /// Start time of stretch `id` (1-based), so ascending.
+    uint64[] internal _standingStarts;
+    /// Fenwick tree over stretch ids: 1 while the stretch runs.
+    mapping(uint256 => uint256) internal _standingTree;
 
     /// @param twabWindow_ TWAB averaging window in seconds; pass 0 for the
     /// production default of 7 days. A short value is TESTNET-ONLY.
@@ -135,6 +152,7 @@ contract SarrafRegistry is ISarrafRegistry {
         total = total + newBalance - (cps.length == 0 ? 0 : cps[cps.length - 1].balance);
         _push(cps, newBalance);
         _push(_totals, total);
+        _sync(sarraf);
     }
 
     function _push(Checkpoint[] storage cps, uint256 newBalance) internal {
@@ -223,6 +241,81 @@ contract SarrafRegistry is ISarrafRegistry {
         return _accepting[sarraf];
     }
 
+    // --------------------------------------------------------------- standing
+
+    /// @notice How many sarrafs have been standing (certified and backed above
+    /// the line) without a break since `since` or earlier, and are not
+    /// suspended now. The cost vote's one-each count.
+    function standingCount(uint256 since) external view returns (uint256 n) {
+        // Stretches that started by `since`: ids 1..lo.
+        uint256 lo = 0;
+        uint256 hi = _standingStarts.length;
+        while (lo < hi) {
+            uint256 mid = (lo + hi + 1) / 2;
+            if (_standingStarts[mid - 1] <= since) lo = mid;
+            else hi = mid - 1;
+        }
+        n = _prefix(lo);
+        for (uint256 i; i < _suspensions.length; ++i) {
+            address s = _suspensions[i];
+            if (!isSuspended(s)) continue;
+            Standing[] storage st = _standing[s];
+            if (st.length != 0 && st[st.length - 1].end == 0 && st[st.length - 1].start <= since) --n;
+        }
+    }
+
+    /// @notice Whether `sarraf`, at time `at`, had been standing since `since`
+    /// or earlier and was not suspended. What happened after `at` does not
+    /// change the answer (except that a suspension may have been lifted).
+    function wasStanding(address sarraf, uint256 at, uint256 since) external view returns (bool) {
+        uint64 from = suspendedFrom[sarraf];
+        if (from != 0 && from <= at) return false;
+        Standing[] storage st = _standing[sarraf];
+        // The last stretch that had started by `at`.
+        uint256 lo = 0;
+        uint256 hi = st.length;
+        while (lo < hi) {
+            uint256 mid = (lo + hi + 1) / 2;
+            if (st[mid - 1].start <= at) lo = mid;
+            else hi = mid - 1;
+        }
+        if (lo == 0) return false;
+        Standing storage last = st[lo - 1];
+        return last.start <= since && (last.end == 0 || last.end >= at);
+    }
+
+    /// @notice Bring `sarraf`'s standing up to date (after the minimum changed;
+    /// every backing change and evaluation already does). Anyone.
+    function sync(address sarraf) external {
+        _sync(sarraf);
+    }
+
+    function _sync(address sarraf) internal {
+        bool up = _certified[sarraf] && backingNow(sarraf) >= exitThreshold();
+        Standing[] storage st = _standing[sarraf];
+        uint256 len = st.length;
+        bool running = len != 0 && st[len - 1].end == 0;
+        if (up == running) return;
+        if (up) {
+            _standingStarts.push(uint64(block.timestamp));
+            uint256 id = _standingStarts.length;
+            st.push(Standing(uint64(block.timestamp), 0, uint64(id)));
+            // Append to the Fenwick tree: node `id` covers (id - low, id].
+            _standingTree[id] = 1 + _prefix(id - 1) - _prefix(id - (id & (~id + 1)));
+        } else {
+            st[len - 1].end = uint64(block.timestamp);
+            for (uint256 i = st[len - 1].id; i <= _standingStarts.length; i += i & (~i + 1)) {
+                _standingTree[i] -= 1;
+            }
+        }
+    }
+
+    function _prefix(uint256 i) internal view returns (uint256 sum) {
+        for (; i != 0; i &= i - 1) {
+            sum += _standingTree[i];
+        }
+    }
+
     // -------------------------------------------------------------- mutations
 
     /// @inheritdoc ISarrafRegistry
@@ -291,6 +384,8 @@ contract SarrafRegistry is ISarrafRegistry {
         require(suspendedFrom[sarraf] == 0, "SarrafRegistry: already announced");
         uint64 from = uint64(block.timestamp + SUSPEND_NOTICE);
         suspendedFrom[sarraf] = from;
+        _suspensions.push(sarraf);
+        _suspensionAt[sarraf] = _suspensions.length;
         emit SuspensionAnnounced(sarraf, from, reason);
     }
 
@@ -299,6 +394,12 @@ contract SarrafRegistry is ISarrafRegistry {
         require(msg.sender == _maintainer(), "SarrafRegistry: not maintainer");
         require(suspendedFrom[sarraf] != 0, "SarrafRegistry: not suspended");
         delete suspendedFrom[sarraf];
+        uint256 at = _suspensionAt[sarraf];
+        address moved = _suspensions[_suspensions.length - 1];
+        _suspensions[at - 1] = moved;
+        _suspensionAt[moved] = at;
+        _suspensions.pop();
+        delete _suspensionAt[sarraf];
         emit SuspensionLifted(sarraf);
     }
 
@@ -315,6 +416,7 @@ contract SarrafRegistry is ISarrafRegistry {
                 if (firstCertifiedAt[sarraf] == 0) firstCertifiedAt[sarraf] = uint64(block.timestamp);
                 lowStreak[sarraf] = 0;
                 emit Certified(sarraf);
+                _sync(sarraf);
             }
             return;
         }
@@ -332,6 +434,7 @@ contract SarrafRegistry is ISarrafRegistry {
         } else {
             lowStreak[sarraf] = 0; // recovered evaluation resets the streak
         }
+        _sync(sarraf);
     }
 
     /// @inheritdoc ISarrafRegistry

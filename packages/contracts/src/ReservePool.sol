@@ -2,7 +2,6 @@
 pragma solidity ^0.8.24;
 
 import {IReservePool, IIouToken} from "dovizir-acceptance/interfaces/IDovizir.sol";
-import {InsuranceFund} from "./InsuranceFund.sol";
 import {SarrafRegistry} from "./SarrafRegistry.sol";
 import {MemberRegistry} from "./MemberRegistry.sol";
 
@@ -34,8 +33,9 @@ interface IIouHandOut {
 ///    members, on every path: {IouToken} asks {checkHandOut} before any
 ///    transfer out of a tranche's own sarraf;
 ///  - {redeem} is open to any holder and is the ONLY way USDT comes back: burns
-///    tranche IOU, charges the 90 bps fee (rounds down) to the InsuranceFund,
-///    releases the rest. A sarraf redeeming its own tranche must wait
+///    tranche IOU, charges the guard's redeem fee (0.2% at first, 0.5% at most;
+///    rounds down) to the redeem fee sink (in v1 the {CostTreasury}), releases
+///    the rest. A sarraf redeeming its own tranche must wait
 ///    {REDEEM_LOCK} after its last deposit;
 ///  - {migrate} moves a holder from ANY sarraf's tranche to a consenting, live
 ///    one 1:1, at any time the system is not paused, with no fee or charge
@@ -47,6 +47,12 @@ interface IPoolGuardHook {
     function checkIssue(address sarraf, uint256 newOutstanding) external view;
     function checkRedeem() external view;
     function issuanceFeeBps() external view returns (uint256);
+    function redeemFeeBps() external view returns (uint256);
+}
+
+/// The redeem fee's recipient: it gets the USDT, then is told the amount.
+interface IRedeemSink {
+    function recordFee(uint256 fee) external;
 }
 
 /// {SarrafRegistry.isLive}: certified, backed above the line, not suspended.
@@ -67,14 +73,16 @@ interface IChargeSink {
 }
 
 contract ReservePool is IReservePool {
-    uint256 public constant FEE_BPS = 90;
+    /// The redeem fee of an unguarded pool; a guard starts at the same rate.
+    uint256 public constant DEFAULT_REDEEM_FEE_BPS = 20;
     uint256 public constant BPS_DENOMINATOR = 10_000;
 
     IUsdt public immutable usdt;
     IIouToken public immutable iou;
     MemberRegistry public immutable memberRegistry;
     SarrafRegistry public immutable sarrafRegistry;
-    InsuranceFund public immutable insuranceFund;
+    /// Receives the redeem fee.
+    address public immutable redeemFeeSink;
 
     /// The one number per tranche: USDT held for it == hawala in existence.
     mapping(address => uint256) internal _supply;
@@ -107,19 +115,19 @@ contract ReservePool is IReservePool {
         IIouToken iou_,
         MemberRegistry memberRegistry_,
         SarrafRegistry sarrafRegistry_,
-        InsuranceFund insuranceFund_
+        address redeemFeeSink_
     ) {
         require(
             address(usdt_) != address(0) && address(iou_) != address(0)
                 && address(memberRegistry_) != address(0) && address(sarrafRegistry_) != address(0)
-                && address(insuranceFund_) != address(0),
+                && redeemFeeSink_ != address(0),
             "ReservePool: zero address"
         );
         usdt = usdt_;
         iou = iou_;
         memberRegistry = memberRegistry_;
         sarrafRegistry = sarrafRegistry_;
-        insuranceFund = insuranceFund_;
+        redeemFeeSink = redeemFeeSink_;
         deployer = msg.sender;
     }
 
@@ -147,6 +155,11 @@ contract ReservePool is IReservePool {
     function issuanceFee(uint256 amount) public view returns (uint256) {
         if (address(guard) == address(0)) return 0;
         return (amount * guard.issuanceFeeBps() + BPS_DENOMINATOR - 1) / BPS_DENOMINATOR;
+    }
+
+    /// The redeem fee rate in force, in basis points.
+    function redeemFeeBps() public view returns (uint256) {
+        return address(guard) == address(0) ? DEFAULT_REDEEM_FEE_BPS : guard.redeemFeeBps();
     }
 
     /// @inheritdoc IReservePool
@@ -228,11 +241,11 @@ contract ReservePool is IReservePool {
         totalDeposits -= amount;
         sarrafRegistry.checkpoint(sarraf, _supply[sarraf]);
 
-        uint256 fee = (amount * FEE_BPS) / BPS_DENOMINATOR; // rounds DOWN (frozen)
+        uint256 fee = (amount * redeemFeeBps()) / BPS_DENOMINATOR; // rounds DOWN (frozen)
         if (fee > 0) {
-            require(usdt.transfer(address(insuranceFund), fee), "ReservePool: fee transfer failed");
+            require(usdt.transfer(redeemFeeSink, fee), "ReservePool: fee transfer failed");
         }
-        insuranceFund.recordFee(fee);
+        IRedeemSink(redeemFeeSink).recordFee(fee);
         require(usdt.transfer(msg.sender, amount - fee), "ReservePool: payout failed");
         emit Redeemed(sarraf, msg.sender, amount, fee);
     }

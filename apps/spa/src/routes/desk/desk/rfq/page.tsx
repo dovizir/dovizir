@@ -11,6 +11,7 @@ import { useRampSign } from "@/lib/hooks";
 import { FiatAmount } from "@/components/fiat-amount";
 import { fiatKeystroke, fiatUnit, formatFiatAmount, parseFiatInput, toTypedAmount } from "@/lib/fiat-amount";
 import { deskSuggestedFiat, ramp, type RfqRecord } from "@/lib/ramp";
+import { useRedeemBps } from "@/components/desk/issuance-fee";
 
 /** Sarraf desk: incoming RFQs → sign & send a firm quote (indicative pre-fills). */
 export default function DeskRfqPage() {
@@ -85,6 +86,7 @@ function RfqRow({ rfq, onQuoted }: { rfq: RfqRecord; onQuoted: () => void }) {
   const unit = tCommon("unit");
   const locale = useLocale();
   const currency = fiatUnit(rfq.fiat, locale);
+  const redeemBps = useRedeemBps();
 
   const rate = useQuery({
     queryKey: ["ramp", "rate", rfq.sarraf, rfq.fiat],
@@ -93,9 +95,9 @@ function RfqRow({ rfq, onQuoted }: { rfq: RfqRecord; onQuoted: () => void }) {
   });
 
   // Indicative suggestion: on-ramp = sell rate on the gross; off-ramp = buy
-  // rate on the amount net of the 0.9% fee (what the customer was shown).
+  // rate on the amount net of the redeem fee (what the customer was shown).
   const usdtBase = rfq.usdtAmount ? BigInt(rfq.usdtAmount) : 0n;
-  const suggested = deskSuggestedFiat(rfq.direction, usdtBase, rate.data);
+  const suggested = deskSuggestedFiat(rfq.direction, usdtBase, rate.data, redeemBps);
 
   const [fiatAmount, setFiatAmount] = useState("");
   const [ttl, setTtl] = useState("180");

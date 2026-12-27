@@ -49,7 +49,7 @@ contract EvaluateForTest is Test {
         v.sarrafRegistry.evaluateFor(target);
     }
 
-    /// A certified sarraf redeems its own held hawala (down to `keep`) at 0.9%.
+    /// A certified sarraf redeems its own held hawala (down to `keep`) at 0.2%.
     function _drain(address s, uint256 keep) internal {
         uint256 amount = v.iou.balanceOf(s, uint256(uint160(s))) - keep;
         vm.prank(s);
@@ -59,7 +59,7 @@ contract EvaluateForTest is Test {
     // ------------------------------------------- the case for evaluateFor
 
     /// #78's scenario: the sole depositor certifies, cycles its whole backing
-    /// out at 0.9%, and stays certified on ZERO backing until evaluated.
+    /// out at 0.2%, and stays certified on ZERO backing until evaluated.
     function test_DB_drainedSoleDepositor_isDecertifiedByMaintainer() public {
         _dep(a, 300_000e6);
         vm.warp(block.timestamp + 7 days);

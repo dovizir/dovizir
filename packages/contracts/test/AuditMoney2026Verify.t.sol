@@ -134,7 +134,7 @@ contract AuditMoney2026VerifyTest is Test {
 
     /// D-A correction: the $100k sarraf cap bounds OUTSTANDING, not throughput.
     /// A certified sarraf cycles issue-to-self + redeem and recovers any excess
-    /// at 0.9%, in one transaction batch. It also stays certified (sticky) at
+    /// at 0.2%, in one transaction batch. It also stays certified (sticky) at
     /// zero backing afterwards.
     function test_DECISION_A_sarrafCap_doesNotThrottleExcessRecovery() public {
         address s = makeAddr("sarraf");
@@ -149,7 +149,7 @@ contract AuditMoney2026VerifyTest is Test {
         }
         vm.stopPrank();
         assertEq(v.pool.backingOf(s), 0, "all excess recovered");
-        assertEq(usdt.balanceOf(s), 300_000e6 - 2_700e6, "at 0.9%");
+        assertEq(usdt.balanceOf(s), 300_000e6 - 600e6, "at 0.2%");
         assertTrue(v.sarrafRegistry.isCertified(s), "still certified at zero backing");
     }
 }

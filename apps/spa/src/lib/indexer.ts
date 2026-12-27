@@ -15,7 +15,6 @@ export interface SarrafPnl {
   returnedVolume: string;
   redemptionVolume: string;
   feesGenerated: string;
-  feeSplit: { maintenance: string; overseeing: string };
   spreadBps: number;
   redemptionCount: number;
 }
