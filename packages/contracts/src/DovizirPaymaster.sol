@@ -109,7 +109,7 @@ interface ITankSwap {
 /// gas is paid for BEFORE it is spent; postOp swaps it for CELO into the
 /// sender's own tank and charges the op from the proceeds. It works with an
 /// empty tank, no CELO and no certification. A failed swap returns the USDT,
-/// less FUEL_FAIL_FEE if the tank cannot pay the gas. Note: the token reads
+/// less FUEL_FAIL_FEE if the sarraf's own free CELO cannot pay the gas. Note: the token reads
 /// TIMESTAMP while checking the authorization, which strict ERC-7562 bundlers
 /// forbid in validation; Dovizir runs its own bundler with those rules off.
 /// Every other path keeps to ERC-7562.
@@ -177,8 +177,10 @@ contract DovizirPaymaster {
     uint8 internal constant PAY_SECURITY = 2;
     uint8 internal constant PAY_FUEL = 3;
     uint8 internal constant PAY_RESERVE = 4;
-    /// Locked CELO held back per member for account security (about $0.10).
+    /// Locked CELO held back per member for account security (about $0.10),
+    /// and the most held back, so a long member list cannot freeze the rest.
     uint256 public constant RESERVE_PER_MEMBER = 2 ether;
+    uint256 public constant MAX_RESERVE = 200 ether;
 
     struct Config {
         IEntryPointV06 entryPoint;
@@ -524,11 +526,14 @@ contract DovizirPaymaster {
         uint256 tank = tankOf[sarraf] + got;
         if (got != 0) tankOf[sarraf] = tank;
         (uint256 locked, uint256 open) = _openLocked(sarraf, false);
+        // A FAILED top-up costs nothing and has no quota, so it may only spend
+        // the sarraf's own free CELO, never the locked part.
+        uint256 free = tank > locked ? tank - locked : 0;
         uint256 cost = _cost(c, gasStart, actualGasCost, got == 0 ? POSTOP_GAS + REFUND_GAS : POSTOP_GAS);
         uint256 kept;
-        if (tank >= cost) {
-            // Always so after a swap: got >= minCeloOut >= maxCost >= cost.
-            if (open != 0) lockedOf[sarraf] = locked - (cost < open ? cost : open);
+        // A swap that worked always covers it: got >= minCeloOut >= maxCost >= cost.
+        if (got != 0 || free >= cost) {
+            if (got != 0 && open != 0) lockedOf[sarraf] = locked - (cost < open ? cost : open);
             tankOf[sarraf] = tank - cost;
             emit Sponsored(c.sender, sarraf, cost);
         } else {
@@ -736,6 +741,7 @@ contract DovizirPaymaster {
         uint256 locked = lockedOf[sarraf];
         if (locked == 0) return 0;
         uint256 floor = members.memberCount(sarraf) * RESERVE_PER_MEMBER;
+        if (floor > MAX_RESERVE) floor = MAX_RESERVE;
         return locked < floor ? locked : floor;
     }
 

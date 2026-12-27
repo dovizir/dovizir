@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {PaymasterBase} from "./PaymasterBase.sol";
+import {PaymasterBase, MockDesk} from "./PaymasterBase.sol";
 import {UserOperation} from "../src/DovizirPaymaster.sol";
 import {RecoveryModule} from "../src/RecoveryModule.sol";
 import {MemberRegistry} from "../src/MemberRegistry.sol";
@@ -95,5 +95,43 @@ contract PaymasterReserveTest is PaymasterBase {
         vm.prank(memberA1);
         registry.leave(address(0));
         assertEq(registry.memberCount(sarrafA), 0);
+    }
+
+    // --------------------------------------------- review of c649d06 (PR #124)
+
+    function test_failedTopUpsNeverSpendLockedGas() public {
+        MockDesk desk = new MockDesk();
+        pm.depositLocked{value: 2 ether}(address(desk));
+        usdt.mint(address(desk), 100e6);
+        uint256 fund = pm.maintainerFund();
+        for (uint256 i; i < 5; ++i) {
+            // an impossible minimum: the swap fails, the USDT comes back
+            _run(_fuelOp(address(desk), 2e6, 1e30, bytes32(i)));
+        }
+        assertEq(pm.tankOf(address(desk)), 2 ether, "untouched");
+        assertEq(pm.lockedOf(address(desk)), 2 ether);
+        assertLt(pm.maintainerFund(), fund, "the maintainer paid");
+        assertEq(usdt.balanceOf(address(desk)), 100e6 - 5 * pm.FUEL_FAIL_FEE(), "and kept the fail fee");
+    }
+
+    function test_failedTopUpStillUsesTheDesksOwnFreeGas() public {
+        MockDesk desk = new MockDesk();
+        pm.depositLocked{value: 2 ether}(address(desk));
+        pm.depositFor{value: 1 ether}(address(desk));
+        usdt.mint(address(desk), 100e6);
+        uint256 fund = pm.maintainerFund();
+        _run(_fuelOp(address(desk), 2e6, 1e30, "x"));
+        assertEq(pm.maintainerFund(), fund);
+        assertLt(pm.tankOf(address(desk)), 3 ether);
+        assertEq(pm.lockedOf(address(desk)), 2 ether);
+        assertEq(usdt.balanceOf(address(desk)), 100e6, "no fee");
+    }
+
+    function test_theReserveHeldBackHasACeiling() public {
+        for (uint160 i = 1; i <= 150; ++i) {
+            _addMember(sarrafA, address(0x200000 + i));
+        }
+        pm.depositLocked{value: 500 ether}(sarrafA);
+        assertEq(pm.spendable(sarrafA), 500 ether - pm.MAX_RESERVE());
     }
 }

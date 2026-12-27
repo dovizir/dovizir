@@ -14,9 +14,13 @@ interface IGasTanks {
     function depositLocked(address sarraf) external payable;
 }
 
+/// The immutable price reference ({TwapPriceRef}; a fixed rate on test chains).
+interface IPriceRef {
+    function minCelo(uint256 usdtAmount) external view returns (uint256);
+    function celoToUsdt(uint256 celoAmount) external view returns (uint256);
+}
+
 interface ITreasurySwap {
-    function quoteCeloToUsdt(uint256 celoIn) external view returns (uint256);
-    function minUsdtToCelo(uint256 usdtIn) external view returns (uint256);
     function swap(uint256 usdtIn, uint256 minOut, address recipient) external returns (uint256);
 }
 
@@ -28,7 +32,9 @@ interface IMemberCount {
 /// @notice Holds USDT from the ReservePool's deposit charge and from donations.
 ///  - A charge first tops up the paying sarraf's own gas: up to {REFILL_TARGET}
 ///    plus {RESERVE_PER_MEMBER} per member is set aside as its {gasCredit} and
-///    later bought as LOCKED CELO by {refill} (anyone; never during a deposit);
+///    later bought as LOCKED CELO by {refill} (anyone; never during a deposit).
+///    The CELO actually received is checked against the immutable {priceRef},
+///    so a replaced swap cannot keep the money;
 ///  - the maintainer may take at most {monthlyCap} in any 30 days, for running
 ///    costs. The cap starts at 10,000 USDT and can only be lowered;
 ///  - what exceeds a year of the cap ({reserve}) goes to the published charity
@@ -43,6 +49,8 @@ contract CostTreasury {
     uint256 public constant RESERVE_MONTHS = 12;
     uint256 public constant REFILL_TARGET = 5e6;
     uint256 public constant RESERVE_PER_MEMBER = 100_000; // 0.10 USDT
+    /// However many members a sarraf lists, no more of its charges go to gas.
+    uint256 public constant MAX_TARGET = 50e6;
     uint256 public constant MIN_REFILL = 500_000;
     uint256 public constant MAX_CHARITIES = 20;
     uint256 internal constant BPS = 10_000;
@@ -60,6 +68,8 @@ contract CostTreasury {
 
     ITreasuryToken public immutable usdt;
     IMemberCount public immutable members;
+    /// Zero on a chain with no price: nothing is then set aside for gas.
+    IPriceRef public immutable priceRef;
     address public immutable maintainer;
     address public immutable deployer;
 
@@ -74,6 +84,7 @@ contract CostTreasury {
     /// The last withdrawals; a ninth within {WINDOW} of the first is refused.
     Withdrawal[8] internal _recent;
     uint256 internal _next;
+    bool internal _busy;
 
     mapping(address => uint256) public gasCredit;
     uint256 public totalGasCredit;
@@ -110,13 +121,22 @@ contract CostTreasury {
         _;
     }
 
-    constructor(ITreasuryToken usdt_, IMemberCount members_, address maintainer_) {
+    /// While a swap or a transfer out is running, no other may start.
+    modifier nonReentrant() {
+        require(!_busy, "Costs: reentered");
+        _busy = true;
+        _;
+        _busy = false;
+    }
+
+    constructor(ITreasuryToken usdt_, IMemberCount members_, address maintainer_, IPriceRef priceRef_) {
         require(
             address(usdt_) != address(0) && address(members_) != address(0) && maintainer_ != address(0),
             "Costs: zero address"
         );
         usdt = usdt_;
         members = members_;
+        priceRef = priceRef_;
         maintainer = maintainer_;
         governor = maintainer_;
         deployer = msg.sender;
@@ -138,17 +158,23 @@ contract CostTreasury {
         require(msg.sender == reservePool, "Costs: only pool");
         totalCharged += amount;
         uint256 target = REFILL_TARGET + RESERVE_PER_MEMBER * members.memberCount(sarraf);
+        if (target > MAX_TARGET) target = MAX_TARGET;
         uint256 have = gasCredit[sarraf];
-        uint256 locked = tanks.lockedOf(sarraf);
-        address s = swap();
-        // No swap or no price: nothing is set aside (a deposit never fails).
-        if (s == address(0)) {
+        // No swap or no price: nothing is set aside. A deposit never fails for
+        // either (hence the raw call: try/catch would let a bad reply revert).
+        if (swap().code.length == 0 || address(priceRef).code.length == 0) {
             target = 0;
-        } else if (locked != 0) {
-            try ITreasurySwap(s).quoteCeloToUsdt(locked) returns (uint256 value) {
-                have += value;
-            } catch {
-                target = 0;
+        } else {
+            uint256 locked = tanks.lockedOf(sarraf);
+            if (locked != 0) {
+                (bool ok, bytes memory ret) =
+                    address(priceRef).staticcall(abi.encodeCall(IPriceRef.celoToUsdt, (locked)));
+                if (ok && ret.length == 32) {
+                    uint256 value = abi.decode(ret, (uint256));
+                    have += value < MAX_TARGET ? value : MAX_TARGET;
+                } else {
+                    target = 0;
+                }
             }
         }
         uint256 toGas = target > have ? target - have : 0;
@@ -161,14 +187,14 @@ contract CostTreasury {
     }
 
     /// Buy `sarraf`'s set-aside USDT as locked CELO in its tank. Anyone.
-    function refill(address sarraf) external {
+    function refill(address sarraf) external nonReentrant {
         uint256 amount = gasCredit[sarraf];
         require(amount >= MIN_REFILL, "Costs: nothing to refill");
         address s = swap();
-        require(s != address(0), "Costs: no swap");
+        require(s != address(0) && address(priceRef) != address(0), "Costs: no swap");
         gasCredit[sarraf] = 0;
         totalGasCredit -= amount;
-        uint256 minOut = ITreasurySwap(s).minUsdtToCelo(amount);
+        uint256 minOut = priceRef.minCelo(amount);
         uint256 before = address(this).balance;
         require(usdt.approve(s, amount), "Costs: approve failed");
         ITreasurySwap(s).swap(amount, minOut, address(this));
@@ -229,7 +255,7 @@ contract CostTreasury {
         }
     }
 
-    function withdraw(address to, uint256 amount, string calldata reason) external onlyMaintainer {
+    function withdraw(address to, uint256 amount, string calldata reason) external onlyMaintainer nonReentrant {
         require(amount > 0 && amount <= funds(), "Costs: more than the funds");
         require(withdrawnLast30Days() + amount <= monthlyCap, "Costs: over the monthly cap");
         uint256 i = _next;
@@ -299,7 +325,7 @@ contract CostTreasury {
     }
 
     /// Give away everything above {reserve}. Anyone. With no list it stays.
-    function distribute() external {
+    function distribute() external nonReentrant {
         _applyList();
         uint256 n = _list.length;
         uint256 free = funds();
@@ -314,7 +340,7 @@ contract CostTreasury {
         }
     }
 
-    function claim(address wallet) external {
+    function claim(address wallet) external nonReentrant {
         uint256 amount = owed[wallet];
         require(amount != 0, "Costs: nothing owed");
         owed[wallet] = 0;

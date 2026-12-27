@@ -97,6 +97,8 @@ ok(eq(await costs("tanks() view returns (address)"), d.paymaster), "CostTreasury
 ok(eq(await costs("usdt() view returns (address)"), d.usdt), "CostTreasury.usdt = backing token");
 ok((await costs("monthlyCap() view returns (uint256)")) <= 10_000_000_000n, "monthly cap at most 10,000 USDT");
 if (d.tankSwap) ok(eq(await costs("swap() view returns (address)"), d.tankSwap), "CostTreasury swap = tankSwap");
+const priceRef = await costs("priceRef() view returns (address)");
+if (d.tankSwap && BigInt(d.tankSwap) !== 0n) ok((await pub.getCode({ address: priceRef }))?.length > 2, `CostTreasury price reference ${priceRef}`);
 
 console.log("accounts");
 ok(eq(await r(d.recoveryModule, "memberRegistry() view returns (address)"), d.memberRegistry), "RecoveryModule.memberRegistry");

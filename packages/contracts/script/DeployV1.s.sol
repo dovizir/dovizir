@@ -17,7 +17,9 @@ import {ReservePool, IUsdt} from "../src/ReservePool.sol";
 import {KycRegistry} from "../src/KycRegistry.sol";
 import {RecoveryModule} from "../src/RecoveryModule.sol";
 import {FeeTreasury} from "../src/FeeTreasury.sol";
-import {CostTreasury, ITreasuryToken, IMemberCount, IGasTanks} from "../src/CostTreasury.sol";
+import {CostTreasury, ITreasuryToken, IMemberCount, IGasTanks, IPriceRef} from "../src/CostTreasury.sol";
+import {TwapPriceRef, IPoolOracle} from "../src/TwapPriceRef.sol";
+import {MockPriceRef} from "./mocks/MockPriceRef.sol";
 import {ProtocolGuard} from "../src/ProtocolGuard.sol";
 import {DovizirPaymaster, IEntryPointV06, IMembership, ICertification, IRecoveryRequests} from "../src/DovizirPaymaster.sol";
 import {IIouToken} from "dovizir-acceptance/interfaces/IDovizir.sol";
@@ -179,7 +181,7 @@ contract DeployV1 is Script {
         // Review D1: the fund's payer is a 7-day timelocked treasury, never DEAD
         // (fees locked forever) and never a bare key (fund emptied at once).
         v.treasury = new FeeTreasury(maintainer);
-        v.costs = new CostTreasury(ITreasuryToken(usdt), IMemberCount(address(v.memberRegistry)), maintainer);
+        v.costs = new CostTreasury(ITreasuryToken(usdt), IMemberCount(address(v.memberRegistry)), maintainer, _priceRef(usdt));
         v.pool = new ReservePool(
             IUsdt(usdt), IIouToken(address(v.iou)), v.memberRegistry, v.sarrafRegistry, v.fund
         );
@@ -238,6 +240,16 @@ contract DeployV1 is Script {
         v.pool.initGuard(address(v.guard));
         v.pool.initFeeTreasury(address(v.costs));
         v.costs.init(address(v.pool), IGasTanks(address(v.paymaster)), v.tankSwap);
+    }
+
+    /// What the CostTreasury judges swaps against: the pool's 30-minute average
+    /// on Celo, the mock's fixed rate on test chains, nothing elsewhere.
+    function _priceRef(address usdt) internal returns (IPriceRef) {
+        if (block.chainid == CELO && usdt == TETHER_CELO) {
+            return IPriceRef(address(new TwapPriceRef(IPoolOracle(UNISWAP_POOL_CELO), usdt, CELO_TOKEN)));
+        }
+        if (block.chainid == 31337 || block.chainid == CELO_SEPOLIA) return IPriceRef(address(new MockPriceRef()));
+        return IPriceRef(address(0));
     }
 
     /// Uniswap on Celo; a fixed-rate mock on the test chains (where USDT is the

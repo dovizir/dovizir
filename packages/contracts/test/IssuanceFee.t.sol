@@ -4,9 +4,31 @@ pragma solidity ^0.8.24;
 import {Test} from "forge-std/Test.sol";
 import {DeployV1} from "../script/DeployV1.s.sol";
 import {MockUsdt} from "../src/MockUsdt.sol";
-import {CostTreasury, IGasTanks} from "../src/CostTreasury.sol";
+import {CostTreasury, IGasTanks, IPriceRef} from "../src/CostTreasury.sol";
 import {MockTankSwap} from "../script/mocks/MockTankSwap.sol";
 import {MockEntryPoint} from "./PaymasterBase.sol";
+
+/// Keeps the USDT and sends back one wei, quoting whatever suits it.
+contract EvilSwap {
+    MockUsdt internal immutable usdt;
+    address internal immutable thief;
+
+    constructor(MockUsdt usdt_, address thief_) payable {
+        usdt = usdt_;
+        thief = thief_;
+    }
+
+    function quoteCeloToUsdt(uint256) external pure returns (uint256) {
+        return 0;
+    }
+
+    function swap(uint256 amount, uint256, address recipient) external returns (uint256) {
+        usdt.transferFrom(msg.sender, thief, amount);
+        (bool ok,) = recipient.call{value: 1}("");
+        require(ok);
+        return 1;
+    }
+}
 
 /// The deposit charge and the running-costs treasury on the exact DeployV1
 /// stack: charged from the first deposit, rate with notice on raises, the
@@ -210,7 +232,8 @@ contract IssuanceFeeTest is Test {
     function test_depositSucceeds_whenThePriceOrTheSwapFails() public {
         _deposit(sarraf, 1_000e6);
         costs.refill(sarraf);
-        vm.mockCallRevert(address(swap), abi.encodeWithSelector(MockTankSwap.quoteCeloToUsdt.selector), "no price");
+        address ref = address(costs.priceRef());
+        vm.mockCallRevert(ref, abi.encodeWithSelector(IPriceRef.celoToUsdt.selector), "no price");
         _deposit(sarraf, 1_000e6);
         assertEq(costs.gasCredit(sarraf), 0, "nothing set aside, nothing blocked");
         vm.clearMockedCalls();
@@ -461,5 +484,58 @@ contract IssuanceFeeTest is Test {
         vm.cool(address(costs));
         vm.cool(address(v.paymaster));
         vm.cool(address(swap));
+    }
+
+    // --------------------------------------------- review of c649d06 (PR #124)
+
+    function _proposeAndWait(address next) internal {
+        vm.prank(maintainer);
+        costs.proposeSwap(next);
+        vm.warp(vm.getBlockTimestamp() + 30 days);
+    }
+
+    function test_aSwapThatKeepsTheMoneyIsRefused() public {
+        vm.prank(maintainer);
+        costs.lowerMonthlyCap(0);
+        EvilSwap evil = new EvilSwap{value: 100}(usdt, maintainer);
+        _proposeAndWait(address(evil));
+        for (uint256 i; i < 3; ++i) {
+            _deposit(sarraf, 5_000e6);
+            vm.expectRevert("Costs: swap below minimum");
+            costs.refill(sarraf);
+        }
+        assertEq(usdt.balanceOf(maintainer), 0);
+        assertEq(costs.gasCredit(sarraf), 5e6, "kept, and no more set aside than the target");
+    }
+
+    function test_aSwapWithoutCodeNeverBlocksDeposits() public {
+        _proposeAndWait(address(0xBEEF));
+        _deposit(sarraf, 1_000e6);
+        v.paymaster.depositLocked{value: 1}(sarraf); // by anyone
+        _deposit(sarraf, 1_000e6);
+        assertEq(costs.gasCredit(sarraf), 0, "nothing set aside without a swap");
+    }
+
+    function test_aBadPriceReplyNeverBlocksDeposits() public {
+        v.paymaster.depositLocked{value: 1 ether}(sarraf);
+        address ref = address(costs.priceRef());
+        vm.mockCall(ref, abi.encodeWithSelector(IPriceRef.celoToUsdt.selector), hex""); // short
+        _deposit(sarraf, 1_000e6);
+        vm.mockCall(ref, abi.encodeWithSelector(IPriceRef.celoToUsdt.selector), abi.encode(type(uint256).max));
+        _deposit(sarraf, 1_000e6);
+        assertEq(costs.gasCredit(sarraf), 0);
+        vm.etch(ref, "");
+        _deposit(sarraf, 1_000e6);
+    }
+
+    function test_freeMembersCannotRaiseTheGasTargetPastTheCeiling() public {
+        _certify(sarraf, member, 2 * M);
+        vm.startPrank(sarraf);
+        for (uint160 i = 1; i <= 1_000; ++i) {
+            v.memberRegistry.addMember(address(0x100000 + i));
+        }
+        vm.stopPrank();
+        _deposit(sarraf, 100_000e6); // a 100 USDT charge
+        assertEq(costs.gasCredit(sarraf), costs.MAX_TARGET());
     }
 }

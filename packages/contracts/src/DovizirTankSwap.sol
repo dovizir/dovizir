@@ -27,7 +27,6 @@ interface IUniswapV3PoolPrice {
     function token1() external view returns (address);
     function fee() external view returns (uint24);
     function slot0() external view returns (uint160, int24, uint16, uint16, uint16, uint8, bool);
-    function observe(uint32[] calldata secondsAgos) external view returns (int56[] memory, uint160[] memory);
 }
 
 interface ITankDeposit {
@@ -47,8 +46,6 @@ contract DovizirTankSwap {
     uint24 public immutable poolFee;
     ITankDeposit public immutable paymaster;
     bool internal immutable celoIsToken0;
-    uint32 public constant TWAP_WINDOW = 30 minutes;
-    int56 public constant MAX_TICK_OFF = 200; // about 2%
 
     constructor(IERC20Swap usdt_, IERC20Swap celo_, ISwapRouter02 router_, IUniswapV3PoolPrice pool_, ITankDeposit paymaster_) {
         usdt = usdt_;
@@ -86,22 +83,8 @@ contract DovizirTankSwap {
     /// Takes a tank withdrawal on its way to {sellCelo}.
     receive() external payable {}
 
-    /// The least CELO to accept for `usdtIn` when nobody signs a minimum (the
-    /// treasury's refill): 97% of spot, and only while spot is within about 2%
-    /// of its 30-minute average, so a price pushed within a block is refused.
-    function minUsdtToCelo(uint256 usdtIn) external view returns (uint256) {
-        uint32[] memory ago = new uint32[](2);
-        ago[0] = TWAP_WINDOW;
-        (int56[] memory ticks,) = pool.observe(ago);
-        int56 mean = (ticks[1] - ticks[0]) / int56(uint56(TWAP_WINDOW));
-        (, int24 tick) = _sqrtPrice();
-        int56 off = int56(tick) - mean;
-        require(off <= MAX_TICK_OFF && off >= -MAX_TICK_OFF, "TankSwap: price moving");
-        return quoteUsdtToCelo(usdtIn) * 97 / 100;
-    }
-
     /// The pool's spot value, for display and for choosing a minimum.
-    function quoteUsdtToCelo(uint256 usdtIn) public view returns (uint256) {
+    function quoteUsdtToCelo(uint256 usdtIn) external view returns (uint256) {
         (uint256 p,) = _sqrtPrice();
         return celoIsToken0 ? ((usdtIn << 96) / p << 96) / p : ((usdtIn * p) >> 96) * p >> 96;
     }

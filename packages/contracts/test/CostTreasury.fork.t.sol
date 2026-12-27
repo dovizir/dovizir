@@ -3,7 +3,8 @@ pragma solidity ^0.8.24;
 
 import {Test} from "forge-std/Test.sol";
 import {DeployV1} from "../script/DeployV1.s.sol";
-import {DovizirTankSwap, ISwapRouter02} from "../src/DovizirTankSwap.sol";
+import {IPriceRef} from "../src/CostTreasury.sol";
+import {DovizirTankSwap} from "../src/DovizirTankSwap.sol";
 
 interface IUsdtC {
     function balanceOf(address) external view returns (uint256);
@@ -71,17 +72,25 @@ contract CostTreasuryForkTest is Test {
         _deposit(10_000e6);
         DovizirTankSwap swapper = DovizirTankSwap(payable(v.tankSwap));
         address whale = makeAddr("whale");
-        ISwapRouter02 router = swapper.router();
         uint256 bite = USDT.balanceOf(MESH) / 2;
         _usdt(whale, bite);
         vm.startPrank(whale);
         USDT.approve(address(swapper), bite);
         swapper.swap(bite, 0, whale);
         vm.stopPrank();
-        assertTrue(address(router) != address(0));
-        vm.expectRevert("TankSwap: price moving");
+        vm.expectRevert(bytes("Too little received")); // the router, on our minimum
         v.costs.refill(sarraf);
         assertEq(v.costs.gasCredit(sarraf), 5e6);
         _deposit(100e6);
+    }
+
+    /// The immutable reference agrees with the pool it averages.
+    function test_priceRefMatchesTheSpotQuote() public {
+        if (!forked) return;
+        DovizirTankSwap swapper = DovizirTankSwap(payable(v.tankSwap));
+        IPriceRef ref = v.costs.priceRef();
+        uint256 spot = swapper.quoteUsdtToCelo(100e6);
+        assertApproxEqRel(ref.minCelo(100e6), spot * 97 / 100, 0.02e18);
+        assertApproxEqRel(ref.celoToUsdt(spot), 100e6, 0.02e18);
     }
 }

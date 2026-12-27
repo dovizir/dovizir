@@ -41,11 +41,6 @@ contract MockTankSwap {
         return celoIn / CELO_PER_USDT_UNIT;
     }
 
-    /// Fixed rate: nothing to guard against.
-    function minUsdtToCelo(uint256 usdtIn) external pure returns (uint256) {
-        return quoteUsdtToCelo(usdtIn);
-    }
-
     function swap(uint256 usdtIn, uint256 minOut, address recipient) public returns (uint256 out) {
         out = quoteUsdtToCelo(usdtIn);
         require(out >= minOut, "MockTankSwap: below minimum");

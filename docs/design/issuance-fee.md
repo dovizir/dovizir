@@ -20,22 +20,28 @@ Dovizir's running costs second. The 0.9% redeem fee is unchanged.
 ## The sarraf's gas comes first
 
 The treasury sets aside, as the sarraf's `gasCredit`, what brings its
-charge-bought gas up to **5 USDT plus 0.10 USDT per member**. Nothing is swapped
+charge-bought gas up to **5 USDT plus 0.10 USDT per member, never more than 50 USDT**. Nothing is swapped
 during a deposit. `CostTreasury.refill(sarraf)` (anyone; the desk app calls it
 after a deposit) swaps the credit for CELO and adds it to the sarraf's tank as
 **locked** gas (`DovizirPaymaster.depositLocked`):
 
 - locked CELO pays gas and can never be withdrawn; it is spent before the
   sarraf's own CELO;
-- 2 CELO of it per member (about $0.10) is held back from ordinary operations,
+- 2 CELO of it per member (about $0.10), at most 200 CELO, is held back from
+  ordinary operations,
   so account-security calls (keys, recovery, leaving, moving off a decertified
   desk) can still be paid when the tank is otherwise empty. These are bounded
   per account, as the maintainer's fallback is. **The maintainer's fallback
   stays** for a tank with no reserve left, so a member is never trapped.
 
-The refill takes at least 97% of the pool's spot price and refuses while spot is
-more than about 2% from its 30-minute average. Changing the treasury's swap
-takes 30 days' notice.
+A failed USDT top-up never spends locked gas: it uses the sarraf's own free
+CELO, or else the maintainer pays and keeps the fail fee.
+
+The treasury does not trust the swap's price. It counts the CELO it actually
+received and refuses less than 97% of the value at the pool's 30-minute average
+(`TwapPriceRef`, immutable, no owner). The swap itself can be replaced, with 30
+days' notice; a replacement can take at most that 3%. A missing or broken swap
+or price never blocks a deposit.
 
 ## Running costs, reserve and charity (`CostTreasury`)
 
