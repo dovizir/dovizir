@@ -30,7 +30,7 @@ interface IMemberCount {
 
 /// What the vote on a cost claim reads from the SarrafRegistry.
 interface ISarrafBacking {
-    function isLive(address sarraf) external view returns (bool);
+    function firstCertifiedAt(address sarraf) external view returns (uint64);
     function twabAt(address sarraf, uint256 time) external view returns (uint256);
     function totalTwab() external view returns (uint256);
 }
@@ -44,8 +44,10 @@ interface ISarrafBacking {
 ///    so a replaced swap cannot keep the money;
 ///  - running costs reach the maintainer only through a public CLAIM: an amount,
 ///    a document's hash and link, and a short text. There is no fixed cap.
-///    Certified sarrafs may vote NO for {VOTING_PERIOD}, weighted by their
-///    backing averaged over the window before the claim was filed. It is
+///    Any sarraf that has EVER been certified may vote NO for {VOTING_PERIOD},
+///    weighted by its backing averaged over the window before the claim was
+///    filed. Its standing at the time of voting does not matter, so no
+///    suspension, floor change or movement of hawala can switch the vote off. It is
 ///    REJECTED only if "no" is more than one third ({REJECT_DIVISOR}) of all
 ///    backing; otherwise it is approved, so silence passes. A rejected claim is
 ///    never paid or owed; it can only be filed again, for a new vote. Approved
@@ -318,7 +320,7 @@ contract CostTreasury {
     function voteNo(uint256 id) external {
         Claim storage c = _claims[id];
         require(!c.withdrawn && block.timestamp < c.filedAt + VOTING_PERIOD, "Costs: voting closed");
-        require(sarrafs.isLive(msg.sender), "Costs: not a certified sarraf");
+        require(sarrafs.firstCertifiedAt(msg.sender) != 0, "Costs: not a certified sarraf");
         require(!hasVoted[id][msg.sender], "Costs: already voted");
         uint256 weight = sarrafs.twabAt(msg.sender, c.filedAt);
         require(weight != 0, "Costs: no backing when filed");

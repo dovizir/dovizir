@@ -20,7 +20,6 @@ export function CertNotice() {
   const { address } = useAccount();
   if (!s) return null;
   const low = s.certified && !s.live;
-  if (!s.certified && !s.pendingFloor) return null;
   return (
     <div className="flex flex-col gap-sm empty:hidden">
       {low ? (
@@ -28,7 +27,7 @@ export function CertNotice() {
           <Msg tone="danger">{t("low", { amount: `⁨${fmt6(s.exit)} USDT⁩` })}</Msg>
         </div>
       ) : null}
-      {s.certified ? <ClaimVoteNotice desk={address} /> : null}
+      <ClaimVoteNotice desk={address} />
       {s.pendingFloor ? (
         <div data-testid="desk-floor-rise">
           <Msg>{t(s.certified ? "riseCertified" : "riseNewcomer", { amount: `⁨${fmt6(s.pendingFloor.floor)} USDT⁩`, date: date(s.pendingFloor.at) })}</Msg>

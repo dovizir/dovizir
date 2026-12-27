@@ -13,7 +13,7 @@ import { groupUsdt as num, parseUsdt } from "@/lib/v1d/desk-math";
 import { MAX_CLAIM_TEXT, VOTING_DAYS, claimStatus, noShare, safeLink } from "@/lib/v1d/claims";
 
 const backingAbi = parseAbi([
-  "function isLive(address) view returns (bool)",
+  "function firstCertifiedAt(address) view returns (uint64)",
   "function twabAt(address sarraf, uint256 time) view returns (uint256)",
 ]);
 /** The newest claims shown; older ones stay readable on chain. */
@@ -32,10 +32,11 @@ export function useCostClaims(desk?: Hex) {
     queryFn: async () => {
       const c = { address: a.costTreasury, abi: costTreasuryAbi } as const;
       const r = { address: a.sarrafRegistry, abi: backingAbi } as const;
-      const [count, block, live] = await Promise.all([
+      // Whoever was ever certified keeps a vote (CostTreasury.voteNo).
+      const [count, block, since] = await Promise.all([
         pc!.readContract({ ...c, functionName: "claimCount" }),
         pc!.getBlock({ blockTag: "latest" }),
-        desk ? pc!.readContract({ ...r, functionName: "isLive", args: [desk] }) : Promise.resolve(false),
+        desk ? pc!.readContract({ ...r, functionName: "firstCertifiedAt", args: [desk] }) : Promise.resolve(0n),
       ]);
       const now = Number(block.timestamp);
       const ids = Array.from({ length: Math.min(Number(count), SHOWN) }, (_, i) => count - 1n - BigInt(i));
@@ -48,7 +49,7 @@ export function useCostClaims(desk?: Hex) {
           ]);
           const status = claimStatus(claim, rejected, now);
           const weight =
-            desk && live && status === "voting"
+            desk && since !== 0n && status === "voting"
               ? await pc!.readContract({ ...r, functionName: "twabAt", args: [desk, claim.filedAt] })
               : 0n;
           return { id, ...claim, rejected, voted, status, canVote: weight > 0n && !voted };

@@ -330,4 +330,53 @@ contract CostClaimsTest is Test {
         emit log_named_uint("distribute gas, a year of claims", g);
         assertLt(g, 1_500_000);
     }
+
+    // --------------------------------- review of PR #126: the vote stays on
+
+    /// The whole claim is opposed by everyone, and so is not paid.
+    function _blocked(uint256 id) internal {
+        assertTrue(costs.isRejected(id));
+        _wait(7 days);
+        costs.payClaims();
+        assertEq(usdt.balanceOf(maintainer), 0);
+    }
+
+    /// Suspended or otherwise not certified NOW (the suspension switch is
+    /// mocked here: whatever isCertified/isLive say, the vote counts).
+    function test_votingIgnoresTheStandingAtTheTimeOfTheVote() public {
+        _fill(500_000e6);
+        uint256 id = _file(500_000e6);
+        address reg = address(v.sarrafRegistry);
+        vm.mockCall(reg, abi.encodeWithSignature("isCertified(address)"), abi.encode(false));
+        vm.mockCall(reg, abi.encodeWithSignature("isLive(address)"), abi.encode(false));
+        _no(b, id);
+        _no(c, id);
+        _blocked(id);
+    }
+
+    function test_aFloorRiseDoesNotSilenceAnyone() public {
+        _fill(500_000e6);
+        vm.prank(maintainer);
+        v.sarrafRegistry.setFloor(50_000e6);
+        _wait(60 days);
+        assertFalse(v.sarrafRegistry.isLive(c));
+        uint256 id = _file(500_000e6);
+        _no(b, id);
+        _no(c, id);
+        _blocked(id);
+    }
+
+    /// Redeemed or moved away after the filing: the weight stays, and so does the vote.
+    function test_backingLeavingAfterFilingKeepsTheVote() public {
+        _fill(500_000e6);
+        uint256 id = _file(500_000e6);
+        uint256 w = v.sarrafRegistry.twabAt(c, block.timestamp);
+        _wait(24 hours);
+        vm.prank(c);
+        v.pool.redeem(c, 26_000e6);
+        assertFalse(v.sarrafRegistry.isLive(c));
+        _no(c, id);
+        assertEq(costs.claimAt(id).no, w);
+        _blocked(id);
+    }
 }

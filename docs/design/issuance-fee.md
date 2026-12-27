@@ -48,8 +48,10 @@ or price never blocks a deposit.
 - There is no fixed cap. The maintainer is paid only through a **claim**: an
   amount, the document's keccak256 hash and link, and a short note.
   `fileClaim`, at most 5 in any 7 days.
-- Certified sarrafs have **7 days** to vote **no** (`voteNo`; there is no yes
-  vote). The weight is the sarraf's backing averaged over the certification
+- Any sarraf that has **ever** been certified has **7 days** to vote **no**
+  (`voteNo`; there is no yes vote), whatever its standing when it votes, so a
+  suspension, a floor rise or hawala leaving cannot switch the vote off. The
+  weight is the sarraf's backing averaged over the certification
   window up to the moment of filing, the same instant for everyone, so moving
   hawala afterwards cannot vote twice. The claim is **rejected** only if "no" is
   more than **one third** of all backing (averaged the same way). Otherwise it is
@@ -74,7 +76,10 @@ or price never blocks a deposit.
   take all the treasury's funds (and later income until it is paid).
 - Rejecting needs more than a third of **all** backing, including backing of
   addresses that are not certified and cannot vote. A maintainer who holds enough
-  backing, or enough sarrafs who do not vote, makes rejection impossible.
+  backing, or enough sarrafs who do not vote, makes rejection impossible. That
+  money is only needed for **about 7 days**: it counts by its average up to the
+  filing and can be redeemed right after, at the cost of the deposit charge and
+  redeem fee (about 1% of it).
 - A rejected claim can be filed again, again and again.
 - The maintainer chooses the first charity list and is its first governor.
 - The 0.9% redeem fee goes to the `InsuranceFund`, whose payer (`FeeTreasury`)

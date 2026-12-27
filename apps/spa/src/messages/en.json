@@ -1849,7 +1849,7 @@
   },
   "claims": {
     "title": "Running-cost claims",
-    "hint": "Dovizir is paid for its costs only against a document. Certified desks have {days} days to vote no. The claim is rejected if no votes hold more than a third of all backing; otherwise it is approved.",
+    "hint": "Dovizir is paid for its costs only against a document. Desks that are or were certified have {days} days to vote no. The claim is rejected if no votes hold more than a third of all backing; otherwise it is approved.",
     "adminHint": "File the amount with its document. Desks have 7 days to vote it down. What cannot be paid yet stays owed. At most 5 claims in 7 days.",
     "none": "No claims yet.",
     "notice": "A running-cost claim is open. If you object, vote no on the Counter page within {days} days of its filing. Silence counts as approval.",

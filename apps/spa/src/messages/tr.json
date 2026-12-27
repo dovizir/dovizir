@@ -1849,7 +1849,7 @@
   },
   "claims": {
     "title": "İşletme gideri talepleri",
-    "hint": "Dovizir giderlerini yalnızca belge karşılığında alır. Sertifikalı büroların hayır oyu vermek için {days} günü vardır. Hayır oyları tüm karşılığın üçte birini geçerse talep reddedilir; aksi halde onaylanır.",
+    "hint": "Dovizir giderlerini yalnızca belge karşılığında alır. Sertifikalı olan ya da olmuş büroların hayır oyu vermek için {days} günü vardır. Hayır oyları tüm karşılığın üçte birini geçerse talep reddedilir; aksi halde onaylanır.",
     "adminHint": "Tutarı belgesiyle birlikte kaydedin. Büroların reddetmek için 7 günü vardır. Henüz ödenemeyen kısım borç olarak kalır. 7 günde en çok 5 talep.",
     "none": "Henüz talep yok.",
     "notice": "Bir gider talebi oylamaya açık. İtirazınız varsa kaydından sonraki {days} gün içinde Gişe sayfasında hayır oyu verin. Sessizlik onay sayılır.",
