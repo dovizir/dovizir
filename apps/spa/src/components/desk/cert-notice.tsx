@@ -1,9 +1,11 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { useAccount } from "wagmi";
 import { Msg } from "@/components/v1d-ui";
 import { useSarrafState } from "@/components/v1d-ledger";
 import { useFeeDate } from "@/components/desk/issuance-fee";
+import { ClaimVoteNotice } from "@/components/desk/cost-claims";
 import { fmt6 } from "@/lib/v1d/use-v1d";
 
 /**
@@ -15,16 +17,17 @@ export function CertNotice() {
   const t = useTranslations("cert");
   const date = useFeeDate();
   const s = useSarrafState().data;
+  const { address } = useAccount();
   if (!s) return null;
   const low = s.certified && !s.live;
-  if (!low && !s.pendingFloor) return null;
   return (
-    <div className="flex flex-col gap-sm">
+    <div className="flex flex-col gap-sm empty:hidden">
       {low ? (
         <div data-testid="desk-backing-low">
           <Msg tone="danger">{t("low", { amount: `⁨${fmt6(s.exit)} USDT⁩` })}</Msg>
         </div>
       ) : null}
+      <ClaimVoteNotice desk={address} />
       {s.pendingFloor ? (
         <div data-testid="desk-floor-rise">
           <Msg>{t(s.certified ? "riseCertified" : "riseNewcomer", { amount: `⁨${fmt6(s.pendingFloor.floor)} USDT⁩`, date: date(s.pendingFloor.at) })}</Msg>

@@ -1289,7 +1289,7 @@
       "fees": {
         "title": "Komisyon: 0.9% ve nereye gittiği",
         "summary": "Geri çevirmede bir komisyon; ağ büyüyünce yatırmada da küçük bir ücret.",
-        "body": "Müşteriler tek bir komisyonla karşılaşır: dijital dolar her yeniden USDT'ye çevrildiğinde **0.9%**. Hesaplar arasında para göndermek ve ödemek ücretsizdir.\n\n- Komisyon masanıza değil, Celo ağındaki bir sözleşme olan **sigorta fonuna** gider.\n- Fon iki eşit yarıya bölünür: biri sistemin **denetimi**, diğeri **bakımı** için.\n- Müşterilerin gişede size ödediği parayı USDT'ye çevirdiğinizde 0.9%'u siz ödersiniz. Bunu nakit çekme fiyatınıza katabilirsiniz.\n- Uzaktan para çekmede önerilen teklif, komisyonu müşterinin tutarından zaten düşer.\n\nKazancınız, bugün olduğu gibi alış ve satış kurlarınız arasındaki farktan gelir. Masanızın ve üyelerinizin ağ ücretlerini ağ ücreti bakiyenizden siz ödersiniz; üyeleriniz hiçbir şey ödemez. Bakiye biterse, siz ekleme yapana kadar gönderemezler. Paraları güvende kalır.\n\n**Yatırma ücreti (yalnızca bürolar).** Her yatırmadan bir ücret alınır, başlangıçta **%0,1**, kalanı için havale alırsınız. Hiçbir zaman %0,3'ü geçmez; daha yüksek oran 30 gün önceden duyurulur. Önce büronuzun ağ ücreti bakiyesini yaklaşık 5 USDT ve üye başına 0,10 USDT'ye kadar doldurur; bu kısım yalnızca ücret öder, geri alınamaz. Kalanı Dovizir'in işletme giderlerine gider: herhangi 30 günde en çok 10.000 USDT; bir yıllık gideri aşan kısım hayır kurumlarına verilir. Gişe sayfası oranı ve bu rakamları, her yatırmadan önce de alacağınız tutarı gösterir."
+        "body": "Müşteriler tek bir komisyonla karşılaşır: dijital dolar her yeniden USDT'ye çevrildiğinde **0.9%**. Hesaplar arasında para göndermek ve ödemek ücretsizdir.\n\n- Komisyon masanıza değil, Celo ağındaki bir sözleşme olan **sigorta fonuna** gider.\n- Fon iki eşit yarıya bölünür: biri sistemin **denetimi**, diğeri **bakımı** için.\n- Müşterilerin gişede size ödediği parayı USDT'ye çevirdiğinizde 0.9%'u siz ödersiniz. Bunu nakit çekme fiyatınıza katabilirsiniz.\n- Uzaktan para çekmede önerilen teklif, komisyonu müşterinin tutarından zaten düşer.\n\nKazancınız, bugün olduğu gibi alış ve satış kurlarınız arasındaki farktan gelir. Masanızın ve üyelerinizin ağ ücretlerini ağ ücreti bakiyenizden siz ödersiniz; üyeleriniz hiçbir şey ödemez. Bakiye biterse, siz ekleme yapana kadar gönderemezler. Paraları güvende kalır.\n\n**Yatırma ücreti (yalnızca bürolar).** Her yatırmadan bir ücret alınır, başlangıçta **%0,1**, kalanı için havale alırsınız. Hiçbir zaman %0,3'ü geçmez; daha yüksek oran 30 gün önceden duyurulur. Önce büronuzun ağ ücreti bakiyesini yaklaşık 5 USDT ve üye başına 0,10 USDT'ye kadar doldurur; bu kısım yalnızca ücret öder, geri alınamaz. Kalanı Dovizir'in işletme giderlerine gider; bu da yalnızca belgeli taleplerle olur ve sertifikalı büroların bunları reddetmek için 7 günü vardır (tüm karşılığın üçte birinden fazla hayır oyuyla). Bir yıllık gideri, en az 100.000 USDT'yi, aşan kısım hayır kurumlarına verilir. Gişe sayfası oranı ve bu rakamları, her yatırmadan önce de alacağınız tutarı gösterir."
       },
       "security": {
         "title": "Masanızı güvende tutmak",
@@ -1605,15 +1605,16 @@
     "refill": "Ağ ücreti bakiyeme aktar",
     "whereTitle": "Ücretler nereye gidiyor",
     "held": "Giderler için tutulan",
-    "taken30": "Son 30 günde giderler için çekilen (en çok {cap})",
     "takenAll": "Giderler için toplam çekilen",
     "toCharity": "Hayır kurumlarına verilen",
     "donated": "Bağışlar",
     "unpaid": "Ücretsiz verilen emek",
-    "charityRule": "Bir yıllık giderin ({reserve}) üzerindeki para hayır kurumlarına gider.",
+    "charityRule": "Bir yıllık onaylı giderin ({reserve} tutulur, asla 100.000 USDT altına inmez) ve ödenmemiş borcun üzerindeki para hayır kurumlarına gider.",
     "adminRaise": "Artışı duyur",
     "adminRules": "En çok 30 baz puan (%0,3). İndirim, duyurulmuş artışı da iptal eder.",
-    "opsGasCredit": "Ağ ücretine çevrilmeyi bekleyen"
+    "opsGasCredit": "Ağ ücretine çevrilmeyi bekleyen",
+    "owed": "Onaylanmış, henüz ödenmemiş giderler",
+    "approvedYear": "Son 12 ayda onaylanan giderler"
   },
   "recovery": {
     "title": "Hesap kurtarma",
@@ -1802,7 +1803,7 @@
     "orgCharity": "Yazılımın bakımını, Birleşik Krallık'ta hayır kurumu olarak kayıtlı, kâr amacı gütmeyen bir kuruluş yapar. Kâr almaz, yalnızca giderlerini karşılar.",
     "moneyTitle": "Giderler nasıl karşılanır",
     "money": "Sarraf para yatırdığında tek bir küçük komisyon: %0,1. Bir ay önceden bildirilerek en fazla %0,3'e çıkabilir.",
-    "moneyCap": "Sözleşme, yöneticinin her ay çekebileceği tutarı sınırlar. Bir yıllık gideri aşan para, Dovizir'deki hayır kurumlarına gider.",
+    "moneyCap": "Yöneticiye yalnızca belgeli giderler ödenir; sertifikalı bürolar bunları reddedebilir. Bir yıllık gideri aşan para, Dovizir'deki hayır kurumlarına gider.",
     "givenTitle": "Şimdiye kadar verilen",
     "given": "Baş geliştirici, maaşının 100.000 dolara kadar olan kısmını almıyor. Bu para geliştiriciye geri ödenmeyecek. Bir gün geri kazanılırsa hayır işlerine gider.",
     "needTitle": "Hâlâ gerekli olan",
@@ -1845,5 +1846,29 @@
     "adminCertified": "Onaylı masalar için",
     "adminNew": "Yeni taban (USDT)",
     "adminRise": "Duyuruldu: {date} tarihinden itibaren onaylı masalar için {amount}."
+  },
+  "claims": {
+    "title": "İşletme gideri talepleri",
+    "hint": "Dovizir giderlerini yalnızca belge karşılığında alır. Sertifikalı olan ya da olmuş büroların hayır oyu vermek için {days} günü vardır. Hayır oyları tüm karşılığın üçte birini geçerse talep reddedilir; aksi halde onaylanır.",
+    "adminHint": "Tutarı belgesiyle birlikte kaydedin. Büroların reddetmek için 7 günü vardır. Henüz ödenemeyen kısım borç olarak kalır. 7 günde en çok 5 talep.",
+    "none": "Henüz talep yok.",
+    "notice": "Bir gider talebi oylamaya açık. İtirazınız varsa kaydından sonraki {days} gün içinde Gişe sayfasında hayır oyu verin. Sessizlik onay sayılır.",
+    "voting": "{date} tarihine kadar oylamada",
+    "owed": "Onaylandı, {amount} henüz ödenmedi",
+    "paid": "Onaylandı ve ödendi",
+    "rejected": "Reddedildi: ödenmez",
+    "withdrawn": "Geri çekildi",
+    "document": "Belgeyi aç",
+    "fingerprint": "Belge parmak izi:",
+    "noShare": "Hayır oyları: tüm karşılığın {share} kadarı (üçte birin üstü reddeder)",
+    "youVotedNo": "Hayır oyu verdiniz",
+    "voteNo": "Hayır oyu ver",
+    "withdraw": "Talebi geri çek",
+    "amount": "Tutar (USDT)",
+    "file": "Belge (parmak izi için yalnızca bu cihazda okunur, yüklenmez)",
+    "link": "Belgenin herkese açık bağlantısı (https)",
+    "note": "Kısa açıklama",
+    "fileButton": "Talebi kaydet",
+    "pay": "Onaylanan talepleri öde"
   }
 }

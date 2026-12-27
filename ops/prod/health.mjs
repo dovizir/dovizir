@@ -95,7 +95,8 @@ const eventsAbi = parseAbi([
   "event PayoutExecuted(uint256 indexed id, address indexed to, uint256 amount)",
   "event Paused(uint64 until)",
   "event IssuanceFeeRaiseScheduled(uint256 bps, uint64 effectiveAt)",
-  "event Withdrawn(address indexed to, uint256 amount, string reason)",
+  "event ClaimFiled(uint256 indexed id, uint256 amount, bytes32 docHash, string link, string note, uint64 endsAt, uint256 totalBacking)",
+  "event ClaimPaid(uint256 indexed id, address indexed to, uint256 amount)",
   "event CharityListProposed(address[] wallets, uint16[] shareBps, string[] names, uint64 effectiveAt)",
   "event SwapProposed(address indexed swap, uint64 effectiveAt)",
 ]);
