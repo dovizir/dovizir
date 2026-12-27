@@ -16,6 +16,8 @@ import { buildSarrafProfileUpdateTypedData, getChain, getChainId, recoveryModule
 import { useSearchParams } from "react-router-dom";
 import { OpsDashboard } from "./ops";
 import { RecoveryReview } from "./recovery";
+import { PledgeRegister } from "./pledges";
+import { DONOR_PLEDGES } from "@/lib/support/flag";
 import { TreasuryFigures, useChargeRate, useFeeDate } from "@/components/desk/issuance-fee";
 import { MAX_FEE_BPS, bpsPercent } from "@/lib/v1d/issuance-fee";
 
@@ -345,8 +347,10 @@ export default function AdminPage() {
   const to = useTranslations("v1ops");
   const [editing, setEditing] = useState<Editing | null>(null);
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") === "ops" ? "ops" : params.get("tab") === "recovery" ? "recovery" : "console";
+  const wanted = params.get("tab");
+  const tab = wanted === "ops" || wanted === "recovery" || (DONOR_PLEDGES && wanted === "pledges") ? wanted : "console";
   const tr = useTranslations("recovery");
+  const ts = useTranslations("support");
   // The dedicated recovery wallet may open the review queue, and nothing else.
   const signer = useReadContract({ address: a.recoveryModule, abi: recoveryModuleAbi, functionName: "dovizirRecoverer" });
   const isSigner = !!address && signer.data?.toLowerCase() === address.toLowerCase();
@@ -400,11 +404,11 @@ export default function AdminPage() {
 
   const tabs = (
     <div role="tablist" className="flex gap-xs border-b border-border">
-      {(["console", "ops", "recovery"] as const).map((k) => (
+      {(["console", "ops", "recovery", ...(DONOR_PLEDGES ? (["pledges"] as const) : [])] as const).map((k) => (
         <button key={k} type="button" role="tab" aria-selected={tab === k} data-testid={`admin-tab-${k}`}
           className={`-mb-px border-b-2 px-md py-sm text-sm font-medium ${tab === k ? "border-primary text-primary" : "border-transparent text-muted"}`}
           onClick={() => setParams(k === "console" ? {} : { tab: k }, { replace: true })}>
-          {k === "recovery" ? tr("adminTab") : to(k === "ops" ? "tabOps" : "tabConsole")}
+          {k === "pledges" ? ts("adminTab") : k === "recovery" ? tr("adminTab") : to(k === "ops" ? "tabOps" : "tabConsole")}
         </button>
       ))}
     </div>
@@ -415,6 +419,14 @@ export default function AdminPage() {
       <div className="flex flex-col gap-lg">
         {tabs}
         <RecoveryReview />
+      </div>
+    );
+
+  if (tab === "pledges")
+    return (
+      <div className="flex flex-col gap-lg">
+        {tabs}
+        <PledgeRegister />
       </div>
     );
 

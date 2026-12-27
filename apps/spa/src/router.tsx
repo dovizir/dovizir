@@ -5,6 +5,7 @@ import DeskLayout from "./routes/desk/layout";
 import AdminLayout from "./routes/admin/layout";
 import { RouteError } from "./components/route-error";
 import { SHOP_CASH_IN } from "./lib/cashin/flag";
+import { DONOR_PLEDGES } from "./lib/support/flag";
 
 // Lazy route element with a null fallback (pages render their own skeletons).
 function L(loader: () => Promise<{ default: ComponentType<any> }>) {
@@ -91,5 +92,7 @@ export const router = createBrowserRouter([
     errorElement: <RouteError />,
     children: [{ path: "admin", element: L(() => import("./routes/admin/page")) }],
   },
+  // Public donor page, outside both shells (no wallet). Off unless the flag is on.
+  ...(DONOR_PLEDGES ? [{ path: "support", element: L(() => import("./routes/support/page")), errorElement: <RouteError /> }] : []),
   ...legacyRedirects,
 ]);

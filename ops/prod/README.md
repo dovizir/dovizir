@@ -430,6 +430,13 @@ ops/prod/stack.sh start indexer        # needs the SAME indexer-secrets.env (the
 - [ ] Backups are copied off the box.
 - [ ] The real sarraf is onboarded **through the app**, not a script.
 
+## Donor page (off by default)
+`/support` takes pledges (not payments) from people who would help if the deposit charge does not cover costs.
+Turn it on only after the charity registration is real, because the page says it is, and after the fee and treasury
+rules it describes are deployed. Both are needed: `FEATURE_DONOR_PLEDGES=1` for the indexer and
+`NEXT_PUBLIC_FEATURE_DONOR_PLEDGES=1` when building the app. Names and emails sit in the indexer database (so in its
+backups) and are shown only on `/admin?tab=pledges` to the maintainer, who can delete them.
+
 ## Tron payouts (v1: manual, no bot)
 Many customers hold USDT‑TRC20. In v1 the sarraf pays Tron payouts by hand from their own Tron wallet; there is no hot-key bot, a security decision. The sarraf refills that Tron float in bulk by redeeming hawala they hold (0.9%) and sending the USDT through the Legacy Mesh:
 - 0.03% + about $8.50 per send;

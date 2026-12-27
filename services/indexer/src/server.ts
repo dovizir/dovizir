@@ -17,6 +17,7 @@
  *   GET  /admin/sarrafs          maintainer console: every sarraf + stored profile
  *   POST /admin/sarraf-profile   maintainer-signed name / logo / listed
  *   GET  /admin/ops              maintainer read session: recoveries, gas, payouts, protocol
+ *   POST /pledges, GET|DELETE /admin/pledges   donor register (FEATURE_DONOR_PLEDGES)
  *   POST /members/shop           desk-signed shop mark;  GET /members/:addr/shop
  *   GET  /push/key, POST|DELETE /push/subscribe   web push (push.ts; best effort)
  */
@@ -48,6 +49,7 @@ import { registerTradeRoutes } from "./trade-routes.js";
 import { findTransfers } from "./activity.js";
 import { initMembersSchema, registerMembersRoutes } from "./members.js";
 import { registerAdminRoutes } from "./admin-routes.js";
+import { mountPledges } from "./pledges.js";
 import { registerOpsRoutes } from "./ops.js";
 import { redactErrorReplies, redactProcessOutput } from "./redact.js";
 import { paymasterViews, entryPointViews, insuranceFundViews, issuanceViews } from "./ops-abi.js";
@@ -407,6 +409,9 @@ async function main() {
       },
     },
   });
+
+  // Donor pledge register (pledges.ts). Off unless FEATURE_DONOR_PLEDGES=1.
+  mountPledges(app, process.env, { db, reader, maintainer });
 
   // Account recovery: phone + email requests for the maintainer to review, and
   // the backup-key lookup. The sender is checked HERE so a bad setting (the dev
