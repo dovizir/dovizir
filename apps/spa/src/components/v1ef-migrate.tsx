@@ -10,6 +10,7 @@ import { useFeeDate } from "@/components/desk/issuance-fee";
 import { useAddresses } from "@/lib/hooks/use-addresses";
 import { iouAbi, memberAbi, poolAbi, registryAbi, trancheIdOf } from "@/lib/v1d/abi";
 import { fmt6, useTx, useV1 } from "@/lib/v1d/use-v1d";
+import { sarrafSlug } from "@dovizir/sdk";
 import { sarrafLabel } from "@/lib/directory";
 import { indexer } from "@/lib/indexer";
 
@@ -80,9 +81,10 @@ export function MigrateBanner() {
 
   const s = q.data;
   if (!s || (!s.notice && s.held.length === 0)) return null;
-  const source = s.held.find((x) => x.sarraf === from) ?? s.held[0];
+  // Option values are the sarraf's short code: a member never sees an address.
+  const source = s.held.find((x) => sarrafSlug(x.sarraf) === from) ?? s.held[0];
   const targets = source ? s.targets.filter((x) => x.address.toLowerCase() !== source.sarraf) : [];
-  const target = targets.find((x) => x.address === to)?.address ?? targets[0]?.address ?? "";
+  const target = targets.find((x) => sarrafSlug(x.address) === to)?.address ?? targets[0]?.address ?? "";
 
   const form = !source ? null : targets.length === 0 ? (
     <Msg>{t("noneAccepting")}</Msg>
@@ -91,9 +93,9 @@ export function MigrateBanner() {
       {s.held.length > 1 ? (
         <label className="text-xs text-muted">
           {t("pickFrom")}
-          <select className={inputCls} data-testid="move-from" value={source.sarraf} onChange={(e) => setFrom(e.target.value)}>
+          <select className={inputCls} data-testid="move-from" value={sarrafSlug(source.sarraf)} onChange={(e) => setFrom(e.target.value)}>
             {s.held.map((x) => (
-              <option key={x.sarraf} value={x.sarraf}>
+              <option key={x.sarraf} value={sarrafSlug(x.sarraf)}>
                 {sarrafLabel(x.sarraf, s.names.get(x.sarraf))} · {fmt6(x.balance)} USDT
               </option>
             ))}
@@ -102,9 +104,9 @@ export function MigrateBanner() {
       ) : null}
       <label className="text-xs text-muted">
         {t("pickSarraf")}
-        <select className={inputCls} data-testid="move-to" value={target} onChange={(e) => setTo(e.target.value)}>
+        <select className={inputCls} data-testid="move-to" value={target ? sarrafSlug(target) : ""} onChange={(e) => setTo(e.target.value)}>
           {targets.map((x) => (
-            <option key={x.address} value={x.address}>
+            <option key={x.address} value={sarrafSlug(x.address)}>
               {sarrafLabel(x.address, x.name)}
             </option>
           ))}

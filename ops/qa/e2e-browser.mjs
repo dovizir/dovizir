@@ -203,6 +203,13 @@ async function maintainerPage(browser) {
       return acct.signTypedData({ domain: td.domain, types, primaryType: td.primaryType, message: td.message });
     }
     if (method === "personal_sign") return acct.signMessage({ message: { raw: params[0] } });
+    if (method === "eth_sendTransaction") {
+      // Signed here, as a real wallet does: anvil silently drops an unlocked
+      // eth_sendTransaction while the rehearsal pins the base fee.
+      const { to, data, value } = params[0];
+      const { createWalletClient } = vreq("viem");
+      return createWalletClient({ account: acct, chain, transport: http(RPC) }).sendTransaction({ to, data, value: value ? BigInt(value) : 0n });
+    }
     const res = await fetch(RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: params ?? [] }) });
     const j = await res.json();
     if (j.error) throw new Error(j.error.message);
@@ -1318,8 +1325,7 @@ try {
     const moveTo = async (addr) => {
       await phone2.goto(`${BASE}/`);
       await openMove(phone2);
-      const values = await phone2.getByTestId("move-to").locator("option").evaluateAll((o) => o.map((x) => x.value));
-      await phone2.getByTestId("move-to").selectOption(values.find((v) => v.toLowerCase() === addr.toLowerCase()));
+      await phone2.getByTestId("move-to").selectOption(sarrafSlug(addr));
       await phone2.getByTestId("move-go").click();
       await until("moved", async () => (await sarrafOf()) === addr.toLowerCase());
     };
