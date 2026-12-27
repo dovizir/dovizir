@@ -193,6 +193,23 @@ contract IouToken is IIouToken {
         _safeTransfer(msg.sender, sarraf, to, uint256(uint160(sarraf)), amount, "");
     }
 
+    /// @notice Pool-only ({ReservePool.migrate}): moves `amount` of `holder`'s
+    /// hawala from one tranche to another. The holder's total does not change,
+    /// so neither the wallet cap nor the recovery-words limit applies: moving
+    /// to another sarraf is never an inflow.
+    function retranche(address holder, uint256 fromId, uint256 toId, uint256 amount) external {
+        require(msg.sender == reservePool, "IouToken: not authorized");
+        uint256 bal = _balances[fromId][holder];
+        require(bal >= amount, "IouToken: burn exceeds balance");
+        unchecked {
+            _balances[fromId][holder] = bal - amount;
+        }
+        _balances[toId][holder] += amount;
+        emit TransferSingle(msg.sender, holder, address(0), fromId, amount);
+        emit TransferSingle(msg.sender, address(0), holder, toId, amount);
+        _checkReceiver(msg.sender, address(0), holder, toId, amount, "");
+    }
+
     // -------------------------------------------------- EIP-3009 authorizations
 
     /// @inheritdoc IIouToken

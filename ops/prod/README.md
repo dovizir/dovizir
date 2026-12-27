@@ -389,6 +389,9 @@ Never pass a raw private key. If the maintainer is a Safe, send the same call fr
 to the webhook, **once** per episode (again only after the desk recovered and fell again). Nothing repeats it, so
 plan the second and third call yourself, 24h apart. The `desk backing` line in `health.log` shows the current count.
 
+**Suspending a desk** (`/admin`, or `SarrafRegistry.suspend(desk, reason)`): applies 7 days after the announcement;
+`unsuspend(desk)` cancels or lifts it at once. The reason is public and permanent: no names or personal data in it.
+
 ## 4. Backups
 
 **Handles live only in the indexer database** (and the phone/email hashes). They are not on chain, so a resync cannot

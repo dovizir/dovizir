@@ -37,10 +37,10 @@ interface IIouHandOut {
 ///    tranche IOU, charges the 90 bps fee (rounds down) to the InsuranceFund,
 ///    releases the rest. A sarraf redeeming its own tranche must wait
 ///    {REDEEM_LOCK} after its last deposit;
-///  - {migrate} moves a holder from a DE-certified sarraf's tranche to a
-///    consenting certified one 1:1 (burn old, move the USDT attribution, mint
-///    new) and rehomes the holder's membership when sponsored by `fromSarraf`.
-///    No deposit charge: supply is unchanged. A sarraf
+///  - {migrate} moves a holder from ANY sarraf's tranche to a consenting, live
+///    one 1:1, at any time the system is not paused, with no fee or charge
+///    (supply is unchanged): move the USDT attribution and the tranche, and
+///    rehome the holder's membership when sponsored by `fromSarraf`. A sarraf
 ///    cannot migrate its own tranche (it redeems it, subject to the lock).
 /// v1 guard hook (see ProtocolGuard). View-only: it can veto, never move funds.
 interface IPoolGuardHook {
@@ -49,9 +49,16 @@ interface IPoolGuardHook {
     function issuanceFeeBps() external view returns (uint256);
 }
 
-/// {SarrafRegistry.isLive}: certified and backed above the line right now.
+/// {SarrafRegistry.isLive}: certified, backed above the line, not suspended.
 interface ILiveSarraf {
     function isLive(address sarraf) external view returns (bool);
+    function isSuspended(address sarraf) external view returns (bool);
+}
+
+/// {IouToken.retranche}: move a holder's hawala between tranches, total unchanged.
+interface IIouRetranche {
+    function balanceOf(address account, uint256 id) external view returns (uint256);
+    function retranche(address holder, uint256 fromId, uint256 toId, uint256 amount) external;
 }
 
 /// The deposit charge's recipient, told whose deposit paid it.
@@ -236,29 +243,33 @@ contract ReservePool is IReservePool {
         // Else a sarraf could move a fresh deposit into another tranche and
         // redeem it there, skipping REDEEM_LOCK.
         require(msg.sender != fromSarraf, "ReservePool: own tranche");
-        require(!sarrafRegistry.isCertified(fromSarraf), "ReservePool: fromSarraf still certified");
+        require(fromSarraf != toSarraf, "ReservePool: same sarraf");
         require(sarrafRegistry.isCertified(toSarraf), "ReservePool: toSarraf not certified");
+        require(!ILiveSarraf(address(sarrafRegistry)).isSuspended(toSarraf), "ReservePool: toSarraf suspended");
+        require(ILiveSarraf(address(sarrafRegistry)).isLive(toSarraf), "ReservePool: toSarraf backing too low");
         require(sarrafRegistry.isAccepting(toSarraf), "ReservePool: toSarraf not accepting");
         // M1 note: supply == USDT held always, so the from-tranche can never be
         // impaired; the interface's "from-tranche impaired" revert is unreachable.
 
-        // Burn old-tranche IOU (reverts on insufficient holder balance).
-        iou.burn(msg.sender, trancheId(fromSarraf), amount);
+        require(IIouRetranche(address(iou)).balanceOf(msg.sender, trancheId(fromSarraf)) >= amount, "IouToken: burn exceeds balance");
         _supply[fromSarraf] -= amount;
         sarrafRegistry.checkpoint(fromSarraf, _supply[fromSarraf]);
 
-        // Move the USDT attribution and mint the new tranche 1:1.
+        // Move the USDT attribution 1:1.
         _supply[toSarraf] += amount;
         // Review G1: migration is issuance into toSarraf's tranche — its cap applies.
         if (address(guard) != address(0)) guard.checkIssue(toSarraf, _supply[toSarraf]);
         sarrafRegistry.checkpoint(toSarraf, _supply[toSarraf]);
-        iou.mint(msg.sender, trancheId(toSarraf), amount);
 
         // Open-acceptance rehoming: if the holder is a member sponsored by the
-        // failed sarraf, they re-home to the accepting one.
+        // sarraf they are leaving, they re-home to the accepting one.
         if (memberRegistry.sarrafOf(msg.sender) == fromSarraf) {
             memberRegistry.rehome(msg.sender, toSarraf);
         }
         emit Migrated(msg.sender, fromSarraf, toSarraf, amount);
+        // Last: the receiver hook calls back into a contract holder. Not a
+        // burn and a mint: the holder's total is unchanged, so no inflow rule
+        // (wallet cap, recovery words) may stop a move.
+        IIouRetranche(address(iou)).retranche(msg.sender, trancheId(fromSarraf), trancheId(toSarraf), amount);
     }
 }

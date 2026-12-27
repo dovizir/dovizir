@@ -102,6 +102,62 @@ function FloorAdmin() {
   );
 }
 
+/** Suspend a sarraf (7 days' public notice, with a reason), or cancel / lift it. */
+function SuspendAdmin() {
+  const t = useTranslations("suspend");
+  const a = useV1();
+  const pc = usePublicClient();
+  const qc = useQueryClient();
+  const tx = useTx();
+  const date = useFeeDate();
+  const [who, setWho] = useState("");
+  const [reason, setReason] = useState("");
+  const ok = isAddress(who);
+  const q = useQuery({
+    queryKey: ["suspension", who],
+    enabled: ok && !!pc,
+    queryFn: async () => {
+      const [from, block] = await Promise.all([
+        pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "suspendedFrom", args: [who as Hex] }),
+        pc!.getBlock(),
+      ]);
+      const stored = await indexer.sarraf(who).then((r) => r.suspension?.reason).catch(() => undefined);
+      return { from: Number(from), now: Number(block.timestamp), reason: stored };
+    },
+  });
+  const s = ok ? q.data : undefined;
+  async function write(functionName: "suspend" | "unsuspend", args: readonly unknown[]) {
+    await tx.send({ address: a.sarrafRegistry, abi: registryAbi, functionName, args });
+    void qc.invalidateQueries({ queryKey: ["suspension"] });
+  }
+  return (
+    <div className="flex flex-col gap-sm" data-testid="admin-suspend">
+      <input dir="ltr" className={inputCls} placeholder="0x…" aria-label={t("adminWho")} data-testid="admin-suspend-who" value={who} onChange={(e) => setWho(e.target.value.trim())} />
+      {s ? (
+        <p className={`text-sm ${s.from ? "text-danger" : "text-muted"}`} data-testid="admin-suspend-state">
+          {s.from ? t(s.now >= s.from ? "adminNow" : "adminAnnounced", { date: date(s.from) }) : t("adminNone")}
+          {s.from && s.reason ? <span dir="auto" className="block text-muted">{s.reason}</span> : null}
+        </p>
+      ) : null}
+      {s && !s.from ? (
+        <>
+          <input dir="auto" maxLength={200} className={inputCls} placeholder={t("adminReason")} aria-label={t("adminReason")} data-testid="admin-suspend-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
+          <p className="text-xs text-muted">{t("adminPublic")}</p>
+          <button className={btnCls} data-testid="admin-suspend-go" disabled={!reason.trim() || tx.state.status === "pending"} onClick={() => write("suspend", [who, reason.trim()])}>
+            {t("adminAnnounce")}
+          </button>
+        </>
+      ) : null}
+      {s?.from ? (
+        <button className={btn2Cls} data-testid="admin-unsuspend" disabled={tx.state.status === "pending"} onClick={() => write("unsuspend", [who])}>
+          {t(s.now >= s.from ? "adminLift" : "adminCancel")}
+        </button>
+      ) : null}
+      <TxStatus state={tx.state} />
+    </div>
+  );
+}
+
 /** The deposit charge: the rate, raising (30 days' notice) or lowering it. */
 function IssuanceFeeAdmin() {
   const t = useTranslations("fee");
@@ -392,6 +448,7 @@ export default function AdminPage() {
   const pauseTx = useTx();
   const tg = useTranslations("v1g3");
   const tc = useTranslations("cert");
+  const ts2 = useTranslations("suspend");
   const tf = useTranslations("fee");
   const to = useTranslations("v1ops");
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -508,6 +565,10 @@ export default function AdminPage() {
 
       <Card title={tc("adminTitle")} hint={tc("adminHint")}>
         <FloorAdmin />
+      </Card>
+
+      <Card title={ts2("adminTitle")} hint={ts2("adminHint")}>
+        <SuspendAdmin />
       </Card>
 
       <Card title={tf("title")} hint={tf("adminHint")}>

@@ -20,8 +20,10 @@ export interface SarrafView {
   /** The minimum this desk is judged by: the newcomers' one until it is certified. */
   certificationFloor: string;
   exitFloor: string;
-  /** Certified and backed, now, at or above exitFloor (SarrafRegistry.isLive). */
+  /** Certified, backed now at or above exitFloor and not suspended (SarrafRegistry.isLive). */
   live: boolean;
+  /** A suspension announced or in force (public, with its reason). */
+  suspension?: d.Suspension;
   /** An announced rise of the minimum, if certified desks are not yet held to it. */
   pendingFloor?: { floor: string; newcomersAt: number; certifiedAt: number };
   certBand: d.CertBand;
@@ -46,6 +48,7 @@ export function sarrafView(events: IndexedEvent[], sarraf: string, now: number):
   const exit = d.exitFloor(floors.certified);
   const twabValue = d.twab(d.supplyCheckpoints(events, sarraf), twabNow);
   const members = d.membersOf(events, sarraf);
+  const suspension = d.suspensionOf(events, sarraf);
   const lastBlock = events.length ? events[events.length - 1].blockNumber : 0;
   return {
     sarraf: sarraf.toLowerCase(),
@@ -57,7 +60,8 @@ export function sarrafView(events: IndexedEvent[], sarraf: string, now: number):
     twab: twabValue.toString(),
     certificationFloor: floor.toString(),
     exitFloor: exit.toString(),
-    live: certified && supply >= exit,
+    live: certified && supply >= exit && !(suspension && twabNow >= suspension.from),
+    ...(suspension ? { suspension } : {}),
     pendingFloor: floors.pending && { ...floors.pending, floor: floors.pending.floor.toString() },
     certBand: d.certBand(twabValue, floor),
     memberCount: members.length,

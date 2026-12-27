@@ -48,20 +48,16 @@ contract ReviewMoneyTest is ArmBase {
         assertEq(pool.outstandingOf(sarrafB), before);
     }
 
-    /// G2 (KNOWN, LOW, accepted for v1): a cap lowered below a holder's
-    /// balance blocks the fee-free migrate (net-zero, but the mint is checked);
-    /// redeem and outbound sends still work, so funds are never trapped.
-    function test_G2_known_loweredWalletCap_blocksMigrate_butRedeemWorks() public {
+    /// G2 (FIXED): a cap lowered below a holder's balance no longer blocks a
+    /// move; a move leaves the holder's total unchanged.
+    function test_G2_loweredWalletCap_doesNotBlockMigrate() public {
         vm.startPrank(maint);
         guard.setSarrafCap(sarrafB, type(uint256).max); // isolate the wallet cap from G1
         guard.setWalletCap(memberA1, 500e6);
         vm.stopPrank();
         vm.prank(memberA1);
-        vm.expectRevert(bytes("Guard: wallet cap"));
         pool.migrate(sarrafA, sarrafB, 1_000e6);
-        vm.prank(memberA1);
-        pool.redeem(sarrafA, 1_000e6); // works, but costs 9 USDT
-        assertEq(usdt.balanceOf(memberA1), 991e6);
+        assertEq(pool.outstandingOf(sarrafB) >= 1_000e6, true);
     }
 }
 

@@ -360,6 +360,25 @@ export function certifiedSarrafs(events: IndexedEvent[]): string[] {
   return [...state.entries()].filter(([, c]) => c).map(([s]) => s);
 }
 
+/** A suspension that is announced or in force; `from` in unix seconds. */
+export interface Suspension {
+  from: number;
+  reason: string;
+}
+
+/** From SuspensionAnnounced / SuspensionLifted: the one that stands, if any. */
+export function suspensionOf(events: IndexedEvent[], sarraf: string): Suspension | undefined {
+  const s = lc(sarraf);
+  let standing: Suspension | undefined;
+  for (const e of events) {
+    if (e.contract !== "sarrafRegistry") continue;
+    if (e.event !== "SuspensionAnnounced" && e.event !== "SuspensionLifted") continue;
+    if (lc(e.args.sarraf) !== s) continue;
+    standing = e.event === "SuspensionAnnounced" ? { from: Number(e.args.from), reason: String(e.args.reason) } : undefined;
+  }
+  return standing;
+}
+
 /** Latest on-chain cert status from Certified/Decertified events. */
 export function certStatus(events: IndexedEvent[], sarraf: string): boolean {
   const s = lc(sarraf);

@@ -62,10 +62,10 @@ interface IReservePool {
     /// (fee goes to InsuranceFund); releases USDT to holder.
     function redeem(address sarraf, uint256 amount) external;
 
-    /// Holder-initiated migration from a non-certified Sarraf's tranche to a
-    /// consenting certified one: burn old-tranche IOU, move backing USDT
-    /// attribution, mint new-tranche IOU. Reverts if `fromSarraf` still
-    /// certified, if `toSarraf` not accepting, or if from-tranche impaired.
+    /// Holder-initiated migration from any Sarraf's tranche to a consenting,
+    /// certified one, 1:1 and free: burn old-tranche IOU, move backing USDT
+    /// attribution, mint new-tranche IOU. Reverts if `toSarraf` is not
+    /// certified or not accepting, or if from-tranche impaired.
     function migrate(address fromSarraf, address toSarraf, uint256 amount) external;
 
     function backingOf(address sarraf) external view returns (uint256 usdt);

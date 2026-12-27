@@ -25,6 +25,11 @@ interface IGuardMaintainer {
 ///    whose backing NOW is below that 90% line cannot add members, hand out
 ///    hawala or start a recovery until it is restored. Nothing a member does
 ///    depends on it;
+///  - the maintainer may SUSPEND a sarraf after {SUSPEND_NOTICE} of public
+///    notice, and cancel or lift it at once. A suspended sarraf is not live: it
+///    cannot add members, hand out hawala, start or execute a recovery, or
+///    receive a migration. No member or holder loses anything by it, and no
+///    funds are touched;
 ///  - the maintainer (the ProtocolGuard's) may change the minimum between 1,000
 ///    and 50,000 USDT. Lowering applies at once. A rise is announced, applies to
 ///    newcomers after 30 days and to certified sarrafs after 60;
@@ -48,6 +53,8 @@ contract SarrafRegistry is ISarrafRegistry {
     uint256 public constant NEWCOMER_NOTICE = 30 days;
     /// ...and to sarrafs that must keep their certification after this.
     uint256 public constant CERTIFIED_NOTICE = 60 days;
+    /// Notice before a suspension applies.
+    uint256 public constant SUSPEND_NOTICE = 7 days;
     /// @dev 7 days on mainnet/tests. Made immutable (default-preserving: a 0
     /// constructor arg keeps 7 days) so a TESTNET deploy can pass a short window
     /// and let a Sarraf certify in minutes instead of waiting 7 real days. Never
@@ -67,6 +74,11 @@ contract SarrafRegistry is ISarrafRegistry {
     /// v1 (audit D-B): emitted by evaluateFor, whatever the outcome, so a desk
     /// (and monitoring) sees the maintainer driving its low streak.
     event EvaluatedFor(address indexed sarraf, address indexed caller, uint8 lowStreak);
+
+    /// A suspension was announced; it applies from `from`.
+    event SuspensionAnnounced(address indexed sarraf, uint64 from, string reason);
+    /// An announced suspension was cancelled, or one in force was lifted.
+    event SuspensionLifted(address indexed sarraf);
 
     // --------------------------------------------------------------- storage
     struct Checkpoint {
@@ -91,6 +103,9 @@ contract SarrafRegistry is ISarrafRegistry {
     /// The announced rise; 0 = none was announced since the last lowering.
     uint256 public scheduledFloor;
     uint64 public floorRaisedAt;
+
+    /// When the sarraf's announced suspension applies (0 = none).
+    mapping(address => uint64) public suspendedFrom;
 
     /// @param twabWindow_ TWAB averaging window in seconds; pass 0 for the
     /// production default of 7 days. A short value is TESTNET-ONLY.
@@ -153,10 +168,17 @@ contract SarrafRegistry is ISarrafRegistry {
         return cps.length == 0 ? 0 : cps[cps.length - 1].balance;
     }
 
-    /// @notice Certified AND backed, now, by at least {exitThreshold}: what a
-    /// sarraf needs to add members, hand out hawala or start a recovery.
+    /// @notice Certified, backed now by at least {exitThreshold} and not
+    /// suspended: what a sarraf needs to add members, hand out hawala, start a
+    /// recovery or receive a migration.
     function isLive(address sarraf) external view returns (bool) {
-        return _certified[sarraf] && backingNow(sarraf) >= exitThreshold();
+        return _certified[sarraf] && !isSuspended(sarraf) && backingNow(sarraf) >= exitThreshold();
+    }
+
+    /// @notice Whether a suspension is in force (announced and past its notice).
+    function isSuspended(address sarraf) public view returns (bool) {
+        uint64 from = suspendedFrom[sarraf];
+        return from != 0 && block.timestamp >= from;
     }
 
     /// @inheritdoc ISarrafRegistry
@@ -238,6 +260,25 @@ contract SarrafRegistry is ISarrafRegistry {
             floorRaisedAt = nowTs;
             emit FloorChanged(newFloor, nowTs + uint64(NEWCOMER_NOTICE), nowTs + uint64(CERTIFIED_NOTICE));
         }
+    }
+
+    /// @notice Announce a suspension of `sarraf`, with the public `reason`. It
+    /// applies {SUSPEND_NOTICE} from now. To change it, {unsuspend} first.
+    function suspend(address sarraf, string calldata reason) external {
+        require(msg.sender == _maintainer(), "SarrafRegistry: not maintainer");
+        require(sarraf != address(0) && bytes(reason).length != 0, "SarrafRegistry: bad suspension");
+        require(suspendedFrom[sarraf] == 0, "SarrafRegistry: already announced");
+        uint64 from = uint64(block.timestamp + SUSPEND_NOTICE);
+        suspendedFrom[sarraf] = from;
+        emit SuspensionAnnounced(sarraf, from, reason);
+    }
+
+    /// @notice Cancel an announced suspension, or lift one in force, at once.
+    function unsuspend(address sarraf) external {
+        require(msg.sender == _maintainer(), "SarrafRegistry: not maintainer");
+        require(suspendedFrom[sarraf] != 0, "SarrafRegistry: not suspended");
+        delete suspendedFrom[sarraf];
+        emit SuspensionLifted(sarraf);
     }
 
     function _evaluate(address sarraf) internal {

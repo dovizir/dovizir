@@ -12,6 +12,8 @@ interface ILiveSarraf {
 /// recoverer and cancels a pending (not yet executing) request.
 interface IRecoveryOnLeave {
     function onLeave(address account) external;
+    /// Called on {MemberRegistry.rehome}: the same, but never reverts.
+    function onRehome(address account) external;
 }
 
 /// @title MemberRegistry — single-sponsor membership records
@@ -138,6 +140,8 @@ contract MemberRegistry is IMemberRegistry {
         --memberCount[fromSarraf];
         ++memberCount[newSarraf];
         ++membershipEpochOf[member];
+        // Moving back later must not re-arm the old sarraf's recovery.
+        if (recovery != address(0)) IRecoveryOnLeave(recovery).onRehome(member);
         emit MemberRehomed(member, fromSarraf, newSarraf);
     }
 
