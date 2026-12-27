@@ -13,6 +13,7 @@ import { useAccountInput } from "@/lib/v1d/use-account-input";
 import { useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { IssuanceFeeCard } from "@/components/desk/issuance-fee";
 import { useSarrafState } from "@/components/v1d-ledger";
+import { CertNotice } from "@/components/desk/cert-notice";
 import { formatUsdt } from "@/lib/v1d/desk-math";
 import { useAccount } from "wagmi";
 import { CounterCashOut, DeskPayCode } from "@/components/desk/counter-cash-out";
@@ -42,6 +43,7 @@ export default function CounterPage() {
 
   return (
     <div className="flex flex-col gap-xl">
+      <CertNotice />
       <Card title={t("counterTitle")} hint={t("counterHint")} help={<HelpLink audience="desk" article="counter" />}>
         <ScanButton onText={(txt) => { const p = parsePayInput(txt); setTo(p.to); if (p.amount) setAmount(p.amount); }} />
         <Field label={t("customerAccount")}>

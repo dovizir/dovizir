@@ -47,7 +47,7 @@ contract SarrafRegistryArmTest is ArmBase {
 
         // Drain nearly all backing via issue+redeem, then wait a full window.
         vm.prank(sarrafA);
-        sarrafRegistry.evaluate(); // certify sarrafA (TWAB 1M >= floor 200k)
+        sarrafRegistry.evaluate(); // certify sarrafA (TWAB 1M >= floor 5k)
         assertTrue(sarrafRegistry.isCertified(sarrafA));
         _addMember(sarrafA, memberA1);
         vm.prank(sarrafA);
@@ -74,23 +74,17 @@ contract SarrafRegistryArmTest is ArmBase {
 
     function test_recertification_afterDrop_requiresFullFloorAgain() public {
         _certify(sarrafA);
-        _deposit(sarrafB, 50_000_000e6); // floor => $1M cap; sarrafA low
-        for (uint256 i; i < 3; ++i) {
-            vm.warp(block.timestamp + 1 days + 1);
-            vm.prank(sarrafA);
-            sarrafRegistry.evaluate();
-        }
-        assertFalse(sarrafRegistry.isCertified(sarrafA), "dropped after 3 lows");
+        _decertify(sarrafA); // holds 1k
 
-        // 950k TWAB (>=90% of floor but < floor) must NOT re-certify: re-entry
+        // 4.8k TWAB (>= 90% of floor but < floor) must NOT re-certify: re-entry
         // needs the full floor, not the exit bar.
-        _deposit(sarrafA, 850_000e6); // balance 950k
+        _deposit(sarrafA, 3_800e6);
         vm.warp(block.timestamp + 7 days);
         vm.prank(sarrafA);
         sarrafRegistry.evaluate();
         assertFalse(sarrafRegistry.isCertified(sarrafA), "hysteresis: re-entry needs 100% of floor");
 
-        _deposit(sarrafA, 50_000e6); // balance 1M
+        _deposit(sarrafA, 200e6); // balance 5k
         vm.warp(block.timestamp + 7 days);
         vm.prank(sarrafA);
         sarrafRegistry.evaluate();
@@ -101,15 +95,9 @@ contract SarrafRegistryArmTest is ArmBase {
     /// certification gets a fresh 3-strike budget.
     function test_lowStreak_resetsAcrossCertificationCycles() public {
         _certify(sarrafA);
-        _deposit(sarrafB, 50_000_000e6); // floor at cap
-        for (uint256 i; i < 3; ++i) {
-            vm.warp(block.timestamp + 1 days + 1);
-            vm.prank(sarrafA);
-            sarrafRegistry.evaluate();
-        }
-        assertFalse(sarrafRegistry.isCertified(sarrafA));
+        _decertify(sarrafA);
 
-        _deposit(sarrafA, 900_000e6); // balance 1M => TWAB 1M after a window
+        _deposit(sarrafA, 9_000e6); // balance 10k => TWAB 10k after a window
         vm.warp(block.timestamp + 7 days);
         vm.prank(sarrafA);
         sarrafRegistry.evaluate();
@@ -117,9 +105,13 @@ contract SarrafRegistryArmTest is ArmBase {
         assertEq(sarrafRegistry.lowStreak(sarrafA), 0, "fresh certification, fresh streak");
     }
 
-    function test_floor_roundsDownOnDivisionByFive() public {
-        _deposit(sarrafA, 7); // 7 / 5 = 1
-        assertEq(sarrafRegistry.floor(), 1);
+    function test_floor_isFixed() public {
+        assertEq(sarrafRegistry.floor(), 5_000e6);
+        _deposit(sarrafA, 7);
+        _deposit(sarrafB, 50_000_000e6);
+        assertEq(sarrafRegistry.floor(), 5_000e6);
+        assertEq(sarrafRegistry.certifiedFloor(), 5_000e6);
+        assertEq(sarrafRegistry.exitThreshold(), 4_500e6);
     }
 
     /// TWAB can never exceed the maximum balance held during the window.

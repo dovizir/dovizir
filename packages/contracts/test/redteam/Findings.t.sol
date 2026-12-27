@@ -87,15 +87,15 @@ contract RedTeamFindingsTest is RedTeamBase {
 
     /// $1,000 locked for 7 days buys a sticky, cap-exempt "sarraf" address; the
     /// capital comes back (minus 0.9%) and the exemption stays.
-    function test_F2_walletCap_exemptionCostsNineDollars() public {
-        _deployStack(); // young pool: entry is $1k (later min(TVL/5, $1M))
+    function test_F2_walletCap_exemptionCostsFortyFiveDollars() public {
+        _deployStack(); // young pool: entry is $5k
         _setWalletCap();
         address x = makeAddr("x");
-        _certify(x, 1_000e6);
-        _issueTo(x, x, 1_000e6);
+        _certify(x, 5_000e6);
+        _issueTo(x, x, 5_000e6);
         vm.prank(x);
-        v.pool.redeem(x, 1_000e6);
-        assertEq(usdt.balanceOf(x), 991e6);
+        v.pool.redeem(x, 5_000e6);
+        assertEq(usdt.balanceOf(x), 4_955e6);
         assertTrue(v.sarrafRegistry.isCertified(x));
         _certify(sarraf, 50_000e6);
         _issueTo(sarraf, member, 2_000e6);
@@ -185,7 +185,11 @@ contract RedTeamFindingsTest is RedTeamBase {
         v.guard.setSarrafCap(b, 32_000e6); // its own 30k + room for 2k
 
         _issueTo(sarraf, member, 2_000e6);
-        _deposit(makeAddr("whale"), 1_000_000e6); // floor rises above sarraf's TWAB
+        vm.warp(vm.getBlockTimestamp() + 1 days); // its own redeem lock
+        uint256 held = v.iou.balanceOf(sarraf, _tid(sarraf));
+        vm.prank(sarraf);
+        v.pool.redeem(sarraf, held);
+        vm.warp(vm.getBlockTimestamp() + 7 days);
         for (uint256 i; i < 3; ++i) {
             vm.warp(vm.getBlockTimestamp() + 1 days);
             vm.prank(maintainer);

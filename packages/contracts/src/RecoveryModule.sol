@@ -15,6 +15,11 @@ interface IMultiOwnable {
     function isOwnerAddress(address account) external view returns (bool);
 }
 
+/// {SarrafRegistry.isLive}: certified and backed above the line right now.
+interface ILiveSarraf {
+    function isLive(address sarraf) external view returns (bool);
+}
+
 /// @title RecoveryModule — opt-in passkey recovery (v1)
 /// @notice TWO independent recoverers, each OFF until the account itself opts
 /// in: its sarraf (72 h delay) and Dovizir (7 days; phone and email are checked
@@ -196,6 +201,7 @@ contract RecoveryModule {
         require(sarraf != address(0) && sarraf == msg.sender, "Recovery: not the account's sarraf");
         require(recovererOf[account] == msg.sender, "Recovery: not chosen by the account");
         require(sarrafRegistry.isCertified(msg.sender), "Recovery: sarraf not certified");
+        require(ILiveSarraf(address(sarrafRegistry)).isLive(msg.sender), "Recovery: backing too low");
         _checkNewRequest(account, x, y);
         _spend(initiationsOf[msg.sender], MAX_INITIATIONS_PER_DAY);
         uint64 readyAt = _queuedReadyAt(DELAY, _dovizirLive(account), _dovizir[account].readyAt);

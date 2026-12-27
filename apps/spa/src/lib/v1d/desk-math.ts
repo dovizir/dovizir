@@ -115,13 +115,18 @@ export function redeemLockedUntil(lastDepositAt: number, now: number): number {
   return lastDepositAt > 0 && now < until ? until : 0;
 }
 
+/** SarrafRegistry.NEWCOMER_NOTICE and CERTIFIED_NOTICE. */
+export const NEWCOMER_NOTICE_S = 30 * 86400;
+export const CERTIFIED_NOTICE_S = 60 * 86400;
+
 /**
- * The 7-day average of its total hawala a desk needs to certify: the floor, but never
- * below the registry's MIN_ENTRY_TWAB ($1k; audit A1, #78: a dust TWAB
- * certified while the floor rounded to 0).
+ * The announced rise of the certification minimum that does not apply to this
+ * desk yet, and from when it will; undefined when there is none.
  */
-export function entryThreshold(floor: bigint, minEntry: bigint): bigint {
-  return floor > minEntry ? floor : minEntry;
+export function pendingFloorRise(scheduled: bigint, raisedAt: number, certified: boolean, now: number): { floor: bigint; at: number } | undefined {
+  if (scheduled === 0n) return undefined;
+  const at = raisedAt + (certified ? CERTIFIED_NOTICE_S : NEWCOMER_NOTICE_S);
+  return now < at ? { floor: scheduled, at } : undefined;
 }
 
 /** 1_500_000_000_000_000_000n -> "1.5" (18 decimals, at most 4 dp, rounded down). */

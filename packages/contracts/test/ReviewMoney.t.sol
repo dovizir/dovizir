@@ -28,13 +28,8 @@ contract ReviewMoneyTest is ArmBase {
         pool.issue(memberA1, 1_000e6);
         vm.prank(sarrafB);
         pool.issue(memberB1, 1_000e6);
-        // Decertify A: a large B deposit lifts the floor to $1M, A evaluates low 3x.
         _deposit(sarrafB, 10_000_000e6);
-        for (uint256 i; i < 3; ++i) {
-            vm.warp(vm.getBlockTimestamp() + 24 hours);
-            vm.prank(sarrafA);
-            sarrafRegistry.evaluate();
-        }
+        _decertify(sarrafA);
         assertFalse(sarrafRegistry.isCertified(sarrafA));
         assertTrue(sarrafRegistry.isCertified(sarrafB));
         vm.prank(sarrafB);

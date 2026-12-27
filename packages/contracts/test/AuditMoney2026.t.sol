@@ -67,7 +67,7 @@ contract AuditMoney2026Test is Test {
     /// sponsored ops/day from the maintainer's paymaster deposit, can sponsor
     /// members, attest KYC tiers, and shows as a certified desk.
     function test_A1_zeroBacking_cannotCertify_onFreshDeploy() public {
-        assertEq(v.sarrafRegistry.floor(), 0, "floor is 0 before any deposit");
+        assertEq(v.sarrafRegistry.floor(), 5_000e6, "fixed floor before any deposit");
         vm.prank(attacker);
         v.sarrafRegistry.evaluate();
         assertFalse(v.sarrafRegistry.isCertified(attacker), "zero-backing address certified");
@@ -141,22 +141,22 @@ contract AuditMoney2026Test is Test {
     /// certifies holds its own hawala and redeems it, at the usual 0.9%, once
     /// its 24h wait is over.
     function test_DA_nonCertifiedDepositor_redeemsItsOwnHawala() public {
-        _deposit(sarraf, 50_000e6);
-        _deposit(makeAddr("whale"), 1_000_000e6); // floor jumps to $210k
+        _deposit(sarraf, 4_000e6); // under the 5k floor
+        _deposit(makeAddr("whale"), 1_000_000e6);
         vm.warp(block.timestamp + 7 days);
         vm.prank(sarraf);
         v.sarrafRegistry.evaluate();
         assertFalse(v.sarrafRegistry.isCertified(sarraf));
-        assertEq(v.iou.balanceOf(sarraf, uint256(uint160(sarraf))), 50_000e6);
+        assertEq(v.iou.balanceOf(sarraf, uint256(uint160(sarraf))), 4_000e6);
 
         uint256 fundBefore = v.fund.totalReserves();
         vm.prank(sarraf);
-        v.pool.redeem(sarraf, 50_000e6);
-        assertEq(usdt.balanceOf(sarraf), 50_000e6 - 450e6, "net of 0.9%");
-        assertEq(v.fund.totalReserves() - fundBefore, 450e6, "fee booked in the fund");
-        assertEq(usdt.balanceOf(address(v.fund)), 450e6, "fee held by the fund");
+        v.pool.redeem(sarraf, 4_000e6);
+        assertEq(usdt.balanceOf(sarraf), 4_000e6 - 36e6, "net of 0.9%");
+        assertEq(v.fund.totalReserves() - fundBefore, 36e6, "fee booked in the fund");
+        assertEq(usdt.balanceOf(address(v.fund)), 36e6, "fee held by the fund");
         assertEq(v.pool.backingOf(sarraf), 0);
-        assertEq(v.pool.totalDeposits(), 1_000_000e6, "floor input drops too");
+        assertEq(v.pool.totalDeposits(), 1_000_000e6, "only the whale is left");
     }
 
     /// D-B (decided: option 1, evaluateFor). Formerly
@@ -164,14 +164,13 @@ contract AuditMoney2026Test is Test {
     /// backing is fully redeemed no longer stays certified just by never
     /// evaluating itself — the maintainer can run the (decertify-only) evaluation.
     function test_DB_zeroBackingSarraf_isDecertifiedByMaintainer() public {
-        _certify(sarraf, 10_000e6);
+        _certify(sarraf, 6_000e6);
         vm.prank(sarraf);
         v.memberRegistry.addMember(member);
         vm.prank(sarraf);
         v.pool.issue(member, 2_000e6);
         vm.prank(member);
         v.pool.redeem(sarraf, 2_000e6);
-        _deposit(makeAddr("other"), 1_000_000e6); // floor now $202k
         vm.warp(block.timestamp + 30 days);
         assertLt(v.sarrafRegistry.twabOf(sarraf), v.sarrafRegistry.floor());
         assertTrue(v.sarrafRegistry.isCertified(sarraf), "still certified until evaluated");

@@ -49,6 +49,11 @@ interface IPoolGuardHook {
     function issuanceFeeBps() external view returns (uint256);
 }
 
+/// {SarrafRegistry.isLive}: certified and backed above the line right now.
+interface ILiveSarraf {
+    function isLive(address sarraf) external view returns (bool);
+}
+
 /// The deposit charge's recipient, told whose deposit paid it.
 interface IChargeSink {
     function charged(address sarraf, uint256 amount) external;
@@ -195,10 +200,11 @@ contract ReservePool is IReservePool {
     }
 
     /// @notice Reverts unless `sarraf` may move its own tranche to `to` now:
-    /// it is certified and `to` is its member. {IouToken} calls this on every
+    /// it is certified, backed above the line, and `to` is its member. {IouToken} calls this on every
     /// transfer out of a tranche's own sarraf.
     function checkHandOut(address sarraf, address to) public view {
         require(sarrafRegistry.isCertified(sarraf), "ReservePool: caller not certified");
+        require(ILiveSarraf(address(sarrafRegistry)).isLive(sarraf), "ReservePool: backing too low");
         require(memberRegistry.sarrafOf(to) == sarraf, "ReservePool: not your member");
     }
 

@@ -257,7 +257,7 @@ contract RecoveryModuleTest is ArmBase {
 
     // ------------------------------------- decision 2026-12: certification gate
 
-    function _decertify(address sarraf) internal {
+    function _mockDecertify(address sarraf) internal {
         // Decertification is routine (the TWAB floor grows with TVL); model it
         // directly so the test pins the module, not the registry's math.
         vm.mockCall(
@@ -267,7 +267,7 @@ contract RecoveryModuleTest is ArmBase {
     }
 
     function test_decertifiedSarraf_cannotStartRecovery() public {
-        _decertify(sarrafA);
+        _mockDecertify(sarrafA);
         vm.prank(sarrafA);
         vm.expectRevert(bytes("Recovery: sarraf not certified"));
         rec.initiate(address(acct), NEW_X, NEW_Y);
@@ -275,7 +275,7 @@ contract RecoveryModuleTest is ArmBase {
 
     function test_decertifiedSarraf_cannotRestartPendingRecovery() public {
         _initiate();
-        _decertify(sarrafA);
+        _mockDecertify(sarrafA);
         vm.prank(sarrafA);
         vm.expectRevert(bytes("Recovery: sarraf not certified"));
         rec.initiate(address(acct), NEW_X, NEW_Y); // no clock restart either
@@ -283,7 +283,7 @@ contract RecoveryModuleTest is ArmBase {
 
     function test_pendingRecovery_stillExecutes_afterDecertification() public {
         uint256 t0 = _initiate();
-        _decertify(sarrafA);
+        _mockDecertify(sarrafA);
         vm.warp(t0 + 72 hours);
         assertTrue(rec.execute(address(acct)), "lost-device member is not stranded");
         assertTrue(acct.isOwnerPublicKey(NEW_X, NEW_Y));
@@ -292,14 +292,14 @@ contract RecoveryModuleTest is ArmBase {
 
     function test_pendingRecovery_canStillBeVetoed_afterDecertification() public {
         _initiate();
-        _decertify(sarrafA);
+        _mockDecertify(sarrafA);
         vm.prank(address(acct));
         rec.cancel(address(acct));
         assertEq(rec.requestOf(address(acct)).readyAt, 0);
     }
 
     function test_recertifiedSarraf_canInitiateAgain() public {
-        _decertify(sarrafA);
+        _mockDecertify(sarrafA);
         vm.clearMockedCalls();
         _initiate();
         assertGt(rec.requestOf(address(acct)).readyAt, 0);

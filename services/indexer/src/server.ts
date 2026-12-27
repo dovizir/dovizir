@@ -161,7 +161,7 @@ async function main() {
     events: eventCount(db),
   }));
 
-  app.get("/stats", async () => networkStats(allEvents(db)));
+  app.get("/stats", async () => networkStats(allEvents(db), Math.floor(Date.now() / 1000)));
 
   app.get("/sarraf/:addr/pnl", async (req, reply) => {
     const parsed = addr.safeParse((req.params as { addr: string }).addr);

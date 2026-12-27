@@ -30,6 +30,8 @@ export interface SarrafView {
   twab: string;
   certificationFloor: string;
   exitFloor: string;
+  live: boolean;
+  pendingFloor?: { floor: string; newcomersAt: number; certifiedAt: number };
   certBand: CertBand;
   memberCount: number;
   /** Only for the desk itself (read session) and the maintainer. */

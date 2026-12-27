@@ -3,8 +3,7 @@ pragma solidity ^0.8.24;
 
 import {ISarrafRegistry} from "dovizir-acceptance/interfaces/IDovizir.sol";
 
-interface IPoolTotals {
-    function totalDeposits() external view returns (uint256);
+interface IPoolGuard {
     function guard() external view returns (address);
 }
 
@@ -13,22 +12,27 @@ interface IGuardMaintainer {
 }
 
 /// @title SarrafRegistry — TWAB-based Sarraf certification with hysteresis
-/// @notice Implements the frozen ISarrafRegistry:
-///  - certification floor = min(totalDeposits / 5, 1_000_000e6) using SPOT
-///    total deposits (referee interpretation);
+/// @notice Implements ISarrafRegistry:
+///  - the certification minimum is a FIXED amount (5,000 USDT at deploy),
+///    whatever other sarrafs hold, so a small sarraf is never shut out by a
+///    large one;
 ///  - a sarraf's 7-day TWAB of pool backing is computed from cumulative
 ///    balance checkpoints pushed by the ReservePool on every backing change;
-///  - hysteresis: enter at TWAB >= floor; once certified, drop only after TWAB
-///    < 90% of floor on 3 CONSECUTIVE evaluations (a recovered evaluation
-///    resets the streak);
+///  - hysteresis: enter at TWAB >= {floor}; once certified, drop only after TWAB
+///    < 90% of {certifiedFloor} on 3 CONSECUTIVE evaluations (a recovered
+///    evaluation resets the streak);
+///  - live condition ({isLive}): because removal takes days, a certified sarraf
+///    whose backing NOW is below that 90% line cannot add members, hand out
+///    hawala or start a recovery until it is restored. Nothing a member does
+///    depends on it;
+///  - the maintainer (the ProtocolGuard's) may change the minimum between 1,000
+///    and 50,000 USDT. Lowering applies at once. A rise is announced, applies to
+///    newcomers after 30 days and to certified sarrafs after 60;
 ///  - evaluate() evaluates msg.sender and is rate-limited to once per 24h per
 ///    sarraf (referee interpretation);
-///  - v1 (audit D-B): evaluateFor(sarraf) lets the MAINTAINER (the
-///    ProtocolGuard's) run the same evaluation for a CERTIFIED sarraf. It can
-///    only keep or drop certification, never grant it, and it shares the
-///    sarraf's 24h cooldown;
-///  - v1 (audit D-B): the exit band is 90% of the ENTRY threshold
-///    max(floor, MIN_ENTRY_TWAB), so it is never below $900.
+///  - v1 (audit D-B): evaluateFor(sarraf) lets the maintainer run the same
+///    evaluation for a CERTIFIED sarraf. It can only keep or drop
+///    certification, never grant it, and it shares the sarraf's 24h cooldown.
 ///
 /// TWAB design: per-sarraf checkpoint array of
 /// (timestamp, balance, cumulative ∫balance·dt). The average over the trailing
@@ -37,7 +41,13 @@ interface IGuardMaintainer {
 /// the exact balance (the referee asserts exact TWAB values).
 contract SarrafRegistry is ISarrafRegistry {
     // ------------------------------------------------------------- constants
-    uint256 public constant FLOOR_CAP = 1_000_000e6; // $1M in 6-decimal mock USDT
+    uint256 public constant DEFAULT_FLOOR = 5_000e6;
+    /// The minimum can never be set above this.
+    uint256 public constant MAX_FLOOR = 50_000e6;
+    /// A rise applies to newcomers after this...
+    uint256 public constant NEWCOMER_NOTICE = 30 days;
+    /// ...and to sarrafs that must keep their certification after this.
+    uint256 public constant CERTIFIED_NOTICE = 60 days;
     /// @dev 7 days on mainnet/tests. Made immutable (default-preserving: a 0
     /// constructor arg keeps 7 days) so a TESTNET deploy can pass a short window
     /// and let a Sarraf certify in minutes instead of waiting 7 real days. Never
@@ -46,14 +56,13 @@ contract SarrafRegistry is ISarrafRegistry {
     uint256 public constant EVALUATE_COOLDOWN = 24 hours;
     uint256 public constant EXIT_BPS = 90_00; // exit threshold: 90% of floor
     uint8 public constant LOW_STREAK_TO_DROP = 3;
-    /// @dev Audit A1 (verify): entry also needs an ABSOLUTE minimum backing
-    /// average. `twab > 0` alone let 1 micro-USDT certify whenever TVL < 25
-    /// micro-USDT (floor() rounds to 0): a quiet bootstrap week, or TVL redeemed
-    /// back to zero later, certified Sybils for dust (41 sticky Sybils for under
-    /// 10 USDT by staging). Audit D-B: the exit band is 90% of
-    /// max(floor, MIN_ENTRY_TWAB) too (see exitThreshold), so a sarraf that
-    /// drains the pool down to floor() == 0 still decertifies.
-    uint256 public constant MIN_ENTRY_TWAB = 1_000e6; // $1k
+    /// The minimum can never be set below this ($1k; audit A1: without an
+    /// absolute minimum, dust certified Sybils).
+    uint256 public constant MIN_ENTRY_TWAB = 1_000e6;
+
+    /// A new minimum was set. It applies to newcomers from `newcomersAt` and to
+    /// certified sarrafs from `certifiedAt` (both now for a lowering).
+    event FloorChanged(uint256 floor, uint64 newcomersAt, uint64 certifiedAt);
 
     /// v1 (audit D-B): emitted by evaluateFor, whatever the outcome, so a desk
     /// (and monitoring) sees the maintainer driving its low streak.
@@ -76,6 +85,12 @@ contract SarrafRegistry is ISarrafRegistry {
     /// When the sarraf was FIRST certified (0 = never); survives decertification.
     mapping(address => uint64) public firstCertifiedAt;
     mapping(address => uint8) public lowStreak;
+
+    /// The minimum, or (while a rise is scheduled) the one it replaces.
+    uint256 internal _baseFloor = DEFAULT_FLOOR;
+    /// The announced rise; 0 = none was announced since the last lowering.
+    uint256 public scheduledFloor;
+    uint64 public floorRaisedAt;
 
     /// @param twabWindow_ TWAB averaging window in seconds; pass 0 for the
     /// production default of 7 days. A short value is TESTNET-ONLY.
@@ -117,9 +132,31 @@ contract SarrafRegistry is ISarrafRegistry {
     // ------------------------------------------------------------------ views
 
     /// @inheritdoc ISarrafRegistry
+    /// @dev The minimum a NEWCOMER must average to be certified.
     function floor() public view returns (uint256) {
-        uint256 fifth = IPoolTotals(reservePool).totalDeposits() / 5;
-        return fifth < FLOOR_CAP ? fifth : FLOOR_CAP;
+        return _floorAfter(NEWCOMER_NOTICE);
+    }
+
+    /// @notice The minimum a certified sarraf is held to.
+    function certifiedFloor() public view returns (uint256) {
+        return _floorAfter(CERTIFIED_NOTICE);
+    }
+
+    function _floorAfter(uint256 notice) internal view returns (uint256) {
+        uint256 next = scheduledFloor;
+        return next != 0 && block.timestamp >= uint256(floorRaisedAt) + notice ? next : _baseFloor;
+    }
+
+    /// @notice The pool backing of `sarraf` right now (not averaged).
+    function backingNow(address sarraf) public view returns (uint256) {
+        Checkpoint[] storage cps = _checkpoints[sarraf];
+        return cps.length == 0 ? 0 : cps[cps.length - 1].balance;
+    }
+
+    /// @notice Certified AND backed, now, by at least {exitThreshold}: what a
+    /// sarraf needs to add members, hand out hawala or start a recovery.
+    function isLive(address sarraf) external view returns (bool) {
+        return _certified[sarraf] && backingNow(sarraf) >= exitThreshold();
     }
 
     /// @inheritdoc ISarrafRegistry
@@ -157,10 +194,8 @@ contract SarrafRegistry is ISarrafRegistry {
     /// sarraf's own 24h cooldown (this call uses up the sarraf's slot, and vice
     /// versa), so it can never speed up the 3-evaluation exit. It can never
     /// certify: an uncertified target reverts.
-    /// Maintainer only: floor() reads SPOT deposits, so an open call let anyone
-    /// with capital raise the floor for three evaluations and decertify honest,
-    /// fully backed sarrafs. The maintainer is the ProtocolGuard's, reached
-    /// through the pool; an unguarded pool has none, so the call reverts.
+    /// Maintainer only. The maintainer is the ProtocolGuard's, reached through
+    /// the pool; an unguarded pool has none, so the call reverts.
     function evaluateFor(address sarraf) external {
         require(msg.sender == _maintainer(), "SarrafRegistry: not maintainer");
         require(_certified[sarraf], "SarrafRegistry: not certified");
@@ -169,16 +204,40 @@ contract SarrafRegistry is ISarrafRegistry {
     }
 
     function _maintainer() internal view returns (address) {
-        address g = IPoolTotals(reservePool).guard();
+        address g = IPoolGuard(reservePool).guard();
         return g == address(0) ? address(0) : IGuardMaintainer(g).maintainer();
     }
 
-    /// @notice 90% of the entry threshold max(floor, MIN_ENTRY_TWAB): a
-    /// certified sarraf's TWAB strictly below this counts as a low evaluation.
+    /// @notice 90% of {certifiedFloor}: a certified sarraf's TWAB strictly
+    /// below this counts as a low evaluation.
     function exitThreshold() public view returns (uint256) {
-        uint256 f = floor();
-        uint256 entry = f > MIN_ENTRY_TWAB ? f : MIN_ENTRY_TWAB;
-        return (entry * EXIT_BPS) / 100_00;
+        return (certifiedFloor() * EXIT_BPS) / 100_00;
+    }
+
+    /// @notice Set the certification minimum. At or below what certified
+    /// sarrafs are held to now: applies at once, and drops any announced rise.
+    /// Above it: announced, see {NEWCOMER_NOTICE} and {CERTIFIED_NOTICE}. While
+    /// a rise is under way, set the current minimum first to replace it.
+    function setFloor(uint256 newFloor) external {
+        require(msg.sender == _maintainer(), "SarrafRegistry: not maintainer");
+        require(newFloor >= MIN_ENTRY_TWAB && newFloor <= MAX_FLOOR, "SarrafRegistry: floor out of range");
+        uint256 held = certifiedFloor();
+        uint64 nowTs = uint64(block.timestamp);
+        if (newFloor <= held) {
+            _baseFloor = newFloor;
+            scheduledFloor = 0;
+            floorRaisedAt = 0;
+            emit FloorChanged(newFloor, nowTs, nowTs);
+        } else {
+            require(
+                scheduledFloor == 0 || block.timestamp >= uint256(floorRaisedAt) + CERTIFIED_NOTICE,
+                "SarrafRegistry: rise pending"
+            );
+            _baseFloor = held;
+            scheduledFloor = newFloor;
+            floorRaisedAt = nowTs;
+            emit FloorChanged(newFloor, nowTs + uint64(NEWCOMER_NOTICE), nowTs + uint64(CERTIFIED_NOTICE));
+        }
     }
 
     function _evaluate(address sarraf) internal {
@@ -189,11 +248,7 @@ contract SarrafRegistry is ISarrafRegistry {
         uint256 twab = twabOf(sarraf);
 
         if (!_certified[sarraf]) {
-            // Audit A1: before the first deposit floor() == 0, and `0 >= 0`
-            // certified any caller with no backing at all (sticky, so for
-            // good). Entry also needs at least MIN_ENTRY_TWAB of backing
-            // average, so a tiny floor cannot be met with dust either.
-            if (twab >= MIN_ENTRY_TWAB && twab >= floor()) {
+            if (twab >= floor()) {
                 _certified[sarraf] = true;
                 if (firstCertifiedAt[sarraf] == 0) firstCertifiedAt[sarraf] = uint64(block.timestamp);
                 lowStreak[sarraf] = 0;
@@ -202,9 +257,7 @@ contract SarrafRegistry is ISarrafRegistry {
             return;
         }
 
-        // Hysteresis exit: STRICTLY below 90% of the entry threshold counts as
-        // low. Audit D-B: the threshold has the same $1k minimum as entry, so a
-        // sarraf that drained the pool (floor() -> 0) still exits.
+        // Hysteresis exit: STRICTLY below 90% of the minimum counts as low.
         if (twab < exitThreshold()) {
             uint8 streak = lowStreak[sarraf] + 1;
             if (streak >= LOW_STREAK_TO_DROP) {

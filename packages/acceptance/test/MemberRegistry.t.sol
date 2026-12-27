@@ -114,7 +114,7 @@ contract MemberRegistryTest is AcceptanceBase {
     /// rehomes the member to the new sarraf and emits MemberRehomed.
     function test_rehome_viaMigrateFlow_updatesSponsor_emitsMemberRehomed() public {
         _addMember(sarrafA, memberA1);
-        _issueBacked(sarrafA, memberA1, 50_000e6);
+        _issueBacked(sarrafA, memberA1, 3_000e6);
         _certify(sarrafB);
         vm.prank(sarrafB);
         sarrafRegistry.setAccepting(true);
@@ -123,7 +123,7 @@ contract MemberRegistryTest is AcceptanceBase {
         vm.expectEmit(true, true, true, true, address(registry));
         emit IMemberRegistry.MemberRehomed(memberA1, sarrafA, sarrafB);
         vm.prank(memberA1);
-        pool.migrate(sarrafA, sarrafB, 30_000e6);
+        pool.migrate(sarrafA, sarrafB, 2_000e6);
 
         assertEq(registry.sarrafOf(memberA1), sarrafB, "member rehomed to accepting sarraf");
         assertTrue(registry.isMember(memberA1), "still a member");

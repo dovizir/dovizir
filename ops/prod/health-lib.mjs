@@ -145,8 +145,8 @@ export function eventNotices(logs, state, { fmtUsdt = (v) => String(v) } = {}) {
 /**
  * Certified desks whose backing is below the exit line → one-shot notices.
  * `desks` = [{ address, certified, twab, threshold }], read from the chain:
- * `threshold` is SarrafRegistry.exitThreshold() (90% of max(floor,
- * MIN_ENTRY_TWAB)), the rule evaluateFor applies. Only the maintainer can call
+ * `threshold` is SarrafRegistry.exitThreshold() (90% of the minimum
+ * certified desks are held to), the rule evaluateFor applies. Only the maintainer can call
  * evaluateFor, so the notice names the runbook. One notice per episode: the key
  * stays in state.lowBacking until the desk recovers or is decertified (a desk
  * not listed keeps its key, so a short indexer gap does not alert twice).

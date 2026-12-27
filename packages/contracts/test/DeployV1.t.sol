@@ -199,11 +199,11 @@ contract DeployV1Test is Test {
 
         vm.startPrank(a);
         v.memberRegistry.addMember(member);
-        v.pool.issue(member, 250_000e6);
-        v.pool.redeem(a, 250_000e6); // the rest, cashed out
+        v.pool.issue(member, 4_000e6);
+        v.pool.redeem(a, 496_000e6); // the rest, cashed out
         vm.stopPrank();
 
-        // a's 250k is below 90% of the floor (1/5 of 2.25M = 450k): decertify it.
+        // a's 4k is below 90% of the 5k floor: decertify it.
         uint256 t = vm.getBlockTimestamp() + 7 days;
         for (uint256 i; i < 3; ++i) {
             vm.warp(t + i * 1 days);
@@ -215,13 +215,13 @@ contract DeployV1Test is Test {
         vm.prank(b);
         v.sarrafRegistry.setAccepting(true);
         vm.prank(member);
-        v.pool.migrate(a, b, 250_000e6);
-        assertEq(v.pool.outstandingOf(b), 2_250_000e6, "b received the migration");
+        v.pool.migrate(a, b, 4_000e6);
+        assertEq(v.pool.outstandingOf(b), 2_004_000e6, "b received the migration");
 
         vm.prank(b);
         v.pool.issue(member, 2_000_000e6); // all b holds
-        assertEq(v.pool.outstandingOf(b), 2_250_000e6);
-        assertEq(v.iou.balanceOf(member, v.pool.trancheId(b)), 2_250_000e6);
+        assertEq(v.pool.outstandingOf(b), 2_004_000e6);
+        assertEq(v.iou.balanceOf(member, v.pool.trancheId(b)), 2_004_000e6);
     }
 
     /// A sarraf cap set later stops depositing above it, never handing out or

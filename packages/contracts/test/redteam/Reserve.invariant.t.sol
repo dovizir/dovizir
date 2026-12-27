@@ -265,12 +265,24 @@ contract ReserveHandler is Test {
         );
     }
 
-    /// Push a sarraf out the real way (floor rises above its TWAB, three low
-    /// evaluations), so migration out of a failed tranche gets exercised.
-    function decertify(uint256 s) external {
+    /// Push a sarraf out the real way (its hawala is redeemed until under
+    /// 4,000 is left, then three low evaluations), so migration out of a failed
+    /// tranche gets exercised.
+    function decertify(uint256 s) external tracked {
         address a = _s(s);
         if (s % 2 != 0 || !v.sarrafRegistry.isCertified(a)) return;
-        this.deposit(2049, 500_000e6); // a plain holder (actor 8) lifts the floor
+        uint256 id = uint256(uint160(a));
+        uint256 keep = 4_000e6;
+        vm.warp(vm.getBlockTimestamp() + 1 days + 1); // a sarraf's own redeem lock
+        // Plain holders keep their hawala first, so there is someone to migrate.
+        for (uint256 i = actors.length; i > 0; --i) {
+            address who = actors[i - 1];
+            uint256 bal = v.iou.balanceOf(who, id);
+            uint256 left = bal < keep ? bal : keep;
+            keep -= left;
+            if (bal > left) _count("redeem", _as(who, address(v.pool), abi.encodeCall(v.pool.redeem, (a, bal - left))));
+        }
+        vm.warp(vm.getBlockTimestamp() + 7 days);
         for (uint256 i; i < 3; ++i) {
             vm.warp(vm.getBlockTimestamp() + 1 days);
             this.evaluateFor(s);

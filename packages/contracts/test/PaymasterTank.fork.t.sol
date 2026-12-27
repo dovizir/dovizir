@@ -84,10 +84,10 @@ contract PaymasterTankForkTest is Test {
         pm.addStake{value: 1 ether}(1 days);
         vm.stopPrank();
 
-        _usdt(sarraf, 2_000e6);
+        _usdt(sarraf, 6_000e6);
         vm.startPrank(sarraf);
-        USDT.approve(address(v.pool), 2_000e6);
-        v.pool.deposit(2_000e6);
+        USDT.approve(address(v.pool), 6_000e6);
+        v.pool.deposit(6_000e6);
         vm.warp(block.timestamp + 7 days);
         v.sarrafRegistry.evaluate();
         vm.stopPrank();
