@@ -20,6 +20,9 @@ contract ProtocolGuardTest is ArmBase {
         guard = new ProtocolGuard(maintainer, sarrafRegistry, WALLET_CAP, SARRAF_CAP);
         iou.initGuard(address(guard));
         pool.initGuard(address(guard));
+        // Deposit amounts here are exact: no charge (IssuanceFee.t.sol tests it).
+        vm.prank(maintainer);
+        guard.lowerIssuanceFee(0);
         _certify(sarrafA); // deposits 100k backing
         _deposit(sarrafA, 400_000e6); // plenty of backing; caps, not backing, bind
         _addMember(sarrafA, memberA1);

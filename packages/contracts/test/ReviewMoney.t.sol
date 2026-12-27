@@ -17,6 +17,9 @@ contract ReviewMoneyTest is ArmBase {
         guard = new ProtocolGuard(maint, sarrafRegistry, 2_000e6, type(uint256).max);
         iou.initGuard(address(guard));
         pool.initGuard(address(guard));
+        // Deposit amounts here are exact: no charge (IssuanceFee.t.sol tests it).
+        vm.prank(maint);
+        guard.lowerIssuanceFee(0);
         _certify(sarrafA);
         _certify(sarrafB);
         _addMember(sarrafA, memberA1);

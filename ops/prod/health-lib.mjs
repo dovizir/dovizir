@@ -121,6 +121,19 @@ export function eventNotices(logs, state, { fmtUsdt = (v) => String(v) } = {}) {
         once(`payout:${a.id}`,
           `FeeTreasury payout #${a.id} scheduled: ${fmtUsdt(a.amount)} USDT to ${a.to}, executable ${when(a.readyAt)}${a.reason ? ` (${a.reason})` : ""}`);
         break;
+      case "IssuanceFeeRaiseScheduled":
+        once(`charge:${l.transactionHash}`, `DEPOSIT CHARGE RAISE announced: ${a.bps} bps from ${when(a.effectiveAt)}`);
+        break;
+      case "Withdrawn":
+        once(`costs:${l.transactionHash}:${l.logIndex ?? 0}`,
+          `CostTreasury withdrawal: ${fmtUsdt(a.amount)} USDT to ${a.to}${a.reason ? ` (${a.reason})` : ""}`);
+        break;
+      case "CharityListProposed":
+        once(`charities:${l.transactionHash}`, `CHARITY LIST CHANGE announced: ${a.wallets.length} entries from ${when(a.effectiveAt)}`);
+        break;
+      case "SwapProposed":
+        once(`cost-swap:${l.transactionHash}`, `CostTreasury SWAP CHANGE announced: ${a.swap} from ${when(a.effectiveAt)}`);
+        break;
       case "Paused":
         once(`pause:${a.until}`, `PAUSE ACTIVATED until ${when(a.until)}`);
         break;

@@ -50,7 +50,7 @@ import { initMembersSchema, registerMembersRoutes } from "./members.js";
 import { registerAdminRoutes } from "./admin-routes.js";
 import { registerOpsRoutes } from "./ops.js";
 import { redactErrorReplies, redactProcessOutput } from "./redact.js";
-import { paymasterViews, entryPointViews, insuranceFundViews, issuanceViews, usdtBalanceView } from "./ops-abi.js";
+import { paymasterViews, entryPointViews, insuranceFundViews, issuanceViews } from "./ops-abi.js";
 import { parseAbi, parseEventLogs } from "viem";
 import {
   createPushService,
@@ -365,32 +365,30 @@ async function main() {
     chain: {
       head: () => chainClient.getBlockNumber(),
       headTime: async () => Number((await chainClient.getBlock({ blockTag: "latest" })).timestamp),
-      issuance: async (sarrafs) => {
-        const at = { address: A.reservePool, abi: issuanceViews } as const;
-        const [deployedAt, totalIssued, activatedAt, rateBps, treasuryBalance] = await Promise.all([
-          chainClient.readContract({ ...at, functionName: "deployedAt" }),
-          chainClient.readContract({ ...at, functionName: "totalIssued" }),
-          chainClient.readContract({ ...at, functionName: "feeActivatedAt" }),
-          chainClient.readContract({ address: cfg.protocolGuard, abi: issuanceViews, functionName: "issuanceFeeBps" }),
-          chainClient.readContract({ address: A.usdt, abi: usdtBalanceView, functionName: "balanceOf", args: [A.feeTreasury] }),
-        ]);
+      issuance: async () => {
+        const costs = { address: A.costTreasury, abi: issuanceViews } as const;
+        const [rateBps, treasuryBalance, gasCredit, monthlyCap, withdrawn30d, totalWithdrawn, totalDonated, totalToCharity, totalSacrificed] =
+          await Promise.all([
+            chainClient.readContract({ address: cfg.protocolGuard, abi: issuanceViews, functionName: "issuanceFeeBps" }),
+            chainClient.readContract({ ...costs, functionName: "funds" }),
+            chainClient.readContract({ ...costs, functionName: "totalGasCredit" }),
+            chainClient.readContract({ ...costs, functionName: "monthlyCap" }),
+            chainClient.readContract({ ...costs, functionName: "withdrawnLast30Days" }),
+            chainClient.readContract({ ...costs, functionName: "totalWithdrawn" }),
+            chainClient.readContract({ ...costs, functionName: "totalDonated" }),
+            chainClient.readContract({ ...costs, functionName: "totalToCharity" }),
+            chainClient.readContract({ ...costs, functionName: "totalSacrificed" }),
+          ]);
         return {
-          deployedAt: Number(deployedAt),
-          totalIssued,
-          activatedAt: Number(activatedAt),
           rateBps: Number(rateBps),
           treasuryBalance,
-          sarrafs: await Promise.all(
-            sarrafs.map(async (sarraf) => {
-              const args = [sarraf as `0x${string}`] as const;
-              const [issuedBeforeFee, earlyAdopter, exempt] = await Promise.all([
-                chainClient.readContract({ ...at, functionName: "issuedBeforeFee", args }),
-                chainClient.readContract({ ...at, functionName: "isEarlyAdopter", args }),
-                chainClient.readContract({ ...at, functionName: "isFeeExempt", args }),
-              ]);
-              return { sarraf, issuedBeforeFee, earlyAdopter, exempt };
-            }),
-          ),
+          gasCredit,
+          monthlyCap,
+          withdrawn30d,
+          totalWithdrawn,
+          totalDonated,
+          totalToCharity,
+          totalSacrificed,
         };
       },
       paymasterInfo: async () => {

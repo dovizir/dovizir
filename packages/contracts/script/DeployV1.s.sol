@@ -17,6 +17,7 @@ import {ReservePool, IUsdt} from "../src/ReservePool.sol";
 import {KycRegistry} from "../src/KycRegistry.sol";
 import {RecoveryModule} from "../src/RecoveryModule.sol";
 import {FeeTreasury} from "../src/FeeTreasury.sol";
+import {CostTreasury, ITreasuryToken, IMemberCount, IGasTanks} from "../src/CostTreasury.sol";
 import {ProtocolGuard} from "../src/ProtocolGuard.sol";
 import {DovizirPaymaster, IEntryPointV06, IMembership, ICertification, IRecoveryRequests} from "../src/DovizirPaymaster.sol";
 import {IIouToken} from "dovizir-acceptance/interfaces/IDovizir.sol";
@@ -156,6 +157,7 @@ contract DeployV1 is Script {
         DovizirPaymaster paymaster;
         address tankSwap; // zero: top-up with USDT is off
         FeeTreasury treasury;
+        CostTreasury costs; // deposit charges and donations
     }
 
     // ------------------------------------------------------------------ deploy
@@ -177,6 +179,7 @@ contract DeployV1 is Script {
         // Review D1: the fund's payer is a 7-day timelocked treasury, never DEAD
         // (fees locked forever) and never a bare key (fund emptied at once).
         v.treasury = new FeeTreasury(maintainer);
+        v.costs = new CostTreasury(ITreasuryToken(usdt), IMemberCount(address(v.memberRegistry)), maintainer);
         v.pool = new ReservePool(
             IUsdt(usdt), IIouToken(address(v.iou)), v.memberRegistry, v.sarrafRegistry, v.fund
         );
@@ -189,13 +192,14 @@ contract DeployV1 is Script {
         v.guard = new ProtocolGuard(maintainer, v.sarrafRegistry, walletCap, sarrafCap);
 
         // 4. Paymaster: the maintainer each sarraf pays its members' gas, for these targets only.
-        address[] memory targets = new address[](6);
+        address[] memory targets = new address[](7);
         targets[0] = address(v.iou);
         targets[1] = address(v.pool);
         targets[2] = address(v.memberRegistry);
         targets[3] = address(v.sarrafRegistry);
         targets[4] = address(v.kycRegistry);
         targets[5] = address(v.recoveryModule);
+        targets[6] = address(v.costs);
         v.paymaster = new DovizirPaymaster(
             DovizirPaymaster.Config({
                 entryPoint: IEntryPointV06(entryPoint),
@@ -232,7 +236,8 @@ contract DeployV1 is Script {
         // slot are exempt inside IouToken; v1 has no other protocol holder.
         v.iou.initHoldingGate(address(v.recoveryModule), devExempt);
         v.pool.initGuard(address(v.guard));
-        v.pool.initFeeTreasury(address(v.treasury));
+        v.pool.initFeeTreasury(address(v.costs));
+        v.costs.init(address(v.pool), IGasTanks(address(v.paymaster)), v.tankSwap);
     }
 
     /// Uniswap on Celo; a fixed-rate mock on the test chains (where USDT is the
@@ -343,6 +348,7 @@ contract DeployV1 is Script {
         console2.log("paymaster      ", address(v.paymaster));
         console2.log("tankSwap       ", v.tankSwap);
         console2.log("feeTreasury    ", address(v.treasury));
+        console2.log("costTreasury   ", address(v.costs));
         console2.log("entryPoint     ", v.entryPoint);
         console2.log("cbFactory      ", v.cbFactory);
         console2.log("maintainer     ", v.maintainer);
@@ -368,6 +374,7 @@ contract DeployV1 is Script {
         vm.serializeAddress(obj, "paymaster", address(v.paymaster));
         vm.serializeAddress(obj, "tankSwap", v.tankSwap);
         vm.serializeAddress(obj, "feeTreasury", address(v.treasury));
+        vm.serializeAddress(obj, "costTreasury", address(v.costs));
         vm.serializeAddress(obj, "entryPoint", v.entryPoint);
         vm.serializeAddress(obj, "cbFactory", v.cbFactory);
         string memory json = vm.serializeAddress(obj, "maintainer", v.maintainer);
@@ -389,6 +396,7 @@ contract DeployV1 is Script {
         env = string.concat(env, _line("PAYMASTER", address(v.paymaster)));
         env = string.concat(env, _line("TANK_SWAP", v.tankSwap));
         env = string.concat(env, _line("FEE_TREASURY", address(v.treasury)));
+        env = string.concat(env, _line("COST_TREASURY", address(v.costs)));
         env = string.concat(env, _line("ENTRYPOINT", v.entryPoint));
         env = string.concat(env, _line("CB_FACTORY", v.cbFactory));
         env = string.concat(env, _line("MAINTAINER", v.maintainer));

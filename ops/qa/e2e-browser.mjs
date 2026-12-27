@@ -347,7 +347,7 @@ try {
   for (let i = 0; i < 60; i++) {
     const backing = await pub.readContract({ address: JSON.parse(execFileSync("cat", [DEP_FILE], { encoding: "utf8" })).reservePool,
       abi: [{ type: "function", name: "backingOf", stateMutability: "view", inputs: [{ type: "address" }], outputs: [{ type: "uint256" }] }], functionName: "backingOf", args: [deskAddr] });
-    if (backing >= BigInt(depositUsdt) * 1_000_000n) {
+    if (backing >= BigInt(depositUsdt) * 999_000n) { // less the 0.1% deposit charge
       const spent = tank0 - (await tankOf());
       console.log(`  ✓ backing on-chain: ${backing / 1_000_000n} USDT (network fees from the desk's own tank: ${Number(spent) / 1e18} ${chain.nativeCurrency.symbol})`);
       break;
@@ -1179,7 +1179,7 @@ try {
   await homeWithoutRecoveryPrompt(phone2);
   console.log("  ✓ the link leads to the opt-in; after the member's own \"off\" the prompt does not come back");
 
-  step("10. issuance fee: free until network issuance passes $10M, then 0.1% of each sponsored desk deposit; early adopters exempt");
+  step("10. deposit charge: 0.1% from every sponsored desk deposit, into the CostTreasury; its gas share is bought as locked gas");
   {
     const dep10 = JSON.parse(execFileSync("cat", [DEP_FILE], { encoding: "utf8" }));
     const rpc = async (method, params) => {
@@ -1189,10 +1189,7 @@ try {
     };
     const pool = (fn, args = [], inputs = []) => pub.readContract({ address: dep10.reservePool,
       abi: [{ type: "function", name: fn, stateMutability: "view", inputs: inputs.map((type) => ({ type })), outputs: [{ type: "uint256" }] }], functionName: fn, args });
-    const treasury = () => r(dep10.usdt, ["balanceOf", ["address"], "uint256"], [dep10.feeTreasury]);
-    const word = (v) => `0x${v.toString(16).padStart(64, "0")}`;
-    // Fork-only shortcut to the threshold: ReservePool slot 3 is totalIssued. The latch itself is real.
-    await rpc("anvil_setStorageAt", [dep10.reservePool, word(3n), word(10_000_000_000_000n)]);
+    const costs = (fn, args = [], inputs = []) => r(dep10.costTreasury, [fn, inputs, "uint256"], args);
     const narrow = async (page, path, name, ready, prepare) => {
       await page.setViewportSize({ width: 360, height: 780 });
       for (const loc of ["fa", "en"]) {
@@ -1215,15 +1212,18 @@ try {
       await desk.getByRole("button", { name: "Deposit USDT" }).click();
       await until(`deposit ${amount}`, done);
     };
-    await narrow(desk, "/desk", "fee-crossing", "deposit-cost", typeDeposit("100"));
-    await deposit("100", async () => (await pool("feeActivatedAt")) !== 0n);
-    if ((await treasury()) !== 0n) throw new Error("the crossing deposit was charged");
-    console.log("  ✓ the deposit that passed $10M activated the fee and was free");
     await narrow(desk, "/desk", "fee-active", "deposit-cost", typeDeposit("100"));
     const supply = await pool("backingOf", [deskAddr], ["address"]);
-    await deposit("100", async () => (await treasury()) === 100_000n);
+    const charged = await costs("totalCharged");
+    const locked = () => r(dep10.paymaster, ["lockedOf", ["address"], "uint256"], [deskAddr]);
+    const lockedBefore = await locked();
+    await deposit("100", async () => (await costs("totalCharged")) - charged === 100_000n);
     await until("supply", async () => (await pool("backingOf", [deskAddr], ["address"])) - supply === 99_900_000n);
-    console.log("  ✓ a sponsored 100 USDT deposit paid 0.1 USDT into the FeeTreasury and minted 99.9 hawala");
+    // The first deposits of the run set money aside for gas; the desk app moves
+    // it on by itself after a deposit of 0.5 USDT or more of it.
+    await until("gas share", async () => (await costs("gasCredit", [deskAddr], ["address"])) < 500_000n);
+    if ((await locked()) <= 0n && lockedBefore === 0n) throw new Error("no locked gas was bought");
+    console.log("  ✓ a sponsored 100 USDT deposit paid 0.1 USDT into the CostTreasury and minted 99.9 hawala; the gas share became locked gas");
     for (const loc of ["fa", "en"]) {
       await desk.addInitScript((l) => { try { localStorage.setItem("dovizir.locale", l); } catch {} }, loc);
       await desk.goto(`${BASE}/desk/help/fees`);
@@ -1231,6 +1231,8 @@ try {
       await shot(desk, `fee-help-360-${loc}`);
     }
     await narrow(desk, "/desk/ledger", "fee-ledger", "ledger-fees");
+    await narrow(desk, "/desk/counter", "fee-card", "issuance-fee-card");
+    await narrow(desk, "/desk", "tank-locked", "tank-locked");
     await adm.setViewportSize({ width: 360, height: 780 });
     await narrow(adm, "/admin", "fee-admin", "admin-issuance-fee", async (page) => {
       const connect = page.getByTestId("admin-browser-wallet");
@@ -1242,12 +1244,9 @@ try {
       await sign.or(page.getByTestId("ops-issuance")).first().waitFor({ timeout: 60_000 });
       if (await sign.count()) await sign.first().click();
     });
-    // Early adopter view: give this desk more than $100k of pre-activation deposits (slot 4).
-    await rpc("anvil_setStorageAt", [dep10.reservePool, keccak256(encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [deskAddr, 4n])), word(100_001_000_000n)]);
-    await narrow(desk, "/desk", "fee-exempt", "deposit-cost", typeDeposit("100"));
-    await deposit("10", async () => (await pool("totalIssued")) === 10_000_209_900_000n);
-    if ((await treasury()) !== 100_000n) throw new Error("an exempt desk was charged");
-    console.log("  ✓ an early-adopter desk deposits free");
+    const before = await pool("backingOf", [deskAddr], ["address"]);
+    await deposit("10", async () => (await pool("backingOf", [deskAddr], ["address"])) - before === 9_990_000n);
+    console.log("  ✓ and a 10 USDT deposit paid 0.01");
     // The desk just deposited: its own redeem waits 24h.
     await desk.goto(`${BASE}/desk/counter`);
     await desk.getByTestId("desk-redeem-amount").fill("1");

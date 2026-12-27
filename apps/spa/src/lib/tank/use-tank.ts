@@ -9,6 +9,12 @@ import { useAddresses } from "@/lib/hooks/use-addresses";
 export interface Tank {
   /** The network's coin held for this sarraf (wei). */
   balance: bigint;
+  /** Of it, the part bought with deposit charges: pays fees, cannot be taken back. */
+  locked: bigint;
+  /** What can be taken back. */
+  withdrawable: bigint;
+  /** Value of the locked part (USDT); null without a swap. */
+  lockedValue: bigint | null;
   /** Its value at the exchange's spot price (USDT, 6 decimals); null without a swap. */
   value: bigint | null;
   payments: number;
@@ -28,17 +34,25 @@ export function useTank(sarraf: Hex | undefined) {
     enabled: on && !!sarraf && !!pc,
     refetchInterval: 10_000,
     queryFn: async () => {
-      const [balance, swapAddress, block] = await Promise.all([
-        pc!.readContract({ address: paymaster, abi: tankAbi, functionName: "tankOf", args: [sarraf!] }),
-        pc!.readContract({ address: paymaster, abi: tankAbi, functionName: "topUpSwap" }),
+      const tank = { address: paymaster, abi: tankAbi } as const;
+      const [balance, lockedRaw, withdrawable, spendable, swapAddress, block] = await Promise.all([
+        pc!.readContract({ ...tank, functionName: "tankOf", args: [sarraf!] }),
+        pc!.readContract({ ...tank, functionName: "lockedOf", args: [sarraf!] }),
+        pc!.readContract({ ...tank, functionName: "withdrawable", args: [sarraf!] }),
+        pc!.readContract({ ...tank, functionName: "spendable", args: [sarraf!] }),
+        pc!.readContract({ ...tank, functionName: "topUpSwap" }),
         pc!.getBlock(),
       ]);
+      const locked = lockedRaw < balance ? lockedRaw : balance;
       const swap = BigInt(swapAddress) === 0n ? null : swapAddress;
-      const value = swap
-        ? await pc!.readContract({ address: swap, abi: tankSwapAbi, functionName: "quoteCeloToUsdt", args: [balance] })
-        : null;
-      const payments = paymentsLeft(balance, block.baseFeePerGas ?? 0n);
-      return { balance, value, payments, level: tankLevel(payments), swap };
+      const usdtValue = (amount: bigint) =>
+        swap
+          ? pc!.readContract({ address: swap, abi: tankSwapAbi, functionName: "quoteCeloToUsdt", args: [amount] })
+          : Promise.resolve(null);
+      const [value, lockedValue] = await Promise.all([usdtValue(balance), usdtValue(locked)]);
+      // Payments are what ordinary ops can use: not the reserve held back.
+      const payments = paymentsLeft(spendable, block.baseFeePerGas ?? 0n);
+      return { balance, locked, withdrawable, lockedValue, value, payments, level: tankLevel(payments), swap };
     },
   });
 }

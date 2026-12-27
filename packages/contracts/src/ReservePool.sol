@@ -22,15 +22,13 @@ interface IIouHandOut {
 /// ALWAYS equals its tranche's supply, held as one number ({backingOf} and
 /// {outstandingOf} both return it). There is no free or surplus backing.
 ///  - {deposit} mints the caller's OWN tranche to the caller, 1:1 (less the
-///    issuance fee once it is active). It is OPEN to any address (certification
+///    deposit charge). It is OPEN to any address (certification
 ///    requires a 7-day average of the tranche's supply, so gating deposit would
 ///    deadlock bootstrap) and checkpoints the SarrafRegistry TWAB.
-///    Issuance fee: 0 until CUMULATIVE network issuance exceeds $10M, then the
-///    guard's rate (<= 10 bps), for good. The deposit that crosses the
-///    threshold is itself free. Sarrafs first certified within 182 days of
-///    deployment that issued more than $100k before activation pay nothing for
-///    182 days after it. The fee (rounded UP) comes out of the USDT paid in and
-///    goes to the FeeTreasury; only the net amount is minted;
+///    Deposit charge: the guard's rate (0.1% at first, 0.3% at most), from the
+///    first deposit. It (rounded UP) comes out of the USDT paid in and goes to
+///    the {CostTreasury}, which keeps part of it for this sarraf's gas; only
+///    the net amount is minted. No swap happens here;
 ///  - {issue} hands the caller's HELD hawala to its OWN member. A sarraf's own
 ///    tranche leaves its wallet only while it is certified and only to its
 ///    members, on every path: {IouToken} asks {checkHandOut} before any
@@ -42,13 +40,18 @@ interface IIouHandOut {
 ///  - {migrate} moves a holder from a DE-certified sarraf's tranche to a
 ///    consenting certified one 1:1 (burn old, move the USDT attribution, mint
 ///    new) and rehomes the holder's membership when sponsored by `fromSarraf`.
-///    No issuance fee and no issuance volume: supply is unchanged. A sarraf
+///    No deposit charge: supply is unchanged. A sarraf
 ///    cannot migrate its own tranche (it redeems it, subject to the lock).
 /// v1 guard hook (see ProtocolGuard). View-only: it can veto, never move funds.
 interface IPoolGuardHook {
     function checkIssue(address sarraf, uint256 newOutstanding) external view;
     function checkRedeem() external view;
     function issuanceFeeBps() external view returns (uint256);
+}
+
+/// The deposit charge's recipient, told whose deposit paid it.
+interface IChargeSink {
+    function charged(address sarraf, uint256 amount) external;
 }
 
 contract ReservePool is IReservePool {
@@ -77,27 +80,9 @@ contract ReservePool is IReservePool {
     uint256 public constant REDEEM_LOCK = 24 hours;
     mapping(address => uint64) public lastDepositAt;
 
-    /// The fee switches on once {totalIssued} EXCEEDS this.
-    uint256 public constant FEE_ACTIVATION_VOLUME = 10_000_000e6;
-    /// Early adopter: first certified within EARLY_WINDOW of deployment AND
-    /// own issuance before activation EXCEEDS EARLY_VOLUME; exempt for
-    /// EXEMPTION_PERIOD from activation.
-    uint256 public constant EARLY_WINDOW = 182 days;
-    uint256 public constant EARLY_VOLUME = 100_000e6;
-    uint256 public constant EXEMPTION_PERIOD = 182 days;
-
-    uint256 public immutable deployedAt;
-    /// All-time IOUs minted by {deposit} (never by {migrate}); never decreases.
-    uint256 public totalIssued;
-    /// Each sarraf's issuance (deposits) before the fee activated (frozen from then on).
-    mapping(address => uint256) public issuedBeforeFee;
-    /// 0 = not yet. Set once by the deposit that crosses the threshold.
-    uint64 public feeActivatedAt;
-    /// Receives the issuance fee; pays it out only after its public delay.
+    /// Receives the deposit charge (the {CostTreasury}).
     address public feeTreasury;
 
-    /// Not part of the frozen IReservePool (additive v1 events).
-    event IssuanceFeeActivated(uint256 totalIssued);
     /// `amount` is the USDT paid in; `amount - fee` was minted.
     event IssuanceFeeCharged(address indexed sarraf, uint256 amount, uint256 fee);
 
@@ -124,7 +109,6 @@ contract ReservePool is IReservePool {
         sarrafRegistry = sarrafRegistry_;
         insuranceFund = insuranceFund_;
         deployer = msg.sender;
-        deployedAt = block.timestamp;
     }
 
     /// @notice v1: one-time wiring of the optional ProtocolGuard.
@@ -135,7 +119,7 @@ contract ReservePool is IReservePool {
         guard = IPoolGuardHook(guard_);
     }
 
-    /// @notice v1: one-time wiring of the issuance fee's recipient. Unset, a
+    /// @notice v1: one-time wiring of the deposit charge's recipient. Unset, a
     /// non-zero fee makes {deposit} revert rather than leave the fee anywhere.
     function initFeeTreasury(address treasury_) external {
         require(msg.sender == deployer, "ReservePool: only deployer");
@@ -146,23 +130,10 @@ contract ReservePool is IReservePool {
 
     // ------------------------------------------------------------------ views
 
-    /// @notice Whether `sarraf` is inside its early-adopter exemption now.
-    function isFeeExempt(address sarraf) public view returns (bool) {
-        uint256 activated = feeActivatedAt;
-        return activated != 0 && block.timestamp < activated + EXEMPTION_PERIOD && isEarlyAdopter(sarraf);
-    }
-
-    /// @notice Whether `sarraf` meets both early-adopter conditions. Before
-    /// activation this can still become true; afterwards it is final.
-    function isEarlyAdopter(address sarraf) public view returns (bool) {
-        uint256 first = sarrafRegistry.firstCertifiedAt(sarraf);
-        return first != 0 && first <= deployedAt + EARLY_WINDOW && issuedBeforeFee[sarraf] > EARLY_VOLUME;
-    }
-
-    /// @notice Fee {deposit} would take from `sarraf`'s `amount` now, rounded
-    /// UP (so splitting a deposit never pays less).
-    function issuanceFee(address sarraf, uint256 amount) public view returns (uint256) {
-        if (feeActivatedAt == 0 || address(guard) == address(0) || isFeeExempt(sarraf)) return 0;
+    /// @notice The charge {deposit} would take from `amount` now, rounded UP
+    /// (so splitting a deposit never pays less).
+    function issuanceFee(uint256 amount) public view returns (uint256) {
+        if (address(guard) == address(0)) return 0;
         return (amount * guard.issuanceFeeBps() + BPS_DENOMINATOR - 1) / BPS_DENOMINATOR;
     }
 
@@ -188,8 +159,7 @@ contract ReservePool is IReservePool {
     /// per-wallet cap never does (see {IouToken.mint}). A pause blocks deposits.
     function deposit(uint256 usdtAmount) external {
         require(usdtAmount > 0, "ReservePool: zero amount");
-        // Priced on the state BEFORE this deposit: the crossing one is free.
-        uint256 fee = issuanceFee(msg.sender, usdtAmount);
+        uint256 fee = issuanceFee(usdtAmount);
         require(fee < usdtAmount, "ReservePool: amount below fee");
         uint256 minted = usdtAmount - fee;
         require(usdt.transferFrom(msg.sender, address(this), usdtAmount), "ReservePool: pull failed");
@@ -200,12 +170,14 @@ contract ReservePool is IReservePool {
         totalDeposits += minted;
         lastDepositAt[msg.sender] = uint64(block.timestamp);
         sarrafRegistry.checkpoint(msg.sender, newSupply);
-        _countIssuance(minted);
 
         if (fee > 0) {
             address treasury = feeTreasury;
             require(treasury != address(0), "ReservePool: no fee treasury");
             require(usdt.transfer(treasury, fee), "ReservePool: fee transfer failed");
+            // Bookkeeping only (the treasury never swaps here). Not swallowed:
+            // a gas estimate must not be able to skip it.
+            if (treasury.code.length != 0) IChargeSink(treasury).charged(msg.sender, fee);
             emit IssuanceFeeCharged(msg.sender, usdtAmount, fee);
         }
         emit Deposited(msg.sender, usdtAmount);
@@ -228,18 +200,6 @@ contract ReservePool is IReservePool {
     function checkHandOut(address sarraf, address to) public view {
         require(sarrafRegistry.isCertified(sarraf), "ReservePool: caller not certified");
         require(memberRegistry.sarrafOf(to) == sarraf, "ReservePool: not your member");
-    }
-
-    /// @dev Genuine new issuance only ({deposit}); one-way activation latch.
-    function _countIssuance(uint256 amount) internal {
-        uint256 total = totalIssued + amount;
-        totalIssued = total;
-        if (feeActivatedAt != 0) return;
-        issuedBeforeFee[msg.sender] += amount;
-        if (total > FEE_ACTIVATION_VOLUME) {
-            feeActivatedAt = uint64(block.timestamp);
-            emit IssuanceFeeActivated(total);
-        }
     }
 
     /// @inheritdoc IReservePool

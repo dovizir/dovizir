@@ -33,17 +33,18 @@ export const protocolGuardEvents = parseAbi([
   "event IssuanceFeeLowered(uint256 bps)",
 ]);
 
-/** The issuance fee's live state (ReservePool + ProtocolGuard). */
+/** The deposit charge's live state (ProtocolGuard + CostTreasury). */
 export const issuanceViews = parseAbi([
-  "function deployedAt() view returns (uint256)",
-  "function totalIssued() view returns (uint256)",
-  "function feeActivatedAt() view returns (uint64)",
-  "function issuedBeforeFee(address) view returns (uint256)",
-  "function isEarlyAdopter(address) view returns (bool)",
-  "function isFeeExempt(address) view returns (bool)",
   "function issuanceFeeBps() view returns (uint256)",
+  "function funds() view returns (uint256)",
+  "function totalGasCredit() view returns (uint256)",
+  "function monthlyCap() view returns (uint256)",
+  "function withdrawnLast30Days() view returns (uint256)",
+  "function totalWithdrawn() view returns (uint256)",
+  "function totalDonated() view returns (uint256)",
+  "function totalToCharity() view returns (uint256)",
+  "function totalSacrificed() view returns (uint256)",
 ]);
-export const usdtBalanceView = parseAbi(["function balanceOf(address) view returns (uint256)"]);
 
 export const paymasterEvents = parseAbi([
   "event Sponsored(address indexed sender, address indexed sarraf, uint256 actualGasCost)",

@@ -85,7 +85,6 @@ contract DepositMintsTest is RedTeamBase {
         assertEq(v.pool.backingOf(sarraf), A);
         assertEq(v.pool.outstandingOf(sarraf), A);
         assertEq(v.pool.totalDeposits(), A);
-        assertEq(v.pool.totalIssued(), A);
     }
 
     function test_noWithdrawPathExists() public {

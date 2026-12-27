@@ -1,67 +1,62 @@
-# Issuance fee
+# Deposit charge and running-costs treasury
 
-A maintainer fee on hawala issuance, which happens at `deposit`. The 0.9% redeem fee is unchanged.
+A charge on every deposit pays the depositing sarraf's network fees first and
+Dovizir's running costs second. The 0.9% redeem fee is unchanged.
 
-## Rules
+## The charge
 
 | Rule | Value | Where |
 |---|---|---|
-| Free until cumulative network issuance **exceeds** | $10,000,000 | `ReservePool.FEE_ACTIVATION_VOLUME` |
-| Rate afterwards (ceiling and initial) | 10 bps | `ProtocolGuard.MAX_ISSUANCE_FEE_BPS` |
-| Maintainer | may only lower (to 0), at once, for good | `ProtocolGuard.lowerIssuanceFee` |
-| Early adopter: first certified within | 182 days of deployment | `ReservePool.EARLY_WINDOW` |
-| and own deposits before activation **exceed** | $100,000 | `ReservePool.EARLY_VOLUME` |
-| Exempt for | 182 days from activation | `ReservePool.EXEMPTION_PERIOD` |
+| Taken from | every deposit, from the first | `ReservePool.deposit` |
+| Rate at deployment | 10 bps (0.1%) | `ProtocolGuard.INITIAL_ISSUANCE_FEE_BPS` |
+| Ceiling | 30 bps (0.3%) | `ProtocolGuard.MAX_ISSUANCE_FEE_BPS` |
+| Lowering | at once; drops an announced raise | `ProtocolGuard.lowerIssuanceFee` |
+| Raising | applies 30 days after it is announced | `ProtocolGuard.raiseIssuanceFee` |
 
-- Activation is a one-way latch set by `deposit` itself. No transaction by anyone
-  else, no timelock. **The deposit that crosses the threshold is free**; the next
-  one, even in the same block, pays. Its amount counts toward the sarraf's own
-  $100,000.
-- The rate can be lowered before activation too; it can never go back up.
-- The fee comes out of the USDT paid in: `deposit(amount)` mints `amount - fee`
-  hawala to the depositor and sends `fee` to the `FeeTreasury` in the same
-  transaction. The fee is `ceil(amount * bps / 10000)`: zero at rate 0, never zero
-  otherwise; a deposit that would mint nothing reverts.
-- Only the net amount is supply (TWAB, floor and totals see the net figure) and
-  only the net amount counts as volume. The fee is not part of the
-  `InsuranceFund` or its 50/50 books. It is paid out with
-  `FeeTreasury.proposeFees` and `execute` after the 7-day public delay.
-- `Deposited(sarraf, amount)` carries the gross amount;
-  `IssuanceFeeCharged(sarraf, amount, fee)` precedes it.
+`deposit(amount)` mints `amount - fee` hawala and sends `fee` to the
+`CostTreasury` in the same transaction. The fee is `ceil(amount * bps / 10000)`.
+`issue`, transfers, `migrate` and redemptions are not charged.
 
-## What counts as issuance
+## The sarraf's gas comes first
 
-Only `ReservePool.deposit`, the only path that creates hawala in the v1 deploy
-(the NoteVault slot is the burn address; in the full stack the vault only moves
-existing hawala). Any address can deposit, certified or not. `issue(to, amount)`
-moves hawala the sarraf already holds and is neither charged nor counted.
+The treasury sets aside, as the sarraf's `gasCredit`, what brings its
+charge-bought gas up to **5 USDT plus 0.10 USDT per member**. Nothing is swapped
+during a deposit. `CostTreasury.refill(sarraf)` (anyone; the desk app calls it
+after a deposit) swaps the credit for CELO and adds it to the sarraf's tank as
+**locked** gas (`DovizirPaymaster.depositLocked`):
 
-`migrate` (redeem as my IOU) burns one tranche and mints another 1:1: total supply
-is unchanged and every unit was counted when first deposited. It is neither
-charged nor counted.
+- locked CELO pays gas and can never be withdrawn; it is spent before the
+  sarraf's own CELO;
+- 2 CELO of it per member (about $0.10) is held back from ordinary operations,
+  so account-security calls (keys, recovery, leaving, moving off a decertified
+  desk) can still be paid when the tank is otherwise empty. These are bounded
+  per account, as the maintainer's fallback is. **The maintainer's fallback
+  stays** for a tank with no reserve left, so a member is never trapped.
 
-## Wash issuance
+The refill takes at least 97% of the pool's spot price and refuses while spot is
+more than about 2% from its 30-minute average. Changing the treasury's swap
+takes 30 days' notice.
 
-Anyone can deposit, redeem and deposit again. Volume costs the 0.9% redeem fee.
-A sarraf redeeming its own tranche waits 24 h after its last deposit; a certified
-sarraf can instead redeem through a member it controls, at once.
+## Running costs, reserve and charity (`CostTreasury`)
 
-| Goal | Wash volume | Fees burnt |
-|---|---|---|
-| Earn the exemption | just over $100,000 | about $900 |
-| Trip the $10M switch alone | $10,000,000 | about $90,000 |
+- The maintainer can withdraw at most **10,000 USDT in any 30 days**, in at most
+  8 withdrawals. The cap can only be lowered.
+- A reserve of **12 × the cap** stays. Anything above it goes to the published
+  charity list by its shares: `distribute()`, anyone. A new list applies 30 days
+  after it is published. With an empty list the money stays. The list's
+  governor can be replaced exactly once.
+- `donate(amount, note)` only adds money. `recordSacrifice(amount, note)` is the
+  maintainer's public declaration of unpaid work; it moves nothing.
+- Nothing is ever paid back to a donor or the maintainer beyond the cap. There
+  are no debts, votes or decertification for money.
 
-- Depositing $100,000 and simply holding it also earns the volume, at no cost but
-  the capital; the exemption filters out idle desks, not determined ones.
-- A third party gains nothing by tripping the switch early and pays $90,000 (or
-  parks $10M).
-- The **maintainer** is different: redeem fees land in the insurance fund, whose
-  payouts the maintainer proposes (7-day delay). The maintainer can therefore trip
-  the switch at little more than gas. Sarrafs have to watch `IssuanceFeeActivated`
-  and the treasury's public proposals.
-- Splitting a redemption into dust avoids the 0.9% (it rounds down below 112 base
-  units), but reaching these volumes that way would take billions of transactions.
-- With a sarraf cap set, a sarraf can only deposit past it after redemptions.
+## What this does not guarantee
 
-Counting net growth (a high-water mark of supply) instead of cumulative volume
-would make washing useless; the specification asks for cumulative volume.
+- Costs are not verified on chain: the maintainer can take up to the cap
+  whatever the costs were. The cap is the real limit.
+- The maintainer chooses the first charity list and is its first governor.
+- The 0.9% redeem fee goes to the `InsuranceFund`, whose payer (`FeeTreasury`)
+  lets the maintainer pay it out with a 7-day public delay. **The monthly cap
+  does not apply to that money.**
+- The maintainer can lower the sarraf cap, pause (bounded) and change the
+  paymaster's top-up swap, as before.

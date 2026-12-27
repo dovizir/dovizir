@@ -18,6 +18,9 @@ contract DeployV1Test is Test {
         maintainer = makeAddr("maintainer");
         dep = new DeployV1();
         v = dep.deploy(address(this), maintainer, address(usdt));
+        // Deposit amounts here are exact: no charge (IssuanceFee.t.sol tests it).
+        vm.prank(maintainer);
+        v.guard.lowerIssuanceFee(0);
         // These tests' actors are plain keys, which can never register recovery
         // words: say they all have them. The limit itself is checked below.
         vm.mockCall(address(v.recoveryModule), abi.encodeWithSignature("hasRecoveryWords(address)"), abi.encode(true));

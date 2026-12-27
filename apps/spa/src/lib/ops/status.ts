@@ -63,12 +63,15 @@ export interface OpsPayload {
   issuance?: {
     collected: string;
     state: {
-      totalIssued: string;
-      activatedAt: number;
-      deployedAt: number;
       rateBps: number;
       treasuryBalance: string;
-      sarrafs: { sarraf: string; name: string | null; issuedBeforeFee: string; earlyAdopter: boolean; exempt: boolean }[];
+      gasCredit: string;
+      monthlyCap: string;
+      withdrawn30d: string;
+      totalWithdrawn: string;
+      totalDonated: string;
+      totalToCharity: string;
+      totalSacrificed: string;
     } | null;
     error: string | null;
   };

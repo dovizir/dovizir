@@ -6,6 +6,9 @@ import { parseAbi } from "viem";
 
 export const tankAbi = parseAbi([
   "function tankOf(address) view returns (uint256)",
+  "function lockedOf(address) view returns (uint256)",
+  "function spendable(address) view returns (uint256)",
+  "function withdrawable(address) view returns (uint256)",
   "function topUpSwap() view returns (address)",
   "function maintainerFund() view returns (uint256)",
   "function withdraw(address to, uint256 amount)",

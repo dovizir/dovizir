@@ -37,7 +37,7 @@ if (TETHER[chainId]) ok(getAddress(d.usdt) === getAddress(TETHER[chainId]), `bac
 
 console.log("code present");
 for (const k of ["usdt", "iouToken", "sarrafRegistry", "memberRegistry", "insuranceFund", "reservePool", "kycRegistry",
-  "recoveryModule", "protocolGuard", "paymaster", "entryPoint", "cbFactory", "feeTreasury", "tankSwap"]) {
+  "recoveryModule", "protocolGuard", "paymaster", "entryPoint", "cbFactory", "feeTreasury", "costTreasury", "tankSwap"]) {
   if (!d[k]) { ok(k === "feeTreasury" ? true : false, `${k} listed`); continue; }
   if (k === "tankSwap" && BigInt(d[k]) === 0n) { console.log("  · no USDT top-up swap on this chain"); continue; }
   ok((await pub.getCode({ address: d[k] }))?.length > 2, `${k} ${d[k]}`);
@@ -83,20 +83,20 @@ const refusal = (account) => pub.simulateContract({ account, address: d.sarrafRe
 ok((await refusal(DEAD)).includes("SarrafRegistry: not maintainer"), "evaluateFor refuses a third party");
 ok((await refusal(d.maintainer)).includes("SarrafRegistry: not certified"), "evaluateFor is the maintainer's");
 
-console.log("issuance fee");
-// A fresh deployment: rate at its 0.1% ceiling, nothing issued, not active. Later
-// runs only require the invariants (the maintainer may have lowered the rate).
+console.log("deposit charge");
+// A fresh deployment: 0.1%, ceiling 0.3%, cap 10,000 USDT a month. Later runs
+// only require the invariants (rate and cap may have moved within them).
 const pool = (sig, args) => r(d.reservePool, sig, args);
-if (d.feeTreasury) ok(eq(await pool("feeTreasury() view returns (address)"), d.feeTreasury), "ReservePool.feeTreasury = FeeTreasury");
+const costs = (sig, args) => r(d.costTreasury, sig, args);
+ok(eq(await pool("feeTreasury() view returns (address)"), d.costTreasury), "ReservePool.feeTreasury = CostTreasury");
 const rate = await r(d.protocolGuard, "issuanceFeeBps() view returns (uint256)");
-ok((await r(d.protocolGuard, "MAX_ISSUANCE_FEE_BPS() view returns (uint256)")) === 10n && rate <= 10n, `issuance fee rate ${rate} bps (ceiling 10)`);
-ok((await pool("FEE_ACTIVATION_VOLUME() view returns (uint256)")) === 10_000_000_000_000n, "fee activates above $10M cumulative issuance");
-ok((await pool("EARLY_VOLUME() view returns (uint256)")) === 100_000_000_000n, "early adopter: more than $100k issued");
-for (const k of ["EARLY_WINDOW", "EXEMPTION_PERIOD"])
-  ok((await pool(`${k}() view returns (uint256)`)) === 182n * 86_400n, `${k} = 182 days`);
-const issued = await pool("totalIssued() view returns (uint256)");
-const active = await pool("feeActivatedAt() view returns (uint64)");
-ok((active !== 0n) === (issued > 10_000_000_000_000n), `fee ${active ? "active" : "not active"} at ${issued / 1_000_000n} USDT issued`);
+ok((await r(d.protocolGuard, "MAX_ISSUANCE_FEE_BPS() view returns (uint256)")) === 30n && rate <= 30n, `deposit charge ${rate} bps (ceiling 30)`);
+ok(eq(await costs("maintainer() view returns (address)"), d.maintainer), "CostTreasury.maintainer");
+ok(eq(await costs("reservePool() view returns (address)"), d.reservePool), "CostTreasury.reservePool");
+ok(eq(await costs("tanks() view returns (address)"), d.paymaster), "CostTreasury.tanks = paymaster");
+ok(eq(await costs("usdt() view returns (address)"), d.usdt), "CostTreasury.usdt = backing token");
+ok((await costs("monthlyCap() view returns (uint256)")) <= 10_000_000_000n, "monthly cap at most 10,000 USDT");
+if (d.tankSwap) ok(eq(await costs("swap() view returns (address)"), d.tankSwap), "CostTreasury swap = tankSwap");
 
 console.log("accounts");
 ok(eq(await r(d.recoveryModule, "memberRegistry() view returns (address)"), d.memberRegistry), "RecoveryModule.memberRegistry");

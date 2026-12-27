@@ -56,6 +56,8 @@ contract ReviewMoneyForkTest is Test {
         usdt = new MockUsdt();
         dep = new DeployV1();
         v = dep.deploy(address(dep), maintainer, address(usdt)); // real deploy params
+        vm.prank(maintainer);
+        v.guard.lowerIssuanceFee(0); // amounts here are exact (CostTreasury.fork.t.sol tests the charge)
         // Plain-key actors can never register words: assumed (HoldingLimit.t.sol tests the limit).
         vm.mockCall(address(v.recoveryModule), abi.encodeWithSignature("hasRecoveryWords(address)"), abi.encode(true));
         vm.deal(maintainer, 200 ether); // sized for Celo (fees in CELO at ~1000 gwei caps)

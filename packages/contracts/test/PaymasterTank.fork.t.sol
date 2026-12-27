@@ -72,6 +72,8 @@ contract PaymasterTankForkTest is Test {
 
         DeployV1 dep = new DeployV1();
         v = dep.deploy(address(dep), maintainer, address(USDT));
+        vm.prank(maintainer);
+        v.guard.lowerIssuanceFee(0); // amounts here are exact (CostTreasury.fork.t.sol tests the charge)
         pm = v.paymaster;
         swapper = DovizirTankSwap(payable(v.tankSwap));
         vm.mockCall(address(v.recoveryModule), abi.encodeWithSignature("hasRecoveryWords(address)"), abi.encode(true));
@@ -262,6 +264,8 @@ contract PaymasterTankForkTest is Test {
         owners[1] = abi.encode(address(v.recoveryModule));
         address member = FACTORY.getAddress(owners, 0);
         FACTORY.createAccount(owners, 0);
+        address member2 = FACTORY.getAddress(owners, 1);
+        FACTORY.createAccount(owners, 1);
         vm.prank(sarraf);
         v.memberRegistry.addMember(member);
         pm.depositFor{value: 5 ether}(sarraf);
@@ -288,6 +292,35 @@ contract PaymasterTankForkTest is Test {
         _sign(op, memberPk);
         _handle(op);
         assertFalse(v.memberRegistry.isMember(member), "left despite the empty tank");
+
+        emit log("member op, from locked gas");
+        vm.prank(sarraf);
+        v.memberRegistry.addMember(member2);
+        vm.prank(sarraf);
+        pm.withdraw(payable(makeAddr("out")), type(uint256).max);
+        pm.depositLocked{value: 5 ether}(sarraf);
+        op = _op(member2, _exec(address(v.recoveryModule), abi.encodeCall(RecoveryModule.setRecoverer, (sarraf))));
+        _sign(op, memberPk);
+        _handle(op);
+        assertLt(pm.lockedOf(sarraf), 5 ether);
+        assertEq(pm.lockedOf(sarraf), pm.tankOf(sarraf), "all of it came out of the locked part");
+
+        emit log("leave, from the reserve");
+        // Two more members: the whole locked part is now reserve.
+        vm.startPrank(sarraf);
+        v.memberRegistry.addMember(makeAddr("m3"));
+        v.memberRegistry.addMember(makeAddr("m4"));
+        vm.stopPrank();
+        assertEq(pm.spendable(sarraf), 0);
+        uint256 lockedBefore = pm.lockedOf(sarraf);
+        uint256 fundBefore = pm.maintainerFund();
+        op = _op(member2, _exec(address(v.memberRegistry), abi.encodeCall(MemberRegistry.leave, (address(0)))));
+        op.callGasLimit = 250_000;
+        _sign(op, memberPk);
+        _handle(op);
+        assertFalse(v.memberRegistry.isMember(member2));
+        emit log_named_uint("reserve used (wei)", lockedBefore - pm.lockedOf(sarraf));
+        assertEq(pm.maintainerFund(), fundBefore, "the reserve paid, not the maintainer");
 
         emit log("top-up whose swap fails");
         uint256 usdt = USDT.balanceOf(desk);

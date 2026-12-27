@@ -17,6 +17,9 @@ contract AuditMoney2026VerifyTest is Test {
         vm.warp(1_800_000_000);
         usdt = new MockUsdt();
         v = (new DeployV1()).deploy(address(this), makeAddr("maintainer"), address(usdt));
+        // Deposit amounts here are exact: no charge (IssuanceFee.t.sol tests it).
+        vm.prank(makeAddr("maintainer"));
+        v.guard.lowerIssuanceFee(0);
         // Plain-key actors can never register words: assumed (HoldingLimit.t.sol tests the limit).
         vm.mockCall(address(v.recoveryModule), abi.encodeWithSignature("hasRecoveryWords(address)"), abi.encode(true));
     }
