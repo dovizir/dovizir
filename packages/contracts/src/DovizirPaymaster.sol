@@ -29,6 +29,7 @@ interface IMembership {
     function isMember(address account) external view returns (bool);
     function sarrafOf(address account) external view returns (address);
     function membershipEpochOf(address account) external view returns (uint256);
+    function memberCount(address sarraf) external view returns (uint256);
 }
 
 interface ICertification {
@@ -83,6 +84,12 @@ interface ITankSwap {
 ///     unused part returned in postOp, so a bundle cannot overdraw a tank and a
 ///     sarraf cannot withdraw what is reserved.
 ///
+/// LOCKED gas: the part of a deposit charge the {CostTreasury} turns into CELO
+/// ({depositLocked}) sits in the same tank but cannot be withdrawn; it is spent
+/// before the sarraf's own CELO. {RESERVE_PER_MEMBER} of it per member is held
+/// back from ordinary ops, so account-security calls can still be paid from it
+/// when the tank is otherwise empty (bounded like the maintainer's fallback).
+///
 /// Who else pays. The MAINTAINER's own balance ({maintainerFund}) pays only:
 ///   - the recovery veto: an account with a pending recovery is sponsored to
 ///     cancel it whether or not it is still a member and whatever its quota and
@@ -102,7 +109,7 @@ interface ITankSwap {
 /// gas is paid for BEFORE it is spent; postOp swaps it for CELO into the
 /// sender's own tank and charges the op from the proceeds. It works with an
 /// empty tank, no CELO and no certification. A failed swap returns the USDT,
-/// less FUEL_FAIL_FEE if the tank cannot pay the gas. Note: the token reads
+/// less FUEL_FAIL_FEE if the sarraf's own free CELO cannot pay the gas. Note: the token reads
 /// TIMESTAMP while checking the authorization, which strict ERC-7562 bundlers
 /// forbid in validation; Dovizir runs its own bundler with those rules off.
 /// Every other path keeps to ERC-7562.
@@ -157,8 +164,9 @@ contract DovizirPaymaster {
     uint256 public constant MIN_VERIFICATION_GAS = 70_000;
     /// Gas postOp uses beyond what it measures itself: the EntryPoint's call
     /// with the context, the final bookkeeping and event. Measured on the real
-    /// EntryPoint v0.6 at about 5k (PaymasterTankForkTest: charge ≥ spent).
-    uint256 public constant POSTOP_GAS = 12_000;
+    /// EntryPoint v0.6 at about 5k (PaymasterTankForkTest: charge ≥ spent),
+    /// plus one write of {lockedOf}.
+    uint256 public constant POSTOP_GAS = 16_000;
     /// Extra for the USDT refund on a failed swap.
     uint256 internal constant REFUND_GAS = 60_000;
     /// Kept back from the swap so a failure can always be settled.
@@ -168,6 +176,11 @@ contract DovizirPaymaster {
     uint8 internal constant PAY_VETO = 1;
     uint8 internal constant PAY_SECURITY = 2;
     uint8 internal constant PAY_FUEL = 3;
+    uint8 internal constant PAY_RESERVE = 4;
+    /// Locked CELO held back per member for account security (about $0.10),
+    /// and the most held back, so a long member list cannot freeze the rest.
+    uint256 public constant RESERVE_PER_MEMBER = 2 ether;
+    uint256 public constant MAX_RESERVE = 200 ether;
 
     struct Config {
         IEntryPointV06 entryPoint;
@@ -230,6 +243,9 @@ contract DovizirPaymaster {
 
     /// Each sarraf's free CELO (reservations already taken out).
     mapping(address => uint256) public tankOf;
+    /// Of that, CELO bought with the sarraf's deposit charges: spendable on gas,
+    /// never withdrawable.
+    mapping(address => uint256) public lockedOf;
     /// The maintainer's free CELO: pays vetoes and security fallbacks, and
     /// floats a top-up's gas until its swap settles.
     uint256 public maintainerFund;
@@ -363,7 +379,7 @@ contract DovizirPaymaster {
 
         // A desk pays for itself; a member's sarraf pays for the member.
         c.payer = member ? members.sarrafOf(op.sender) : op.sender;
-        if (tankOf[c.payer] < c.reserved) {
+        if (spendable(c.payer) < c.reserved) {
             require(member, "Paymaster: tank empty");
             return _security(op, c, c.payer, true);
         }
@@ -381,7 +397,8 @@ contract DovizirPaymaster {
         return 0;
     }
 
-    /// Maintainer-paid account security: the tank cannot pay.
+    /// Account security the ordinary tank cannot pay: from the sarraf's locked
+    /// reserve, else from the maintainer.
     function _security(UserOperation calldata op, Context memory c, address sarraf, bool member)
         internal
         returns (uint256)
@@ -393,8 +410,13 @@ contract DovizirPaymaster {
         require(op.callGasLimit <= SECURITY_CALL_GAS, "Paymaster: gas over cap");
         require(securityOpsUsed[op.sender] < SECURITY_OPS_PER_ACCOUNT, "Paymaster: tank empty");
         securityOpsUsed[op.sender] += 1;
-        _reserveFund(c.reserved);
-        c.kind = PAY_SECURITY;
+        if (sarraf != address(0) && tankOf[sarraf] >= c.reserved) {
+            tankOf[sarraf] -= c.reserved;
+            c.kind = PAY_RESERVE;
+        } else {
+            _reserveFund(c.reserved);
+            c.kind = PAY_SECURITY;
+        }
         c.payer = sarraf;
         (bool deferred, uint64 day) = _reserve(securityUsageOf[sarraf], SECURITY_OPS_PER_DAY);
         return deferred ? _notBefore(day) : 0;
@@ -457,11 +479,15 @@ contract DovizirPaymaster {
         if (c.kind == PAY_TANK) {
             if (c.sender != c.payer) _roll(usageOf[c.sender], today);
             _roll(sarrafUsageOf[c.payer], today);
-        } else if (c.kind == PAY_SECURITY) {
+        } else if (c.kind == PAY_SECURITY || c.kind == PAY_RESERVE) {
             _roll(securityUsageOf[c.payer], today);
         }
+        bool tanked = c.kind == PAY_TANK || c.kind == PAY_RESERVE;
+        // Read BEFORE the cost is measured, so those reads are in it.
+        (uint256 locked, uint256 open) = tanked ? _openLocked(c.payer, c.kind == PAY_RESERVE) : (0, 0);
         uint256 cost = _cost(c, gasStart, actualGasCost, POSTOP_GAS);
-        if (c.kind == PAY_TANK) {
+        if (tanked) {
+            if (open != 0) lockedOf[c.payer] = locked - (cost < open ? cost : open);
             tankOf[c.payer] += c.reserved - cost;
             emit Sponsored(c.sender, c.payer, cost);
         } else {
@@ -499,10 +525,15 @@ contract DovizirPaymaster {
         // gas the measurement must include.
         uint256 tank = tankOf[sarraf] + got;
         if (got != 0) tankOf[sarraf] = tank;
+        (uint256 locked, uint256 open) = _openLocked(sarraf, false);
+        // A FAILED top-up costs nothing and has no quota, so it may only spend
+        // the sarraf's own free CELO, never the locked part.
+        uint256 free = tank > locked ? tank - locked : 0;
         uint256 cost = _cost(c, gasStart, actualGasCost, got == 0 ? POSTOP_GAS + REFUND_GAS : POSTOP_GAS);
         uint256 kept;
-        if (tank >= cost) {
-            // Always so after a swap: got >= minCeloOut >= maxCost >= cost.
+        // A swap that worked always covers it: got >= minCeloOut >= maxCost >= cost.
+        if (got != 0 || free >= cost) {
+            if (got != 0 && open != 0) lockedOf[sarraf] = locked - (cost < open ? cost : open);
             tankOf[sarraf] = tank - cost;
             emit Sponsored(c.sender, sarraf, cost);
         } else {
@@ -705,6 +736,42 @@ contract DovizirPaymaster {
 
     // ------------------------------------------------------------- the tanks
 
+    /// The locked CELO ordinary ops may not touch.
+    function _held(address sarraf) internal view returns (uint256) {
+        uint256 locked = lockedOf[sarraf];
+        if (locked == 0) return 0;
+        uint256 floor = members.memberCount(sarraf) * RESERVE_PER_MEMBER;
+        if (floor > MAX_RESERVE) floor = MAX_RESERVE;
+        return locked < floor ? locked : floor;
+    }
+
+    /// What an ordinary op can be charged to `sarraf`'s tank now.
+    function spendable(address sarraf) public view returns (uint256) {
+        uint256 tank = tankOf[sarraf];
+        uint256 held = _held(sarraf);
+        return tank > held ? tank - held : 0;
+    }
+
+    /// What `sarraf` may take out: never the locked part.
+    function withdrawable(address sarraf) public view returns (uint256) {
+        uint256 tank = tankOf[sarraf];
+        uint256 locked = lockedOf[sarraf];
+        return tank > locked ? tank - locked : 0;
+    }
+
+    /// The locked CELO this op is charged to first (all of it for a security op).
+    function _openLocked(address sarraf, bool reserve) internal view returns (uint256 locked, uint256 open) {
+        locked = lockedOf[sarraf];
+        if (locked != 0) open = reserve ? locked : locked - _held(sarraf);
+    }
+
+    /// Add CELO that pays `sarraf`'s gas but can never be withdrawn.
+    function depositLocked(address sarraf) external payable {
+        lockedOf[sarraf] += msg.value;
+        depositFor(sarraf);
+    }
+
+
     /// Anyone may add CELO to any sarraf's tank.
     function depositFor(address sarraf) public payable {
         require(sarraf != address(0), "Paymaster: zero address");
@@ -717,8 +784,8 @@ contract DovizirPaymaster {
     /// What is reserved for ops in flight is already out of the tank.
     function withdraw(address payable to, uint256 amount) external {
         require(to != address(0), "Paymaster: zero address");
-        if (amount == type(uint256).max) amount = tankOf[msg.sender];
-        require(amount <= tankOf[msg.sender], "Paymaster: more than the tank");
+        if (amount == type(uint256).max) amount = withdrawable(msg.sender);
+        require(amount <= withdrawable(msg.sender), "Paymaster: more than the tank");
         tankOf[msg.sender] -= amount;
         emit TankWithdrawn(msg.sender, to, amount);
         entryPoint.withdrawTo(to, amount);

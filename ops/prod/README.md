@@ -302,22 +302,25 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
    (`ALERT_WEBHOOK_URL` and `RPC_URL` come from `~/.dovizir-prod/env` via `env.sh`.) `stack.sh` rotates any log over
    `LOG_MAX_MB` (50) by copy-and-truncate and keeps `LOG_KEEP` (5) gzipped generations, at every start and hourly from cron.
 
-### The issuance fee
+### The deposit charge
 
-Nothing to configure at deploy. `ReservePool` charges it by itself once cumulative
-network issuance exceeds 10,000,000 USDT (design: `docs/design/issuance-fee.md`).
-The maintainer can only lower the rate, for good:
+Every deposit pays the deposit charge: 0.1%, never above 0.3% (design:
+`docs/design/issuance-fee.md`). Lowering applies at once; a raise applies after 30 days:
 
 ```sh
 cast send $PROTOCOL_GUARD "lowerIssuanceFee(uint256)" <bps> --rpc-url $RPC_URL <maintainer signer>
+cast send $PROTOCOL_GUARD "raiseIssuanceFee(uint256)" <bps> --rpc-url $RPC_URL <maintainer signer>
 ```
 
-Collected fees sit in the `FeeTreasury` (not in the insurance fund). Paying them out
-takes the usual 7-day public delay; `amount` is in USDT base units (6 decimals):
+The charges sit in the `CostTreasury`. Amounts are USDT base units (6 decimals):
 
 ```sh
-cast send $FEE_TREASURY "proposeFees(address,uint96,string)" <to> <amount> "<reason>" --rpc-url $RPC_URL <maintainer signer>
-cast send $FEE_TREASURY "execute(uint256)" <id> --rpc-url $RPC_URL <any signer>   # after 7 days
+# running costs: at most the monthly cap (10,000 USDT) in any 30 days
+cast send $COST_TREASURY "withdraw(address,uint256,string)" <to> <amount> "<reason>" --rpc-url $RPC_URL <maintainer signer>
+# the charity list (applies after 30 days); shares are in basis points and add to 10000
+cast send $COST_TREASURY "proposeCharities(address[],uint16[],string[])" "[<a>,<b>]" "[5000,5000]" '["A","B"]' --rpc-url $RPC_URL <governor signer>
+cast send $COST_TREASURY "distribute()" --rpc-url $RPC_URL <any signer>          # everything above a year of costs
+cast send $COST_TREASURY "refill(address)" <sarraf> --rpc-url $RPC_URL <any signer>  # if a desk's refill did not run
 ```
 
 ## 3. What monitoring alerts on
@@ -352,7 +355,8 @@ run, after which the bounded block scan reads only the executor's own txs.
 
 It also sends a **one-shot notice** (once each; the alerted keys live in `$PROD_LOGS/health-state.json`, next to
 `health.log`) for: every new pending passkey recovery (`RecoveryInitiated`: the member has 72h to veto, and may not
-notice a malicious sarraf), every FeeTreasury payout proposed (7-day delay), every pause, and every certified desk
+notice a malicious sarraf), every FeeTreasury payout proposed (7-day delay), every CostTreasury withdrawal,
+charity list or swap change and announced charge raise, every pause, and every certified desk
 whose hawala average drops below the exit line (see "Decertifying a drained desk"). The maintainer's
 `/admin` → **Operations** tab shows the same things live (indexer `GET /admin/ops`, maintainer read session).
 `node --test ops/prod/health.test.mjs` covers the notice, burn-rate, reverted-bundle and executor-burn rules.

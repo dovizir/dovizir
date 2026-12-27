@@ -23,6 +23,7 @@ export type ContractName =
   // v1 operations sources (GET /admin/ops). Optional: zero address = not indexed.
   | "recoveryModule"
   | "feeTreasury"
+  | "costTreasury"
   | "protocolGuard"
   | "paymaster"
   | "entryPoint";

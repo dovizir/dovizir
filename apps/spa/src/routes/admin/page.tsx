@@ -18,8 +18,8 @@ import { OpsDashboard } from "./ops";
 import { RecoveryReview } from "./recovery";
 import { PledgeRegister } from "./pledges";
 import { DONOR_PLEDGES } from "@/lib/support/flag";
-import { useFeeDate } from "@/components/desk/issuance-fee";
-import { FEE_ACTIVATION_VOLUME, bpsPercent } from "@/lib/v1d/issuance-fee";
+import { TreasuryFigures, useChargeRate, useFeeDate } from "@/components/desk/issuance-fee";
+import { MAX_FEE_BPS, bpsPercent } from "@/lib/v1d/issuance-fee";
 
 /** The chain's gas coin (CELO in production). */
 const COIN = getChain().nativeCurrency.symbol;
@@ -54,44 +54,38 @@ function CapSetter({ label, fn, current }: { label: string; fn: "setDefaultWalle
   );
 }
 
-/** The issuance fee: network progress to $10M, the rate, and lowering it. */
+/** The deposit charge: the rate, raising (30 days' notice) or lowering it. */
 function IssuanceFeeAdmin() {
   const t = useTranslations("fee");
   const a = useV1();
-  const pc = usePublicClient();
   const tx = useTx();
   const date = useFeeDate();
+  const qc = useQueryClient();
   const [v, setV] = useState("");
-  const q = useQuery({
-    queryKey: ["v1d-admin", "fee", tx.state.status],
-    enabled: !!pc,
-    refetchInterval: 15_000,
-    queryFn: async () => {
-      const [rate, total, at] = await Promise.all([
-        pc!.readContract({ address: a.protocolGuard, abi: guardAbi, functionName: "issuanceFeeBps" }),
-        pc!.readContract({ address: a.reservePool, abi: poolAbi, functionName: "totalIssued" }),
-        pc!.readContract({ address: a.reservePool, abi: poolAbi, functionName: "feeActivatedAt" }),
-      ]);
-      return { rate, total, at: Number(at) };
-    },
-  });
+  const q = useChargeRate();
   if (!q.data) return <p className="text-sm text-muted">{q.isError ? t("unreadable") : t("loading")}</p>;
-  const { rate, total, at } = q.data;
+  const { bps: rate, pending } = q.data;
   const next = /^\d{1,2}$/.test(v) ? BigInt(v) : null;
+  const up = next !== null && next > rate;
   return (
     <div data-testid="admin-issuance-fee">
       <Row label={t("adminRate")} value={`${bpsPercent(rate)}% (${rate} bps)`} />
-      <Row label={t("progress")} value={`${fmt6(total)} / ${fmt6(FEE_ACTIVATION_VOLUME)} USDT`} />
-      <p className="py-xs text-xs text-muted">{at === 0 ? t("adminInactive") : t("adminActiveSince", { date: date(at) })}</p>
+      {pending ? <p className="py-xs text-xs text-danger">{t("pending", { rate: `${bpsPercent(pending.bps)}%`, date: date(pending.at) })}</p> : null}
       <div className="mt-xs flex gap-sm">
         <input dir="ltr" inputMode="numeric" className={inputCls} placeholder={t("adminNewRate")} aria-label={t("adminNewRate")} value={v} onChange={(e) => setV(e.target.value)} />
-        <button className={btnCls} disabled={next === null || next >= rate || tx.state.status === "pending"}
-          onClick={() => tx.send({ address: a.protocolGuard, abi: guardAbi, functionName: "lowerIssuanceFee", args: [next!] })}>
-          {t("adminLower")}
+        <button className={btnCls} disabled={next === null || next === rate || next > MAX_FEE_BPS || tx.state.status === "pending"}
+          onClick={async () => {
+            await tx.send({ address: a.protocolGuard, abi: guardAbi, functionName: up ? "raiseIssuanceFee" : "lowerIssuanceFee", args: [next!] });
+            void qc.invalidateQueries({ queryKey: ["charge-rate"] });
+          }}>
+          {up ? t("adminRaise") : t("adminLower")}
         </button>
       </div>
-      <p className="mt-xs text-xs text-muted">{t("adminLowerWarn")}</p>
+      <p className="mt-xs text-xs text-muted">{t("adminRules")}</p>
       <TxStatus state={tx.state} />
+      <div className="mt-md border-t border-border pt-sm text-sm">
+        <TreasuryFigures />
+      </div>
     </div>
   );
 }

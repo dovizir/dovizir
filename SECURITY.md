@@ -6,7 +6,7 @@ Dovizir v1 is early software. **Nothing limits what a bug or a stolen account ca
 - **No balance, sarraf or total limits by default.** Wallet balances, a sarraf's hawala (one per USDT it deposited) and the total held in the pooled reserve are all unlimited. The maintainer can set wallet and sarraf caps later in `ProtocolGuard`; the sarraf cap applies at `deposit()` (and migration), the wallet cap never blocks a deposit.
 - **A certified sarraf can skip its own 24 h redeem wait through a member it controls:** deposit, give the hawala to that member, and the member redeems at once, at the usual 0.9%. The wait stops uncertified depositors completely (they cannot move their hawala), but for a certified sarraf it is a speed bump, not a guarantee: it can move the certification floor for a short time at the price of the fee.
 - **The contracts are not audited.**
-- **Each sarraf pays its members' network fees** from a balance (tank) it fills. If it runs out, its members cannot send free until it is filled; their money is safe, and account-security actions still work (bounded, paid by Dovizir). The sarraf, not Dovizir, can stop sponsorship of its own members' payments by withdrawing its tank; members can always redeem or leave.
+- **Each sarraf pays its members' network fees** from a balance (tank) it fills. If it runs out, its members cannot send free until it is filled; their money is safe, and account-security actions still work (bounded, paid by Dovizir). The sarraf, not Dovizir, can stop sponsorship of its own members' payments by withdrawing its tank; members can always redeem or leave. Gas bought with a sarraf's deposit charges cannot be withdrawn, and a small part of it per member is kept for account-security actions.
 - **The USDT top-up swaps at a public Uniswap pool**, with a signed minimum (98% of the spot price the app read). The maintainer can point the paymaster at another swap; it cannot take a top-up below that minimum.
 - **The pause lasts at most 72 hours** (then a 7-day cooldown) and **cannot fix a bug:** the contracts are immutable.
 - **Tether can freeze the reserve** (the USDT held by the pool).
@@ -37,7 +37,7 @@ Every method is another way into the account. Whatever gets in has full control;
 - **We aim to** acknowledge within 72 hours, agree a fix timeline with you, and publish the fix and an advisory once users are safe.
 
 ## Scope
-- The v1 contracts in `packages/contracts/src/`: `ProtocolGuard`, `RecoveryModule`, `DovizirPaymaster`, `DovizirTankSwap`, `FeeTreasury`, and the v1 hooks in `IouToken` and `ReservePool`.
+- The v1 contracts in `packages/contracts/src/`: `ProtocolGuard`, `RecoveryModule`, `DovizirPaymaster`, `DovizirTankSwap`, `FeeTreasury`, `CostTreasury`, and the v1 hooks in `IouToken` and `ReservePool`.
 - The app's signing paths:
   - passkey accounts and device linking (`apps/spa/src/lib/embedded/`);
   - sponsored operations (`packages/sdk/src/sponsor.ts`);

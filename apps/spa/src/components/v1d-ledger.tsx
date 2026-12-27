@@ -9,11 +9,12 @@ import { useTranslations } from "next-intl";
 import { useAccount, usePublicClient } from "wagmi";
 import { parseUnits } from "viem";
 import { Card, Row, TxStatus, Msg, inputCls, btnCls } from "./v1d-ui";
-import { erc20Abi, guardAbi, iouAbi, poolAbi, registryAbi, trancheIdOf } from "@/lib/v1d/abi";
+import { costTreasuryAbi, erc20Abi, guardAbi, iouAbi, poolAbi, registryAbi, trancheIdOf } from "@/lib/v1d/abi";
 import { DepositCostSummary } from "@/components/desk/issuance-fee";
 import { fmt6, useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { useTank } from "@/lib/tank/use-tank";
 import { entryThreshold, hasCap } from "@/lib/v1d/desk-math";
+import { MIN_REFILL } from "@/lib/v1d/issuance-fee";
 
 export function useSarrafState() {
   const { address } = useAccount();
@@ -99,6 +100,7 @@ function DepositForm({ blocked = false }: { blocked?: boolean }) {
   const { address } = useAccount();
   const s = useSarrafState().data;
   const dep = useTx();
+  const pc = usePublicClient();
   const [amt, setAmt] = useState("");
   let amount = 0n;
   try {
@@ -126,15 +128,26 @@ function DepositForm({ blocked = false }: { blocked?: boolean }) {
           onClick={async () => {
             const h = await dep.send({ address: a.usdt, abi: erc20Abi, functionName: "approve", args: [a.reservePool, amount] });
             if (!h) return;
-            await dep.send({ address: a.reservePool, abi: poolAbi, functionName: "deposit", args: [amount] });
+            const done = await dep.send({ address: a.reservePool, abi: poolAbi, functionName: "deposit", args: [amount] });
             setAmt("");
-            for (const k of ["v1d-sarraf", "v1g2-onhand", "v1g2-activity"]) qc.invalidateQueries({ queryKey: [k] });
+            // The charge's gas share goes on to the desk's network-fee balance
+            // by itself. A separate step: if it fails, the deposit stands and
+            // the button on the deposit-charge card does it later.
+            if (done && BigInt(a.costTreasury) !== 0n) {
+              const credit = await pc!
+                .readContract({ address: a.costTreasury, abi: costTreasuryAbi, functionName: "gasCredit", args: [address!] })
+                .catch(() => 0n);
+              if (credit >= MIN_REFILL) {
+                await dep.send({ address: a.costTreasury, abi: costTreasuryAbi, functionName: "refill", args: [address!] });
+              }
+            }
+            for (const k of ["v1d-sarraf", "v1g2-onhand", "v1g2-activity", "cost-treasury", "tank"]) qc.invalidateQueries({ queryKey: [k] });
           }}
         >
           {t("depositBacking")}
         </button>
       </div>
-      <DepositCostSummary desk={address} amount={amount} />
+      <DepositCostSummary amount={amount} />
       <TxStatus state={dep.state} />
     </>
   );

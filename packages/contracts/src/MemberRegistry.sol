@@ -26,6 +26,8 @@ contract MemberRegistry is IMemberRegistry {
     address public reservePool; // set once via init
 
     mapping(address => address) internal _sarrafOf;
+    /// How many members each sarraf has now: sizes its gas reserve.
+    mapping(address => uint256) public memberCount;
 
     /// Equal to RecoveryModule.DELAY: the window in which a departed member's
     /// address is reserved for the sarraf it named.
@@ -83,6 +85,7 @@ contract MemberRegistry is IMemberRegistry {
             delete exitOf[member];
         }
         _sarrafOf[member] = msg.sender;
+        ++memberCount[msg.sender];
         emit MemberAdded(member, msg.sender);
     }
 
@@ -90,6 +93,7 @@ contract MemberRegistry is IMemberRegistry {
     function removeMember(address member) external {
         require(_sarrafOf[member] == msg.sender, "MemberRegistry: caller not sponsor");
         delete _sarrafOf[member];
+        --memberCount[msg.sender];
         ++membershipEpochOf[member];
         emit MemberRemoved(member, msg.sender);
     }
@@ -110,6 +114,7 @@ contract MemberRegistry is IMemberRegistry {
         require(sarraf != address(0), "MemberRegistry: not a member");
         require(recovery != address(0), "MemberRegistry: recovery not wired");
         delete _sarrafOf[msg.sender];
+        --memberCount[sarraf];
         ++membershipEpochOf[msg.sender];
         exitOf[msg.sender] = Exit(nextSarraf, uint64(block.timestamp + REJOIN_COOLDOWN));
         IRecoveryOnLeave(recovery).onLeave(msg.sender);
@@ -123,6 +128,8 @@ contract MemberRegistry is IMemberRegistry {
         require(fromSarraf != address(0), "MemberRegistry: not a member");
         require(newSarraf != address(0), "MemberRegistry: zero sarraf");
         _sarrafOf[member] = newSarraf;
+        --memberCount[fromSarraf];
+        ++memberCount[newSarraf];
         ++membershipEpochOf[member];
         emit MemberRehomed(member, fromSarraf, newSarraf);
     }

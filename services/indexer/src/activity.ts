@@ -26,7 +26,7 @@ export interface ActivityRow {
   counterparty?: string;
   amount: string;
   /** Redeem: the 90 bps sent to the InsuranceFund.
-   *  Deposit: the issuance fee sent to the FeeTreasury (absent when free). */
+   *  Deposit: the charge sent to the CostTreasury (absent when zero). */
   fee?: string;
 }
 

@@ -32,6 +32,9 @@ export const guardAbi = parseAbi([
   "function unpause()",
   "function issuanceFeeBps() view returns (uint256)",
   "function lowerIssuanceFee(uint256 bps)",
+  "function raiseIssuanceFee(uint256 bps)",
+  "function pendingFeeBps() view returns (uint256)",
+  "function pendingFeeAt() view returns (uint64)",
 ]);
 export const poolAbi = parseAbi([
   "function backingOf(address sarraf) view returns (uint256)",
@@ -43,11 +46,6 @@ export const poolAbi = parseAbi([
   "function FEE_BPS() view returns (uint256)",
   // A sarraf redeems its own tranche 24h after its last deposit at the earliest.
   "function lastDepositAt(address sarraf) view returns (uint64)",
-  // Issuance fee
-  "function totalIssued() view returns (uint256)",
-  "function feeActivatedAt() view returns (uint64)",
-  "function deployedAt() view returns (uint256)",
-  "function issuedBeforeFee(address sarraf) view returns (uint256)",
 ]);
 /** IouToken (ERC-1155): tranche id = uint256(uint160(sarraf)). */
 export const iouAbi = parseAbi([
@@ -76,3 +74,17 @@ export const erc20Abi = parseAbi([
   "function balanceOf(address who) view returns (uint256)",
 ]);
 export const paymasterAbi = parseAbi(["function maintainerFund() view returns (uint256)"]);
+
+/** CostTreasury: deposit charges and donations, run at cost. */
+export const costTreasuryAbi = parseAbi([
+  "function funds() view returns (uint256)",
+  "function reserve() view returns (uint256)",
+  "function monthlyCap() view returns (uint256)",
+  "function withdrawnLast30Days() view returns (uint256)",
+  "function totalWithdrawn() view returns (uint256)",
+  "function totalDonated() view returns (uint256)",
+  "function totalToCharity() view returns (uint256)",
+  "function totalSacrificed() view returns (uint256)",
+  "function gasCredit(address) view returns (uint256)",
+  "function refill(address sarraf)",
+]);

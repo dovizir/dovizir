@@ -170,13 +170,16 @@ function setup(opts: { maint?: () => Promise<string | null>; chain?: Partial<Ops
     paymasterInfo: async () => ({ deposit: 50n * E18, staked: true, stake: E18, unstakeDelaySec: 86400, withdrawTime: 0 }),
     balance: async (a) => (a === EXEC ? 7n * E18 : 30n * E18),
     fund: async () => ({ total: 100n, overseeing: 50n, maintenance: 50n }),
-    issuance: async (sarrafs) => ({
-      totalIssued: 11n,
-      activatedAt: 5,
-      deployedAt: 1,
+    issuance: async () => ({
       rateBps: 10,
       treasuryBalance: 3n,
-      sarrafs: sarrafs.map((sarraf) => ({ sarraf, issuedBeforeFee: 2n, earlyAdopter: false, exempt: false })),
+      gasCredit: 1n,
+      monthlyCap: 10_000_000_000n,
+      withdrawn30d: 0n,
+      totalWithdrawn: 0n,
+      totalDonated: 2n,
+      totalToCharity: 0n,
+      totalSacrificed: 0n,
     }),
     ...opts.chain,
   };

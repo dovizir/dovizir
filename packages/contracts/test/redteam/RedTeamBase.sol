@@ -37,6 +37,9 @@ abstract contract RedTeamBase is Test {
         }
         DeployV1 dep = new DeployV1();
         v = dep.deploy(address(dep), maintainer, address(usdt));
+        // Deposit amounts here are exact: no charge (IssuanceFee.t.sol tests it).
+        vm.prank(maintainer);
+        v.guard.lowerIssuanceFee(0);
         // Plain-key actors can never register words: assumed (HoldingLimit.t.sol tests the limit).
         vm.mockCall(address(v.recoveryModule), abi.encodeWithSignature("hasRecoveryWords(address)"), abi.encode(true));
     }

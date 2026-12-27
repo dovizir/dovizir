@@ -325,3 +325,15 @@ test("an empty tank is noticed once per episode", () => {
   assert.equal(tankNotices(desk(500n), state, opts).length, 0);
   assert.equal(tankNotices(desk(0n), state, opts).length, 1);
 });
+
+test("treasury withdrawals, charge raises, charity and swap changes alert once", () => {
+  const s = emptyState();
+  const logs = [
+    log("Withdrawn", { to: SARRAF, amount: 5_000_000n, reason: "servers" }, "0x11"),
+    log("IssuanceFeeRaiseScheduled", { bps: 20n, effectiveAt: 1_800_000_000n }, "0x12"),
+    log("CharityListProposed", { wallets: [SARRAF], effectiveAt: 1_800_000_000n }, "0x13"),
+    log("SwapProposed", { swap: ACCT, effectiveAt: 1_800_000_000n }, "0x14"),
+  ];
+  assert.equal(eventNotices(logs, s).length, 4);
+  assert.equal(eventNotices(logs, s).length, 0);
+});

@@ -47,58 +47,6 @@ export const reservePoolAbi = [
   },
   {
     "type": "function",
-    "name": "EARLY_VOLUME",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "EARLY_WINDOW",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "EXEMPTION_PERIOD",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "FEE_ACTIVATION_VOLUME",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "FEE_BPS",
     "inputs": [],
     "outputs": [
@@ -162,19 +110,6 @@ export const reservePoolAbi = [
   },
   {
     "type": "function",
-    "name": "deployedAt",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "deployer",
     "inputs": [],
     "outputs": [
@@ -198,19 +133,6 @@ export const reservePoolAbi = [
     ],
     "outputs": [],
     "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "feeActivatedAt",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint64",
-        "internalType": "uint64"
-      }
-    ],
-    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -292,51 +214,8 @@ export const reservePoolAbi = [
   },
   {
     "type": "function",
-    "name": "isEarlyAdopter",
-    "inputs": [
-      {
-        "name": "sarraf",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "bool",
-        "internalType": "bool"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "isFeeExempt",
-    "inputs": [
-      {
-        "name": "sarraf",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "bool",
-        "internalType": "bool"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "issuanceFee",
     "inputs": [
-      {
-        "name": "sarraf",
-        "type": "address",
-        "internalType": "address"
-      },
       {
         "name": "amount",
         "type": "uint256",
@@ -369,25 +248,6 @@ export const reservePoolAbi = [
     ],
     "outputs": [],
     "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "issuedBeforeFee",
-    "inputs": [
-      {
-        "name": "",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -509,19 +369,6 @@ export const reservePoolAbi = [
   },
   {
     "type": "function",
-    "name": "totalIssued",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "trancheId",
     "inputs": [
       {
@@ -564,19 +411,6 @@ export const reservePoolAbi = [
       },
       {
         "name": "amount",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "IssuanceFeeActivated",
-    "inputs": [
-      {
-        "name": "totalIssued",
         "type": "uint256",
         "indexed": false,
         "internalType": "uint256"

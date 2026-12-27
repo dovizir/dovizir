@@ -7,8 +7,8 @@
  *   - the paymaster's EntryPoint deposit vs. its burn rate, per sarraf;
  *   - the bundler's executor / utility gas balances;
  *   - FeeTreasury payouts waiting out their 7-day delay;
- *   - the issuance fee: network volume against its $10M switch, the rate, the
- *     fees collected and every sarraf's early-adopter exemption;
+ *   - the deposit charge: the rate, charges collected and the CostTreasury's
+ *     figures;
  *   - protocol state (TVL, caps, pause, certification band) and indexer lag.
  *
  * It is all public chain data, but it is a maintainer view: the caller needs a
@@ -133,18 +133,21 @@ export interface OpsChain {
   paymasterInfo(): Promise<{ deposit: bigint; staked: boolean; stake: bigint; unstakeDelaySec: number; withdrawTime: number }>;
   balance(address: string): Promise<bigint>;
   fund(): Promise<{ total: bigint; overseeing: bigint; maintenance: bigint }>;
-  /** The issuance fee's on-chain state, with these sarrafs' standing. */
-  issuance(sarrafs: string[]): Promise<IssuanceState>;
+  /** The deposit charge's rate and the treasury's figures. */
+  issuance(): Promise<IssuanceState>;
 }
 
 export interface IssuanceState {
-  totalIssued: bigint;
-  activatedAt: number;
-  deployedAt: number;
   rateBps: number;
-  /** USDT sitting in the FeeTreasury (fees not yet paid out). */
+  /** USDT in the CostTreasury free for costs and charity. */
   treasuryBalance: bigint;
-  sarrafs: { sarraf: string; issuedBeforeFee: bigint; earlyAdopter: boolean; exempt: boolean }[];
+  gasCredit: bigint;
+  monthlyCap: bigint;
+  withdrawn30d: bigint;
+  totalWithdrawn: bigint;
+  totalDonated: bigint;
+  totalToCharity: bigint;
+  totalSacrificed: bigint;
 }
 
 export interface OpsAddresses {
@@ -424,7 +427,7 @@ export function registerOpsRoutes(app: FastifyInstance, deps: OpsDeps): void {
       set(A.executor) ? settle(() => deps.chain.balance(A.executor)) : Promise.resolve({ value: null, error: "not configured" }),
       set(A.utility) ? settle(() => deps.chain.balance(A.utility)) : Promise.resolve({ value: null, error: "not configured" }),
       set(A.insuranceFund) ? settle(() => deps.chain.fund()) : Promise.resolve({ value: null, error: "not configured" }),
-      settle(() => deps.chain.issuance(ev.protocol.sarrafs.map((s) => s.sarraf))),
+      settle(() => deps.chain.issuance()),
     ]);
     const last = getLastBlock(deps.db, deps.startBlock);
     const burn = BigInt(ev.gas.burnPerDay);
@@ -464,18 +467,9 @@ export function registerOpsRoutes(app: FastifyInstance, deps: OpsDeps): void {
       issuance: {
         collected: ev.issuanceFeesCollected,
         state: fee.value
-          ? {
-              totalIssued: fee.value.totalIssued.toString(),
-              activatedAt: fee.value.activatedAt,
-              deployedAt: fee.value.deployedAt,
-              rateBps: fee.value.rateBps,
-              treasuryBalance: fee.value.treasuryBalance.toString(),
-              sarrafs: fee.value.sarrafs.map((s) => ({
-                ...s,
-                name: names[lc(s.sarraf)] ?? null,
-                issuedBeforeFee: s.issuedBeforeFee.toString(),
-              })),
-            }
+          ? (Object.fromEntries(
+              Object.entries(fee.value).map(([k, v]) => [k, typeof v === "bigint" ? v.toString() : v]),
+            ) as Record<keyof IssuanceState, string | number>)
           : null,
         error: fee.error ?? null,
       },

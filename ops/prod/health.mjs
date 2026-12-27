@@ -94,6 +94,10 @@ const eventsAbi = parseAbi([
   "event PayoutCancelled(uint256 indexed id)",
   "event PayoutExecuted(uint256 indexed id, address indexed to, uint256 amount)",
   "event Paused(uint64 until)",
+  "event IssuanceFeeRaiseScheduled(uint256 bps, uint64 effectiveAt)",
+  "event Withdrawn(address indexed to, uint256 amount, string reason)",
+  "event CharityListProposed(address[] wallets, uint16[] shareBps, string[] names, uint64 effectiveAt)",
+  "event SwapProposed(address indexed swap, uint64 effectiveAt)",
 ]);
 const sponsoredEvent = parseAbi(["event Sponsored(address indexed sender, address indexed sarraf, uint256 actualGasCost)"])[0];
 
@@ -121,7 +125,7 @@ await check("bundler", async () => {
 await check("events", async () => {
   needHead();
   const from = state.cursor === null ? (head > LOOKBACK ? head - LOOKBACK : 0n) : BigInt(state.cursor) > REORG ? BigInt(state.cursor) - REORG : 0n;
-  const watched = [dep.recoveryModule, dep.feeTreasury, dep.protocolGuard].filter(has);
+  const watched = [dep.recoveryModule, dep.feeTreasury, dep.costTreasury, dep.protocolGuard].filter(has);
   const now = Math.floor(Date.now() / 1000);
   let found = 0;
   let ops = 0;

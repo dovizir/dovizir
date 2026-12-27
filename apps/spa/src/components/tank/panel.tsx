@@ -85,7 +85,7 @@ export function TankPanel() {
         address: tank!.swap!,
         abi: tankSwapAbi,
         functionName: "quoteCeloToUsdt",
-        args: [surelySold(tank!.balance, maxCostPerOp!)],
+        args: [surelySold(tank!.withdrawable, maxCostPerOp!)],
       });
       await sendBatch([
         { to: a.paymaster, data: encodeFunctionData({ abi: tankAbi, functionName: "withdraw", args: [tank!.swap!, maxUint256] }) },
@@ -113,6 +113,11 @@ export function TankPanel() {
         <p className="mt-xs text-sm font-medium text-foreground" data-testid="tank-left">
           {t("left", { n: tank.payments })}
         </p>
+        {tank.locked > 0n && tank.lockedValue !== null ? (
+          <p className="mt-xs text-xs text-muted" data-testid="tank-locked">
+            {t("locked", { value: ltr(`${fmt6(tank.lockedValue)} USDT`) })}
+          </p>
+        ) : null}
         {level !== "ok" ? (
           <div className="mt-sm" data-testid="tank-warning">
             <Msg tone="danger">{level === "empty" ? t("empty") : t("low")}</Msg>
@@ -157,7 +162,7 @@ export function TankPanel() {
                 ? t("needUsdt", { min: ltr(formatUnits(MIN_FUEL_USDT, 6)) })
                 : t("twice")}
             </p>
-            {tank.balance > 0n ? (
+            {tank.withdrawable > 0n ? (
               confirming ? (
                 <div className="mt-md rounded-md bg-surface-alt p-md">
                   <p className="text-xs text-foreground">{t("withdrawConfirm")}</p>

@@ -21,15 +21,18 @@ import {SarrafRegistry} from "./SarrafRegistry.sol";
 ///    their supply is bounded by the sarraf cap instead, if one is set. A
 ///    deposit is never blocked by a wallet cap (see IouToken.mint).
 ///
-/// Issuance fee RATE (maintainer revenue). WHETHER it is charged is decided by
-/// the ReservePool from network volume alone (see {ReservePool.deposit}); the
-/// rate here starts at its ceiling, 10 bps, and the maintainer can only lower
-/// it (to 0 if they wish). No key can ever raise it, not even back.
+/// Deposit charge RATE (it pays network fees and running costs, see
+/// {CostTreasury}). The ReservePool takes it from the first deposit. It starts
+/// at 0.1% and can never exceed 0.3%. Lowering it is immediate; raising it
+/// takes effect only {FEE_NOTICE} after it is announced on chain.
 contract ProtocolGuard {
     uint256 public constant PAUSE_MAX = 72 hours;
     uint256 public constant COOLDOWN = 7 days;
-    /// The issuance fee's ceiling and initial rate: 0.1%.
-    uint256 public constant MAX_ISSUANCE_FEE_BPS = 10;
+    /// The deposit charge: 0.1% at first, 0.3% at most.
+    uint256 public constant INITIAL_ISSUANCE_FEE_BPS = 10;
+    uint256 public constant MAX_ISSUANCE_FEE_BPS = 30;
+    /// Notice before a higher rate applies.
+    uint256 public constant FEE_NOTICE = 30 days;
 
     address public immutable maintainer;
     SarrafRegistry public immutable sarrafRegistry;
@@ -43,10 +46,14 @@ contract ProtocolGuard {
     /// Timestamp the current/last pause ends (0 = never paused).
     uint64 public pausedUntil;
 
-    /// The rate the ReservePool applies once the fee is active.
-    uint256 public issuanceFeeBps = MAX_ISSUANCE_FEE_BPS;
+    /// The rate before any announced raise takes effect (see {issuanceFeeBps}).
+    uint256 internal _feeBps = INITIAL_ISSUANCE_FEE_BPS;
+    /// An announced raise and when it applies (0 = none announced).
+    uint256 public pendingFeeBps;
+    uint64 public pendingFeeAt;
 
     event IssuanceFeeLowered(uint256 bps);
+    event IssuanceFeeRaiseScheduled(uint256 bps, uint64 effectiveAt);
     event DefaultWalletCapSet(uint256 cap);
     event DefaultSarrafCapSet(uint256 cap);
     event WalletCapSet(address indexed account, uint256 cap);
@@ -83,6 +90,11 @@ contract ProtocolGuard {
     function sarrafCapOf(address sarraf) public view returns (uint256) {
         uint256 c = _sarrafCap[sarraf];
         return c == 0 ? defaultSarrafCap : c;
+    }
+
+    /// The rate the ReservePool applies now.
+    function issuanceFeeBps() public view returns (uint256) {
+        return pendingFeeAt != 0 && block.timestamp >= pendingFeeAt ? pendingFeeBps : _feeBps;
     }
 
     // ------------------------------------------------------------ hook checks
@@ -135,11 +147,23 @@ contract ProtocolGuard {
         emit SarrafCapSet(sarraf, cap);
     }
 
-    /// Lower the issuance fee, at once and for good.
+    /// Lower the rate at once. Also drops any announced raise.
     function lowerIssuanceFee(uint256 bps) external onlyMaintainer {
-        require(bps < issuanceFeeBps, "Guard: not a decrease");
-        issuanceFeeBps = bps;
+        require(bps < issuanceFeeBps(), "Guard: not a decrease");
+        _feeBps = bps;
+        (pendingFeeBps, pendingFeeAt) = (0, 0);
         emit IssuanceFeeLowered(bps);
+    }
+
+    /// Announce a higher rate; it applies {FEE_NOTICE} from now. A new
+    /// announcement replaces the last one and restarts the notice.
+    function raiseIssuanceFee(uint256 bps) external onlyMaintainer {
+        uint256 current = issuanceFeeBps();
+        require(bps > current && bps <= MAX_ISSUANCE_FEE_BPS, "Guard: bad raise");
+        _feeBps = current;
+        pendingFeeBps = bps;
+        pendingFeeAt = uint64(block.timestamp + FEE_NOTICE);
+        emit IssuanceFeeRaiseScheduled(bps, pendingFeeAt);
     }
 
     function pause() external onlyMaintainer {

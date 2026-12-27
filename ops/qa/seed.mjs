@@ -102,10 +102,11 @@ async function main() {
   const toIssue = (needCarver ? 80_000_000000n : 0n) + (needInsurance ? 1_200_000_000000n : 0n);
   const short = toIssue - (await read(dep.iouToken, iouAbi, "balanceOf", [A.sarraf.address, TRANCHE]));
   if (short > 0n) {
-    await send(A.sarraf, dep.usdt, usdtAbi, "mint", [A.sarraf.address, short]);
-    await send(A.sarraf, dep.usdt, usdtAbi, "approve", [dep.reservePool, short]);
-    await send(A.sarraf, dep.reservePool, poolAbi, "deposit", [short]);
-    console.log(`   ✓ sarraf deposited ${usd(short)} more`);
+    const pay = (short * 1000n) / 997n + 1n; // covers the deposit charge at any rate up to its ceiling
+    await send(A.sarraf, dep.usdt, usdtAbi, "mint", [A.sarraf.address, pay]);
+    await send(A.sarraf, dep.usdt, usdtAbi, "approve", [dep.reservePool, pay]);
+    await send(A.sarraf, dep.reservePool, poolAbi, "deposit", [pay]);
+    console.log(`   ✓ sarraf deposited ${usd(pay)} more`);
   }
 
   // 2. Members.

@@ -199,7 +199,7 @@ try {
   await desk.goto(`${BASE}/desk`);
   await desk.getByTestId("desk-deposit-amount").fill("50000");
   await desk.getByRole("button", { name: "Deposit USDT" }).click();
-  await until(async () => (await read(DEP.iouToken, "totalBalanceOf", [deskAddr])) >= 50_000_000_000n, "deposit");
+  await until(async () => (await read(DEP.iouToken, "totalBalanceOf", [deskAddr])) >= 49_950_000_000n, "deposit"); // less the 0.1% charge
   sh("warp.sh", "twab");
   await desk.reload();
   await desk.getByRole("button", { name: "Evaluate" }).click();
