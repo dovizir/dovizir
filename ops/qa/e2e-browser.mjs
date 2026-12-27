@@ -203,13 +203,10 @@ async function maintainerPage(browser) {
       return acct.signTypedData({ domain: td.domain, types, primaryType: td.primaryType, message: td.message });
     }
     if (method === "personal_sign") return acct.signMessage({ message: { raw: params[0] } });
-    if (method === "eth_sendTransaction") {
-      // Signed here, as a real wallet does: anvil silently drops an unlocked
-      // eth_sendTransaction while the rehearsal pins the base fee.
-      const { to, data, value } = params[0];
-      const { createWalletClient } = vreq("viem");
-      return createWalletClient({ account: acct, chain, transport: http(RPC) }).sendTransaction({ to, data, value: value ? BigInt(value) : 0n });
-    }
+    // The fork rehearsal pins Celo's 200 gwei base fee, but anvil prices an
+    // unlocked account's transaction from its own decayed one: it would sit
+    // unmined. A real wallet prices its own.
+    if (method === "eth_sendTransaction") params = [{ ...params[0], maxFeePerGas: "0x746a528800", maxPriorityFeePerGas: "0x3b9aca00" }];
     const res = await fetch(RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: params ?? [] }) });
     const j = await res.json();
     if (j.error) throw new Error(j.error.message);
@@ -1254,6 +1251,48 @@ try {
     const before = await pool("backingOf", [deskAddr], ["address"]);
     await deposit("10", async () => (await pool("backingOf", [deskAddr], ["address"])) - before === 9_990_000n);
     console.log("  ✓ and a 10 USDT deposit paid 0.01");
+    // Running costs: the maintainer files a documented claim, the desk (all the
+    // backing here) votes it down from its sponsored account.
+    {
+      const at390 = async (page, path, ready, name, prepare) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        for (const loc of ["fa", "en"]) {
+          await page.addInitScript((l) => { try { localStorage.setItem("dovizir.locale", l); } catch {} }, loc);
+          await page.goto(`${BASE}${path}`);
+          if (prepare) await prepare(page);
+          await page.getByTestId(ready).first().waitFor({ timeout: 90_000 });
+          await page.waitForTimeout(1500);
+          const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+          if (wide > 390) throw new Error(`${name} (${loc}): horizontal scroll, ${wide}px`);
+          await shot(page, `${name}-390-${loc}`);
+        }
+      };
+      const openAdmin = async (page) => {
+        const connect = page.getByTestId("admin-browser-wallet");
+        await connect.or(page.getByTestId("admin-cost-claims")).first().waitFor({ timeout: 60_000 });
+        if (await connect.count()) await connect.first().click();
+      };
+      await adm.goto(`${BASE}/admin`);
+      await openAdmin(adm);
+      await adm.getByTestId("claim-amount").fill("8000");
+      await adm.getByTestId("claim-file").setInputFiles({ name: "invoice.pdf", mimeType: "application/pdf", buffer: Buffer.from("servers, one month") });
+      await adm.getByTestId("claim-link").fill("https://dovizir.example/invoice.pdf");
+      await adm.getByTestId("claim-note").fill("Servers, one month");
+      await adm.getByTestId("claim-submit").click();
+      await until("claim filed", async () => (await costs("claimCount")) === 1n);
+      await at390(adm, "/admin", "cost-claim", "claims-admin", openAdmin);
+      await desk.addInitScript((l) => { try { localStorage.setItem("dovizir.locale", l); } catch {} }, "en");
+      await desk.setViewportSize({ width: 390, height: 844 });
+      await desk.goto(`${BASE}/desk`);
+      await desk.getByTestId("claim-vote-notice").first().waitFor({ timeout: 90_000 });
+      await at390(desk, "/desk/counter", "claim-vote-no", "claims-desk-open");
+      await desk.getByTestId("claim-vote-no").click();
+      const voted = () => r(dep10.costTreasury, ["hasVoted", ["uint256", "address"], "bool"], [0n, deskAddr]);
+      await until("the desk's no vote", voted);
+      if (!(await r(dep10.costTreasury, ["isRejected", ["uint256"], "bool"], [0n]))) throw new Error("the only backer's no did not reject");
+      await at390(desk, "/desk/counter", "cost-claim", "claims-desk-voted");
+      console.log("  ✓ a documented claim was filed in /admin and voted down from the desk's sponsored account");
+    }
     // The desk just deposited: its own redeem waits 24h.
     await desk.goto(`${BASE}/desk/counter`);
     await desk.getByTestId("desk-redeem-amount").fill("1");

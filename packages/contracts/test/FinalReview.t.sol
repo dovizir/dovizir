@@ -71,6 +71,8 @@ contract FRHandler is Test {
         uint256 h = iou.balanceOf(sa, uint256(uint160(sa))); // held, not handed out
         if (h == 0 || !reg.isLive(sa)) return;
         if (mr.sarrafOf(me) == address(0)) {
+            (address next, uint64 until) = mr.exitOf(me); // reserved after a move
+            if (block.timestamp < until && next != sa) return;
             vm.prank(sa);
             mr.addMember(me);
         }
@@ -103,7 +105,7 @@ contract FRHandler is Test {
         address to = s[k % 3];
         address me = m[j % 4];
         uint256 b = iou.balanceOf(me, uint256(uint160(from)));
-        if (b == 0 || reg.isCertified(from) || !reg.isCertified(to)) return;
+        if (b == 0 || from == to || !reg.isLive(to)) return;
         a = bound(a, 1, b);
         vm.prank(to);
         reg.setAccepting(true);

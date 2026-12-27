@@ -91,6 +91,8 @@ contract SarrafRegistry is ISarrafRegistry {
     address public reservePool; // set once via init
 
     mapping(address => Checkpoint[]) internal _checkpoints;
+    /// The same history for ALL backing together (the cost vote's quorum).
+    Checkpoint[] internal _totals;
     mapping(address => bool) internal _certified;
     mapping(address => bool) internal _accepting;
     mapping(address => uint64) public lastEvaluatedAt;
@@ -128,6 +130,14 @@ contract SarrafRegistry is ISarrafRegistry {
         require(msg.sender == reservePool, "SarrafRegistry: only pool");
         require(newBalance <= type(uint192).max, "SarrafRegistry: balance overflow");
         Checkpoint[] storage cps = _checkpoints[sarraf];
+        uint256 n = _totals.length;
+        uint256 total = n == 0 ? 0 : _totals[n - 1].balance;
+        total = total + newBalance - (cps.length == 0 ? 0 : cps[cps.length - 1].balance);
+        _push(cps, newBalance);
+        _push(_totals, total);
+    }
+
+    function _push(Checkpoint[] storage cps, uint256 newBalance) internal {
         uint256 n = cps.length;
         if (n > 0 && cps[n - 1].timestamp == uint64(block.timestamp)) {
             // Same-second update: cumulative unchanged (dt = 0), balance replaced.
@@ -183,13 +193,24 @@ contract SarrafRegistry is ISarrafRegistry {
 
     /// @inheritdoc ISarrafRegistry
     function twabOf(address sarraf) public view returns (uint256) {
-        Checkpoint[] storage cps = _checkpoints[sarraf];
+        return _average(_checkpoints[sarraf], block.timestamp);
+    }
+
+    /// The window average of `sarraf` as it stood at `time` (not in the future).
+    function twabAt(address sarraf, uint256 time) external view returns (uint256) {
+        require(time <= block.timestamp, "SarrafRegistry: future");
+        return _average(_checkpoints[sarraf], time);
+    }
+
+    /// The window average of all backing together, now.
+    function totalTwab() external view returns (uint256) {
+        return _average(_totals, block.timestamp);
+    }
+
+    function _average(Checkpoint[] storage cps, uint256 time) internal view returns (uint256) {
         if (cps.length == 0) return 0;
-        uint256 nowTs = block.timestamp;
-        uint256 windowStart = nowTs > TWAB_WINDOW ? nowTs - TWAB_WINDOW : 0;
-        uint256 cumEnd = _cumulativeAt(cps, nowTs);
-        uint256 cumStart = _cumulativeAt(cps, windowStart);
-        return (cumEnd - cumStart) / TWAB_WINDOW;
+        uint256 windowStart = time > TWAB_WINDOW ? time - TWAB_WINDOW : 0;
+        return (_cumulativeAt(cps, time) - _cumulativeAt(cps, windowStart)) / TWAB_WINDOW;
     }
 
     /// @inheritdoc ISarrafRegistry

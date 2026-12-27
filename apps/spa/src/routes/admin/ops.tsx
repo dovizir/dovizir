@@ -379,8 +379,9 @@ function IssuanceFees({ d }: { d: OpsPayload }) {
           <Line label={t("opsTreasury")}>{f.usdt(s.treasuryBalance)}</Line>
           <Line label={t("adminRate")}><Ltr>{s.rateBps / 100}%</Ltr></Line>
           <Line label={t("opsGasCredit")}>{f.usdt(s.gasCredit)}</Line>
-          <Line label={t("taken30", { cap: `${fmt6(BigInt(s.monthlyCap))} USDT` })}>{f.usdt(s.withdrawn30d)}</Line>
-          <Line label={t("takenAll")}>{f.usdt(s.totalWithdrawn)}</Line>
+          <Line label={t("owed")}>{f.usdt(s.claimsDue)}</Line>
+          <Line label={t("approvedYear")}>{f.usdt(s.approvedLastYear)}</Line>
+          <Line label={t("takenAll")}>{f.usdt(s.totalPaidForCosts)}</Line>
           <Line label={t("toCharity")}>{f.usdt(s.totalToCharity)}</Line>
           <Line label={t("donated")}>{f.usdt(s.totalDonated)}</Line>
           <Line label={t("unpaid")}>{f.usdt(s.totalSacrificed)}</Line>

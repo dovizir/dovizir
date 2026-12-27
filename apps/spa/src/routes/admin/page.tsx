@@ -19,6 +19,7 @@ import { RecoveryReview } from "./recovery";
 import { PledgeRegister } from "./pledges";
 import { DONOR_PLEDGES } from "@/lib/support/flag";
 import { TreasuryFigures, useChargeRate, useFeeDate } from "@/components/desk/issuance-fee";
+import { CostClaimsAdmin } from "@/components/desk/cost-claims";
 import { MAX_FEE_BPS, bpsPercent } from "@/lib/v1d/issuance-fee";
 
 /** The chain's gas coin (CELO in production). */
@@ -450,6 +451,7 @@ export default function AdminPage() {
   const tc = useTranslations("cert");
   const ts2 = useTranslations("suspend");
   const tf = useTranslations("fee");
+  const tq = useTranslations("claims");
   const to = useTranslations("v1ops");
   const [editing, setEditing] = useState<Editing | null>(null);
   const [params, setParams] = useSearchParams();
@@ -573,6 +575,10 @@ export default function AdminPage() {
 
       <Card title={tf("title")} hint={tf("adminHint")}>
         <IssuanceFeeAdmin />
+      </Card>
+
+      <Card title={tq("title")} hint={tq("adminHint")}>
+        <CostClaimsAdmin />
       </Card>
 
       <Card title={t("pauseTitle")} hint={t("pauseRules")}>

@@ -66,9 +66,9 @@ export interface OpsPayload {
       rateBps: number;
       treasuryBalance: string;
       gasCredit: string;
-      monthlyCap: string;
-      withdrawn30d: string;
-      totalWithdrawn: string;
+      claimsDue: string;
+      approvedLastYear: string;
+      totalPaidForCosts: string;
       totalDonated: string;
       totalToCharity: string;
       totalSacrificed: string;

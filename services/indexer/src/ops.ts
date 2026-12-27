@@ -142,9 +142,9 @@ export interface IssuanceState {
   /** USDT in the CostTreasury free for costs and charity. */
   treasuryBalance: bigint;
   gasCredit: bigint;
-  monthlyCap: bigint;
-  withdrawn30d: bigint;
-  totalWithdrawn: bigint;
+  claimsDue: bigint;
+  approvedLastYear: bigint;
+  totalPaidForCosts: bigint;
   totalDonated: bigint;
   totalToCharity: bigint;
   totalSacrificed: bigint;

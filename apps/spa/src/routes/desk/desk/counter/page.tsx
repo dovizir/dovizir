@@ -12,6 +12,7 @@ import { parsePayInput } from "@/lib/v1c/pay-link";
 import { useAccountInput } from "@/lib/v1d/use-account-input";
 import { useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { IssuanceFeeCard } from "@/components/desk/issuance-fee";
+import { CostClaimsCard } from "@/components/desk/cost-claims";
 import { useSarrafState } from "@/components/v1d-ledger";
 import { CertNotice } from "@/components/desk/cert-notice";
 import { formatUsdt } from "@/lib/v1d/desk-math";
@@ -68,6 +69,7 @@ export default function CounterPage() {
         <TxStatus state={tx.state} />
       </Card>
       <IssuanceFeeCard desk={desk} />
+      <CostClaimsCard desk={desk} />
       <Card title={t("counterOutTitle")}>
         <Msg>{t("counterOutHint")}</Msg>
       </Card>
