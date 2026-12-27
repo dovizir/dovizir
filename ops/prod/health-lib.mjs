@@ -124,9 +124,13 @@ export function eventNotices(logs, state, { fmtUsdt = (v) => String(v) } = {}) {
       case "IssuanceFeeRaiseScheduled":
         once(`charge:${l.transactionHash}`, `DEPOSIT CHARGE RAISE announced: ${a.bps} bps from ${when(a.effectiveAt)}`);
         break;
-      case "Withdrawn":
+      case "ClaimFiled":
+        once(`claim:${a.id}`,
+          `CostTreasury cost claim #${a.id}: ${fmtUsdt(a.amount)} USDT, vote ends ${when(a.endsAt)}, document ${a.link}`);
+        break;
+      case "ClaimPaid":
         once(`costs:${l.transactionHash}:${l.logIndex ?? 0}`,
-          `CostTreasury withdrawal: ${fmtUsdt(a.amount)} USDT to ${a.to}${a.reason ? ` (${a.reason})` : ""}`);
+          `CostTreasury paid ${fmtUsdt(a.amount)} USDT of claim #${a.id} to ${a.to}`);
         break;
       case "CharityListProposed":
         once(`charities:${l.transactionHash}`, `CHARITY LIST CHANGE announced: ${a.wallets.length} entries from ${when(a.effectiveAt)}`);

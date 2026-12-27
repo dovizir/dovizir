@@ -45,24 +45,40 @@ or price never blocks a deposit.
 
 ## Running costs, reserve and charity (`CostTreasury`)
 
-- The maintainer can withdraw at most **10,000 USDT in any 30 days**, in at most
-  8 withdrawals. The cap can only be lowered.
-- A reserve of **12 × the cap** stays. Anything above it goes to the published
-  charity list by its shares: `distribute()`, anyone. A new list applies 30 days
-  after it is published. With an empty list the money stays. The list's
-  governor can be replaced exactly once.
+- There is no fixed cap. The maintainer is paid only through a **claim**: an
+  amount, the document's keccak256 hash and link, and a short note.
+  `fileClaim`, at most 5 in any 7 days.
+- Certified sarrafs have **7 days** to vote **no** (`voteNo`; there is no yes
+  vote). The weight is the sarraf's backing averaged over the certification
+  window up to the moment of filing, the same instant for everyone, so moving
+  hawala afterwards cannot vote twice. The claim is **rejected** only if "no" is
+  more than **one third** of all backing (averaged the same way). Otherwise it is
+  approved: silence passes. There is no override; a rejected claim is never paid
+  or owed, and can only be filed again for a new vote.
+- `payClaims()` (anyone) pays approved claims to the maintainer, oldest first.
+  What the funds cannot cover stays owed. The maintainer can withdraw a claim.
+- What exceeds the reserve plus everything still owed goes to the published
+  charity list by its shares: `distribute()`, anyone. The reserve is the claims
+  approved in the last 365 days, never less than **100,000 USDT**. A new list
+  applies 30 days after it is published. With an empty list the money stays. The
+  list's governor can be replaced exactly once.
 - `donate(amount, note)` only adds money. `recordSacrifice(amount, note)` is the
   maintainer's public declaration of unpaid work; it moves nothing.
-- Nothing is ever paid back to a donor or the maintainer beyond the cap. There
-  are no debts, votes or decertification for money.
+- Nothing is ever paid back to a donor or for declared unpaid work. There are no
+  debts of sarrafs, and no decertification for money.
 
 ## What this does not guarantee
 
-- Costs are not verified on chain: the maintainer can take up to the cap
-  whatever the costs were. The cap is the real limit.
+- The chain cannot check a document. It fixes its hash and shows its link; the
+  sarrafs have to read it. **If nobody votes, any amount passes**, and a claim can
+  take all the treasury's funds (and later income until it is paid).
+- Rejecting needs more than a third of **all** backing, including backing of
+  addresses that are not certified and cannot vote. A maintainer who holds enough
+  backing, or enough sarrafs who do not vote, makes rejection impossible.
+- A rejected claim can be filed again, again and again.
 - The maintainer chooses the first charity list and is its first governor.
 - The 0.9% redeem fee goes to the `InsuranceFund`, whose payer (`FeeTreasury`)
-  lets the maintainer pay it out with a 7-day public delay. **The monthly cap
+  lets the maintainer pay it out with a 7-day public delay. **The sarrafs' vote
   does not apply to that money.**
 - The maintainer can lower the sarraf cap, pause (bounded) and change the
   paymaster's top-up swap, as before.

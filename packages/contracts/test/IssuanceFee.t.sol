@@ -32,8 +32,8 @@ contract EvilSwap {
 
 /// The deposit charge and the running-costs treasury on the exact DeployV1
 /// stack: charged from the first deposit, rate with notice on raises, the
-/// sarraf's gas first, a capped withdrawal, a year's reserve, the rest to
-/// charity, gifts that are never paid back.
+/// sarraf's gas first, a reserve, the rest to charity, gifts that are never
+/// paid back. Cost claims and their vote are in CostClaims.t.sol.
 contract IssuanceFeeTest is Test {
     uint256 internal constant M = 1_000_000e6;
     uint256 internal constant GENESIS = 1_800_000_000;
@@ -265,59 +265,9 @@ contract IssuanceFeeTest is Test {
         assertFalse(ok);
     }
 
-    // --------------------------------------------------------------- the cap
-
-    function test_withdraw_atMostTheCapInAnyThirtyDays() public {
-        _fill(100_000e6);
-        vm.expectRevert("Costs: not maintainer");
-        costs.withdraw(address(this), 1, "x");
-        vm.startPrank(maintainer);
-        costs.withdraw(maintainer, 6_000e6, "servers");
-        vm.warp(vm.getBlockTimestamp() + 29 days);
-        costs.withdraw(maintainer, 4_000e6, "salary");
-        vm.expectRevert("Costs: over the monthly cap");
-        costs.withdraw(maintainer, 1, "x");
-        vm.warp(vm.getBlockTimestamp() + 1 days); // the first leaves the window
-        vm.expectRevert("Costs: over the monthly cap");
-        costs.withdraw(maintainer, 6_000e6 + 1, "x");
-        costs.withdraw(maintainer, 6_000e6, "servers");
-        vm.stopPrank();
-        assertEq(usdt.balanceOf(maintainer), 16_000e6);
-        assertEq(costs.totalWithdrawn(), 16_000e6);
-    }
-
-    function test_withdraw_ninthInAWindowIsRefused() public {
-        _fill(100_000e6);
-        vm.startPrank(maintainer);
-        for (uint256 i; i < 8; ++i) {
-            costs.withdraw(maintainer, 1e6, "x");
-        }
-        vm.expectRevert("Costs: too many withdrawals");
-        costs.withdraw(maintainer, 1e6, "x");
-        vm.stopPrank();
-    }
-
-    function test_withdraw_neverTakesGasCredit() public {
-        _deposit(sarraf, 1_000e6);
-        vm.prank(maintainer);
-        vm.expectRevert("Costs: more than the funds");
-        costs.withdraw(maintainer, 1, "x");
-    }
-
-    function test_capOnlyLowers() public {
-        vm.startPrank(maintainer);
-        vm.expectRevert("Costs: not a decrease");
-        costs.lowerMonthlyCap(10_000e6);
-        costs.lowerMonthlyCap(8_000e6);
-        vm.expectRevert("Costs: not a decrease");
-        costs.lowerMonthlyCap(9_000e6);
-        vm.stopPrank();
-        assertEq(costs.reserve(), 96_000e6);
-    }
-
     // --------------------------------------------------------------- charity
 
-    function test_excessOverAYearGoesToTheListBySharesAfterNotice() public {
+    function test_excessOverTheReserveGoesToTheListBySharesAfterNotice() public {
         _fill(130_000e6);
         vm.expectRevert("Costs: nothing to give"); // empty list: it stays
         costs.distribute();
@@ -329,10 +279,10 @@ contract IssuanceFeeTest is Test {
         vm.warp(vm.getBlockTimestamp() + 30 days);
         vm.prank(other);
         costs.distribute();
-        assertEq(usdt.balanceOf(charityA), 7_000e6);
-        assertEq(usdt.balanceOf(charityB), 3_000e6);
-        assertEq(costs.funds(), 120_000e6, "a year of the cap stays");
-        assertEq(costs.totalToCharity(), 10_000e6);
+        assertEq(usdt.balanceOf(charityA), 21_000e6);
+        assertEq(usdt.balanceOf(charityB), 9_000e6);
+        assertEq(costs.funds(), 100_000e6, "the minimum reserve stays");
+        assertEq(costs.totalToCharity(), 30_000e6);
         vm.expectRevert("Costs: nothing to give");
         costs.distribute();
     }
@@ -344,7 +294,7 @@ contract IssuanceFeeTest is Test {
         _list(c, 9_000, charityB, 1_000);
         _fill(130_000e6);
         costs.distribute();
-        assertEq(usdt.balanceOf(charityA), 5_000e6);
+        assertEq(usdt.balanceOf(charityA), 15_000e6);
         assertEq(usdt.balanceOf(c), 0);
         vm.warp(vm.getBlockTimestamp() + 30 days);
         assertEq(costs.charities()[0].wallet, c);
@@ -372,12 +322,12 @@ contract IssuanceFeeTest is Test {
         _fill(130_000e6);
         vm.mockCallRevert(address(usdt), abi.encodeWithSelector(MockUsdt.transfer.selector, charityA), "blocked");
         costs.distribute();
-        assertEq(costs.owed(charityA), 5_000e6);
-        assertEq(usdt.balanceOf(charityB), 5_000e6);
-        assertEq(costs.funds(), 120_000e6, "owed money is not costs money");
+        assertEq(costs.owed(charityA), 15_000e6);
+        assertEq(usdt.balanceOf(charityB), 15_000e6);
+        assertEq(costs.funds(), 100_000e6, "owed money is not costs money");
         vm.clearMockedCalls();
         costs.claim(charityA);
-        assertEq(usdt.balanceOf(charityA), 5_000e6);
+        assertEq(usdt.balanceOf(charityA), 15_000e6);
     }
 
     // ------------------------------------------------------------------ gifts
@@ -495,8 +445,6 @@ contract IssuanceFeeTest is Test {
     }
 
     function test_aSwapThatKeepsTheMoneyIsRefused() public {
-        vm.prank(maintainer);
-        costs.lowerMonthlyCap(0);
         EvilSwap evil = new EvilSwap{value: 100}(usdt, maintainer);
         _proposeAndWait(address(evil));
         for (uint256 i; i < 3; ++i) {

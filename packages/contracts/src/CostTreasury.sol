@@ -28,6 +28,13 @@ interface IMemberCount {
     function memberCount(address sarraf) external view returns (uint256);
 }
 
+/// What the vote on a cost claim reads from the SarrafRegistry.
+interface ISarrafBacking {
+    function isLive(address sarraf) external view returns (bool);
+    function twabAt(address sarraf, uint256 time) external view returns (uint256);
+    function totalTwab() external view returns (uint256);
+}
+
 /// @title CostTreasury — deposit charges and donations, run at cost
 /// @notice Holds USDT from the ReservePool's deposit charge and from donations.
 ///  - A charge first tops up the paying sarraf's own gas: up to {REFILL_TARGET}
@@ -35,18 +42,31 @@ interface IMemberCount {
 ///    later bought as LOCKED CELO by {refill} (anyone; never during a deposit).
 ///    The CELO actually received is checked against the immutable {priceRef},
 ///    so a replaced swap cannot keep the money;
-///  - the maintainer may take at most {monthlyCap} in any 30 days, for running
-///    costs. The cap starts at 10,000 USDT and can only be lowered;
-///  - what exceeds a year of the cap ({reserve}) goes to the published charity
-///    list by its shares ({distribute}, anyone). A new list applies 30 days
-///    after it is published. The list's governor can be replaced exactly once;
+///  - running costs reach the maintainer only through a public CLAIM: an amount,
+///    a document's hash and link, and a short text. There is no fixed cap.
+///    Certified sarrafs may vote NO for {VOTING_PERIOD}, weighted by their
+///    backing averaged over the window before the claim was filed. It is
+///    REJECTED only if "no" is more than one third ({REJECT_DIVISOR}) of all
+///    backing; otherwise it is approved, so silence passes. A rejected claim is
+///    never paid or owed; it can only be filed again, for a new vote. Approved
+///    claims are paid oldest first ({payClaims}, anyone); what cannot be paid
+///    stays owed;
+///  - what exceeds the last year's approved claims (at least {MIN_RESERVE}) plus
+///    everything still owed goes to the published charity list by its shares
+///    ({distribute}, anyone). A new list applies 30 days after it is published.
+///    The list's governor can be replaced exactly once;
 ///  - donations and the maintainer's declared unpaid work are public events.
-///    Nothing is ever paid back to a donor, and there are no debts or votes.
+///    Nothing is ever paid back to a donor or for declared unpaid work.
 contract CostTreasury {
     uint256 public constant NOTICE = 30 days;
-    uint256 public constant WINDOW = 30 days;
-    uint256 public constant INITIAL_MONTHLY_CAP = 10_000e6;
-    uint256 public constant RESERVE_MONTHS = 12;
+    uint256 public constant VOTING_PERIOD = 7 days;
+    /// At most this many claims are filed in any {VOTING_PERIOD}, so voters
+    /// can keep up (withdrawn ones count too).
+    uint256 public constant MAX_OPEN_CLAIMS = 5;
+    /// A claim is rejected if "no" is MORE than 1/REJECT_DIVISOR of all backing.
+    uint256 public constant REJECT_DIVISOR = 3;
+    uint256 public constant MIN_RESERVE = 100_000e6;
+    uint256 public constant MAX_TEXT = 200;
     uint256 public constant REFILL_TARGET = 5e6;
     uint256 public constant RESERVE_PER_MEMBER = 100_000; // 0.10 USDT
     /// However many members a sarraf lists, no more of its charges go to gas.
@@ -61,13 +81,21 @@ contract CostTreasury {
         string name;
     }
 
-    struct Withdrawal {
-        uint64 at;
-        uint192 amount;
+    struct Claim {
+        uint64 filedAt;
+        bool withdrawn;
+        uint256 amount;
+        uint256 paid;
+        uint256 no;
+        uint256 totalBacking; // all backing, averaged, when filed
+        bytes32 docHash;
+        string link;
+        string note;
     }
 
     ITreasuryToken public immutable usdt;
     IMemberCount public immutable members;
+    ISarrafBacking public immutable sarrafs;
     /// Zero on a chain with no price: nothing is then set aside for gas.
     IPriceRef public immutable priceRef;
     address public immutable maintainer;
@@ -80,10 +108,11 @@ contract CostTreasury {
     address public pendingSwap;
     uint64 public pendingSwapAt;
 
-    uint256 public monthlyCap = INITIAL_MONTHLY_CAP;
-    /// The last withdrawals; a ninth within {WINDOW} of the first is refused.
-    Withdrawal[8] internal _recent;
-    uint256 internal _next;
+    /// Claims in the order filed, which is also the order their votes end.
+    Claim[] internal _claims;
+    /// Every claim before this one is finished: paid, rejected or withdrawn.
+    uint256 public firstOpenClaim;
+    mapping(uint256 => mapping(address => bool)) public hasVoted;
     bool internal _busy;
 
     mapping(address => uint256) public gasCredit;
@@ -100,7 +129,7 @@ contract CostTreasury {
 
     uint256 public totalCharged;
     uint256 public totalDonated;
-    uint256 public totalWithdrawn;
+    uint256 public totalPaidForCosts;
     uint256 public totalToCharity;
     uint256 public totalSacrificed;
 
@@ -108,8 +137,12 @@ contract CostTreasury {
     event Refilled(address indexed sarraf, uint256 usdtAmount, uint256 celoAmount);
     event Donated(address indexed from, uint256 amount, string note);
     event SacrificeRecorded(uint256 amount, string note);
-    event Withdrawn(address indexed to, uint256 amount, string reason);
-    event MonthlyCapLowered(uint256 cap);
+    event ClaimFiled(
+        uint256 indexed id, uint256 amount, bytes32 docHash, string link, string note, uint64 endsAt, uint256 totalBacking
+    );
+    event ClaimOpposed(uint256 indexed id, address indexed sarraf, uint256 weight);
+    event ClaimWithdrawn(uint256 indexed id);
+    event ClaimPaid(uint256 indexed id, address indexed to, uint256 amount);
     event CharityListProposed(address[] wallets, uint16[] shareBps, string[] names, uint64 effectiveAt);
     event CharityPaid(address indexed wallet, uint256 amount);
     event CharityOwed(address indexed wallet, uint256 amount);
@@ -129,13 +162,21 @@ contract CostTreasury {
         _busy = false;
     }
 
-    constructor(ITreasuryToken usdt_, IMemberCount members_, address maintainer_, IPriceRef priceRef_) {
+    constructor(
+        ITreasuryToken usdt_,
+        IMemberCount members_,
+        ISarrafBacking sarrafs_,
+        address maintainer_,
+        IPriceRef priceRef_
+    ) {
         require(
-            address(usdt_) != address(0) && address(members_) != address(0) && maintainer_ != address(0),
+            address(usdt_) != address(0) && address(members_) != address(0) && address(sarrafs_) != address(0)
+                && maintainer_ != address(0),
             "Costs: zero address"
         );
         usdt = usdt_;
         members = members_;
+        sarrafs = sarrafs_;
         priceRef = priceRef_;
         maintainer = maintainer_;
         governor = maintainer_;
@@ -243,34 +284,126 @@ contract CostTreasury {
         return usdt.balanceOf(address(this)) - totalGasCredit - totalOwed;
     }
 
-    /// The year of costs kept before anything is given away.
-    function reserve() public view returns (uint256) {
-        return monthlyCap * RESERVE_MONTHS;
+    // ----------------------------------------------------------- cost claims
+
+    /// Ask to be paid for running costs. `docHash` fixes the document behind
+    /// `link`, so it cannot be swapped during the vote.
+    function fileClaim(uint256 amount, bytes32 docHash, string calldata link, string calldata note)
+        external
+        onlyMaintainer
+        returns (uint256 id)
+    {
+        require(amount > 0 && amount <= type(uint128).max, "Costs: bad amount");
+        require(docHash != bytes32(0) && bytes(link).length != 0, "Costs: no document");
+        require(bytes(link).length <= MAX_TEXT && bytes(note).length <= MAX_TEXT, "Costs: text too long");
+        id = _claims.length;
+        require(
+            id < MAX_OPEN_CLAIMS || block.timestamp >= _claims[id - MAX_OPEN_CLAIMS].filedAt + VOTING_PERIOD,
+            "Costs: too many open claims"
+        );
+        Claim storage c = _claims.push();
+        c.filedAt = uint64(block.timestamp);
+        c.amount = amount;
+        c.totalBacking = sarrafs.totalTwab();
+        c.docHash = docHash;
+        c.link = link;
+        c.note = note;
+        emit ClaimFiled(id, amount, docHash, link, note, uint64(block.timestamp + VOTING_PERIOD), c.totalBacking);
     }
 
-    function withdrawnLast30Days() public view returns (uint256 sum) {
-        for (uint256 i; i < _recent.length; ++i) {
-            Withdrawal memory w = _recent[i];
-            if (w.at != 0 && block.timestamp < w.at + WINDOW) sum += w.amount;
+    /// Vote NO, once per sarraf per claim (there is no yes: silence passes). The
+    /// weight is the backing averaged up to the moment the claim was FILED, the
+    /// same instant for everyone, so moving hawala between sarrafs afterwards
+    /// cannot count it twice.
+    function voteNo(uint256 id) external {
+        Claim storage c = _claims[id];
+        require(!c.withdrawn && block.timestamp < c.filedAt + VOTING_PERIOD, "Costs: voting closed");
+        require(sarrafs.isLive(msg.sender), "Costs: not a certified sarraf");
+        require(!hasVoted[id][msg.sender], "Costs: already voted");
+        uint256 weight = sarrafs.twabAt(msg.sender, c.filedAt);
+        require(weight != 0, "Costs: no backing when filed");
+        hasVoted[id][msg.sender] = true;
+        c.no += weight;
+        emit ClaimOpposed(id, msg.sender, weight);
+    }
+
+    /// Give up what has not been paid of a claim (in the vote or after it).
+    function withdrawClaim(uint256 id) external onlyMaintainer {
+        Claim storage c = _claims[id];
+        require(!c.withdrawn && c.paid < c.amount, "Costs: nothing to withdraw");
+        c.withdrawn = true;
+        emit ClaimWithdrawn(id);
+    }
+
+    /// Pay approved claims, oldest first, as far as the funds go. Anyone.
+    function payClaims() external nonReentrant {
+        uint256 i = firstOpenClaim;
+        uint256 n = _claims.length;
+        uint256 free = funds();
+        while (i < n) {
+            Claim storage c = _claims[i];
+            if (!c.withdrawn) {
+                if (block.timestamp < c.filedAt + VOTING_PERIOD) break;
+                if (!_rejected(c)) {
+                    uint256 due = c.amount - c.paid;
+                    uint256 part = due < free ? due : free;
+                    if (part != 0) {
+                        c.paid += part;
+                        free -= part;
+                        totalPaidForCosts += part;
+                        require(usdt.transfer(maintainer, part), "Costs: transfer failed");
+                        emit ClaimPaid(i, maintainer, part);
+                    }
+                    if (part != due) break;
+                }
+            }
+            ++i;
+        }
+        firstOpenClaim = i;
+    }
+
+    function claimCount() external view returns (uint256) {
+        return _claims.length;
+    }
+
+    function claimAt(uint256 id) external view returns (Claim memory) {
+        return _claims[id];
+    }
+
+    /// Whether the votes so far would reject `id` (final once voting ends).
+    function isRejected(uint256 id) external view returns (bool) {
+        return _rejected(_claims[id]);
+    }
+
+    function _rejected(Claim storage c) internal view returns (bool) {
+        return c.no * REJECT_DIVISOR > c.totalBacking;
+    }
+
+    /// Approved and not yet paid: what the maintainer is owed.
+    function claimsDue() public view returns (uint256 sum) {
+        for (uint256 i = firstOpenClaim; i < _claims.length; ++i) {
+            Claim storage c = _claims[i];
+            if (c.withdrawn || block.timestamp < c.filedAt + VOTING_PERIOD || _rejected(c)) continue;
+            sum += c.amount - c.paid;
         }
     }
 
-    function withdraw(address to, uint256 amount, string calldata reason) external onlyMaintainer nonReentrant {
-        require(amount > 0 && amount <= funds(), "Costs: more than the funds");
-        require(withdrawnLast30Days() + amount <= monthlyCap, "Costs: over the monthly cap");
-        uint256 i = _next;
-        require(_recent[i].at == 0 || block.timestamp >= _recent[i].at + WINDOW, "Costs: too many withdrawals");
-        _recent[i] = Withdrawal(uint64(block.timestamp), uint192(amount));
-        _next = (i + 1) % _recent.length;
-        totalWithdrawn += amount;
-        require(usdt.transfer(to, amount), "Costs: transfer failed");
-        emit Withdrawn(to, amount, reason);
+    /// Claims approved in the last 365 days (of a withdrawn one, what was paid).
+    function approvedLastYear() public view returns (uint256 sum) {
+        for (uint256 i = _claims.length; i != 0; --i) {
+            Claim storage c = _claims[i - 1];
+            uint256 endsAt = c.filedAt + VOTING_PERIOD;
+            if (block.timestamp < endsAt) continue;
+            if (block.timestamp >= endsAt + 365 days) break;
+            if (c.withdrawn) sum += c.paid;
+            else if (!_rejected(c)) sum += c.amount;
+        }
     }
 
-    function lowerMonthlyCap(uint256 cap) external onlyMaintainer {
-        require(cap < monthlyCap, "Costs: not a decrease");
-        monthlyCap = cap;
-        emit MonthlyCapLowered(cap);
+    /// Kept before anything is given away, on top of {claimsDue}.
+    function reserve() public view returns (uint256) {
+        uint256 year = approvedLastYear();
+        return year > MIN_RESERVE ? year : MIN_RESERVE;
     }
 
     // ---------------------------------------------------------------- charity
@@ -324,12 +457,13 @@ contract CostTreasury {
         pendingListAt = 0;
     }
 
-    /// Give away everything above {reserve}. Anyone. With no list it stays.
+    /// Give away everything above {reserve} and {claimsDue}. Anyone. With no
+    /// list it stays.
     function distribute() external nonReentrant {
         _applyList();
         uint256 n = _list.length;
         uint256 free = funds();
-        uint256 keep = reserve();
+        uint256 keep = reserve() + claimsDue();
         require(n != 0 && free > keep, "Costs: nothing to give");
         uint256 excess = free - keep;
         for (uint256 i; i < n; ++i) {
