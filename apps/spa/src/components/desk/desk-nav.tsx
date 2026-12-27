@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { SHOP_CASH_IN } from "@/lib/cashin/flag";
+import { SHOP_ESCROW } from "@/lib/shop/flag";
 
 const items = [
   { href: "/desk", key: "book" },
@@ -18,6 +19,7 @@ const items = [
   { href: "/desk/account-recovery", key: "myRecovery", mine: true },
   // v1.1, behind the flag.
   ...(SHOP_CASH_IN ? [{ href: "/desk/shop-cash-in", key: "shopCashIn", cashin: true } as const] : []),
+  ...(SHOP_ESCROW ? [{ href: "/desk/shopping", key: "shopping", shopping: true } as const] : []),
   { href: "/desk/help", key: "help", help: true },
 ] as const;
 
@@ -28,6 +30,7 @@ export function DeskNav({ variant = "rail" }: { variant?: "rail" | "strip" } = {
   const th = useTranslations("v1help.center");
   const tc = useTranslations("cashin.desk");
   const tr = useTranslations("recovery");
+  const ts = useTranslations("shopping");
   const pathname = usePathname();
 
   return (
@@ -50,7 +53,7 @@ export function DeskNav({ variant = "rail" }: { variant?: "rail" | "strip" } = {
               active ? "bg-primary/10 text-primary" : "text-muted hover:text-foreground"
             }`}
           >
-            {"mine" in item ? tr("myRecovery") : "help" in item ? th("helpLink") : "cashin" in item ? tc("nav") : "v1d" in item ? tv(item.key) : t(item.key)}
+            {"shopping" in item ? ts("nav") : "mine" in item ? tr("myRecovery") : "help" in item ? th("helpLink") : "cashin" in item ? tc("nav") : "v1d" in item ? tv(item.key) : t(item.key)}
           </Link>
         );
       })}

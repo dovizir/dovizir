@@ -5,11 +5,14 @@
  * URLs. Keep the ids in sync with en.json (messages.test.ts checks parity).
  */
 import { SHOP_CASH_IN } from "../cashin/flag";
+import { SHOP_ESCROW } from "../shop/flag";
 
 export type HelpAudience = "desk" | "customer";
 
 /** Listed only when the shop cash-in flag is on. */
 const cashInArticle = SHOP_CASH_IN ? (["shopCashIn"] as const) : ([] as const);
+
+const shoppingArticle = SHOP_ESCROW ? (["shopping"] as const) : ([] as const);
 
 export const DESK_ARTICLES = [
   "start",
@@ -24,9 +27,10 @@ export const DESK_ARTICLES = [
   "security",
   "disappears",
   ...cashInArticle,
+  ...shoppingArticle,
 ] as const;
 
-export const CUSTOMER_ARTICLES = ["what", "join", "pay", "cash", "fees", "lostPhone", "safety", ...cashInArticle] as const;
+export const CUSTOMER_ARTICLES = ["what", "join", "pay", "cash", "fees", "lostPhone", "safety", ...cashInArticle, ...shoppingArticle] as const;
 
 export type DeskArticle = (typeof DESK_ARTICLES)[number];
 export type CustomerArticle = (typeof CUSTOMER_ARTICLES)[number];

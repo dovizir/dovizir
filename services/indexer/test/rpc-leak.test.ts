@@ -257,6 +257,9 @@ describe("the paid RPC URL never leaves the process", () => {
       await call("POST", "/pledges", { email: "donor@example.com", amountUsd: 5, consent: true });
       await call("GET", "/admin/pledges", undefined, maintainer.address);
       await call("DELETE", "/admin/pledges/1", undefined, maintainer.address);
+      // online shopping
+      await call("POST", "/shop/notes", { salt: `0x${"ab".repeat(16)}`, text: "x" }, C);
+      await call("GET", "/shop/me", undefined, C);
       // account recovery
       const who = { phone: "+989120000000", email: "a@example.com" };
       const codes = { challenge: "00", ...who, phoneCode: "000000", emailCode: "000000" };

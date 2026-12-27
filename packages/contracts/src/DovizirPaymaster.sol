@@ -141,6 +141,12 @@ interface ITankSwap {
 /// bounded: on an idle account the stored day is stale, so its first bundle
 /// may spend today's AND the "tomorrow" budget (≤ 2× quota); the postOp roll
 /// then pins the day and later bundles get at most the quota. Must be staked.
+/// The shop escrow: is `callData` a deadline-bound step of a buyer, still inside
+/// its budget, and whose judgment is it under (zero: not one).
+interface IBuyerSteps {
+    function takeBuyerStep(address who, bytes calldata callData) external returns (address judge);
+}
+
 contract DovizirPaymaster {
     bytes4 internal constant EXECUTE = 0xb61d27f6; // execute(address,uint256,bytes)
     bytes4 internal constant EXECUTE_BATCH = 0x34fcd5be; // executeBatch((address,uint256,bytes)[])
@@ -272,6 +278,8 @@ contract DovizirPaymaster {
 
     /// Protocol contracts a member's calls may target.
     mapping(address => bool) public isTarget;
+    /// Set once; zero = no buyer steps to protect.
+    address public shopEscrow;
 
     /// Each sarraf's free CELO (reservations already taken out).
     mapping(address => uint256) public tankOf;
@@ -402,6 +410,7 @@ contract DovizirPaymaster {
         }
 
         bool certified = sarrafs.isCertified(op.sender);
+        if (!certified && _buyerStepNeeded(op, c)) return 0;
         // An account whose OWN tank covers the op pays for itself, member or
         // not: any certified sarraf can add a free address without its consent,
         // which must not cut it off from its own money.
@@ -525,6 +534,25 @@ contract DovizirPaymaster {
             c.kind = PAY_SECURITY;
         }
         c.payer = sarraf;
+    }
+
+    /// A shop-escrow buyer must be able to report, dispute and appeal in time
+    /// even when its sarraf (who may be the judge) removed it, emptied the tank
+    /// or used up the day's quota. Only when the ordinary path cannot pay; the
+    /// escrow keeps the budget. Paid by the judging sarraf, else the maintainer.
+    function _buyerStepNeeded(UserOperation calldata op, Context memory c) internal returns (bool) {
+        address escrow = shopEscrow;
+        if (escrow == address(0) || tankOf[op.sender] >= c.reserved) return false;
+        address payer = members.isMember(op.sender) ? members.sarrafOf(op.sender) : address(0);
+        if (
+            payer != address(0) && spendable(payer) >= c.reserved && usageOf[op.sender].count < opsPerDay
+                && sarrafUsageOf[payer].count < sarrafOpsPerDay
+        ) return false;
+        address judge = IBuyerSteps(escrow).takeBuyerStep(op.sender, op.callData);
+        if (judge == address(0)) return false;
+        require(op.callGasLimit <= SECURITY_CALL_GAS, "Paymaster: gas over cap");
+        _fallbackPay(c, judge);
+        return true;
     }
 
     /// validAfter = next midnight after the budget's day; validUntil 0 = no
@@ -922,6 +950,12 @@ contract DovizirPaymaster {
         require(msg.sender == deployer && topUpSwap == address(0), "Paymaster: not allowed");
         topUpSwap = swap;
         emit TopUpSwapSet(swap);
+    }
+
+    /// One-time wiring by the deployer.
+    function initShopEscrow(address escrow) external {
+        require(msg.sender == deployer && shopEscrow == address(0), "Paymaster: not allowed");
+        shopEscrow = escrow;
     }
 
     function setTopUpSwap(address swap) external onlyOwner {

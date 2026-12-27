@@ -24,6 +24,7 @@ const CONTRACTS = {
   NoteVault: "noteVaultAbi",
   Escrow: "escrowAbi",
   MockUsdt: "mockUsdtAbi",
+  ShopEscrow: "shopEscrowAbi",
   PurchaseInsurance: "purchaseInsuranceAbi",
 };
 
