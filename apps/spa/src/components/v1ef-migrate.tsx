@@ -13,7 +13,7 @@ import { fmt6, useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { sarrafSlug } from "@dovizir/sdk";
 import { sarrafLabel } from "@/lib/directory";
 import { indexer } from "@/lib/indexer";
-import { setJoinedSarraf } from "@/lib/embedded/account";
+import { getJoinedSarraf, setJoinedSarraf } from "@/lib/embedded/account";
 
 /**
  * Moving to another sarraf is always there and always free (ReservePool.migrate:
@@ -120,9 +120,13 @@ export function MigrateBanner() {
           data-testid="move-go"
           disabled={!target || tx.state.status === "pending"}
           onClick={async () => {
+            // Leaving one's own sarraf: the new one is who to ask for approval.
+            // Recorded before sending (the app may be closed while it confirms).
+            const chosen = getJoinedSarraf();
+            const leaving = s.own === zeroAddress || s.own.toLowerCase() === source.sarraf;
+            if (leaving) setJoinedSarraf(target as Hex);
             const done = await tx.send({ address: a.reservePool, abi: poolAbi, functionName: "migrate", args: [source.sarraf, target as Hex, source.balance] });
-            // Leaving one's own sarraf: ask the new one to approve.
-            if (done && (s.own === zeroAddress || s.own.toLowerCase() === source.sarraf)) setJoinedSarraf(target as Hex);
+            if (!done && leaving && chosen) setJoinedSarraf(chosen);
             qc.invalidateQueries();
           }}
         >
