@@ -49,18 +49,18 @@ export function useCostTreasury(desk?: Hex) {
     refetchInterval: 10_000,
     queryFn: async () => {
       const c = { address: a.costTreasury, abi: costTreasuryAbi } as const;
-      const [held, reserve, cap, recent, withdrawn, donated, charity, sacrificed, credit] = await Promise.all([
+      const [held, reserve, due, lastYear, paidOut, donated, charity, sacrificed, credit] = await Promise.all([
         pc!.readContract({ ...c, functionName: "funds" }),
         pc!.readContract({ ...c, functionName: "reserve" }),
-        pc!.readContract({ ...c, functionName: "monthlyCap" }),
-        pc!.readContract({ ...c, functionName: "withdrawnLast30Days" }),
-        pc!.readContract({ ...c, functionName: "totalWithdrawn" }),
+        pc!.readContract({ ...c, functionName: "claimsDue" }),
+        pc!.readContract({ ...c, functionName: "approvedLastYear" }),
+        pc!.readContract({ ...c, functionName: "totalPaidForCosts" }),
         pc!.readContract({ ...c, functionName: "totalDonated" }),
         pc!.readContract({ ...c, functionName: "totalToCharity" }),
         pc!.readContract({ ...c, functionName: "totalSacrificed" }),
         desk ? pc!.readContract({ ...c, functionName: "gasCredit", args: [desk] }) : Promise.resolve(0n),
       ]);
-      return { held, reserve, cap, recent, withdrawn, donated, charity, sacrificed, credit };
+      return { held, reserve, due, lastYear, paidOut, donated, charity, sacrificed, credit };
     },
   });
 }
@@ -83,8 +83,9 @@ export function TreasuryFigures() {
   return (
     <div data-testid="treasury-figures">
       <Line label={t("held")} value={usdt(s.held)} />
-      <Line label={t("taken30", { cap: usdt(s.cap) })} value={usdt(s.recent)} />
-      <Line label={t("takenAll")} value={usdt(s.withdrawn)} />
+      <Line label={t("owed")} value={usdt(s.due)} />
+      <Line label={t("approvedYear")} value={usdt(s.lastYear)} />
+      <Line label={t("takenAll")} value={usdt(s.paidOut)} />
       <Line label={t("toCharity")} value={usdt(s.charity)} />
       <Line label={t("donated")} value={usdt(s.donated)} />
       <Line label={t("unpaid")} value={usdt(s.sacrificed)} />

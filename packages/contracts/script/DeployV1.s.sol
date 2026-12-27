@@ -17,7 +17,7 @@ import {ReservePool, IUsdt} from "../src/ReservePool.sol";
 import {KycRegistry} from "../src/KycRegistry.sol";
 import {RecoveryModule} from "../src/RecoveryModule.sol";
 import {FeeTreasury} from "../src/FeeTreasury.sol";
-import {CostTreasury, ITreasuryToken, IMemberCount, IGasTanks, IPriceRef} from "../src/CostTreasury.sol";
+import {CostTreasury, ITreasuryToken, IMemberCount, IGasTanks, IPriceRef, ISarrafBacking} from "../src/CostTreasury.sol";
 import {TwapPriceRef, IPoolOracle} from "../src/TwapPriceRef.sol";
 import {MockPriceRef} from "./mocks/MockPriceRef.sol";
 import {ProtocolGuard} from "../src/ProtocolGuard.sol";
@@ -183,7 +183,13 @@ contract DeployV1 is Script {
         // Review D1: the fund's payer is a 7-day timelocked treasury, never DEAD
         // (fees locked forever) and never a bare key (fund emptied at once).
         v.treasury = new FeeTreasury(maintainer);
-        v.costs = new CostTreasury(ITreasuryToken(usdt), IMemberCount(address(v.memberRegistry)), maintainer, _priceRef(usdt));
+        v.costs = new CostTreasury(
+            ITreasuryToken(usdt),
+            IMemberCount(address(v.memberRegistry)),
+            ISarrafBacking(address(v.sarrafRegistry)),
+            maintainer,
+            _priceRef(usdt)
+        );
         v.pool = new ReservePool(
             IUsdt(usdt), IIouToken(address(v.iou)), v.memberRegistry, v.sarrafRegistry, v.fund
         );

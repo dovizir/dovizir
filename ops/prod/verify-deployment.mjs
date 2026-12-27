@@ -84,8 +84,8 @@ ok((await refusal(DEAD)).includes("SarrafRegistry: not maintainer"), "evaluateFo
 ok((await refusal(d.maintainer)).includes("SarrafRegistry: not certified"), "evaluateFor is the maintainer's");
 
 console.log("deposit charge");
-// A fresh deployment: 0.1%, ceiling 0.3%, cap 10,000 USDT a month. Later runs
-// only require the invariants (rate and cap may have moved within them).
+// A fresh deployment: 0.1%, ceiling 0.3%. Later runs
+// only require the invariants (the rate may have moved within them).
 const pool = (sig, args) => r(d.reservePool, sig, args);
 const costs = (sig, args) => r(d.costTreasury, sig, args);
 ok(eq(await pool("feeTreasury() view returns (address)"), d.costTreasury), "ReservePool.feeTreasury = CostTreasury");
@@ -95,7 +95,7 @@ ok(eq(await costs("maintainer() view returns (address)"), d.maintainer), "CostTr
 ok(eq(await costs("reservePool() view returns (address)"), d.reservePool), "CostTreasury.reservePool");
 ok(eq(await costs("tanks() view returns (address)"), d.paymaster), "CostTreasury.tanks = paymaster");
 ok(eq(await costs("usdt() view returns (address)"), d.usdt), "CostTreasury.usdt = backing token");
-ok((await costs("monthlyCap() view returns (uint256)")) <= 10_000_000_000n, "monthly cap at most 10,000 USDT");
+ok(eq(await costs("sarrafs() view returns (address)"), d.sarrafRegistry), "CostTreasury.sarrafs = SarrafRegistry (who votes on cost claims)");
 if (d.tankSwap) ok(eq(await costs("swap() view returns (address)"), d.tankSwap), "CostTreasury swap = tankSwap");
 const priceRef = await costs("priceRef() view returns (address)");
 if (d.tankSwap && BigInt(d.tankSwap) !== 0n) ok((await pub.getCode({ address: priceRef }))?.length > 2, `CostTreasury price reference ${priceRef}`);

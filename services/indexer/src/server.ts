@@ -370,14 +370,14 @@ async function main() {
       headTime: async () => Number((await chainClient.getBlock({ blockTag: "latest" })).timestamp),
       issuance: async () => {
         const costs = { address: A.costTreasury, abi: issuanceViews } as const;
-        const [rateBps, treasuryBalance, gasCredit, monthlyCap, withdrawn30d, totalWithdrawn, totalDonated, totalToCharity, totalSacrificed] =
+        const [rateBps, treasuryBalance, gasCredit, claimsDue, approvedLastYear, totalPaidForCosts, totalDonated, totalToCharity, totalSacrificed] =
           await Promise.all([
             chainClient.readContract({ address: cfg.protocolGuard, abi: issuanceViews, functionName: "issuanceFeeBps" }),
             chainClient.readContract({ ...costs, functionName: "funds" }),
             chainClient.readContract({ ...costs, functionName: "totalGasCredit" }),
-            chainClient.readContract({ ...costs, functionName: "monthlyCap" }),
-            chainClient.readContract({ ...costs, functionName: "withdrawnLast30Days" }),
-            chainClient.readContract({ ...costs, functionName: "totalWithdrawn" }),
+            chainClient.readContract({ ...costs, functionName: "claimsDue" }),
+            chainClient.readContract({ ...costs, functionName: "approvedLastYear" }),
+            chainClient.readContract({ ...costs, functionName: "totalPaidForCosts" }),
             chainClient.readContract({ ...costs, functionName: "totalDonated" }),
             chainClient.readContract({ ...costs, functionName: "totalToCharity" }),
             chainClient.readContract({ ...costs, functionName: "totalSacrificed" }),
@@ -386,9 +386,9 @@ async function main() {
           rateBps: Number(rateBps),
           treasuryBalance,
           gasCredit,
-          monthlyCap,
-          withdrawn30d,
-          totalWithdrawn,
+          claimsDue,
+          approvedLastYear,
+          totalPaidForCosts,
           totalDonated,
           totalToCharity,
           totalSacrificed,

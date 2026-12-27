@@ -315,8 +315,10 @@ cast send $PROTOCOL_GUARD "raiseIssuanceFee(uint256)" <bps> --rpc-url $RPC_URL <
 The charges sit in the `CostTreasury`. Amounts are USDT base units (6 decimals):
 
 ```sh
-# running costs: at most the monthly cap (10,000 USDT) in any 30 days
-cast send $COST_TREASURY "withdraw(address,uint256,string)" <to> <amount> "<reason>" --rpc-url $RPC_URL <maintainer signer>
+# running costs: file a claim with its document (or use /admin). Certified desks
+# have 7 days to vote it down; then anyone pays approved claims to the maintainer
+cast send $COST_TREASURY "fileClaim(uint256,bytes32,string,string)" <amount> $(cast keccak < invoice.pdf) "<https link>" "<note>" --rpc-url $RPC_URL <maintainer signer>
+cast send $COST_TREASURY "payClaims()" --rpc-url $RPC_URL <any signer>
 # the charity list (applies after 30 days); shares are in basis points and add to 10000
 cast send $COST_TREASURY "proposeCharities(address[],uint16[],string[])" "[<a>,<b>]" "[5000,5000]" '["A","B"]' --rpc-url $RPC_URL <governor signer>
 cast send $COST_TREASURY "distribute()" --rpc-url $RPC_URL <any signer>          # everything above a year of costs
@@ -355,7 +357,7 @@ run, after which the bounded block scan reads only the executor's own txs.
 
 It also sends a **one-shot notice** (once each; the alerted keys live in `$PROD_LOGS/health-state.json`, next to
 `health.log`) for: every new pending passkey recovery (`RecoveryInitiated`: the member has 72h to veto, and may not
-notice a malicious sarraf), every FeeTreasury payout proposed (7-day delay), every CostTreasury withdrawal,
+notice a malicious sarraf), every FeeTreasury payout proposed (7-day delay), every CostTreasury cost claim and payment,
 charity list or swap change and announced charge raise, every pause, and every certified desk
 whose hawala average drops below the exit line (see "Decertifying a drained desk"). The maintainer's
 `/admin` → **Operations** tab shows the same things live (indexer `GET /admin/ops`, maintainer read session).
