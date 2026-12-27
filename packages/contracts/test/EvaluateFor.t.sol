@@ -81,9 +81,8 @@ contract EvaluateForTest is Test {
         assertFalse(v.sarrafRegistry.isCertified(a), "decertified by the maintainer");
     }
 
-    /// The member-facing payoff: a drained sarraf with members is decertified
-    /// by the maintainer, which unlocks the fee-free migrate (it requires the
-    /// from-sarraf to be decertified) and rehomes the member.
+    /// The member-facing payoff: members move away fee-free, from a drained
+    /// sarraf before and after the maintainer decertifies it.
     function test_DB_drainedSarrafWithMembers_membersMigrateFeeFree() public {
         _dep(a, 300_000e6);
         _dep(b, 300_000e6);
@@ -97,10 +96,6 @@ contract EvaluateForTest is Test {
         _drain(a, 0); // only the member's 2k stays
         assertEq(v.pool.backingOf(a), 2_000e6);
 
-        vm.prank(member);
-        vm.expectRevert("ReservePool: fromSarraf still certified");
-        v.pool.migrate(a, b, 2_000e6);
-
         vm.warp(block.timestamp + 7 days);
         for (uint256 i; i < 3; ++i) {
             _evalFor(a);
@@ -113,7 +108,9 @@ contract EvaluateForTest is Test {
         vm.prank(member);
         v.pool.migrate(a, b, 2_000e6);
         assertEq(v.iou.balanceOf(member, uint256(uint160(b))), 2_000e6, "1:1, no fee");
-        assertEq(v.memberRegistry.sarrafOf(member), b, "rehomed");
+        assertEq(v.memberRegistry.sarrafOf(member), address(0), "left a");
+        vm.prank(b);
+        v.memberRegistry.addMember(member);
     }
 
     // ------------------------------------------------------- safety rails

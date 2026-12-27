@@ -5,7 +5,7 @@ pragma solidity ^0.8.24;
 
 import {PaymasterBase} from "./PaymasterBase.sol";
 import {ShopBase} from "./ShopEscrow.t.sol";
-import {ShopEscrow, IShopIou, IShopMembers, IShopSarrafs, ISuspendable} from "../src/ShopEscrow.sol";
+import {ShopEscrow, IShopIou, IShopMembers, IShopSarrafs} from "../src/ShopEscrow.sol";
 import {
     DovizirPaymaster, UserOperation, IEntryPointV06, IMembership, ICertification, IRecoveryRequests
 } from "../src/DovizirPaymaster.sol";
@@ -32,6 +32,7 @@ contract ShopBuyerStepSponsorTest is PaymasterBase {
             t
         );
         pm.initShopEscrow(address(escrow));
+        escrow.initPaymaster(address(pm));
         pm.deposit{value: 1 ether}();
         pm.depositFor{value: 1 ether}(sarrafA);
         _addMember(sarrafA, memberA2); // the sarraf's own puppet shop
@@ -126,7 +127,7 @@ contract ShopBuyerStepSponsorTest is PaymasterBase {
         bytes memory report = _call(escrow.reportProblem.selector, id);
         _run(_op(memberA1, report));
         _run(_op(memberA1, report));
-        _refused(_op(memberA1, report), "Paymaster: buyer step budget");
+        _refused(_op(memberA1, report), "Shop: buyer step budget");
 
         // Per judging sarraf per day: nine more orders, two tries each.
         vm.prank(sarrafA);
@@ -150,7 +151,7 @@ contract ShopBuyerStepSponsorTest is PaymasterBase {
             vm.warp(block.timestamp + 1); // same day
         }
         uint256 last = _falselyDeliveredFor(recipient2);
-        _refused(_op(recipient2, _call(escrow.reportProblem.selector, last)), "Paymaster: buyer step budget");
+        _refused(_op(recipient2, _call(escrow.reportProblem.selector, last)), "Shop: buyer step budget");
     }
 
     function _falselyDeliveredFor(address who) internal returns (uint256 id) {
@@ -189,12 +190,72 @@ contract ShopReviewEscrowTest is ShopBase {
 
     function test_suspendedSarraf_shopTakesNoPayments() public {
         vm.mockCall(
-            address(sarrafRegistry), abi.encodeCall(ISuspendable.isSuspended, (sarrafA)), abi.encode(true)
+            address(sarrafRegistry), abi.encodeCall(IShopSarrafs.isSuspended, (sarrafA)), abi.encode(true)
         );
         assertFalse(escrow.isOpen(shop));
         vm.prank(buyer);
         vm.expectRevert("Shop: not a shop");
         iou.safeTransferFrom(buyer, address(escrow), tid, 1e6, _data(shop, 7));
+    }
+
+    function test_onlyThePaymasterSpendsTheBudget() public {
+        uint256 id = _delivered(100e6);
+        bytes memory report = abi.encodeCall(escrow.reportProblem, (id, bytes32(0)));
+        vm.expectRevert("Shop: not the paymaster");
+        escrow.takeBuyerStep(buyer, abi.encodeWithSelector(bytes4(0xb61d27f6), address(escrow), uint256(0), report));
+    }
+
+    /// The real suspension: announced, then in force after its notice.
+    function test_realSuspension_closesShops_andStopsItsJudging() public {
+        pool.initGuard(address(guard));
+        uint256 id = _disputed(100e6);
+        vm.prank(maintainer);
+        sarrafRegistry.suspend(sarrafA, "complaints");
+        assertTrue(escrow.isOpen(shop), "not before the notice");
+        vm.warp(block.timestamp + 7 days);
+        assertFalse(escrow.isOpen(shop));
+        vm.prank(sarrafA);
+        vm.expectRevert("Shop: not the judge");
+        escrow.decide(id, 0, 0);
+        vm.prank(maintainer);
+        escrow.decide(id, 100e6, 0);
+    }
+
+    /// Moving ends the membership until the new sarraf approves; an open order
+    /// stays with the sarraf it was paid under.
+    function test_buyerWhoMoved_canStillActOnAnOrder() public {
+        _certify(sarrafB);
+        uint256 id = _delivered(100e6);
+        vm.prank(sarrafB);
+        sarrafRegistry.setAccepting(true);
+        uint256 all = _bal(buyer);
+        vm.prank(buyer);
+        pool.migrate(sarrafA, sarrafB, all);
+        assertFalse(registry.isMember(buyer));
+        vm.startPrank(buyer);
+        assertEq(escrow.buyerStep(id, buyer, escrow.reportProblem.selector), sarrafA);
+        escrow.reportProblem(id, 0);
+        vm.stopPrank();
+        vm.prank(shop);
+        escrow.answer(id, 40e6, 0);
+        vm.prank(buyer);
+        escrow.acceptAnswer(id);
+        assertEq(_bal(buyer), 40e6, "paid back in the old sarraf's hawala");
+    }
+
+    /// A shop that moved takes no new payments; its open orders still close.
+    function test_shopThatMoved_takesNoPayments() public {
+        uint256 id = _delivered(100e6);
+        _certify(sarrafB);
+        vm.prank(sarrafB);
+        sarrafRegistry.setAccepting(true);
+        vm.prank(sarrafA);
+        pool.issue(shop, 1e6);
+        vm.prank(shop);
+        pool.migrate(sarrafA, sarrafB, 1e6);
+        assertFalse(escrow.isOpen(shop));
+        _settleAt(id);
+        assertEq(iou.balanceOf(shop, tid), 100e6);
     }
 
     function test_owedAboveAWalletCap_isClaimedInParts() public {

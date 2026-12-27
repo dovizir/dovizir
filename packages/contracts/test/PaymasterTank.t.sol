@@ -240,9 +240,13 @@ contract PaymasterTankTest is PaymasterBase {
 
     /// An abandoned desk with an empty tank cannot keep its members' balances.
     function test_security_coversMovingOffADeadDesk() public {
+        _certify(sarrafB);
+        vm.prank(sarrafB);
+        sarrafRegistry.setAccepting(true);
+        _issueBacked(sarrafA, memberA1, 1e6);
         _drainTank();
         bytes memory move = _exec(
-            address(pool), 0, abi.encodeWithSignature("migrate(address,address,uint256)", sarrafA, sarrafB, 1)
+            address(pool), 0, abi.encodeWithSignature("migrate(address,address,uint256)", sarrafA, sarrafB, 1e6)
         );
         uint256 fund = pm.maintainerFund();
         _validate(_op(memberA1, move));

@@ -13,9 +13,6 @@ interface IShopMembers {
 
 interface IShopSarrafs {
     function isCertified(address sarraf) external view returns (bool);
-}
-
-interface ISuspendable {
     function isSuspended(address sarraf) external view returns (bool);
 }
 
@@ -56,6 +53,10 @@ contract ShopEscrow {
     /// Gas for one payout, and what must be left over to book it if it fails.
     uint256 internal constant PAY_GAS = 150_000;
     uint256 internal constant PAY_RESERVE = 60_000;
+    /// A sponsored report, dispute or appeal that the buyer's sarraf does not
+    /// pay: tries per order and step, and per judging sarraf per day.
+    uint256 public constant BUYER_STEP_TRIES = 2;
+    uint256 public constant BUYER_STEPS_PER_DAY = 20;
 
     enum Status {
         None,
@@ -83,6 +84,12 @@ contract ShopEscrow {
         uint256 toBuyer; // the offered or decided refund
     }
 
+    struct Call {
+        address target;
+        uint256 value;
+        bytes data;
+    }
+
     struct Shop {
         address sarraf; // who registered it
         uint8 shipDays;
@@ -103,6 +110,11 @@ contract ShopEscrow {
     mapping(address => mapping(uint256 => uint256)) public owed;
 
     bool private _busy;
+    address private immutable _deployer;
+    /// The only account that may spend the buyer-step budget.
+    address public paymaster;
+    mapping(bytes32 => uint256) public buyerStepTries;
+    mapping(address => mapping(uint256 => uint256)) public buyerStepsOn;
 
     event ShopSet(address indexed shop, address indexed sarraf, bool enabled);
     event ShipDaysSet(address indexed shop, uint8 shipDays);
@@ -139,6 +151,13 @@ contract ShopEscrow {
         members = members_;
         sarrafs = sarrafs_;
         maintainer = maintainer_;
+        _deployer = msg.sender;
+    }
+
+    /// One-time wiring by the deployer.
+    function initPaymaster(address paymaster_) external {
+        require(msg.sender == _deployer && paymaster == address(0), "Shop: not allowed");
+        paymaster = paymaster_;
     }
 
     // --------------------------------------------------------------- registry
@@ -383,10 +402,50 @@ contract ShopEscrow {
 
     // ------------------------------------------------------------ sponsorship
 
+    /// @notice For the paymaster: `who`'s account call `callData`, when it is
+    /// exactly ONE step {buyerStep} allows, spends a try and names the judge
+    /// (who pays). Zero when it is anything else.
+    function takeBuyerStep(address who, bytes calldata callData) external returns (address judge) {
+        require(msg.sender == paymaster, "Shop: not the paymaster");
+        (bytes4 step, uint256 id) = _singleCall(callData);
+        judge = buyerStep(id, who, step);
+        if (judge == address(0)) return judge;
+        bytes32 key = keccak256(abi.encode(id, step));
+        uint256 day = block.timestamp / 1 days;
+        require(
+            buyerStepTries[key] < BUYER_STEP_TRIES && buyerStepsOn[judge][day] < BUYER_STEPS_PER_DAY,
+            "Shop: buyer step budget"
+        );
+        buyerStepTries[key] += 1;
+        buyerStepsOn[judge][day] += 1;
+    }
+
+    /// The step and order when an account's `execute` or one-call `executeBatch`
+    /// is a two-word call to this contract with no value; else zero.
+    function _singleCall(bytes calldata callData) internal view returns (bytes4, uint256) {
+        if (callData.length < 4) return (bytes4(0), 0);
+        address target;
+        uint256 value;
+        bytes memory data;
+        bytes4 sel = bytes4(callData[0:4]);
+        if (sel == 0xb61d27f6) {
+            (target, value, data) = abi.decode(callData[4:], (address, uint256, bytes));
+        } else if (sel == 0x34fcd5be) {
+            Call[] memory calls = abi.decode(callData[4:], (Call[]));
+            if (calls.length != 1) return (bytes4(0), 0);
+            (target, value, data) = (calls[0].target, calls[0].value, calls[0].data);
+        }
+        if (target != address(this) || value != 0 || data.length != 68) return (bytes4(0), 0);
+        uint256 id;
+        assembly {
+            id := mload(add(data, 36))
+        }
+        return (bytes4(data), id);
+    }
+
     /// @notice The judge of order `id` when `who`, its buyer, may take the
-    /// deadline-bound step `selector` right now; zero otherwise. The paymaster
-    /// sponsors exactly these even when the buyer's sarraf will not.
-    function buyerStep(uint256 id, address who, bytes4 selector) external view returns (address) {
+    /// deadline-bound step `selector` right now; zero otherwise.
+    function buyerStep(uint256 id, address who, bytes4 selector) public view returns (address) {
         Order storage o = _orders[id];
         if (who != o.buyer) return address(0);
         Status st = o.status;
@@ -461,10 +520,7 @@ contract ShopEscrow {
         return o.sarraf != o.buyer && o.sarraf != o.shop && sarrafs.isCertified(o.sarraf) && !_suspended(o.sarraf);
     }
 
-    /// False on a registry that has no suspensions.
     function _suspended(address sarraf) internal view returns (bool) {
-        (bool ok, bytes memory ret) =
-            address(sarrafs).staticcall(abi.encodeCall(ISuspendable.isSuspended, (sarraf)));
-        return ok && ret.length == 32 && abi.decode(ret, (bool));
+        return sarrafs.isSuspended(sarraf);
     }
 }

@@ -12,6 +12,9 @@ interface ILiveSarraf {
 /// recoverer and cancels a pending (not yet executing) request.
 interface IRecoveryOnLeave {
     function onLeave(address account) external;
+    /// Called when hawala moves away from `fromSarraf`: drops that sarraf as
+    /// recoverer. Never reverts.
+    function onMove(address account, address fromSarraf) external;
 }
 
 /// @title MemberRegistry — single-sponsor membership records
@@ -20,7 +23,11 @@ interface IRecoveryOnLeave {
 ///    and backed above the line right now;
 ///  - a member belongs to exactly one sponsoring Sarraf at a time;
 ///  - removal only by the current sponsor;
-///  - rehoming only through the ReservePool's migrate flow (pool-only caller).
+///  - a member who moves hawala away from its sponsor ({onMove}, from the
+///    ReservePool's migrate) stops being a member. A move makes nobody a
+///    member: the sarraf moved to adds the account if it accepts it;
+///  - {rehome} stays in the frozen interface (pool-only); the pool no longer
+///    calls it.
 /// Extension (not in the frozen interface): a member may {leave} its sarraf.
 /// Joining needs no consent (frozen addMember), so leaving is the member's
 /// way out of a sponsor it did not choose. After leaving, for REJOIN_COOLDOWN
@@ -138,7 +145,28 @@ contract MemberRegistry is IMemberRegistry {
         --memberCount[fromSarraf];
         ++memberCount[newSarraf];
         ++membershipEpochOf[member];
+        if (recovery != address(0)) IRecoveryOnLeave(recovery).onMove(member, fromSarraf);
         emit MemberRehomed(member, fromSarraf, newSarraf);
+    }
+
+    /// @notice Pool-only ({ReservePool.migrate}): `holder` moved hawala from
+    /// `fromSarraf` to `toSarraf`. `fromSarraf` loses its recovery power, even
+    /// if it removed the member first. A member of `fromSarraf` leaves it. For
+    /// an account without a sponsor that was a member before, `toSarraf` alone
+    /// may add it for REJOIN_COOLDOWN (so the sarraf left cannot grab it back).
+    function onMove(address holder, address fromSarraf, address toSarraf) external {
+        require(msg.sender == reservePool, "MemberRegistry: only pool");
+        if (recovery != address(0)) IRecoveryOnLeave(recovery).onMove(holder, fromSarraf);
+        address sponsor = _sarrafOf[holder];
+        if (sponsor == fromSarraf) {
+            delete _sarrafOf[holder];
+            --memberCount[fromSarraf];
+            ++membershipEpochOf[holder];
+            emit MemberLeft(holder, fromSarraf, toSarraf);
+        } else if (sponsor != address(0) || membershipEpochOf[holder] == 0) {
+            return; // another sarraf's member, or never anyone's
+        }
+        exitOf[holder] = Exit(toSarraf, uint64(block.timestamp + REJOIN_COOLDOWN));
     }
 
     /// @inheritdoc IMemberRegistry

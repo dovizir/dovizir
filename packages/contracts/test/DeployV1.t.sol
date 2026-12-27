@@ -218,8 +218,10 @@ contract DeployV1Test is Test {
         v.pool.migrate(a, b, 4_000e6);
         assertEq(v.pool.outstandingOf(b), 2_004_000e6, "b received the migration");
 
-        vm.prank(b);
+        vm.startPrank(b);
+        v.memberRegistry.addMember(member); // moving joins nothing: b approves
         v.pool.issue(member, 2_000_000e6); // all b holds
+        vm.stopPrank();
         assertEq(v.pool.outstandingOf(b), 2_004_000e6);
         assertEq(v.iou.balanceOf(member, v.pool.trancheId(b)), 2_004_000e6);
     }

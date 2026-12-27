@@ -1,10 +1,12 @@
 "use client";
 
 import { useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useAccount, useReadContract } from "wagmi";
 import { iouTokenAbi, trancheId, type Hex } from "@dovizir/sdk";
 import { useAddresses } from "./use-addresses";
 import { useSarraf } from "./use-sarraf";
+import { indexer } from "@/lib/indexer";
 
 export interface TrancheBalance {
   sarraf: Hex;
@@ -14,20 +16,31 @@ export interface TrancheBalance {
 
 /**
  * Aggregated IOU balance: sums the holder's ERC-1155 balance across all known
- * sarraf tranches (plus their own sarraf) into the ONE number wallets show —
- * tranches are an accounting detail users never see. The static sarraf list
- * (env) is replaced by the indexer's live set in a later milestone.
+ * sarraf tranches into the ONE number wallets show — tranches are an accounting
+ * detail users never see. The list is the env's, the own sarraf and the
+ * indexer's certified ones: an account that just moved is nobody's member yet,
+ * and its hawala must still show.
  */
 export function useIouBalance() {
   const { address } = useAccount();
   const { addresses, knownSarrafs, deployed } = useAddresses();
   const { sarraf: ownSarraf } = useSarraf();
 
+  const certified = useQuery({
+    queryKey: ["certified-sarrafs"],
+    queryFn: ({ signal }) => indexer.certifiedSarrafs(signal),
+    enabled: deployed && !!address,
+    staleTime: 60_000,
+    retry: 1,
+  }).data?.sarrafs;
+
   const sarrafs = useMemo(() => {
-    const set = new Set<Hex>(knownSarrafs);
-    if (ownSarraf) set.add(ownSarraf);
+    // Lower-cased: the sources differ in checksum case, and a tranche counted twice doubles the balance.
+    const set = new Set(knownSarrafs.map((s) => s.toLowerCase() as Hex));
+    if (ownSarraf) set.add(ownSarraf.toLowerCase() as Hex);
+    for (const s of certified ?? []) set.add(s.address.toLowerCase() as Hex);
     return [...set];
-  }, [knownSarrafs, ownSarraf]);
+  }, [knownSarrafs, ownSarraf, certified]);
 
   const query = useReadContract({
     address: addresses.iouToken,

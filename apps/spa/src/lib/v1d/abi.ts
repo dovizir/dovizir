@@ -65,6 +65,11 @@ export const registryAbi = parseAbi([
   "function scheduledFloor() view returns (uint256)",
   "function floorRaisedAt() view returns (uint64)",
   "function setFloor(uint256 newFloor)",
+  "function isLive(address sarraf) view returns (bool)",
+  "function isSuspended(address sarraf) view returns (bool)",
+  "function suspendedFrom(address sarraf) view returns (uint64)",
+  "function suspend(address sarraf, string reason)",
+  "function unsuspend(address sarraf)",
   "function evaluate()",
   // Audit D-B
   "function evaluateFor(address sarraf)",

@@ -105,6 +105,7 @@ console.log("shop escrow");
 ok(await r(d.iouToken, "holdingExempt(address) view returns (bool)", [d.shopEscrow]), "IouToken: the shop escrow may hold any amount");
 ok(await r(d.paymaster, "isTarget(address) view returns (bool)", [d.shopEscrow]), "Paymaster sponsors shop escrow calls");
 ok(eq(await r(d.paymaster, "shopEscrow() view returns (address)"), d.shopEscrow), "Paymaster.shopEscrow (buyer steps)");
+ok(eq(await r(d.shopEscrow, "paymaster() view returns (address)"), d.paymaster), "ShopEscrow.paymaster");
 ok(eq(await r(d.shopEscrow, "iou() view returns (address)"), d.iouToken), "ShopEscrow.iou");
 ok(eq(await r(d.shopEscrow, "members() view returns (address)"), d.memberRegistry), "ShopEscrow.members");
 ok(eq(await r(d.shopEscrow, "sarrafs() view returns (address)"), d.sarrafRegistry), "ShopEscrow.sarrafs");

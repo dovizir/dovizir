@@ -72,7 +72,8 @@ with synthetic fixtures (`pnpm test`, no live chain required).
   `twab ≥ floor`, `at-risk` in `[0.9·floor, floor)`, `below-floor` under that.
   `floor` is a fixed amount (5,000 USDT unless `FloorChanged` moved it; a rise
   reaches newcomers after 30 days and certified desks after 60). `live` mirrors
-  `SarrafRegistry.isLive`. The authoritative on-chain
+  `SarrafRegistry.isLive`, including suspension; `suspension` (`from`,
+  `reason`) is served while one is announced or in force. The authoritative on-chain
   `Certified`/`Decertified` status is served alongside as `certifiedOnChain`.
 - **Yardstick P&L** (act-2 data) — per-sarraf deposit/sent/returned/redemption volume,
   fees generated, the 50/50 fund split, and a spread proxy (effective bps).

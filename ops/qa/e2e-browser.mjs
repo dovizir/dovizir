@@ -161,7 +161,7 @@ async function persona(browser, name, opts = {}) {
   personas.set(name, { page, cdp, authenticatorId });
   // The registration step (12 words) can be postponed; do so wherever it blocks another action.
   // (The desk writes them; the first customer postpones explicitly in step 4, then gets the handler too.)
-  if (name !== "desk" && name !== "customer") await postponeWords(page);
+  if (name !== "desk" && name !== "desk2" && name !== "customer") await postponeWords(page);
   pageNames.set(page, name);
   page.setDefaultTimeout(60_000);
   return page;
@@ -1302,6 +1302,127 @@ try {
     if (await desk.getByTestId("desk-redeem").getByText("0x0000").count()) throw new Error("a deposit is listed as a payment to the desk");
     await shot(desk, "desk-redeem-locked");
     await desk.addInitScript((l) => { try { localStorage.setItem("dovizir.locale", l); } catch {} }, LOCALE);
+  }
+
+  step("10b. moving is always free; a suspension takes notice and stops the desk, never the member");
+  {
+    const d = JSON.parse(execFileSync("cat", [DEP_FILE], { encoding: "utf8" }));
+    const sarrafOf = async () => (await r(d.memberRegistry, ["sarrafOf", ["address"], "address"], [custAddr])).toLowerCase();
+    const held = () => r(d.iouToken, ["totalBalanceOf", ["address"], "uint256"], [custAddr]);
+    const other = await persona(browser, "desk2");
+    const otherAddr = await createWallet(other, "/welcome", "Continue without an invite");
+    console.log("  " + sh("fund.sh", otherAddr, "0", "20000"));
+    await other.goto(`${BASE}/desk`);
+    await other.getByTestId("tank-add").click();
+    await other.getByTestId("tank-status").waitFor({ timeout: 120_000 });
+    await other.reload();
+    await writeWords(other);
+    await expectChecklist(other, { words: "done", backing: "todo" }, "second desk: words written");
+    await other.getByPlaceholder("0.00").first().fill("10000");
+    await other.getByRole("button", { name: "Deposit USDT" }).click();
+    await expectChecklist(other, { backing: "done" }, "second desk: deposited");
+    console.log("  " + sh("warp.sh", "twab"));
+    await other.reload();
+    await expectChecklist(other, { certified: "todo" }, "second desk: average reached");
+    await other.getByRole("button", { name: "Evaluate" }).click();
+    await expectChecklist(other, { certified: "done" }, "second desk: certified");
+    const accept = async (page) => {
+      await page.goto(`${BASE}/desk`);
+      await page.getByRole("button", { name: "Start accepting" }).click();
+      await page.getByRole("button", { name: "Stop accepting" }).waitFor({ timeout: 120_000 });
+    };
+    await accept(other);
+    await accept(desk);
+
+    /** 390px in fa and en (the run's locale last). */
+    const both = async (page, path, name, open) => {
+      const was = page.viewportSize();
+      await page.setViewportSize({ width: 390, height: 844 });
+      for (const loc of ["fa", "en"].filter((l) => l !== LOCALE).concat(LOCALE)) {
+        await page.addInitScript((l) => { try { localStorage.setItem("dovizir.locale", l); } catch {} }, loc);
+        await page.goto(`${BASE}${path}`);
+        await open(page);
+        await page.waitForTimeout(1500);
+        const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+        if (wide > 390) throw new Error(`${name} (${loc}): horizontal scroll, ${wide}px`);
+        await shot(page, `${name}-390-${loc}`);
+      }
+      await page.setViewportSize(was);
+    };
+    const connectAdmin = async (page) => {
+      const connect = page.getByTestId("admin-browser-wallet");
+      await connect.or(page.getByTestId("admin-suspend")).first().waitFor({ timeout: 60_000 });
+      if (await connect.count()) await connect.first().click();
+      await page.getByTestId("admin-suspend").waitFor({ timeout: 60_000 });
+    };
+    const openMove = async (page) => {
+      await page.getByTestId("move-sarraf").waitFor({ timeout: 90_000 });
+      const summary = page.getByTestId("move-sarraf").locator("summary");
+      if (await summary.count()) await summary.click();
+      await page.getByTestId("move-go").waitFor({ timeout: 60_000 });
+    };
+    const moveTo = async (addr) => {
+      await phone2.goto(`${BASE}/`);
+      await openMove(phone2);
+      await phone2.getByTestId("move-to").selectOption(sarrafSlug(addr));
+      await phone2.getByTestId("move-go").click();
+      await until("left the old sarraf", async () => (await sarrafOf()) === zeroAddress);
+    };
+    /** Moving joins nothing: the member asks, the new desk approves. */
+    const approve = async (page, addr) => {
+      await phone2.goto(`${BASE}/`);
+      await phone2.getByTestId("await-balance").waitFor({ timeout: 60_000 });
+      await phone2.getByLabel(messages(LOCALE).v1c.yourName).fill("Sara Karimi");
+      await phone2.getByRole("button", { name: messages(LOCALE).v1c.sendRequest }).click();
+      await phone2.getByText(messages(LOCALE).v1c.requestSent).waitFor({ timeout: 60_000 });
+      await page.goto(`${BASE}/desk/members`);
+      await page.getByRole("button", { name: /Show requests|Show/ }).first().click();
+      await page.getByText("Sara Karimi").first().waitFor({ timeout: 60_000 });
+      await page.getByLabel("ID checked").first().check();
+      await page.getByRole("button", { name: "Approve" }).first().click();
+      await until("approved by the new sarraf", async () => (await sarrafOf()) === addr.toLowerCase());
+    };
+
+    const before = await held();
+    await both(phone2, "/", "move-open", openMove);
+    await moveTo(otherAddr);
+    if ((await held()) !== before) throw new Error("the move changed what the member holds");
+    console.log("  ✓ the member moved from a certified desk: same balance, sponsored, nobody's member yet");
+    await both(phone2, "/", "moved-awaiting", async (page) => {
+      await page.getByTestId("await-balance").waitFor({ timeout: 60_000 });
+      await page.getByTestId("move-sarraf").waitFor({ timeout: 90_000 });
+    });
+    await approve(other, otherAddr);
+    console.log("  ✓ the new desk approved the join request");
+
+    const act = async (addr, button, reason) => {
+      await adm.goto(`${BASE}/admin`);
+      await connectAdmin(adm);
+      await adm.getByTestId("admin-suspend-who").fill(addr);
+      if (reason) await adm.getByTestId("admin-suspend-reason").fill(reason);
+      await adm.getByTestId(button).click();
+      await adm.getByTestId(button).waitFor({ state: "detached", timeout: 120_000 });
+    };
+    await adm.setViewportSize({ width: 390, height: 844 });
+    await act(otherAddr, "admin-suspend-go", "Customers were not paid on time");
+    await both(adm, "/admin", "suspend-admin", async (page) => {
+      await connectAdmin(page);
+      await page.getByTestId("admin-suspend-who").fill(otherAddr);
+      await page.getByTestId("admin-suspend-state").waitFor({ timeout: 60_000 });
+      await page.getByTestId("admin-suspend").scrollIntoViewIfNeeded();
+    });
+    const notice = (page) => page.getByTestId("desk-suspension").waitFor({ timeout: 90_000 });
+    await both(other, "/desk", "suspend-desk-announced", notice);
+    await both(phone2, "/", "suspend-member-announced", openMove);
+    console.log("  " + sh("warp.sh", "7d"));
+    await both(other, "/desk", "suspend-desk", notice);
+    await both(phone2, "/", "suspend-member", openMove);
+    await moveTo(deskAddr);
+    await approve(desk, deskAddr);
+    console.log("  ✓ suspended: the desk and the member see it, and the member moved away free");
+    await act(otherAddr, "admin-unsuspend");
+    console.log("  ✓ lifted at once");
+    for (const p of [phone2, other, desk]) await p.addInitScript((l) => { try { localStorage.setItem("dovizir.locale", l); } catch {} }, LOCALE);
   }
 
   step("11. privacy: every member screen again, after orders, recovery and fees");

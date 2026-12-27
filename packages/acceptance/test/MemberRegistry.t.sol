@@ -5,7 +5,7 @@ import {AcceptanceBase} from "./AcceptanceBase.sol";
 import {IMemberRegistry} from "../src/interfaces/IDovizir.sol";
 
 /// IMemberRegistry acceptance: sarraf-initiated onboarding, single sponsor,
-/// sponsor-only removal, migrate-flow-only rehoming (IDovizir.sol;
+/// sponsor-only removal, pool-only rehoming (IDovizir.sol;
 /// PROTOCOL.md §1).
 contract MemberRegistryTest is AcceptanceBase {
     function setUp() public override {
@@ -110,23 +110,25 @@ contract MemberRegistryTest is AcceptanceBase {
         assertEq(registry.sarrafOf(memberA1), sarrafA, "sponsorship unchanged by direct rehome");
     }
 
-    /// IDovizir.sol / IReservePool.migrate: a successful holder migration
-    /// rehomes the member to the new sarraf and emits MemberRehomed.
-    function test_rehome_viaMigrateFlow_updatesSponsor_emitsMemberRehomed() public {
+    /// IDovizir.sol / IReservePool.migrate: a holder migration ends the old
+    /// sponsorship; the new sarraf adds the member if it accepts them.
+    function test_migrate_endsMembership_newSarrafApproves() public {
         _addMember(sarrafA, memberA1);
         _issueBacked(sarrafA, memberA1, 3_000e6);
         _certify(sarrafB);
         vm.prank(sarrafB);
         sarrafRegistry.setAccepting(true);
-        _decertify(sarrafA); // migrate requires fromSarraf no longer certified
+        _decertify(sarrafA);
 
-        vm.expectEmit(true, true, true, true, address(registry));
-        emit IMemberRegistry.MemberRehomed(memberA1, sarrafA, sarrafB);
         vm.prank(memberA1);
         pool.migrate(sarrafA, sarrafB, 2_000e6);
 
-        assertEq(registry.sarrafOf(memberA1), sarrafB, "member rehomed to accepting sarraf");
-        assertTrue(registry.isMember(memberA1), "still a member");
+        assertEq(registry.sarrafOf(memberA1), address(0), "moving does not join");
+        assertFalse(registry.isMember(memberA1));
+
+        vm.prank(sarrafB);
+        registry.addMember(memberA1);
+        assertEq(registry.sarrafOf(memberA1), sarrafB);
     }
 
     /// IDovizir.sol: views default to empty for unknown addresses.

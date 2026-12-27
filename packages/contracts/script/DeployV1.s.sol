@@ -259,6 +259,7 @@ contract DeployV1 is Script {
         v.iou.initHoldingGate(address(v.recoveryModule), exempt);
         // A buyer's report, dispute and appeal are sponsored whatever its sarraf does.
         v.paymaster.initShopEscrow(address(v.shopEscrow));
+        v.shopEscrow.initPaymaster(address(v.paymaster));
         v.pool.initGuard(address(v.guard));
         v.pool.initFeeTreasury(address(v.costs));
         v.costs.init(address(v.pool), IGasTanks(address(v.paymaster)), v.tankSwap);

@@ -2,7 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {ArmBase} from "./ArmBase.sol";
-import {ShopEscrow, IShopIou, IShopMembers, IShopSarrafs, ISuspendable} from "../src/ShopEscrow.sol";
+import {ShopEscrow, IShopIou, IShopMembers, IShopSarrafs} from "../src/ShopEscrow.sol";
 import {ProtocolGuard} from "../src/ProtocolGuard.sol";
 import {IouToken} from "../src/IouToken.sol";
 
@@ -339,7 +339,7 @@ contract ShopEscrowTest is ShopBase {
     function test_suspendedSarraf_cannotJudge_maintainerDoesAtOnce() public {
         uint256 id = _disputed(100e6);
         vm.mockCall(
-            address(sarrafRegistry), abi.encodeCall(ISuspendable.isSuspended, (sarrafA)), abi.encode(true)
+            address(sarrafRegistry), abi.encodeCall(IShopSarrafs.isSuspended, (sarrafA)), abi.encode(true)
         );
         vm.prank(sarrafA);
         vm.expectRevert("Shop: not the judge");

@@ -189,8 +189,7 @@ contract ReservePoolTest is AcceptanceBase {
     }
 
     /// IDovizir.sol migrate: burn old-tranche IOU, move backing attribution,
-    /// mint new-tranche IOU, emit Migrated. Requires fromSarraf decertified
-    /// and toSarraf accepting.
+    /// mint new-tranche IOU, emit Migrated. Requires toSarraf accepting.
     function test_migrate_happyPath_movesBackingOutstandingAndTranche_emitsMigrated() public {
         _issueBacked(sarrafA, memberA1, 3_000e6);
         _certify(sarrafB);
@@ -214,19 +213,18 @@ contract ReservePoolTest is AcceptanceBase {
         assertEq(pool.backingOf(sarrafB), backingBBefore + 2_000e6, "backing attribution moved in");
     }
 
-    /// IDovizir.sol: migrate "Reverts if fromSarraf still certified".
-    function test_migrate_fromSarrafStillCertified_reverts() public {
+    /// IDovizir.sol: moving is always open; fromSarraf may still be certified.
+    function test_migrate_fromSarrafStillCertified_moves() public {
         _issueBacked(sarrafA, memberA1, 10_000e6);
         _certify(sarrafB);
         vm.prank(sarrafB);
         sarrafRegistry.setAccepting(true);
 
         vm.prank(memberA1);
-        vm.expectRevert();
         pool.migrate(sarrafA, sarrafB, 10_000e6); // sarrafA IS still certified
 
-        assertEq(iou1155().balanceOf(memberA1, _id(sarrafA)), 10_000e6, "nothing moved");
-        assertEq(pool.outstandingOf(sarrafB), CERT_DEPOSIT);
+        assertEq(iou1155().balanceOf(memberA1, _id(sarrafB)), 10_000e6, "moved 1:1");
+        assertEq(pool.outstandingOf(sarrafB), CERT_DEPOSIT + 10_000e6);
     }
 
     /// IDovizir.sol: migrate "Reverts ... if toSarraf not accepting"
