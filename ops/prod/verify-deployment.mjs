@@ -37,7 +37,7 @@ if (TETHER[chainId]) ok(getAddress(d.usdt) === getAddress(TETHER[chainId]), `bac
 
 console.log("code present");
 for (const k of ["usdt", "iouToken", "sarrafRegistry", "memberRegistry", "insuranceFund", "reservePool", "kycRegistry",
-  "recoveryModule", "protocolGuard", "paymaster", "entryPoint", "cbFactory", "feeTreasury", "costTreasury", "tankSwap"]) {
+  "recoveryModule", "protocolGuard", "paymaster", "entryPoint", "cbFactory", "feeTreasury", "costTreasury", "tankSwap", "shopEscrow"]) {
   if (!d[k]) { ok(k === "feeTreasury" ? true : false, `${k} listed`); continue; }
   if (k === "tankSwap" && BigInt(d[k]) === 0n) { console.log("  · no USDT top-up swap on this chain"); continue; }
   ok((await pub.getCode({ address: d[k] }))?.length > 2, `${k} ${d[k]}`);
@@ -99,6 +99,15 @@ ok((await costs("monthlyCap() view returns (uint256)")) <= 10_000_000_000n, "mon
 if (d.tankSwap) ok(eq(await costs("swap() view returns (address)"), d.tankSwap), "CostTreasury swap = tankSwap");
 const priceRef = await costs("priceRef() view returns (address)");
 if (d.tankSwap && BigInt(d.tankSwap) !== 0n) ok((await pub.getCode({ address: priceRef }))?.length > 2, `CostTreasury price reference ${priceRef}`);
+
+console.log("shop escrow");
+// Unlisted, the escrow would be capped under 1,000 hawala for good.
+ok(await r(d.iouToken, "holdingExempt(address) view returns (bool)", [d.shopEscrow]), "IouToken: the shop escrow may hold any amount");
+ok(await r(d.paymaster, "isTarget(address) view returns (bool)", [d.shopEscrow]), "Paymaster sponsors shop escrow calls");
+ok(eq(await r(d.shopEscrow, "iou() view returns (address)"), d.iouToken), "ShopEscrow.iou");
+ok(eq(await r(d.shopEscrow, "members() view returns (address)"), d.memberRegistry), "ShopEscrow.members");
+ok(eq(await r(d.shopEscrow, "sarrafs() view returns (address)"), d.sarrafRegistry), "ShopEscrow.sarrafs");
+ok(eq(await r(d.shopEscrow, "maintainer() view returns (address)"), d.maintainer), "ShopEscrow.maintainer");
 
 console.log("accounts");
 ok(eq(await r(d.recoveryModule, "memberRegistry() view returns (address)"), d.memberRegistry), "RecoveryModule.memberRegistry");

@@ -19,7 +19,8 @@ import {SarrafRegistry} from "./SarrafRegistry.sol";
 ///    system to react to a bug; it can never freeze holders indefinitely;
 ///  - certified sarrafs are exempt from the wallet cap (they hold float);
 ///    their supply is bounded by the sarraf cap instead, if one is set. A
-///    deposit is never blocked by a wallet cap (see IouToken.mint).
+///    deposit is never blocked by a wallet cap (see IouToken.mint). Nor is a
+///    protocol contract on the token's holding list (the shop escrow).
 ///
 /// Deposit charge RATE (it pays network fees and running costs, see
 /// {CostTreasury}). The ReservePool takes it from the first deposit. It starts
@@ -104,7 +105,17 @@ contract ProtocolGuard {
     function checkInflow(address to, uint256 newTotal) external view {
         require(!paused(), "Guard: paused");
         if (sarrafRegistry.isCertified(to)) return;
-        require(newTotal <= walletCapOf(to), "Guard: wallet cap");
+        if (newTotal <= walletCapOf(to)) return;
+        require(_holdsForOthers(to), "Guard: wallet cap");
+    }
+
+    /// A protocol contract on the token's holding list (the shop escrow) holds
+    /// many people's hawala: a wallet cap must not throttle it. Asked of the
+    /// caller, which is the token; a caller without the list says no.
+    function _holdsForOthers(address to) internal view returns (bool) {
+        (bool ok, bytes memory ret) =
+            msg.sender.staticcall(abi.encodeWithSignature("holdingExempt(address)", to));
+        return ok && ret.length == 32 && abi.decode(ret, (bool));
     }
 
     /// Called by IouToken on every outbound move (transfer). Pause only.

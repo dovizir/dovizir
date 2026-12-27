@@ -49,6 +49,7 @@ import { registerTradeRoutes } from "./trade-routes.js";
 import { findTransfers } from "./activity.js";
 import { initMembersSchema, registerMembersRoutes } from "./members.js";
 import { registerAdminRoutes } from "./admin-routes.js";
+import { registerShopRoutes } from "./shop.js";
 import { mountPledges } from "./pledges.js";
 import { registerOpsRoutes } from "./ops.js";
 import { redactErrorReplies, redactProcessOutput } from "./redact.js";
@@ -408,6 +409,14 @@ async function main() {
         return { total, overseeing, maintenance };
       },
     },
+  });
+
+  // Online shopping escrow: orders and their private texts (shop.ts).
+  registerShopRoutes(app, {
+    db,
+    reader,
+    maintainer,
+    chainNow: async () => Number((await chainClient.getBlock({ blockTag: "latest" })).timestamp),
   });
 
   // Donor pledge register (pledges.ts). Off unless FEATURE_DONOR_PLEDGES=1.

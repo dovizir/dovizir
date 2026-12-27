@@ -25,6 +25,7 @@ import { V1hRecoveryOnboarding } from "@/components/v1h-recovery-onboarding";
 import { MigrateBanner } from "@/components/v1ef-migrate";
 import { useIsMember, useSponsorCheck } from "@/lib/v1c/hooks";
 import { SHOP_CASH_IN } from "@/lib/cashin/flag";
+import { SHOP_ESCROW } from "@/lib/shop/flag";
 import { V1leaveSponsorWarning } from "@/components/v1leave-sponsor-warning";
 
 /** Home: ONE aggregated IOU number (tranches hidden) + recent activity. */
@@ -39,6 +40,7 @@ export default function HomePage() {
   const locale = useLocale();
   const tO = useTranslations("v1orders");
   const tCashIn = useTranslations("cashin");
+  const tShop = useTranslations("shopping");
   // Local-currency equivalent at the own sarraf's posted buy rate (what they pay per
   // unit). No posted rate, or nothing held → no figure at all, never a 0.
   const myRate = useMyRate(defaultFiat(locale));
@@ -180,6 +182,16 @@ export default function HomePage() {
       >
         {tO("myOrders")}
       </Link>
+
+      {SHOP_ESCROW ? (
+        <Link
+          href="/shopping"
+          data-testid="home-shopping"
+          className="rounded-md bg-surface p-lg text-center text-sm font-medium text-foreground shadow-sm"
+        >
+          {tShop("title")}
+        </Link>
+      ) : null}
 
       {SHOP_CASH_IN ? (
         <Link

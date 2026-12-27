@@ -21,6 +21,7 @@ import {CostTreasury, ITreasuryToken, IMemberCount, IGasTanks, IPriceRef} from "
 import {TwapPriceRef, IPoolOracle} from "../src/TwapPriceRef.sol";
 import {MockPriceRef} from "./mocks/MockPriceRef.sol";
 import {ProtocolGuard} from "../src/ProtocolGuard.sol";
+import {ShopEscrow, IShopIou, IShopMembers, IShopSarrafs} from "../src/ShopEscrow.sol";
 import {DovizirPaymaster, IEntryPointV06, IMembership, ICertification, IRecoveryRequests} from "../src/DovizirPaymaster.sol";
 import {IIouToken} from "dovizir-acceptance/interfaces/IDovizir.sol";
 
@@ -160,6 +161,7 @@ contract DeployV1 is Script {
         address tankSwap; // zero: top-up with USDT is off
         FeeTreasury treasury;
         CostTreasury costs; // deposit charges and donations
+        ShopEscrow shopEscrow; // buyer protection for online shopping
     }
 
     // ------------------------------------------------------------------ deploy
@@ -193,8 +195,15 @@ contract DeployV1 is Script {
         // 3. Guard rails.
         v.guard = new ProtocolGuard(maintainer, v.sarrafRegistry, walletCap, sarrafCap);
 
+        v.shopEscrow = new ShopEscrow(
+            IShopIou(address(v.iou)),
+            IShopMembers(address(v.memberRegistry)),
+            IShopSarrafs(address(v.sarrafRegistry)),
+            maintainer
+        );
+
         // 4. Paymaster: the maintainer each sarraf pays its members' gas, for these targets only.
-        address[] memory targets = new address[](7);
+        address[] memory targets = new address[](8);
         targets[0] = address(v.iou);
         targets[1] = address(v.pool);
         targets[2] = address(v.memberRegistry);
@@ -202,6 +211,7 @@ contract DeployV1 is Script {
         targets[4] = address(v.kycRegistry);
         targets[5] = address(v.recoveryModule);
         targets[6] = address(v.costs);
+        targets[7] = address(v.shopEscrow);
         v.paymaster = new DovizirPaymaster(
             DovizirPaymaster.Config({
                 entryPoint: IEntryPointV06(entryPoint),
@@ -235,8 +245,12 @@ contract DeployV1 is Script {
         v.treasury.setFund(address(v.fund));
         v.iou.initGuard(address(v.guard));
         // No recovery words, under 1,000 hawala. The pool and the DEAD vault
-        // slot are exempt inside IouToken; v1 has no other protocol holder.
-        v.iou.initHoldingGate(address(v.recoveryModule), devExempt);
+        // slot are exempt inside IouToken; the shop escrow holds buyers' money
+        // and must be listed here, once and for good.
+        address[] memory exempt = new address[](devExempt.length + 1);
+        for (uint256 i; i < devExempt.length; ++i) exempt[i] = devExempt[i];
+        exempt[devExempt.length] = address(v.shopEscrow);
+        v.iou.initHoldingGate(address(v.recoveryModule), exempt);
         v.pool.initGuard(address(v.guard));
         v.pool.initFeeTreasury(address(v.costs));
         v.costs.init(address(v.pool), IGasTanks(address(v.paymaster)), v.tankSwap);
@@ -361,6 +375,7 @@ contract DeployV1 is Script {
         console2.log("tankSwap       ", v.tankSwap);
         console2.log("feeTreasury    ", address(v.treasury));
         console2.log("costTreasury   ", address(v.costs));
+        console2.log("shopEscrow     ", address(v.shopEscrow));
         console2.log("entryPoint     ", v.entryPoint);
         console2.log("cbFactory      ", v.cbFactory);
         console2.log("maintainer     ", v.maintainer);
@@ -387,6 +402,7 @@ contract DeployV1 is Script {
         vm.serializeAddress(obj, "tankSwap", v.tankSwap);
         vm.serializeAddress(obj, "feeTreasury", address(v.treasury));
         vm.serializeAddress(obj, "costTreasury", address(v.costs));
+        vm.serializeAddress(obj, "shopEscrow", address(v.shopEscrow));
         vm.serializeAddress(obj, "entryPoint", v.entryPoint);
         vm.serializeAddress(obj, "cbFactory", v.cbFactory);
         string memory json = vm.serializeAddress(obj, "maintainer", v.maintainer);
@@ -409,6 +425,7 @@ contract DeployV1 is Script {
         env = string.concat(env, _line("TANK_SWAP", v.tankSwap));
         env = string.concat(env, _line("FEE_TREASURY", address(v.treasury)));
         env = string.concat(env, _line("COST_TREASURY", address(v.costs)));
+        env = string.concat(env, _line("SHOP_ESCROW", address(v.shopEscrow)));
         env = string.concat(env, _line("ENTRYPOINT", v.entryPoint));
         env = string.concat(env, _line("CB_FACTORY", v.cbFactory));
         env = string.concat(env, _line("MAINTAINER", v.maintainer));
