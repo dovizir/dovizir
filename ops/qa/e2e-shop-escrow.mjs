@@ -100,6 +100,25 @@ async function maintainerPage(browser) {
   await context.addInitScript(() => { try { if (!localStorage.getItem("dovizir.locale")) localStorage.setItem("dovizir.locale", "en"); } catch {} });
   const page = await context.newPage();
   watch(page, "maintainer");
+  const rpc = async (method, params) =>
+    (await (await fetch(RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })).json());
+  // A fork that cannot fetch some state from its source silently drops the
+  // transaction; a wallet keeps what it signed and sends it again.
+  async function sendKept(tx) {
+    const nonce = Number((await rpc("eth_getTransactionCount", [acct.address, "pending"])).result);
+    const raw = await acct.signTransaction({ chainId: 42220, type: "eip1559", nonce, to: tx.to, data: tx.data,
+      gas: BigInt(tx.gas ?? 600_000), maxFeePerGas: 400_000_000_000n, maxPriorityFeePerGas: 1_000_000_000n });
+    const hash = keccak256(raw);
+    void (async () => {
+      for (let i = 0; i < 12; i++) {
+        const r = await rpc("eth_sendRawTransaction", [raw]);
+        await new Promise((done) => setTimeout(done, 5000));
+        if ((await rpc("eth_getTransactionReceipt", [hash])).result) return;
+        console.log(`  (maintainer transaction not mined, sending again${r.error ? `: ${r.error.message}` : ""})`);
+      }
+    })();
+    return hash;
+  }
   await page.exposeFunction("__dvzEth", async (method, params) => {
     if (method === "eth_requestAccounts" || method === "eth_accounts") return [acct.address];
     if (method === "eth_chainId") return "0xa4ec";
@@ -111,6 +130,7 @@ async function maintainerPage(browser) {
       return acct.signTypedData({ domain: td.domain, types, primaryType: td.primaryType, message: td.message });
     }
     if (method === "personal_sign") return acct.signMessage({ message: { raw: params[0] } });
+    if (method === "eth_sendTransaction") return sendKept(params[0]);
     const res = await fetch(RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: params ?? [] }) });
     const j = await res.json();
     if (method === "eth_sendTransaction") console.log(`  maintainer sends → ${j.result ?? JSON.stringify(j.error)}`);
