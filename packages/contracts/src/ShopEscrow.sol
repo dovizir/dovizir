@@ -419,11 +419,17 @@ contract ShopEscrow {
 
     function _pay(address to, uint256 trancheId, uint256 amount) internal {
         if (amount == 0) return;
-        // A fixed allowance: a caller cannot starve the transfer into `owed`,
-        // and a recipient that burns gas cannot take what booking it needs.
-        require(gasleft() >= PAY_GAS + PAY_RESERVE, "Shop: more gas");
+        // A capped allowance, so a recipient that burns gas cannot take what
+        // booking the debt needs. NOTHING is demanded up front: a bundler sizes
+        // a sponsored call by the gas it uses, and a demand beyond that would
+        // fail every payout made from the app.
+        uint256 gasBefore = gasleft();
         try iou.safeTransferFrom{gas: PAY_GAS}(address(this), to, trancheId, amount, "") {}
-        catch {
+        catch (bytes memory reason) {
+            // A refusal says why (words needed, paused). Silence is what running
+            // out of gas looks like: book it only if the full allowance was
+            // given, so a caller cannot starve a payout into `owed`.
+            require(reason.length != 0 || gasBefore >= PAY_GAS + PAY_RESERVE, "Shop: more gas");
             owed[to][trancheId] += amount;
             emit Owed(to, trancheId, amount);
         }

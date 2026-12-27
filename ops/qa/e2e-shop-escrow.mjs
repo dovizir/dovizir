@@ -62,6 +62,13 @@ const problems = [];
 const origin = new URL(BASE).origin;
 
 function watch(page, name) {
+  // A refused sponsored operation is otherwise only "that did not work" on screen.
+  page.on("response", async (r) => {
+    if (!new URL(r.url()).pathname.startsWith("/_bundler")) return;
+    const j = await r.json().catch(() => null);
+    if (/SendUserOperation|EstimateUserOperation/.test(r.request().postData() ?? "")) console.log(`  [${name}] ${r.request().postDataJSON()?.method} → ${r.status()}`);
+    if (j?.error) console.log(`  [${name} bundler] ${r.request().postDataJSON()?.method}: ${JSON.stringify(j.error).slice(0, 400)}`);
+  });
   page.on("pageerror", (e) => problems.push(`${name} pageerror: ${e.message.slice(0, 200)}`));
   page.on("response", (r) => {
     const u = new URL(r.url());
@@ -106,6 +113,8 @@ async function maintainerPage(browser) {
     if (method === "personal_sign") return acct.signMessage({ message: { raw: params[0] } });
     const res = await fetch(RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: params ?? [] }) });
     const j = await res.json();
+    if (method === "eth_sendTransaction") console.log(`  maintainer sends → ${j.result ?? JSON.stringify(j.error)}`);
+    if (j.error) console.log(`  [maintainer rpc] ${method}: ${JSON.stringify(j.error).slice(0, 300)}`);
     if (j.error) throw new Error(j.error.message);
     return j.result;
   });
@@ -237,6 +246,7 @@ try {
   await desk.getByText(`@${shopHandle}`).waitFor();
   await shot(desk, "desk-shops", "[data-testid=desk-shop-add]");
 
+  const held0 = await balance(DEP.shopEscrow);
   const pay = async (amount, details) => {
     const before = Number(await read(DEP.shopEscrow, "orderCount"));
     await go(cust, "/shopping/new");
@@ -253,7 +263,7 @@ try {
 
   step("2. the customer pays; the shop accepts, sends and records delivery");
   const first = await pay(40, "A blue scarf. Tehran, Valiasr St. 12, unit 3");
-  if ((await balance(custAddr)) !== 260 || (await balance(DEP.shopEscrow)) !== 40) throw new Error("money not held");
+  if ((await balance(custAddr)) !== 260 || (await balance(DEP.shopEscrow)) !== held0 + 40) throw new Error("money not held");
   ok("40 held by the escrow, not by the shop");
   await shot(cust, "buyer-list", `[data-testid=shop-order-${first}]`);
   await go(cust, `/shopping/${first}`);
@@ -303,11 +313,13 @@ try {
   await adm.goto(`${BASE}/admin`);
   await adm.getByRole("button", { name: "Use a browser / hardware wallet" }).click();
   await adm.getByTestId("admin-tab-shopping").click();
-  await adm.locator(order("appealed")).waitFor();
-  await adm.getByTestId("shop-part").fill("20");
-  await adm.getByTestId("shop-text").fill("Half each.");
+  // Only this run's order: a held stack may carry earlier runs' appeals.
+  const appeal = adm.locator(order("appealed")).filter({ hasText: `@${shopHandle}` });
+  await appeal.waitFor();
+  await appeal.getByTestId("shop-part").fill("20");
+  await appeal.getByTestId("shop-text").fill("Half each.");
   await shot(adm, "admin-appeal", order("appealed"));
-  await press(adm, "decide");
+  await appeal.getByTestId("shop-decide").click();
   await cust.locator(order("closed")).waitFor();
   await until(async () => (await balance(custAddr)) === 280 && (await balance(shopAddr)) === 20, "split 20/20");
   ok("closed by the maintainer: buyer +20, shop +20");
@@ -335,7 +347,7 @@ try {
   await go(shop, `/shopping/${third}`);
   await press(shop, "refund");
   await until(async () => (await balance(custAddr)) === 250, "refund");
-  if ((await balance(DEP.shopEscrow)) !== 0) throw new Error("escrow not empty");
+  if ((await balance(DEP.shopEscrow)) !== held0) throw new Error("escrow holds more than before");
   ok("refunded: buyer +25, escrow empty");
 
   step("6. help");

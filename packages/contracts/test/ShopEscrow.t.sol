@@ -584,6 +584,19 @@ contract ShopEscrowTest is ShopBase {
         assertEq(_bal(shop), 100e6);
     }
 
+    /// A bundler gives a sponsored call little more than it uses.
+    function test_releaseNeedsNoSpareGas() public {
+        uint256 id = _delivered(100e6);
+        vm.warp(block.timestamp + 7 days);
+        uint256 snap = vm.snapshotState();
+        uint256 before = gasleft();
+        escrow.settle(id);
+        uint256 used = before - gasleft();
+        vm.revertToState(snap);
+        escrow.settle{gas: used + used / 10}(id);
+        _closed(id, 800e6, 100e6);
+    }
+
     function test_starvedGasCannotPushAPayoutIntoOwed() public {
         uint256 id = _delivered(100e6);
         vm.warp(block.timestamp + 7 days);
