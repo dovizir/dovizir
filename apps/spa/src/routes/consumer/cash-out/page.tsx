@@ -24,16 +24,18 @@ import {
   type OrderRecord,
   type PayMethod,
 } from "@/lib/ramp";
+import { useRedeemBps, useRedeemPct } from "@/components/desk/issuance-fee";
 import { FiatAmount } from "@/components/fiat-amount";
 import { formatFiatAmount } from "@/lib/fiat-amount";
 
-/** Gross → 0.9% fee → net, the same math ReservePool.redeem applies. */
+/** Gross → redeem fee → net, the same math ReservePool.redeem applies. */
 function FeeRows({ b, unit, testid }: { b: CashOutBreakdown; unit: string; testid?: string }) {
   const tG = useTranslations("v1g1");
+  const feePct = useRedeemPct();
   return (
     <dl data-testid={testid} className="mt-sm flex flex-col gap-xs rounded-md bg-surface-alt p-md text-sm">
       <div className="flex items-center justify-between">
-        <dt className="text-muted">{tG("feeLabel", { feePct: "0.9%" })}</dt>
+        <dt className="text-muted">{tG("feeLabel", { feePct })}</dt>
         <dd data-testid="cashout-fee" dir="ltr" className="font-medium text-danger">
           −{formatIou(b.fee)} {unit}
         </dd>
@@ -55,6 +57,8 @@ function CashOutInner() {
   const tCommon = useTranslations("common");
   const tG = useTranslations("v1g1");
   const tO = useTranslations("v1orders");
+  const bps = useRedeemBps();
+  const feePct = useRedeemPct();
   const params = useSearchParams();
   const { address, isConnected } = useAccount();
   const sign = useRampAuth();
@@ -148,7 +152,7 @@ function CashOutInner() {
   }
 
   // The fee comes off what is cashed out; the indicative fiat is for the net.
-  const breakdown = amount ? cashOutBreakdown(parseIouSafe(amount), my.rate?.buyRate) : null;
+  const breakdown = amount ? cashOutBreakdown(parseIouSafe(amount), my.rate?.buyRate, bps) : null;
   const suggested = breakdown?.fiatNet ?? null;
 
   return (
@@ -189,7 +193,7 @@ function CashOutInner() {
               <p className="mt-sm text-xs text-muted">{tc("noSarrafRate")}</p>
             )
           )}
-          <p className="mt-xs text-xs text-muted">{tG("feeNote", { feePct: "0.9%" })}</p>
+          <p className="mt-xs text-xs text-muted">{tG("feeNote", { feePct })}</p>
 
           <PayMethodPicker
             value={method}
@@ -236,7 +240,7 @@ function CashOutInner() {
                   {formatIou(BigInt(quote.usdtAmount))} {unit}
                 </span>
               </div>
-              <FeeRows b={cashOutBreakdown(BigInt(quote.usdtAmount))} unit={unit} testid="quote-breakdown" />
+              <FeeRows b={cashOutBreakdown(BigInt(quote.usdtAmount), undefined, bps)} unit={unit} testid="quote-breakdown" />
               <div className="mt-xs flex items-center justify-between text-sm">
                 <span className="text-muted">{t("youReceive")}</span>
                 <span className="font-bold text-foreground">
@@ -278,7 +282,7 @@ function CashOutInner() {
                   {o ? formatIou(BigInt(o.usdtAmount)) : "…"} {unit}
                 </span>
               </div>
-              {o && <FeeRows b={cashOutBreakdown(BigInt(o.usdtAmount))} unit={unit} />}
+              {o && <FeeRows b={cashOutBreakdown(BigInt(o.usdtAmount), undefined, bps)} unit={unit} />}
               <p data-testid="order-pay-method" className="mb-md mt-xs text-xs text-muted">
                 {tG("payMethodOut")}: {tG(`method_${o?.payMethod ?? method}`)}
               </p>

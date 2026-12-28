@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import {AcceptanceBase} from "./AcceptanceBase.sol";
 import {IReservePool} from "../src/interfaces/IDovizir.sol";
 
-/// IReservePool acceptance: fully-funded issuance (no headroom in M1), 90 bps
+/// IReservePool acceptance: fully-funded issuance (no headroom in M1), 20 bps
 /// redemption fee routed to the InsuranceFund, holder migration
 /// (IDovizir.sol; PROTOCOL.md §1).
 contract ReservePoolTest is AcceptanceBase {
@@ -73,9 +73,9 @@ contract ReservePoolTest is AcceptanceBase {
 
         vm.prank(sarrafB);
         vm.expectRevert();
-        pool.issue(memberB1, 1_000e6); // backing (CERT_DEPOSIT) exists; only certification is missing
+        pool.issue(memberB1, 1_000e6); // hawala is held; only certification is missing
 
-        assertEq(iou1155().balanceOf(sarrafB, _id(sarrafB)), CERT_DEPOSIT, "nothing leaves without certification");
+        assertEq(iou1155().balanceOf(sarrafB, _id(sarrafB)), 1_000e6, "nothing leaves without certification");
         assertEq(iou1155().balanceOf(memberB1, _id(sarrafB)), 0);
     }
 
@@ -120,15 +120,15 @@ contract ReservePoolTest is AcceptanceBase {
     }
 
     /// IDovizir.sol: redeem burns the holder's tranche IOU, pays USDT minus
-    /// the 90 bps fee, routes the fee to the InsuranceFund, decreases backing
+    /// the 20 bps fee, routes the fee to the InsuranceFund, decreases backing
     /// and outstanding, emits Redeemed(sarraf, holder, amount, fee).
     function test_redeem_paysNetOfFee_feeLandsInInsuranceFund_emitsRedeemed() public {
         vm.prank(sarrafA);
         pool.issue(memberA1, 50_000e6);
 
         uint256 amount = 20_000e6;
-        uint256 fee = _fee(amount); // 90 bps => 180e6
-        assertEq(fee, 180e6, "fixture sanity");
+        uint256 fee = _fee(amount); // 20 bps => 40e6
+        assertEq(fee, 40e6, "fixture sanity");
         uint256 backingBefore = pool.backingOf(sarrafA);
 
         vm.expectEmit(true, true, true, true, address(pool));
@@ -136,7 +136,7 @@ contract ReservePoolTest is AcceptanceBase {
         vm.prank(memberA1);
         pool.redeem(sarrafA, amount);
 
-        assertEq(usdt.balanceOf(memberA1), amount - fee, "holder paid net of 90 bps");
+        assertEq(usdt.balanceOf(memberA1), amount - fee, "holder paid net of 20 bps");
         assertEq(iou1155().balanceOf(memberA1, _id(sarrafA)), 30_000e6, "tranche IOU burned");
         assertEq(pool.outstandingOf(sarrafA), CERT_DEPOSIT - amount, "outstanding reduced by full amount");
         assertEq(pool.backingOf(sarrafA), backingBefore - amount, "backing released in full");
@@ -160,12 +160,12 @@ contract ReservePoolTest is AcceptanceBase {
         assertEq(pool.outstandingOf(sarrafA), CERT_DEPOSIT - 10_000e6);
     }
 
-    /// Fuzz: fee is exactly amount*90/10_000 (rounded DOWN) for any amount.
-    function testFuzz_redeem_feeIsNinetyBpsRoundedDown(uint256 amount) public {
+    /// Fuzz: fee is exactly amount*20/10_000 (rounded DOWN) for any amount.
+    function testFuzz_redeem_feeIsTwentyBpsRoundedDown(uint256 amount) public {
         amount = bound(amount, 1, 100_000e6);
         _issueBacked(sarrafA, memberA1, 100_000e6);
 
-        uint256 fee = (amount * 90) / 10_000;
+        uint256 fee = (amount * 20) / 10_000;
         vm.prank(memberA1);
         pool.redeem(sarrafA, amount);
 
@@ -189,10 +189,9 @@ contract ReservePoolTest is AcceptanceBase {
     }
 
     /// IDovizir.sol migrate: burn old-tranche IOU, move backing attribution,
-    /// mint new-tranche IOU, emit Migrated. Requires fromSarraf decertified
-    /// and toSarraf accepting.
+    /// mint new-tranche IOU, emit Migrated. Requires toSarraf accepting.
     function test_migrate_happyPath_movesBackingOutstandingAndTranche_emitsMigrated() public {
-        _issueBacked(sarrafA, memberA1, 50_000e6);
+        _issueBacked(sarrafA, memberA1, 3_000e6);
         _certify(sarrafB);
         vm.prank(sarrafB);
         sarrafRegistry.setAccepting(true);
@@ -202,45 +201,44 @@ contract ReservePoolTest is AcceptanceBase {
         uint256 backingBBefore = pool.backingOf(sarrafB);
 
         vm.expectEmit(true, true, true, true, address(pool));
-        emit IReservePool.Migrated(memberA1, sarrafA, sarrafB, 30_000e6);
+        emit IReservePool.Migrated(memberA1, sarrafA, sarrafB, 2_000e6);
         vm.prank(memberA1);
-        pool.migrate(sarrafA, sarrafB, 30_000e6);
+        pool.migrate(sarrafA, sarrafB, 2_000e6);
 
-        assertEq(iou1155().balanceOf(memberA1, _id(sarrafA)), 20_000e6, "old tranche burned");
-        assertEq(iou1155().balanceOf(memberA1, _id(sarrafB)), 30_000e6, "new tranche minted 1:1");
-        assertEq(pool.outstandingOf(sarrafA), backingABefore - 30_000e6, "old outstanding reduced");
-        assertEq(pool.outstandingOf(sarrafB), backingBBefore + 30_000e6, "new outstanding increased");
-        assertEq(pool.backingOf(sarrafA), backingABefore - 30_000e6, "backing attribution moved out");
-        assertEq(pool.backingOf(sarrafB), backingBBefore + 30_000e6, "backing attribution moved in");
+        assertEq(iou1155().balanceOf(memberA1, _id(sarrafA)), 1_000e6, "old tranche burned");
+        assertEq(iou1155().balanceOf(memberA1, _id(sarrafB)), 2_000e6, "new tranche minted 1:1");
+        assertEq(pool.outstandingOf(sarrafA), backingABefore - 2_000e6, "old outstanding reduced");
+        assertEq(pool.outstandingOf(sarrafB), backingBBefore + 2_000e6, "new outstanding increased");
+        assertEq(pool.backingOf(sarrafA), backingABefore - 2_000e6, "backing attribution moved out");
+        assertEq(pool.backingOf(sarrafB), backingBBefore + 2_000e6, "backing attribution moved in");
     }
 
-    /// IDovizir.sol: migrate "Reverts if fromSarraf still certified".
-    function test_migrate_fromSarrafStillCertified_reverts() public {
+    /// IDovizir.sol: moving is always open; fromSarraf may still be certified.
+    function test_migrate_fromSarrafStillCertified_moves() public {
         _issueBacked(sarrafA, memberA1, 10_000e6);
         _certify(sarrafB);
         vm.prank(sarrafB);
         sarrafRegistry.setAccepting(true);
 
         vm.prank(memberA1);
-        vm.expectRevert();
         pool.migrate(sarrafA, sarrafB, 10_000e6); // sarrafA IS still certified
 
-        assertEq(iou1155().balanceOf(memberA1, _id(sarrafA)), 10_000e6, "nothing moved");
-        assertEq(pool.outstandingOf(sarrafB), CERT_DEPOSIT);
+        assertEq(iou1155().balanceOf(memberA1, _id(sarrafB)), 10_000e6, "moved 1:1");
+        assertEq(pool.outstandingOf(sarrafB), CERT_DEPOSIT + 10_000e6);
     }
 
     /// IDovizir.sol: migrate "Reverts ... if toSarraf not accepting"
     /// (isAccepting defaults to false until setAccepting(true)).
     function test_migrate_toSarrafNotAccepting_reverts() public {
-        _issueBacked(sarrafA, memberA1, 10_000e6);
+        _issueBacked(sarrafA, memberA1, 3_000e6);
         _certify(sarrafB); // certified but never called setAccepting(true)
         _decertify(sarrafA);
 
         vm.prank(memberA1);
         vm.expectRevert();
-        pool.migrate(sarrafA, sarrafB, 10_000e6);
+        pool.migrate(sarrafA, sarrafB, 3_000e6);
 
-        assertEq(iou1155().balanceOf(memberA1, _id(sarrafA)), 10_000e6, "nothing moved");
+        assertEq(iou1155().balanceOf(memberA1, _id(sarrafA)), 3_000e6, "nothing moved");
         assertEq(pool.outstandingOf(sarrafB), CERT_DEPOSIT);
     }
 

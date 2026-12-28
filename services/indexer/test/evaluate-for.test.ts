@@ -66,11 +66,10 @@ describe("evaluateFor (D-B)", () => {
     expect(d.certifiedSarrafs(decertifiedByStranger())).toEqual([SARRAF_2]);
   });
 
-  it("the exit band has the same $1k base as entry (never below $900)", () => {
-    expect(d.effectiveFloor(0n)).toBe(d.MIN_ENTRY_TWAB);
-    expect(d.exitFloor(d.effectiveFloor(0n))).toBe(900_000_000n);
-    expect(d.effectiveFloor(5_000_000_000n)).toBe(5_000_000_000n);
-    // A sarraf whose TWAB collapsed to 0 with a collapsed floor is below-floor, not "certified".
-    expect(d.certBand(0n, d.effectiveFloor(0n))).toBe("below-floor");
+  it("the exit band is 90% of the fixed floor, whatever the pool holds", () => {
+    const floor = d.certificationFloors([], 0).certified;
+    expect(d.exitFloor(floor)).toBe(4_500_000_000n);
+    // A sarraf whose TWAB collapsed to 0 is below-floor, not "certified".
+    expect(d.certBand(0n, floor)).toBe("below-floor");
   });
 });

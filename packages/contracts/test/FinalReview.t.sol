@@ -20,6 +20,8 @@ contract ArmFunder is ArmBase {
             new ProtocolGuard(makeAddr("maintainer"), sarrafRegistry, type(uint128).max, type(uint128).max);
         iou.initGuard(address(g));
         pool.initGuard(address(g));
+        vm.prank(g.maintainer());
+        g.lowerIssuanceFee(0); // amounts here are exact
         return (pool, iou, sarrafRegistry, registry);
     }
 
@@ -67,8 +69,10 @@ contract FRHandler is Test {
         address sa = s[i % 3];
         address me = m[j % 4];
         uint256 h = iou.balanceOf(sa, uint256(uint160(sa))); // held, not handed out
-        if (h == 0 || !reg.isCertified(sa)) return;
+        if (h == 0 || !reg.isLive(sa)) return;
         if (mr.sarrafOf(me) == address(0)) {
+            (address next, uint64 until) = mr.exitOf(me); // reserved after a move
+            if (block.timestamp < until && next != sa) return;
             vm.prank(sa);
             mr.addMember(me);
         }
@@ -101,7 +105,7 @@ contract FRHandler is Test {
         address to = s[k % 3];
         address me = m[j % 4];
         uint256 b = iou.balanceOf(me, uint256(uint160(from)));
-        if (b == 0 || reg.isCertified(from) || !reg.isCertified(to)) return;
+        if (b == 0 || from == to || !reg.isLive(to)) return;
         a = bound(a, 1, b);
         vm.prank(to);
         reg.setAccepting(true);
@@ -198,13 +202,15 @@ contract FinalReviewDesk is Test {
         DeployV1 d = new DeployV1();
         MockUsdt usdt = new MockUsdt();
         DeployV1.V1 memory v = d.deploy(address(d), maintainer, address(usdt));
+        vm.prank(maintainer);
+        v.guard.lowerIssuanceFee(0); // amounts here are exact
         // Plain-key actors can never register words: assumed (HoldingLimit.t.sol tests the limit).
         vm.mockCall(address(v.recoveryModule), abi.encodeWithSignature("hasRecoveryWords(address)"), abi.encode(true));
         address desk = makeAddr("desk");
-        usdt.mint(desk, 1_000e6);
+        usdt.mint(desk, 5_000e6);
         vm.startPrank(desk);
-        usdt.approve(address(v.pool), 1_000e6);
-        v.pool.deposit(1_000e6);
+        usdt.approve(address(v.pool), 5_000e6);
+        v.pool.deposit(5_000e6);
         vm.warp(block.timestamp + 7 days);
         v.sarrafRegistry.evaluate();
         vm.stopPrank();
@@ -218,13 +224,10 @@ contract FinalReviewDesk is Test {
         vm.prank(v.entryPoint);
         v.paymaster.validatePaymasterUserOp(op, bytes32(0), 0); // certified: sponsored
 
-        address whale = makeAddr("whale");
-        vm.warp(block.timestamp + 24 hours);
-        usdt.mint(whale, 100_000e6);
-        vm.startPrank(whale);
-        usdt.approve(address(v.pool), 100_000e6);
-        v.pool.deposit(100_000e6);
-        vm.stopPrank();
+        // The minimum is raised above the desk's backing; 60 days' notice.
+        vm.prank(maintainer);
+        v.sarrafRegistry.setFloor(50_000e6);
+        vm.warp(block.timestamp + 60 days);
         vm.startPrank(maintainer);
         for (uint256 k; k < 3; ++k) {
             v.sarrafRegistry.evaluateFor(desk);

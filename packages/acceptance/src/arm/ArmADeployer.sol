@@ -40,7 +40,7 @@ contract ArmADeployer is IAcceptanceDeployer {
             IIouToken(address(iou)),
             memberRegistry,
             sarrafRegistry,
-            fund
+            address(fund)
         );
         NoteVault vault = new NoteVault(iou, memberRegistry, fund);
 

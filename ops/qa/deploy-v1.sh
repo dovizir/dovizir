@@ -42,7 +42,9 @@ else
   echo "== 2. DeployV1"
   # The qa sarraf and seed personas are plain keys (never any recovery words):
   # exempt from the no-words limit on this dev chain only.
-  (cd "$C" && PRIVATE_KEY="$DEPLOYER_KEY" MAINTAINER="$MAINTAINER" \
+  # DEMO BRANCH: courier mode makes the paymaster too big for the code size limit
+  # without the IR pipeline (the courier check also lives in CourierPolicy).
+  (cd "$C" && FOUNDRY_VIA_IR=true PRIVATE_KEY="$DEPLOYER_KEY" MAINTAINER="$MAINTAINER" \
      RECOVERY_SIGNER="$(cast wallet address --private-key "$RECOVERY_KEY")" DEV_WORDS_EXEMPT="$SARRAF,$PERSONAS${DEV_WORDS_EXEMPT_EXTRA:+,$DEV_WORDS_EXEMPT_EXTRA}" \
      forge script script/DeployV1.s.sol:DeployV1 --rpc-url "$RPC" --broadcast \
      >"$QA_LOGS/deploy.log" 2>&1) || { tail -20 "$QA_LOGS/deploy.log"; exit 1; }
@@ -63,6 +65,8 @@ PM=$(dep paymaster)
 if [ "$(cast call "$PM" "tankOf(address)(uint256)" "$SARRAF" --rpc-url "$RPC" | cut -d' ' -f1)" = 0 ]; then
   cast send "$PM" "depositFor(address)" "$SARRAF" --value 5ether --private-key "$DEPLOYER_KEY" --rpc-url "$RPC" >/dev/null
 fi
+# Put in with stock(), never a bare balance: the mock would count that as the
+# desk's own coin and buy all of it on a "take it all back".
 SWAP=$(dep tankSwap)
 if [ "$(cast call "$SWAP" "stocked()(uint256)" --rpc-url "$RPC" | cut -d' ' -f1)" = 0 ]; then
   cast send "$SWAP" "stock()" --value 1000ether --private-key "$DEPLOYER_KEY" --rpc-url "$RPC" >/dev/null

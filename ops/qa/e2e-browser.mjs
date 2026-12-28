@@ -161,7 +161,7 @@ async function persona(browser, name, opts = {}) {
   personas.set(name, { page, cdp, authenticatorId });
   // The registration step (12 words) can be postponed; do so wherever it blocks another action.
   // (The desk writes them; the first customer postpones explicitly in step 4, then gets the handler too.)
-  if (name !== "desk" && name !== "customer") await postponeWords(page);
+  if (name !== "desk" && name !== "desk2" && name !== "customer") await postponeWords(page);
   pageNames.set(page, name);
   page.setDefaultTimeout(60_000);
   return page;
@@ -203,6 +203,10 @@ async function maintainerPage(browser) {
       return acct.signTypedData({ domain: td.domain, types, primaryType: td.primaryType, message: td.message });
     }
     if (method === "personal_sign") return acct.signMessage({ message: { raw: params[0] } });
+    // The fork rehearsal pins Celo's 200 gwei base fee, but anvil prices an
+    // unlocked account's transaction from its own decayed one: it would sit
+    // unmined. A real wallet prices its own.
+    if (method === "eth_sendTransaction") params = [{ ...params[0], maxFeePerGas: "0x746a528800", maxPriorityFeePerGas: "0x3b9aca00" }];
     const res = await fetch(RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: params ?? [] }) });
     const j = await res.json();
     if (j.error) throw new Error(j.error.message);
@@ -318,7 +322,7 @@ try {
   const deskAddr = await createWallet(desk, "/welcome", "Continue without an invite");
   console.log(`  desk account ${deskAddr}`);
   await expectChecklist(desk, { account: "done", gas: "todo", backing: "todo", certified: "locked", rates: "todo", invite: "todo", member: "locked" }, "new desk, no CELO");
-  // The floor is min(TVL/5, $1M) and includes our own deposit: d ≥ TVL/4 ≈ 1.25 × floor.
+  // The floor is a fixed amount (5,000 unless changed): deposit well above it.
   const DEP = JSON.parse(execFileSync("cat", [DEP_FILE], { encoding: "utf8" }));
   const floor0 = await pub.readContract({ address: DEP.sarrafRegistry, abi: [{ type: "function", name: "floor", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] }], functionName: "floor" });
   const depositUsdt = Math.max(50_000, Math.ceil((Number(floor0) / 1e6) * 1.5 / 1000) * 1000 + 1000);
@@ -347,7 +351,7 @@ try {
   for (let i = 0; i < 60; i++) {
     const backing = await pub.readContract({ address: JSON.parse(execFileSync("cat", [DEP_FILE], { encoding: "utf8" })).reservePool,
       abi: [{ type: "function", name: "backingOf", stateMutability: "view", inputs: [{ type: "address" }], outputs: [{ type: "uint256" }] }], functionName: "backingOf", args: [deskAddr] });
-    if (backing >= BigInt(depositUsdt) * 1_000_000n) {
+    if (backing >= BigInt(depositUsdt) * 999_000n) { // less the 0.1% deposit charge
       const spent = tank0 - (await tankOf());
       console.log(`  ✓ backing on-chain: ${backing / 1_000_000n} USDT (network fees from the desk's own tank: ${Number(spent) / 1e18} ${chain.nativeCurrency.symbol})`);
       break;
@@ -555,10 +559,10 @@ try {
   await cust.locator("[data-testid=ramp-sarraf][data-source=own]").waitFor();
   await cust.goto(`${BASE}/cash-out`);
   await cust.locator("#cashout-amount").fill("100");
-  await cust.getByTestId("cashout-fee").filter({ hasText: "0.9" }).waitFor();
-  await cust.getByTestId("cashout-net").filter({ hasText: "99.1" }).waitFor();
+  await cust.getByTestId("cashout-fee").filter({ hasText: "0.2" }).waitFor();
+  await cust.getByTestId("cashout-net").filter({ hasText: "99.8" }).waitFor();
   await shot(cust, "customer-cashout-fee");
-  console.log("  ✓ cash-in/out default to own sarraf; cash-out shows fee 0.90 / net 99.10 on 100");
+  console.log("  ✓ cash-in/out default to own sarraf; cash-out shows fee 0.20 / net 99.80 on 100");
   await shots360(cust, "toman-home", async () => { await cust.goto(`${BASE}/`); await cust.getByTestId("balance-irr").waitFor(); });
   await shots360(cust, "toman-rates-board", async () => { await cust.goto(`${BASE}/rates`); await cust.locator("main li bdi").first().waitFor(); });
   for (const dir of ["in", "out"]) {
@@ -582,13 +586,13 @@ try {
   });
   await shots360(cust, "security", async () => { await cust.goto(`${BASE}/recovery`); await cust.getByTestId("own-address").waitFor(); });
 
-  step("7c. the desk redeems the 20 paid back: supply −20, fee 0.18");
+  step("7c. the desk redeems the 20 paid back: supply −20, fee 0.04");
   const R2 = (sig, args) => r(dep.reservePool, sig, args);
   const out0 = await R2(["outstandingOf", ["address"], "uint256"], [deskAddr]);
   await desk.goto(`${BASE}/desk/counter`);
   await desk.getByTestId("desk-pay-code").waitFor();
   await desk.getByTestId("desk-redeem-amount").fill("20");
-  await desk.getByTestId("desk-redeem-fee").filter({ hasText: "0.18" }).waitFor();
+  await desk.getByTestId("desk-redeem-fee").filter({ hasText: "0.04" }).waitFor();
   await shot(desk, "desk-redeem-quote");
   await desk.getByRole("button", { name: /Redeem 20/ }).click();
   for (let i = 0; ; i++) {
@@ -673,7 +677,7 @@ try {
   await cust.getByRole("button", { name: "Accept quote" }).waitFor({ timeout: 90_000 });
   const firm = digits(await cust.getByText("You receive").locator("xpath=following-sibling::span").first().textContent());
   if (firm !== indicative) throw new Error(`desk quote ${firm} ≠ customer's net indicative ${indicative}`);
-  console.log(`  ✓ desk's suggested quote = the customer's net figure (${firm} Toman, after the 0.9% fee)`);
+  console.log(`  ✓ desk's suggested quote = the customer's net figure (${firm} Toman, after the redeem fee)`);
   await shot(cust, "customer-cashout-quote");
   await cust.getByRole("button", { name: "Accept quote" }).click();
   await cust.getByRole("button", { name: "Send USDT on-chain" }).click({ timeout: 90_000 });
@@ -1179,7 +1183,7 @@ try {
   await homeWithoutRecoveryPrompt(phone2);
   console.log("  ✓ the link leads to the opt-in; after the member's own \"off\" the prompt does not come back");
 
-  step("10. issuance fee: free until network issuance passes $10M, then 0.1% of each sponsored desk deposit; early adopters exempt");
+  step("10. deposit charge: 0.1% from every sponsored desk deposit, into the CostTreasury; its gas share is bought as locked gas");
   {
     const dep10 = JSON.parse(execFileSync("cat", [DEP_FILE], { encoding: "utf8" }));
     const rpc = async (method, params) => {
@@ -1189,10 +1193,7 @@ try {
     };
     const pool = (fn, args = [], inputs = []) => pub.readContract({ address: dep10.reservePool,
       abi: [{ type: "function", name: fn, stateMutability: "view", inputs: inputs.map((type) => ({ type })), outputs: [{ type: "uint256" }] }], functionName: fn, args });
-    const treasury = () => r(dep10.usdt, ["balanceOf", ["address"], "uint256"], [dep10.feeTreasury]);
-    const word = (v) => `0x${v.toString(16).padStart(64, "0")}`;
-    // Fork-only shortcut to the threshold: ReservePool slot 3 is totalIssued. The latch itself is real.
-    await rpc("anvil_setStorageAt", [dep10.reservePool, word(3n), word(10_000_000_000_000n)]);
+    const costs = (fn, args = [], inputs = []) => r(dep10.costTreasury, [fn, inputs, "uint256"], args);
     const narrow = async (page, path, name, ready, prepare) => {
       await page.setViewportSize({ width: 360, height: 780 });
       for (const loc of ["fa", "en"]) {
@@ -1215,15 +1216,18 @@ try {
       await desk.getByRole("button", { name: "Deposit USDT" }).click();
       await until(`deposit ${amount}`, done);
     };
-    await narrow(desk, "/desk", "fee-crossing", "deposit-cost", typeDeposit("100"));
-    await deposit("100", async () => (await pool("feeActivatedAt")) !== 0n);
-    if ((await treasury()) !== 0n) throw new Error("the crossing deposit was charged");
-    console.log("  ✓ the deposit that passed $10M activated the fee and was free");
     await narrow(desk, "/desk", "fee-active", "deposit-cost", typeDeposit("100"));
     const supply = await pool("backingOf", [deskAddr], ["address"]);
-    await deposit("100", async () => (await treasury()) === 100_000n);
+    const charged = await costs("totalCharged");
+    const locked = () => r(dep10.paymaster, ["lockedOf", ["address"], "uint256"], [deskAddr]);
+    const lockedBefore = await locked();
+    await deposit("100", async () => (await costs("totalCharged")) - charged === 100_000n);
     await until("supply", async () => (await pool("backingOf", [deskAddr], ["address"])) - supply === 99_900_000n);
-    console.log("  ✓ a sponsored 100 USDT deposit paid 0.1 USDT into the FeeTreasury and minted 99.9 hawala");
+    // The first deposits of the run set money aside for gas; the desk app moves
+    // it on by itself after a deposit of 0.5 USDT or more of it.
+    await until("gas share", async () => (await costs("gasCredit", [deskAddr], ["address"])) < 500_000n);
+    if ((await locked()) <= 0n && lockedBefore === 0n) throw new Error("no locked gas was bought");
+    console.log("  ✓ a sponsored 100 USDT deposit paid 0.1 USDT into the CostTreasury and minted 99.9 hawala; the gas share became locked gas");
     for (const loc of ["fa", "en"]) {
       await desk.addInitScript((l) => { try { localStorage.setItem("dovizir.locale", l); } catch {} }, loc);
       await desk.goto(`${BASE}/desk/help/fees`);
@@ -1231,6 +1235,8 @@ try {
       await shot(desk, `fee-help-360-${loc}`);
     }
     await narrow(desk, "/desk/ledger", "fee-ledger", "ledger-fees");
+    await narrow(desk, "/desk/counter", "fee-card", "issuance-fee-card");
+    await narrow(desk, "/desk", "tank-locked", "tank-locked");
     await adm.setViewportSize({ width: 360, height: 780 });
     await narrow(adm, "/admin", "fee-admin", "admin-issuance-fee", async (page) => {
       const connect = page.getByTestId("admin-browser-wallet");
@@ -1242,12 +1248,67 @@ try {
       await sign.or(page.getByTestId("ops-issuance")).first().waitFor({ timeout: 60_000 });
       if (await sign.count()) await sign.first().click();
     });
-    // Early adopter view: give this desk more than $100k of pre-activation deposits (slot 4).
-    await rpc("anvil_setStorageAt", [dep10.reservePool, keccak256(encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [deskAddr, 4n])), word(100_001_000_000n)]);
-    await narrow(desk, "/desk", "fee-exempt", "deposit-cost", typeDeposit("100"));
-    await deposit("10", async () => (await pool("totalIssued")) === 10_000_209_900_000n);
-    if ((await treasury()) !== 100_000n) throw new Error("an exempt desk was charged");
-    console.log("  ✓ an early-adopter desk deposits free");
+    const before = await pool("backingOf", [deskAddr], ["address"]);
+    await deposit("10", async () => (await pool("backingOf", [deskAddr], ["address"])) - before === 9_990_000n);
+    console.log("  ✓ and a 10 USDT deposit paid 0.01");
+    // Running costs: the maintainer files a documented claim, the desk (all the
+    // backing here) votes it down from its sponsored account.
+    {
+      const at390 = async (page, path, ready, name, prepare) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        for (const loc of ["fa", "en"]) {
+          await page.addInitScript((l) => { try { localStorage.setItem("dovizir.locale", l); } catch {} }, loc);
+          await page.goto(`${BASE}${path}`);
+          if (prepare) await prepare(page);
+          await page.getByTestId(ready).first().waitFor({ timeout: 90_000 });
+          await page.waitForTimeout(1500);
+          const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+          if (wide > 390) throw new Error(`${name} (${loc}): horizontal scroll, ${wide}px`);
+          await shot(page, `${name}-390-${loc}`);
+        }
+      };
+      const openAdmin = async (page) => {
+        const connect = page.getByTestId("admin-browser-wallet");
+        await connect.or(page.getByTestId("admin-cost-claims")).first().waitFor({ timeout: 60_000 });
+        if (await connect.count()) await connect.first().click();
+      };
+      await adm.goto(`${BASE}/admin`);
+      await openAdmin(adm);
+      await adm.getByTestId("claim-amount").fill("8000");
+      await adm.getByTestId("claim-file").setInputFiles({ name: "invoice.pdf", mimeType: "application/pdf", buffer: Buffer.from("servers, one month") });
+      await adm.getByTestId("claim-link").fill("https://dovizir.example/invoice.pdf");
+      await adm.getByTestId("claim-note").fill("Servers, one month");
+      await adm.getByTestId("claim-submit").click();
+      await until("claim filed", async () => (await costs("claimCount")) === 1n);
+      await at390(adm, "/admin", "cost-claim", "claims-admin", openAdmin);
+      // Voting is off at deploy: the desk sees the claim and its document, and no vote.
+      await desk.addInitScript((l) => { try { localStorage.setItem("dovizir.locale", l); } catch {} }, "en");
+      await desk.setViewportSize({ width: 390, height: 844 });
+      await at390(desk, "/desk/counter", "cost-claim", "claims-desk-public");
+      if (await desk.getByTestId("claim-vote-no").count() || await desk.getByTestId("claim-count").count()) throw new Error("a vote is offered with voting off");
+      // The maintainer switches it on, for good; the next claim can be voted down.
+      await adm.goto(`${BASE}/admin`);
+      await openAdmin(adm);
+      adm.once("dialog", (d) => d.accept());
+      await adm.getByTestId("claim-enable-voting").click();
+      await until("voting on", async () => r(dep10.costTreasury, ["votingEnabled", [], "bool"], []));
+      await adm.getByTestId("claim-amount").fill("900");
+      await adm.getByTestId("claim-file").setInputFiles({ name: "invoice2.pdf", mimeType: "application/pdf", buffer: Buffer.from("servers, next month") });
+      await adm.getByTestId("claim-link").fill("https://dovizir.example/invoice2.pdf");
+      await adm.getByTestId("claim-note").fill("Servers, next month");
+      await adm.getByTestId("claim-submit").click();
+      await until("second claim filed", async () => (await costs("claimCount")) === 2n);
+      await desk.goto(`${BASE}/desk`);
+      await desk.getByTestId("claim-vote-notice").first().waitFor({ timeout: 90_000 });
+      await at390(desk, "/desk/counter", "claim-vote-no", "claims-desk-open");
+      await desk.getByTestId("claim-vote-no").click();
+      const voted = () => r(dep10.costTreasury, ["hasVoted", ["uint256", "address"], "bool"], [1n, deskAddr]);
+      await until("the desk's no vote", voted);
+      if (!(await r(dep10.costTreasury, ["isRejected", ["uint256"], "bool"], [1n]))) throw new Error("the only backer's no did not reject");
+      if (await r(dep10.costTreasury, ["isRejected", ["uint256"], "bool"], [0n])) throw new Error("a claim filed with voting off was rejected");
+      await at390(desk, "/desk/counter", "cost-claim", "claims-desk-voted");
+      console.log("  ✓ a claim filed with voting off is public and unvotable; after the switch the desk votes the next one down");
+    }
     // The desk just deposited: its own redeem waits 24h.
     await desk.goto(`${BASE}/desk/counter`);
     await desk.getByTestId("desk-redeem-amount").fill("1");
@@ -1257,6 +1318,127 @@ try {
     if (await desk.getByTestId("desk-redeem").getByText("0x0000").count()) throw new Error("a deposit is listed as a payment to the desk");
     await shot(desk, "desk-redeem-locked");
     await desk.addInitScript((l) => { try { localStorage.setItem("dovizir.locale", l); } catch {} }, LOCALE);
+  }
+
+  step("10b. moving is always free; a suspension takes notice and stops the desk, never the member");
+  {
+    const d = JSON.parse(execFileSync("cat", [DEP_FILE], { encoding: "utf8" }));
+    const sarrafOf = async () => (await r(d.memberRegistry, ["sarrafOf", ["address"], "address"], [custAddr])).toLowerCase();
+    const held = () => r(d.iouToken, ["totalBalanceOf", ["address"], "uint256"], [custAddr]);
+    const other = await persona(browser, "desk2");
+    const otherAddr = await createWallet(other, "/welcome", "Continue without an invite");
+    console.log("  " + sh("fund.sh", otherAddr, "0", "20000"));
+    await other.goto(`${BASE}/desk`);
+    await other.getByTestId("tank-add").click();
+    await other.getByTestId("tank-status").waitFor({ timeout: 120_000 });
+    await other.reload();
+    await writeWords(other);
+    await expectChecklist(other, { words: "done", backing: "todo" }, "second desk: words written");
+    await other.getByPlaceholder("0.00").first().fill("10000");
+    await other.getByRole("button", { name: "Deposit USDT" }).click();
+    await expectChecklist(other, { backing: "done" }, "second desk: deposited");
+    console.log("  " + sh("warp.sh", "twab"));
+    await other.reload();
+    await expectChecklist(other, { certified: "todo" }, "second desk: average reached");
+    await other.getByRole("button", { name: "Evaluate" }).click();
+    await expectChecklist(other, { certified: "done" }, "second desk: certified");
+    const accept = async (page) => {
+      await page.goto(`${BASE}/desk`);
+      await page.getByRole("button", { name: "Start accepting" }).click();
+      await page.getByRole("button", { name: "Stop accepting" }).waitFor({ timeout: 120_000 });
+    };
+    await accept(other);
+    await accept(desk);
+
+    /** 390px in fa and en (the run's locale last). */
+    const both = async (page, path, name, open) => {
+      const was = page.viewportSize();
+      await page.setViewportSize({ width: 390, height: 844 });
+      for (const loc of ["fa", "en"].filter((l) => l !== LOCALE).concat(LOCALE)) {
+        await page.addInitScript((l) => { try { localStorage.setItem("dovizir.locale", l); } catch {} }, loc);
+        await page.goto(`${BASE}${path}`);
+        await open(page);
+        await page.waitForTimeout(1500);
+        const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+        if (wide > 390) throw new Error(`${name} (${loc}): horizontal scroll, ${wide}px`);
+        await shot(page, `${name}-390-${loc}`);
+      }
+      await page.setViewportSize(was);
+    };
+    const connectAdmin = async (page) => {
+      const connect = page.getByTestId("admin-browser-wallet");
+      await connect.or(page.getByTestId("admin-suspend")).first().waitFor({ timeout: 60_000 });
+      if (await connect.count()) await connect.first().click();
+      await page.getByTestId("admin-suspend").waitFor({ timeout: 60_000 });
+    };
+    const openMove = async (page) => {
+      await page.getByTestId("move-sarraf").waitFor({ timeout: 90_000 });
+      const summary = page.getByTestId("move-sarraf").locator("summary");
+      if (await summary.count()) await summary.click();
+      await page.getByTestId("move-go").waitFor({ timeout: 60_000 });
+    };
+    const moveTo = async (addr) => {
+      await phone2.goto(`${BASE}/`);
+      await openMove(phone2);
+      await phone2.getByTestId("move-to").selectOption(sarrafSlug(addr));
+      await phone2.getByTestId("move-go").click();
+      await until("left the old sarraf", async () => (await sarrafOf()) === zeroAddress);
+    };
+    /** Moving joins nothing: the member asks, the new desk approves. */
+    const approve = async (page, addr) => {
+      await phone2.goto(`${BASE}/`);
+      await phone2.getByTestId("await-balance").waitFor({ timeout: 60_000 });
+      await phone2.getByLabel(messages(LOCALE).v1c.yourName).fill("Sara Karimi");
+      await phone2.getByRole("button", { name: messages(LOCALE).v1c.sendRequest }).click();
+      await phone2.getByText(messages(LOCALE).v1c.requestSent).waitFor({ timeout: 60_000 });
+      await page.goto(`${BASE}/desk/members`);
+      await page.getByRole("button", { name: /Show requests|Show/ }).first().click();
+      await page.getByText("Sara Karimi").first().waitFor({ timeout: 60_000 });
+      await page.getByLabel("ID checked").first().check();
+      await page.getByRole("button", { name: "Approve" }).first().click();
+      await until("approved by the new sarraf", async () => (await sarrafOf()) === addr.toLowerCase());
+    };
+
+    const before = await held();
+    await both(phone2, "/", "move-open", openMove);
+    await moveTo(otherAddr);
+    if ((await held()) !== before) throw new Error("the move changed what the member holds");
+    console.log("  ✓ the member moved from a certified desk: same balance, sponsored, nobody's member yet");
+    await both(phone2, "/", "moved-awaiting", async (page) => {
+      await page.getByTestId("await-balance").waitFor({ timeout: 60_000 });
+      await page.getByTestId("move-sarraf").waitFor({ timeout: 90_000 });
+    });
+    await approve(other, otherAddr);
+    console.log("  ✓ the new desk approved the join request");
+
+    const act = async (addr, button, reason) => {
+      await adm.goto(`${BASE}/admin`);
+      await connectAdmin(adm);
+      await adm.getByTestId("admin-suspend-who").fill(addr);
+      if (reason) await adm.getByTestId("admin-suspend-reason").fill(reason);
+      await adm.getByTestId(button).click();
+      await adm.getByTestId(button).waitFor({ state: "detached", timeout: 120_000 });
+    };
+    await adm.setViewportSize({ width: 390, height: 844 });
+    await act(otherAddr, "admin-suspend-go", "Customers were not paid on time");
+    await both(adm, "/admin", "suspend-admin", async (page) => {
+      await connectAdmin(page);
+      await page.getByTestId("admin-suspend-who").fill(otherAddr);
+      await page.getByTestId("admin-suspend-state").waitFor({ timeout: 60_000 });
+      await page.getByTestId("admin-suspend").scrollIntoViewIfNeeded();
+    });
+    const notice = (page) => page.getByTestId("desk-suspension").waitFor({ timeout: 90_000 });
+    await both(other, "/desk", "suspend-desk-announced", notice);
+    await both(phone2, "/", "suspend-member-announced", openMove);
+    console.log("  " + sh("warp.sh", "7d"));
+    await both(other, "/desk", "suspend-desk", notice);
+    await both(phone2, "/", "suspend-member", openMove);
+    await moveTo(deskAddr);
+    await approve(desk, deskAddr);
+    console.log("  ✓ suspended: the desk and the member see it, and the member moved away free");
+    await act(otherAddr, "admin-unsuspend");
+    console.log("  ✓ lifted at once");
+    for (const p of [phone2, other, desk]) await p.addInitScript((l) => { try { localStorage.setItem("dovizir.locale", l); } catch {} }, LOCALE);
   }
 
   step("11. privacy: every member screen again, after orders, recovery and fees");

@@ -139,7 +139,7 @@ abstract contract PaymasterBase is ArmBase {
         );
         swap = new MockTankSwap(usdt, address(pm));
         pm.initTopUpSwap(address(swap));
-        vm.deal(address(swap), 1_000 ether);
+        swap.stock{value: 1_000 ether}(); // as the dev chains fill it
         vm.deal(address(this), 1_000 ether);
         pm.deposit{value: 1 ether}(); // the maintainer's balance
         _certify(sarrafA);

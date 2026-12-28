@@ -283,11 +283,11 @@ contract NoteVaultTest is AcceptanceBase {
     /// invoice, the InsuranceFund covers exactly the shortfall via payClaim
     /// (ClaimPaid names the victim, the shortfall, and the serial).
     function test_reconcile_doubleSpend_shortfallPaidByInsuranceFund_emitsClaimPaid() public {
-        // Seed the fund with redemption fees: 1M redemption => 9_000e6 reserves.
+        // Seed the fund with redemption fees: 4.5M redemption => 9_000e6 reserves.
         _addMember(sarrafA, memberA2);
-        _issueBacked(sarrafA, memberA2, 1_000_000e6);
+        _issueBacked(sarrafA, memberA2, 4_500_000e6);
         vm.prank(memberA2);
-        pool.redeem(sarrafA, 1_000_000e6);
+        pool.redeem(sarrafA, 4_500_000e6);
         assertEq(fund.totalReserves(), 9_000e6, "fixture sanity");
 
         _carve(20_000e6);

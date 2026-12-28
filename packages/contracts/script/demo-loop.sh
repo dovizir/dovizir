@@ -67,7 +67,7 @@ S "$SARRAF_KEY" "$USDT" 'approve(address,uint256)' "$POOL" "$DEPOSIT"
 S "$SARRAF_KEY" "$POOL" 'deposit(uint256)' "$DEPOSIT"
 eq "tranche supply == deposit"        "$(Cb "$POOL" 'backingOf(address)(uint256)' "$SARRAF")" "$DEPOSIT"
 FLOOR="$(Cb "$SARREG" 'floor()(uint256)')"
-echo "  info  certification floor = $FLOOR (min(totalDeposits/5, \$1M))"
+echo "  info  certification floor = $FLOOR (fixed; 5,000 USDT unless the maintainer changed it)"
 # Warp past the 7-day TWAB window, then evaluate.
 cast rpc --rpc-url "$RPC" evm_increaseTime 604801 >/dev/null
 cast rpc --rpc-url "$RPC" evm_mine >/dev/null

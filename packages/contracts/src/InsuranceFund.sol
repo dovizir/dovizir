@@ -8,6 +8,8 @@ interface IUsdtLike {
 }
 
 /// @title InsuranceFund — redemption-fee reserves with 50/50 split bookkeeping
+/// @dev FUTURE WORK (offline notes): v1 does not deploy it; the redeem fee goes
+/// to the CostTreasury.
 /// @notice Implements the frozen IInsuranceFund:
 ///  - receives the 90 bps redemption fee from the ReservePool (USDT arrives by
 ///    transfer; the pool then calls {recordFee}). Frozen rounding rule: for an

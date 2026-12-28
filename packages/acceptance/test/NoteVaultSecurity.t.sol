@@ -28,11 +28,11 @@ contract NoteVaultSecurityTest is AcceptanceBase {
         _certify(sarrafA);
         _addMember(sarrafA, memberA1);
         // Seed the fund with real reserves the exploit would drain: a 1M
-        // redemption yields 9_000e6 of 90bps fee reserves.
+        // redemption yields 9_000e6 of 20bps fee reserves.
         _addMember(sarrafA, memberA2);
-        _issueBacked(sarrafA, memberA2, 1_000_000e6);
+        _issueBacked(sarrafA, memberA2, 4_500_000e6);
         vm.prank(memberA2);
-        pool.redeem(sarrafA, 1_000_000e6);
+        pool.redeem(sarrafA, 4_500_000e6);
         assertEq(fund.totalReserves(), 9_000e6, "fixture: fund seeded");
 
         _issueBacked(sarrafA, memberA1, 100_000e6);

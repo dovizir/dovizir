@@ -21,7 +21,6 @@ export interface OpsRecovery {
   txHash: string;
   push: boolean | null;
 }
-export interface OpsPayout { id: string; to: string; amount: string; reason: string; proposedAt: number; readyAt: number; secondsLeft: number; txHash: string }
 export interface OpsSarraf {
   sarraf: string;
   name: string | null;
@@ -52,23 +51,21 @@ export interface OpsPayload {
     daysLeft: number | null;
   };
   wallets: { role: "executor" | "utility"; address: string; balance: string | null; error: string | null }[];
-  treasury: {
-    address: string;
-    pending: OpsPayout[];
-    pendingTotal: string;
-    fund: { total: string; overseeing: string; maintenance: string } | null;
-    fundError: string | null;
-  };
   /** Absent on an indexer older than the issuance fee. */
   issuance?: {
     collected: string;
     state: {
-      totalIssued: string;
-      activatedAt: number;
-      deployedAt: number;
       rateBps: number;
       treasuryBalance: string;
-      sarrafs: { sarraf: string; name: string | null; issuedBeforeFee: string; earlyAdopter: boolean; exempt: boolean }[];
+      gasCredit: string;
+      claimsDue: string;
+      approvedLastYear: string;
+      totalPaidForCosts: string;
+      totalDonated: string;
+      totalToCharity: string;
+      totalSacrificed: string;
+      redeemFeeBps?: number;
+      totalRedeemFees?: string;
     } | null;
     error: string | null;
   };
@@ -130,11 +127,6 @@ export function walletLevel(w: OpsPayload["wallets"][number]): Level {
 }
 /** Unconfigured wallets (zero address) are "unknown", not alarming. */
 export const walletsLevel = (ws: OpsPayload["wallets"]): Level => worst(...ws.map(walletLevel));
-
-export function payoutLevel(p: OpsPayout): Level {
-  return p.secondsLeft < T.payouts.criticalHoursLeft * 3600 ? "critical" : "warn";
-}
-export const payoutsLevel = (ps: OpsPayout[]): Level => (ps.length ? worst(...ps.map(payoutLevel)) : "ok");
 
 export function utilisationLevel(bps: number): Level {
   return bps >= T.protocol.criticalUtilisationBps ? "critical" : bps >= T.protocol.warnUtilisationBps ? "warn" : "ok";

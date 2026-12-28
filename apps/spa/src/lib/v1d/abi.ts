@@ -32,6 +32,14 @@ export const guardAbi = parseAbi([
   "function unpause()",
   "function issuanceFeeBps() view returns (uint256)",
   "function lowerIssuanceFee(uint256 bps)",
+  "function raiseIssuanceFee(uint256 bps)",
+  "function pendingFeeBps() view returns (uint256)",
+  "function pendingFeeAt() view returns (uint64)",
+  "function redeemFeeBps() view returns (uint256)",
+  "function lowerRedeemFee(uint256 bps)",
+  "function raiseRedeemFee(uint256 bps)",
+  "function pendingRedeemBps() view returns (uint256)",
+  "function pendingRedeemAt() view returns (uint64)",
 ]);
 export const poolAbi = parseAbi([
   "function backingOf(address sarraf) view returns (uint256)",
@@ -40,14 +48,9 @@ export const poolAbi = parseAbi([
   "function redeem(address sarraf, uint256 amount)",
   "function issue(address to, uint256 amount)",
   "function migrate(address fromSarraf, address toSarraf, uint256 amount)",
-  "function FEE_BPS() view returns (uint256)",
+  "function redeemFeeBps() view returns (uint256)",
   // A sarraf redeems its own tranche 24h after its last deposit at the earliest.
   "function lastDepositAt(address sarraf) view returns (uint64)",
-  // Issuance fee
-  "function totalIssued() view returns (uint256)",
-  "function feeActivatedAt() view returns (uint64)",
-  "function deployedAt() view returns (uint256)",
-  "function issuedBeforeFee(address sarraf) view returns (uint256)",
 ]);
 /** IouToken (ERC-1155): tranche id = uint256(uint160(sarraf)). */
 export const iouAbi = parseAbi([
@@ -62,6 +65,16 @@ export const registryAbi = parseAbi([
   "function lastEvaluatedAt(address sarraf) view returns (uint64)",
   "function TWAB_WINDOW() view returns (uint256)",
   "function MIN_ENTRY_TWAB() view returns (uint256)",
+  "function MAX_FLOOR() view returns (uint256)",
+  "function certifiedFloor() view returns (uint256)",
+  "function scheduledFloor() view returns (uint256)",
+  "function floorRaisedAt() view returns (uint64)",
+  "function setFloor(uint256 newFloor)",
+  "function isLive(address sarraf) view returns (bool)",
+  "function isSuspended(address sarraf) view returns (bool)",
+  "function suspendedFrom(address sarraf) view returns (uint64)",
+  "function suspend(address sarraf, string reason)",
+  "function unsuspend(address sarraf)",
   "function evaluate()",
   // Audit D-B
   "function evaluateFor(address sarraf)",
@@ -76,3 +89,28 @@ export const erc20Abi = parseAbi([
   "function balanceOf(address who) view returns (uint256)",
 ]);
 export const paymasterAbi = parseAbi(["function maintainerFund() view returns (uint256)"]);
+
+/** CostTreasury: deposit charges and donations, run at cost. */
+export const costTreasuryAbi = parseAbi([
+  "function funds() view returns (uint256)",
+  "function reserve() view returns (uint256)",
+  "function claimsDue() view returns (uint256)",
+  "function approvedLastYear() view returns (uint256)",
+  "function totalPaidForCosts() view returns (uint256)",
+  "function claimCount() view returns (uint256)",
+  "function claimAt(uint256) view returns ((uint64 filedAt, bool withdrawn, bool votable, uint32 standing, uint32 noStanding, uint256 amount, uint256 paid, uint256 no, uint256 totalBacking, bytes32 docHash, string link, string note))",
+  "function isRejected(uint256) view returns (bool)",
+  "function hasVoted(uint256, address) view returns (bool)",
+  "function fileClaim(uint256 amount, bytes32 docHash, string link, string note) returns (uint256)",
+  "function voteNo(uint256 id)",
+  "function votingEnabled() view returns (bool)",
+  "function enableVoting()",
+  "function withdrawClaim(uint256 id)",
+  "function payClaims()",
+  "function totalDonated() view returns (uint256)",
+  "function totalToCharity() view returns (uint256)",
+  "function totalSacrificed() view returns (uint256)",
+  "function totalRedeemFees() view returns (uint256)",
+  "function gasCredit(address) view returns (uint256)",
+  "function refill(address sarraf)",
+]);

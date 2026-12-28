@@ -6,9 +6,8 @@
  *     recovery on a member who may not notice; the maintainer can);
  *   - the paymaster's EntryPoint deposit vs. its burn rate, per sarraf;
  *   - the bundler's executor / utility gas balances;
- *   - FeeTreasury payouts waiting out their 7-day delay;
- *   - the issuance fee: network volume against its $10M switch, the rate, the
- *     fees collected and every sarraf's early-adopter exemption;
+ *   - the deposit charge: the rate, charges collected and the CostTreasury's
+ *     figures;
  *   - protocol state (TVL, caps, pause, certification band) and indexer lag.
  *
  * It is all public chain data, but it is a maintainer view: the caller needs a
@@ -25,7 +24,7 @@ import { allEvents, getLastBlock, type DB } from "./db.js";
 import {
   certBand,
   certStatus,
-  certificationFloor,
+  certificationFloors,
   exitFloor,
   knownSarrafs,
   sarrafSupply,
@@ -81,17 +80,6 @@ export interface SarrafGas {
   d7: GasWindow;
 }
 
-export interface PendingPayout {
-  id: string;
-  to: string;
-  amount: string;
-  reason: string;
-  proposedAt: number;
-  readyAt: number;
-  secondsLeft: number;
-  txHash: string;
-}
-
 export interface SarrafRow {
   sarraf: string;
   name: string | null;
@@ -108,7 +96,6 @@ export interface SarrafRow {
 export interface OpsFromEvents {
   recoveries: PendingRecovery[];
   gas: { d1: GasWindow; d7: GasWindow; perSarraf: SarrafGas[]; burnPerDay: string };
-  payouts: PendingPayout[];
   /** Sum of every IssuanceFeeCharged, ever. */
   issuanceFeesCollected: string;
   protocol: {
@@ -132,26 +119,28 @@ export interface OpsChain {
    *  MAINTAINER's own balance in it (maintainerFund), not the sarrafs' tanks. */
   paymasterInfo(): Promise<{ deposit: bigint; staked: boolean; stake: bigint; unstakeDelaySec: number; withdrawTime: number }>;
   balance(address: string): Promise<bigint>;
-  fund(): Promise<{ total: bigint; overseeing: bigint; maintenance: bigint }>;
-  /** The issuance fee's on-chain state, with these sarrafs' standing. */
-  issuance(sarrafs: string[]): Promise<IssuanceState>;
+  /** The deposit charge's rate and the treasury's figures. */
+  issuance(): Promise<IssuanceState>;
 }
 
 export interface IssuanceState {
-  totalIssued: bigint;
-  activatedAt: number;
-  deployedAt: number;
   rateBps: number;
-  /** USDT sitting in the FeeTreasury (fees not yet paid out). */
+  /** USDT in the CostTreasury free for costs and charity. */
   treasuryBalance: bigint;
-  sarrafs: { sarraf: string; issuedBeforeFee: bigint; earlyAdopter: boolean; exempt: boolean }[];
+  gasCredit: bigint;
+  claimsDue: bigint;
+  approvedLastYear: bigint;
+  totalPaidForCosts: bigint;
+  totalDonated: bigint;
+  totalToCharity: bigint;
+  totalSacrificed: bigint;
+  redeemFeeBps: number;
+  totalRedeemFees: bigint;
 }
 
 export interface OpsAddresses {
   paymaster: string;
   entryPoint: string;
-  feeTreasury: string;
-  insuranceFund: string;
   recoveryModule: string;
   executor: string;
   utility: string;
@@ -177,8 +166,6 @@ export function opsFromEvents(
   // Dovizir's own requests, keyed apart: an account can have one of each.
   const dov = new Map<string, { sarraf: string; startedAt: number; readyAt: number; txHash: string; started: boolean }>();
   let issuanceFees = 0n;
-  // ---- payouts ----
-  const pay = new Map<string, PendingPayout>();
   // ---- guard ----
   let pausedUntil = 0;
   let defaultCap = DEFAULT_SARRAF_CAP;
@@ -209,20 +196,6 @@ export function opsFromEvents(
         }
         break;
       }
-      case "feeTreasury":
-        if (e.event === "PayoutProposed")
-          pay.set(e.args.id, {
-            id: e.args.id,
-            to: lc(e.args.to),
-            amount: e.args.amount,
-            reason: e.args.reason ?? "",
-            proposedAt: e.blockTime,
-            readyAt: Number(e.args.readyAt),
-            secondsLeft: 0,
-            txHash: e.txHash,
-          });
-        else if (e.event === "PayoutCancelled" || e.event === "PayoutExecuted") pay.delete(e.args.id);
-        break;
       case "protocolGuard":
         if (e.event === "Paused") pausedUntil = Number(e.args.until);
         else if (e.event === "Unpaused") pausedUntil = e.blockTime;
@@ -257,10 +230,6 @@ export function opsFromEvents(
       push: opts.push ? opts.push(account) : null,
     }))
     .sort((a, b) => a.executesAt - b.executesAt);
-
-  const payouts = [...pay.values()]
-    .map((p) => ({ ...p, secondsLeft: Math.max(0, p.readyAt - now) }))
-    .sort((a, b) => a.readyAt - b.readyAt);
 
   // Gas: the EntryPoint's actualGasCost is the full charge to our deposit
   // (the paymaster's own Sponsored figure excludes postOp). Attribution comes
@@ -307,7 +276,7 @@ export function opsFromEvents(
   const burnPerDay = own1 > avg7 ? own1 : avg7;
 
   // ---- protocol ----
-  const floor = certificationFloor(events);
+  const floors = certificationFloors(events, now);
   let tvl = 0n;
   const sarrafs: SarrafRow[] = knownSarrafs(events).map((s) => {
     const supply = sarrafSupply(events, s);
@@ -323,7 +292,7 @@ export function opsFromEvents(
       cap: cap.toString(),
       utilisationBps: cap === 0n ? 0 : Number((supply * 10_000n) / cap),
       twab: tw.toString(),
-      band: certBand(tw, floor),
+      band: certBand(tw, certifiedNow.has(s) ? floors.certified : floors.entry),
     };
   });
   sarrafs.sort((a, b) => b.utilisationBps - a.utilisationBps);
@@ -333,12 +302,11 @@ export function opsFromEvents(
   return {
     recoveries,
     gas: { d1, d7, perSarraf, burnPerDay: burnPerDay.toString() },
-    payouts,
     issuanceFeesCollected: issuanceFees.toString(),
     protocol: {
       tvl: tvl.toString(),
-      floor: floor.toString(),
-      exitFloor: exitFloor(floor).toString(),
+      floor: floors.entry.toString(),
+      exitFloor: exitFloor(floors.certified).toString(),
       certifiedCount: certifiedNow.size,
       defaultSarrafCap: defaultCap.toString(),
       pause: { paused, pausedUntil, cooldownEndsAt, canPause: !paused && now >= cooldownEndsAt },
@@ -407,7 +375,7 @@ export function registerOpsRoutes(app: FastifyInstance, deps: OpsDeps): void {
     if (lc(maintainer) !== lc(who)) return reply.code(403).send({ error: "maintainer only" });
 
     // "Time left" and the 24h/7d windows are measured in CHAIN time: the
-    // RecoveryModule and FeeTreasury compare block.timestamp, so that is when a
+    // RecoveryModule compares block.timestamp, so that is when a
     // recovery becomes executable. The host clock is only the fallback (a
     // drifting host, or a fork whose clock was warped, must not misreport).
     const chainNow = deps.chain.headTime ? await settle(() => deps.chain.headTime!()) : { value: null };
@@ -418,13 +386,12 @@ export function registerOpsRoutes(app: FastifyInstance, deps: OpsDeps): void {
     const push = pushLookup(deps.db);
     const ev = opsFromEvents(events, t, { names, push: push ?? undefined, handles: activeHandles(deps.db) });
 
-    const [head, pm, ex, ut, fund, fee] = await Promise.all([
+    const [head, pm, ex, ut, fee] = await Promise.all([
       settle(() => deps.chain.head()),
       set(A.paymaster) && set(A.entryPoint) ? settle(() => deps.chain.paymasterInfo()) : Promise.resolve({ value: null, error: "paymaster not configured" }),
       set(A.executor) ? settle(() => deps.chain.balance(A.executor)) : Promise.resolve({ value: null, error: "not configured" }),
       set(A.utility) ? settle(() => deps.chain.balance(A.utility)) : Promise.resolve({ value: null, error: "not configured" }),
-      set(A.insuranceFund) ? settle(() => deps.chain.fund()) : Promise.resolve({ value: null, error: "not configured" }),
-      settle(() => deps.chain.issuance(ev.protocol.sarrafs.map((s) => s.sarraf))),
+      settle(() => deps.chain.issuance()),
     ]);
     const last = getLastBlock(deps.db, deps.startBlock);
     const burn = BigInt(ev.gas.burnPerDay);
@@ -451,31 +418,13 @@ export function registerOpsRoutes(app: FastifyInstance, deps: OpsDeps): void {
         { role: "executor", address: lc(A.executor), balance: ex.value?.toString() ?? null, error: ex.error ?? null },
         { role: "utility", address: lc(A.utility), balance: ut.value?.toString() ?? null, error: ut.error ?? null },
       ],
-      treasury: {
-        address: lc(A.feeTreasury),
-        pending: ev.payouts,
-        pendingTotal: ev.payouts.reduce((s, p) => s + BigInt(p.amount), 0n).toString(),
-        fund: fund.value
-          ? { total: fund.value.total.toString(), overseeing: fund.value.overseeing.toString(), maintenance: fund.value.maintenance.toString() }
-          : null,
-        fundError: fund.error ?? null,
-      },
       protocol: ev.protocol,
       issuance: {
         collected: ev.issuanceFeesCollected,
         state: fee.value
-          ? {
-              totalIssued: fee.value.totalIssued.toString(),
-              activatedAt: fee.value.activatedAt,
-              deployedAt: fee.value.deployedAt,
-              rateBps: fee.value.rateBps,
-              treasuryBalance: fee.value.treasuryBalance.toString(),
-              sarrafs: fee.value.sarrafs.map((s) => ({
-                ...s,
-                name: names[lc(s.sarraf)] ?? null,
-                issuedBeforeFee: s.issuedBeforeFee.toString(),
-              })),
-            }
+          ? (Object.fromEntries(
+              Object.entries(fee.value).map(([k, v]) => [k, typeof v === "bigint" ? v.toString() : v]),
+            ) as Record<keyof IssuanceState, string | number>)
           : null,
         error: fee.error ?? null,
       },

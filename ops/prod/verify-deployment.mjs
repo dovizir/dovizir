@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// verify-deployment.mjs <deployments/<chainId>.json> [rpcUrl]
+// verify-deployment.mjs <deployments/<chainId>.json> [rpcUrl]   (or RPC_URL=…)
 // The go/no-go gate after a v1 deployment: reads the chain and checks EVERY
 // wiring invariant DeployV1 is supposed to establish. Exits non-zero on any
 // failure. Run it on qa after deploy-v1.sh and on Celo before announcing.
@@ -12,7 +12,8 @@ const { createPublicClient, http, parseAbi, getAddress } = require("viem");
 const [file, rpcArg] = process.argv.slice(2);
 if (!file) { console.error("usage: verify-deployment.mjs <deployments/<chainId>.json> [rpcUrl]"); process.exit(2); }
 const d = JSON.parse(readFileSync(file, "utf8"));
-const rpc = rpcArg ?? process.env.RPC_URL ?? "http://127.0.0.1:8645";
+const rpc = rpcArg ?? process.env.RPC_URL; // no default: a local port may be another chain
+if (!rpc) { console.error("verify-deployment: pass rpcUrl or set RPC_URL"); process.exit(2); }
 // viem errors quote the RPC URL, API key included: not into a terminal log.
 process.on("uncaughtException", (e) => { console.error(redact(e?.stack ?? String(e), [rpc])); process.exit(1); });
 const pub = createPublicClient({ transport: http(rpc) });
@@ -35,9 +36,9 @@ const SYM = [42220, 11142220].includes(chainId) ? "CELO" : "ETH";
 if (TETHER[chainId]) ok(getAddress(d.usdt) === getAddress(TETHER[chainId]), `backing token is Tether's USDT on chain ${chainId}`);
 
 console.log("code present");
-for (const k of ["usdt", "iouToken", "sarrafRegistry", "memberRegistry", "insuranceFund", "reservePool", "kycRegistry",
-  "recoveryModule", "protocolGuard", "paymaster", "entryPoint", "cbFactory", "feeTreasury", "tankSwap"]) {
-  if (!d[k]) { ok(k === "feeTreasury" ? true : false, `${k} listed`); continue; }
+for (const k of ["usdt", "iouToken", "sarrafRegistry", "memberRegistry", "reservePool", "kycRegistry",
+  "recoveryModule", "protocolGuard", "paymaster", "entryPoint", "cbFactory", "costTreasury", "tankSwap", "shopEscrow"]) {
+  if (!d[k]) { ok(false, `${k} listed`); continue; }
   if (k === "tankSwap" && BigInt(d[k]) === 0n) { console.log("  · no USDT top-up swap on this chain"); continue; }
   ok((await pub.getCode({ address: d[k] }))?.length > 2, `${k} ${d[k]}`);
 }
@@ -49,18 +50,9 @@ ok(eq(await r(d.iouToken, "guard() view returns (address)"), d.protocolGuard), "
 ok(eq(await r(d.reservePool, "guard() view returns (address)"), d.protocolGuard), "ReservePool.guard = ProtocolGuard");
 ok(eq(await r(d.reservePool, "usdt() view returns (address)"), d.usdt), "ReservePool.usdt = backing token");
 ok(eq(await r(d.reservePool, "iou() view returns (address)"), d.iouToken), "ReservePool.iou = IouToken");
-ok(eq(await r(d.reservePool, "insuranceFund() view returns (address)"), d.insuranceFund), "ReservePool.insuranceFund");
+ok(eq(await r(d.reservePool, "redeemFeeSink() view returns (address)"), d.costTreasury), "ReservePool.redeemFeeSink = CostTreasury (no insurance fund)");
 ok(eq(await r(d.memberRegistry, "reservePool() view returns (address)"), d.reservePool), "MemberRegistry.reservePool");
 ok(eq(await r(d.sarrafRegistry, "reservePool() view returns (address)"), d.reservePool), "SarrafRegistry.reservePool");
-ok(eq(await r(d.insuranceFund, "reservePool() view returns (address)"), d.reservePool), "InsuranceFund.reservePool");
-const payer = await r(d.insuranceFund, "noteVault() view returns (address)");
-if (d.feeTreasury) {
-  ok(eq(payer, d.feeTreasury), "InsuranceFund payer = FeeTreasury (7-day timelock)");
-  ok(eq(await r(d.feeTreasury, "fund() view returns (address)"), d.insuranceFund), "FeeTreasury.fund = InsuranceFund");
-  ok(eq(await r(d.feeTreasury, "maintainer() view returns (address)"), d.maintainer), "FeeTreasury.maintainer");
-} else {
-  ok(false, `InsuranceFund payer is ${payer} — fees would be LOCKED (review D1); no FeeTreasury deployed`);
-}
 
 console.log("guard rails");
 ok(eq(await r(d.protocolGuard, "maintainer() view returns (address)"), d.maintainer), "ProtocolGuard.maintainer");
@@ -82,20 +74,36 @@ const refusal = (account) => pub.simulateContract({ account, address: d.sarrafRe
 ok((await refusal(DEAD)).includes("SarrafRegistry: not maintainer"), "evaluateFor refuses a third party");
 ok((await refusal(d.maintainer)).includes("SarrafRegistry: not certified"), "evaluateFor is the maintainer's");
 
-console.log("issuance fee");
-// A fresh deployment: rate at its 0.1% ceiling, nothing issued, not active. Later
-// runs only require the invariants (the maintainer may have lowered the rate).
+const redeemBps = await r(d.protocolGuard, "redeemFeeBps() view returns (uint256)");
+ok((await r(d.protocolGuard, "MAX_REDEEM_FEE_BPS() view returns (uint256)")) === 50n && redeemBps <= 50n, `redeem fee ${redeemBps} bps (ceiling 50)`);
+
+console.log("deposit charge");
+// A fresh deployment: 0.1%, ceiling 0.3%. Later runs
+// only require the invariants (the rate may have moved within them).
 const pool = (sig, args) => r(d.reservePool, sig, args);
-if (d.feeTreasury) ok(eq(await pool("feeTreasury() view returns (address)"), d.feeTreasury), "ReservePool.feeTreasury = FeeTreasury");
+const costs = (sig, args) => r(d.costTreasury, sig, args);
+ok(eq(await pool("feeTreasury() view returns (address)"), d.costTreasury), "ReservePool.feeTreasury = CostTreasury");
 const rate = await r(d.protocolGuard, "issuanceFeeBps() view returns (uint256)");
-ok((await r(d.protocolGuard, "MAX_ISSUANCE_FEE_BPS() view returns (uint256)")) === 10n && rate <= 10n, `issuance fee rate ${rate} bps (ceiling 10)`);
-ok((await pool("FEE_ACTIVATION_VOLUME() view returns (uint256)")) === 10_000_000_000_000n, "fee activates above $10M cumulative issuance");
-ok((await pool("EARLY_VOLUME() view returns (uint256)")) === 100_000_000_000n, "early adopter: more than $100k issued");
-for (const k of ["EARLY_WINDOW", "EXEMPTION_PERIOD"])
-  ok((await pool(`${k}() view returns (uint256)`)) === 182n * 86_400n, `${k} = 182 days`);
-const issued = await pool("totalIssued() view returns (uint256)");
-const active = await pool("feeActivatedAt() view returns (uint64)");
-ok((active !== 0n) === (issued > 10_000_000_000_000n), `fee ${active ? "active" : "not active"} at ${issued / 1_000_000n} USDT issued`);
+ok((await r(d.protocolGuard, "MAX_ISSUANCE_FEE_BPS() view returns (uint256)")) === 30n && rate <= 30n, `deposit charge ${rate} bps (ceiling 30)`);
+ok(eq(await costs("maintainer() view returns (address)"), d.maintainer), "CostTreasury.maintainer");
+ok(eq(await costs("reservePool() view returns (address)"), d.reservePool), "CostTreasury.reservePool");
+ok(eq(await costs("tanks() view returns (address)"), d.paymaster), "CostTreasury.tanks = paymaster");
+ok(eq(await costs("usdt() view returns (address)"), d.usdt), "CostTreasury.usdt = backing token");
+ok(eq(await costs("sarrafs() view returns (address)"), d.sarrafRegistry), "CostTreasury.sarrafs = SarrafRegistry (who votes on cost claims)");
+if (d.tankSwap) ok(eq(await costs("swap() view returns (address)"), d.tankSwap), "CostTreasury swap = tankSwap");
+const priceRef = await costs("priceRef() view returns (address)");
+if (d.tankSwap && BigInt(d.tankSwap) !== 0n) ok((await pub.getCode({ address: priceRef }))?.length > 2, `CostTreasury price reference ${priceRef}`);
+
+console.log("shop escrow");
+// Unlisted, the escrow would be capped under 1,000 hawala for good.
+ok(await r(d.iouToken, "holdingExempt(address) view returns (bool)", [d.shopEscrow]), "IouToken: the shop escrow may hold any amount");
+ok(await r(d.paymaster, "isTarget(address) view returns (bool)", [d.shopEscrow]), "Paymaster sponsors shop escrow calls");
+ok(eq(await r(d.paymaster, "shopEscrow() view returns (address)"), d.shopEscrow), "Paymaster.shopEscrow (buyer steps)");
+ok(eq(await r(d.shopEscrow, "paymaster() view returns (address)"), d.paymaster), "ShopEscrow.paymaster");
+ok(eq(await r(d.shopEscrow, "iou() view returns (address)"), d.iouToken), "ShopEscrow.iou");
+ok(eq(await r(d.shopEscrow, "members() view returns (address)"), d.memberRegistry), "ShopEscrow.members");
+ok(eq(await r(d.shopEscrow, "sarrafs() view returns (address)"), d.sarrafRegistry), "ShopEscrow.sarrafs");
+ok(eq(await r(d.shopEscrow, "maintainer() view returns (address)"), d.maintainer), "ShopEscrow.maintainer");
 
 console.log("accounts");
 ok(eq(await r(d.recoveryModule, "memberRegistry() view returns (address)"), d.memberRegistry), "RecoveryModule.memberRegistry");
@@ -143,7 +151,7 @@ if (BigInt(swap) !== 0n) {
 }
 const rate5 = BigInt(swap) !== 0n ? await r(swap, "quoteUsdtToCelo(uint256) view returns (uint256)", [5_000_000n]) : 0n;
 if (BigInt(swap) !== 0n) console.log(`  · 5 USDT buys ${Number(rate5) / 1e18} ${SYM} at the pool's spot price`);
-for (const k of ["insuranceFund", "protocolGuard", "paymaster"])
+for (const k of ["protocolGuard", "paymaster"])
   ok(!(await r(P, "isTarget(address) view returns (bool)", [d[k]])), `not a target: ${k}`);
 // v1.1 courier notes: DeployV1 wires its relay into this one paymaster (a
 // call path, never a plain target). Absent from pre-RC1 deployment files.

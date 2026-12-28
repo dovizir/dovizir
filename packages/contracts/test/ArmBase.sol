@@ -50,7 +50,7 @@ abstract contract ArmBase is Test {
         registry = new MemberRegistry(sarrafRegistry);
         fund = new InsuranceFund(IUsdtLike(address(usdt)));
         pool = new ReservePool(
-            IUsdt(address(usdt)), IIouToken(address(iou)), registry, sarrafRegistry, fund
+            IUsdt(address(usdt)), IIouToken(address(iou)), registry, sarrafRegistry, address(fund)
         );
         vault = new NoteVault(iou, registry, fund);
         iou.init(address(pool), address(vault));
@@ -88,6 +88,22 @@ abstract contract ArmBase is Test {
         vm.prank(sarraf);
         sarrafRegistry.evaluate();
         assertTrue(sarrafRegistry.isCertified(sarraf), "ArmBase: certify failed");
+    }
+
+    /// The sarraf redeems its own held hawala down to 1,000 (what others hold
+    /// of its tranche must be under 3,500), then three low evaluations.
+    function _decertify(address sarraf) internal {
+        uint256 held = iou.balanceOf(sarraf, uint256(uint160(sarraf)));
+        vm.warp(block.timestamp + 1 days + 1); // its own redeem lock
+        vm.prank(sarraf);
+        pool.redeem(sarraf, held - 1_000e6);
+        vm.warp(block.timestamp + 7 days);
+        for (uint256 i; i < 3; ++i) {
+            vm.warp(block.timestamp + 1 days + 1);
+            vm.prank(sarraf);
+            sarrafRegistry.evaluate();
+        }
+        assertFalse(sarrafRegistry.isCertified(sarraf), "ArmBase: decertify failed");
     }
 
     function _addMember(address sarraf, address member) internal {

@@ -11,15 +11,12 @@ import { hasCap } from "@/lib/v1d/desk-math";
 import { useRampSession } from "@/lib/ramp-auth";
 import { rampSessionFor } from "@/lib/ramp-session";
 import { OPS_THRESHOLDS } from "@/lib/ops/thresholds";
-import { FEE_ACTIVATION_VOLUME } from "@/lib/v1d/issuance-fee";
 import {
   coin,
   explorerBase,
   fetchOps,
   indexerLevel,
   OpsError,
-  payoutLevel,
-  payoutsLevel,
   paymasterLevel,
   protocolLevel,
   recoveriesLevel,
@@ -254,44 +251,6 @@ function Wallets({ d }: { d: OpsPayload }) {
   );
 }
 
-function Treasury({ d }: { d: OpsPayload }) {
-  const t = useTranslations("v1ops");
-  const f = useFmt();
-  const tr = d.treasury;
-  return (
-    <OpsCard testId="ops-treasury" title={t("payTitle")} level={payoutsLevel(tr.pending)} hint={t("payHint")}>
-      {!tr.pending.length ? (
-        <p className="text-sm text-muted">{t("payEmpty")}</p>
-      ) : (
-        <ul className="flex flex-col gap-sm">
-          {tr.pending.map((p) => (
-            <li key={p.id} className={`rounded-md border border-border border-s-4 p-sm ${TONE[payoutLevel(p)].border}`}>
-              <div className="flex flex-wrap items-center justify-between gap-sm">
-                <span className="text-sm font-semibold text-foreground"><Ltr>#{p.id}</Ltr> · {f.usdt(p.amount)}</span>
-                <Chip level={payoutLevel(p)}>{p.secondsLeft > 0 ? f.dur(p.secondsLeft) : t("payReady")}</Chip>
-              </div>
-              <Line label={t("colTo")}>{f.addr(p.to)}</Line>
-              <Line label={t("colReady")}>{f.when(p.readyAt)}</Line>
-              {p.reason ? <Line label={t("colReason")}><span dir="auto">{p.reason}</span></Line> : null}
-            </li>
-          ))}
-        </ul>
-      )}
-      <h3 className="mt-md text-sm font-medium text-foreground">{t("fund")}</h3>
-      {tr.fund ? (
-        <>
-          <Line label={t("fundTotal")}>{f.usdt(tr.fund.total)}</Line>
-          <Line label={t("fundOverseeing")}>{f.usdt(tr.fund.overseeing)}</Line>
-          <Line label={t("fundMaintenance")}>{f.usdt(tr.fund.maintenance)}</Line>
-          {tr.pending.length ? <Line label={t("pendingTotal")}>{f.usdt(tr.pendingTotal)}</Line> : null}
-        </>
-      ) : (
-        <p className="text-xs text-muted">{t("readError")}</p>
-      )}
-    </OpsCard>
-  );
-}
-
 function Protocol({ d }: { d: OpsPayload }) {
   const t = useTranslations("v1ops");
   const td = useTranslations("v1d");
@@ -379,23 +338,13 @@ function IssuanceFees({ d }: { d: OpsPayload }) {
         <>
           <Line label={t("opsTreasury")}>{f.usdt(s.treasuryBalance)}</Line>
           <Line label={t("adminRate")}><Ltr>{s.rateBps / 100}%</Ltr></Line>
-          <Line label={t("progress")}><Ltr>{fmt6(BigInt(s.totalIssued))} / {fmt6(FEE_ACTIVATION_VOLUME)} USDT</Ltr></Line>
-          <p className="py-xs text-xs text-muted">{s.activatedAt === 0 ? t("adminInactive") : t("adminActiveSince", { date: autoIso(f.when(s.activatedAt)) })}</p>
-          {s.sarrafs.length ? (
-            <ul className="mt-sm divide-y divide-border text-xs" data-testid="ops-issuance-sarrafs">
-              {s.sarrafs.map((r) => (
-                <li key={r.sarraf} className="flex flex-wrap items-center justify-between gap-sm py-xs text-foreground">
-                  <span><bdi>{r.name ?? f.addr(r.sarraf)}</bdi></span>
-                  <span className="text-muted">
-                    {r.exempt ? t("opsExempt") : r.earlyAdopter ? (s.activatedAt === 0 ? t("opsQualified") : t("opsEnded")) : s.activatedAt === 0 ? t("opsNotYet") : t("opsPays")}
-                    {" · "}
-                    <Ltr>{fmt6(BigInt(r.issuedBeforeFee))} USDT</Ltr>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          <p className="mt-xs text-xs text-muted">{t("opsPayoutHint", { fn: ltrIso("FeeTreasury.proposeFees") })}</p>
+          <Line label={t("opsGasCredit")}>{f.usdt(s.gasCredit)}</Line>
+          <Line label={t("owed")}>{f.usdt(s.claimsDue)}</Line>
+          <Line label={t("approvedYear")}>{f.usdt(s.approvedLastYear)}</Line>
+          <Line label={t("takenAll")}>{f.usdt(s.totalPaidForCosts)}</Line>
+          <Line label={t("toCharity")}>{f.usdt(s.totalToCharity)}</Line>
+          <Line label={t("donated")}>{f.usdt(s.totalDonated)}</Line>
+          <Line label={t("unpaid")}>{f.usdt(s.totalSacrificed)}</Line>
         </>
       ) : (
         <p className="text-xs text-muted">{t("unreadable")}</p>
@@ -475,7 +424,6 @@ export function OpsDashboard() {
           <Wallets d={d} />
           <Indexer d={d} />
         </div>
-        <Treasury d={d} />
         <IssuanceFees d={d} />
         <Protocol d={d} />
       </div>

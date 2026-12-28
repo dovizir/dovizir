@@ -14,24 +14,20 @@ import {
 const A = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 
 describe("redeemQuote — mirrors ReservePool.redeem", () => {
-  it("charges 90 bps and pays the rest", () => {
+  it("charges 20 bps unless told the rate in force, and pays the rest", () => {
     const q = redeemQuote(20_000_000n); // 20 USDT
-    expect(q.fee).toBe(180_000n); // 0.18
-    expect(q.net).toBe(19_820_000n);
+    expect(q.fee).toBe(40_000n); // 0.04
+    expect(q.net).toBe(19_960_000n);
     expect(q.fee + q.net).toBe(q.amount);
+    expect(redeemQuote(20_000_000n, 50n).fee).toBe(100_000n);
+    expect(redeemQuote(20_000_000n, 0n).net).toBe(20_000_000n);
   });
   it("rounds the fee down", () => {
-    expect(redeemQuote(111n).fee).toBe(0n); // 111*90/10000 = 0.999
-    expect(redeemQuote(112n).fee).toBe(1n);
-  });
-  it("splits the fee 50/50, odd wei to overseeing", () => {
-    const q = redeemQuote(1_234_567n); // fee 11111
-    expect(q.fee).toBe(11_111n);
-    expect(q.maintenance).toBe(5_555n);
-    expect(q.overseeing).toBe(5_556n);
+    expect(redeemQuote(499n).fee).toBe(0n); // 499*20/10000 = 0.998
+    expect(redeemQuote(500n).fee).toBe(1n);
   });
   it("treats non-positive amounts as zero", () => {
-    expect(redeemQuote(-5n)).toEqual({ amount: 0n, fee: 0n, net: 0n, maintenance: 0n, overseeing: 0n });
+    expect(redeemQuote(-5n)).toEqual({ amount: 0n, fee: 0n, net: 0n });
   });
 });
 
@@ -95,13 +91,15 @@ describe("headroomAfterRedeem", () => {
   });
 });
 
-describe("entryThreshold (audit A1, #78)", () => {
-  it("is the floor, but never below MIN_ENTRY_TWAB", async () => {
-    const { entryThreshold } = await import("./desk-math");
-    expect(entryThreshold(0n, 1_000_000_000n)).toBe(1_000_000_000n);
-    expect(entryThreshold(4n, 1_000_000_000n)).toBe(1_000_000_000n);
-    expect(entryThreshold(5_000_000_000n, 1_000_000_000n)).toBe(5_000_000_000n);
-    expect(entryThreshold(7n, 0n)).toBe(7n); // a registry without the constant
+describe("pendingFloorRise", () => {
+  const DAY = 86400;
+  it("reaches newcomers after 30 days and certified desks after 60", async () => {
+    const { pendingFloorRise } = await import("./desk-math");
+    expect(pendingFloorRise(0n, 0, true, 0)).toBeUndefined();
+    expect(pendingFloorRise(9n, 0, false, 30 * DAY - 1)).toEqual({ floor: 9n, at: 30 * DAY });
+    expect(pendingFloorRise(9n, 0, false, 30 * DAY)).toBeUndefined();
+    expect(pendingFloorRise(9n, 0, true, 30 * DAY)).toEqual({ floor: 9n, at: 60 * DAY });
+    expect(pendingFloorRise(9n, 0, true, 60 * DAY)).toBeUndefined();
   });
 });
 

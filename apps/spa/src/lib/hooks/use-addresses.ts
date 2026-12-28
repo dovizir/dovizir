@@ -25,6 +25,7 @@ export function useAddresses() {
         kycRegistry: v1addr(process.env.NEXT_PUBLIC_KYC_REGISTRY_ADDRESS),
         paymaster: v1addr(process.env.NEXT_PUBLIC_PAYMASTER_ADDRESS),
         maintainer: v1addr(process.env.NEXT_PUBLIC_MAINTAINER_ADDRESS),
+        costTreasury: v1addr(process.env.NEXT_PUBLIC_COST_TREASURY_ADDRESS),
       },
       deployed: isDeployed(addresses),
     };

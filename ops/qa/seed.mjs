@@ -5,9 +5,11 @@
  *   صرافی گلستان (anvil #1) — deposits USDT, waits out the 7-day TWAB by
  *     time-warp, certifies; profile name + logo.
  *   Offline-notes personas (carver, seller1, seller2, redeemer) — members,
- *     carver holds hawala, the double-spend insurance fund holds reserves.
+ *     carver holds hawala.
  *
  * Only for a DEV chain: it time-warps and signs with public anvil keys.
+ *   ANVIL_RPC=http://127.0.0.1:<port> QA_HOME=<state dir> node ops/qa/seed.mjs
+ * (ops/qa/env.sh exports both for the qa stack.)
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -21,9 +23,11 @@ const req = createRequire(`${REPO}/services/indexer/package.json`);
 const load = (m) => import(pathToFileURL(req.resolve(m)).href);
 const { createPublicClient, createTestClient, createWalletClient, http, keccak256, parseAbi, toBytes } = await load("viem");
 const { privateKeyToAccount } = await load("viem/accounts");
-const RPC = process.env.ANVIL_RPC ?? "http://127.0.0.1:8645";
+// No default for either: a guessed port or home is some other stack's live chain.
+const RPC = process.env.ANVIL_RPC;
 const CHAIN_ID = Number(process.env.CHAIN_ID ?? 31337);
-const QA_HOME = process.env.QA_HOME ?? resolve(process.env.HOME, "dovizir-qa");
+const QA_HOME = process.env.QA_HOME;
+if (!RPC || !QA_HOME) throw new Error("seed.mjs: set ANVIL_RPC and QA_HOME (your own dev chain and its state dir)");
 if (CHAIN_ID !== 31337) throw new Error(`seed.mjs refuses chain ${CHAIN_ID}: dev chain only`);
 
 const dep = JSON.parse(readFileSync(`${QA_HOME}/deployments/${CHAIN_ID}.json`, "utf8"));
@@ -53,8 +57,8 @@ const send = async (who, address, a, functionName, args = []) => {
 const read = (address, a, functionName, args = []) => pub.readContract({ address, abi: a, functionName, args });
 const usd = (v) => (Number(v) / 1e6).toLocaleString("en-US");
 
-const [usdtAbi, poolAbi, sarregAbi, memregAbi, fundAbi, iouAbi] =
-  ["MockUsdt", "ReservePool", "SarrafRegistry", "MemberRegistry", "InsuranceFund", "IouToken"].map(abi);
+const [usdtAbi, poolAbi, sarregAbi, memregAbi, iouAbi] =
+  ["MockUsdt", "ReservePool", "SarrafRegistry", "MemberRegistry", "IouToken"].map(abi);
 const TRANCHE = BigInt(A.sarraf.address);
 
 async function main() {
@@ -80,10 +84,13 @@ async function main() {
     await pub.waitForTransactionReceipt({ hash });
     console.log("   ✓ sarraf's network-fee tank filled");
   }
+  // Put in with stock(), never a bare balance (see MockTankSwap.stocked).
   const swapAbi = parseAbi(["function stocked() view returns (uint256)", "function stock() payable"]);
-  if ((await read(dep.tankSwap, swapAbi, "stocked", [])) === 0n) {
-    const w = createWalletClient({ account: A.sarraf, chain, transport: http(RPC) });
+  // null: a mock deployed before stock() existed, already holding its coin.
+  const stocked = await read(dep.tankSwap, swapAbi, "stocked").catch(() => null);
+  if (stocked === 0n) {
     await testc.setBalance({ address: A.sarraf.address, value: 2000n * 10n ** 18n });
+    const w = createWalletClient({ account: A.sarraf, chain, transport: http(RPC) });
     const hash = await w.writeContract({ address: dep.tankSwap, abi: swapAbi, functionName: "stock", value: 1000n * 10n ** 18n });
     await pub.waitForTransactionReceipt({ hash });
   }
@@ -91,14 +98,14 @@ async function main() {
   // The sarraf issues out of its own hawala. After deploy-v1.sh it is already
   // certified with less than steps 3 and 4 issue, so deposit what is missing.
   const needCarver = (await read(dep.iouToken, iouAbi, "balanceOf", [A.carver.address, TRANCHE])) < 50_000_000000n;
-  const needInsurance = (await read(dep.insuranceFund, fundAbi, "totalReserves")) < 10_000_000000n;
-  const toIssue = (needCarver ? 80_000_000000n : 0n) + (needInsurance ? 1_200_000_000000n : 0n);
+  const toIssue = needCarver ? 80_000_000000n : 0n;
   const short = toIssue - (await read(dep.iouToken, iouAbi, "balanceOf", [A.sarraf.address, TRANCHE]));
   if (short > 0n) {
-    await send(A.sarraf, dep.usdt, usdtAbi, "mint", [A.sarraf.address, short]);
-    await send(A.sarraf, dep.usdt, usdtAbi, "approve", [dep.reservePool, short]);
-    await send(A.sarraf, dep.reservePool, poolAbi, "deposit", [short]);
-    console.log(`   ✓ sarraf deposited ${usd(short)} more`);
+    const pay = (short * 1000n) / 997n + 1n; // covers the deposit charge at any rate up to its ceiling
+    await send(A.sarraf, dep.usdt, usdtAbi, "mint", [A.sarraf.address, pay]);
+    await send(A.sarraf, dep.usdt, usdtAbi, "approve", [dep.reservePool, pay]);
+    await send(A.sarraf, dep.reservePool, poolAbi, "deposit", [pay]);
+    console.log(`   ✓ sarraf deposited ${usd(pay)} more`);
   }
 
   // 2. Members.
@@ -115,22 +122,13 @@ async function main() {
     console.log("   ✓ issued 80,000 to carver");
   }
 
-  // 4. The double-spend insurance fund needs reserves to make a victim whole;
-  //    the 0.9% redemption fee is what fills it.
-  if (needInsurance) {
-    await send(A.sarraf, dep.reservePool, poolAbi, "issue", [A.redeemer.address, 1_200_000_000000n]);
-    await send(A.redeemer, dep.reservePool, poolAbi, "redeem", [A.sarraf.address, 1_120_000_000000n]);
-    console.log("   ✓ insurance reserves funded via a redemption");
-  }
-
-  // 5. Profile (served by the indexer only while the sarraf is certified).
+  // 4. Profile (served by the indexer only while the sarraf is certified).
   const profiles = `${QA_HOME}/sarraf-profiles.json`;
   const map = existsSync(profiles) ? JSON.parse(readFileSync(profiles, "utf8")) : {};
   map[A.sarraf.address] = { name: "صرافی گلستان", logo: "/logos/golestan.svg" };
   writeFileSync(profiles, JSON.stringify(map, null, 2) + "\n");
 
   console.log(`   hawala    ${usd(await read(dep.reservePool, poolAbi, "backingOf", [A.sarraf.address]))} USDT`);
-  console.log(`   insurance ${usd(await read(dep.insuranceFund, fundAbi, "totalReserves"))} USDT reserves`);
   console.log(`   invite    ${process.env.PUBLIC_ORIGIN ?? "https://qa.dovizir.com"}/welcome?sarraf=s-${keccak256(toBytes(A.sarraf.address.toLowerCase())).slice(2, 14)}`); // SDK sarrafSlug
 }
 main().catch((e) => { console.error(e.shortMessage ?? e); process.exit(1); });

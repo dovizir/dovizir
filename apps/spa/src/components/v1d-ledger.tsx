@@ -9,11 +9,13 @@ import { useTranslations } from "next-intl";
 import { useAccount, usePublicClient } from "wagmi";
 import { parseUnits } from "viem";
 import { Card, Row, TxStatus, Msg, inputCls, btnCls } from "./v1d-ui";
-import { erc20Abi, guardAbi, iouAbi, poolAbi, registryAbi, trancheIdOf } from "@/lib/v1d/abi";
+import { costTreasuryAbi, erc20Abi, guardAbi, iouAbi, poolAbi, registryAbi, trancheIdOf } from "@/lib/v1d/abi";
 import { DepositCostSummary } from "@/components/desk/issuance-fee";
 import { fmt6, useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { useTank } from "@/lib/tank/use-tank";
-import { entryThreshold, hasCap } from "@/lib/v1d/desk-math";
+import { hasCap, pendingFloorRise } from "@/lib/v1d/desk-math";
+import { CertNotice } from "@/components/desk/cert-notice";
+import { MIN_REFILL } from "@/lib/v1d/issuance-fee";
 
 export function useSarrafState() {
   const { address } = useAccount();
@@ -25,7 +27,7 @@ export function useSarrafState() {
     refetchInterval: 15_000,
     queryFn: async () => {
       const me = address!;
-      const [certified, supply, held, lastDeposit, cap, twab, floor, last, usdt, lowStreak, accepting, block] = await Promise.all([
+      const [certified, supply, held, lastDeposit, cap, twab, floor, last, usdt, lowStreak, accepting, block, certifiedFloor, exit, scheduled, raisedAt, suspendedFrom] = await Promise.all([
         pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "isCertified", args: [me] }),
         pc!.readContract({ address: a.reservePool, abi: poolAbi, functionName: "backingOf", args: [me] }),
         pc!.readContract({ address: a.iouToken, abi: iouAbi, functionName: "balanceOf", args: [me, trancheIdOf(me)] }),
@@ -38,16 +40,19 @@ export function useSarrafState() {
         pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "lowStreak", args: [me] }),
         pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "isAccepting", args: [me] }),
         pc!.getBlock(),
+        pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "certifiedFloor" }),
+        pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "exitThreshold" }),
+        pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "scheduledFloor" }),
+        pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "floorRaisedAt" }),
+        pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "suspendedFrom", args: [me] }),
       ]);
-      // Audit A1 (#78): entry needs twab >= max(floor, MIN_ENTRY_TWAB). A
-      // registry without the constant (pre-v1-rc1 deployments) reads as 0.
-      const minEntry = await pc!
-        .readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "MIN_ENTRY_TWAB" })
-        .catch(() => 0n);
-      const entry = entryThreshold(floor, minEntry);
       // The redeem lock is judged on chain time (a warped dev chain runs ahead).
       const now = Math.max(Math.floor(Date.now() / 1000), Number(block.timestamp));
-      return { certified, supply, held, lastDepositAt: Number(lastDeposit), now, cap, twab, floor, entry, last: Number(last), usdt, lowStreak: Number(lowStreak), accepting };
+      const suspendedAt = Number(suspendedFrom);
+      const suspended = suspendedAt !== 0 && Number(block.timestamp) >= suspendedAt;
+      // `entry`: what evaluate() needs of a newcomer. `live`: SarrafRegistry.isLive.
+      const pendingFloor = pendingFloorRise(scheduled, Number(raisedAt), certified, Number(block.timestamp));
+      return { certified, supply, held, lastDepositAt: Number(lastDeposit), now, cap, twab, floor, entry: floor, certifiedFloor, exit, live: certified && !suspended && supply >= exit, suspendedAt, suspended, pendingFloor, last: Number(last), usdt, lowStreak: Number(lowStreak), accepting };
     },
   });
 }
@@ -55,12 +60,14 @@ export function useSarrafState() {
 export function LedgerPanel() {
   const t = useTranslations("v1d");
   const te = useTranslations("v1ef");
+  const tc = useTranslations("cert");
   const s = useSarrafState().data;
   if (!s) return null;
   const withCustomers = s.supply > s.held ? s.supply - s.held : 0n;
   const room = s.cap > s.supply ? s.cap - s.supply : 0n;
   return (
     <>
+      <CertNotice />
       <Card title={t("ledgerTitle")} hint={t("ledgerHint")} help={<HelpLink audience="desk" article="backing" />}>
         <Row label={t("yourHawala")} value={<span data-testid="desk-held">{fmt6(s.held)} USDT</span>} />
         <Row label={t("withCustomers")} value={<span data-testid="desk-with-customers">{fmt6(withCustomers)} USDT</span>} />
@@ -74,6 +81,8 @@ export function LedgerPanel() {
         <Row label={t("certStatus")} value={s.certified ? t("certified") : t("notCertified")} />
         {s.certified ? (
           <>
+            <Row label={tc("min")} value={`${fmt6(s.certifiedFloor)} USDT`} />
+            <Row label={tc("keep")} value={<span data-testid="desk-keep">{fmt6(s.exit)} USDT</span>} />
             <Row label={te("lowStreak")} value={`${s.lowStreak} / 3`} />
             <p className={`mt-xs text-xs ${s.lowStreak > 0 ? "text-danger" : "text-muted"}`}>{te("lowStreakHint")}</p>
           </>
@@ -99,6 +108,7 @@ function DepositForm({ blocked = false }: { blocked?: boolean }) {
   const { address } = useAccount();
   const s = useSarrafState().data;
   const dep = useTx();
+  const pc = usePublicClient();
   const [amt, setAmt] = useState("");
   let amount = 0n;
   try {
@@ -126,21 +136,32 @@ function DepositForm({ blocked = false }: { blocked?: boolean }) {
           onClick={async () => {
             const h = await dep.send({ address: a.usdt, abi: erc20Abi, functionName: "approve", args: [a.reservePool, amount] });
             if (!h) return;
-            await dep.send({ address: a.reservePool, abi: poolAbi, functionName: "deposit", args: [amount] });
+            const done = await dep.send({ address: a.reservePool, abi: poolAbi, functionName: "deposit", args: [amount] });
             setAmt("");
-            for (const k of ["v1d-sarraf", "v1g2-onhand", "v1g2-activity"]) qc.invalidateQueries({ queryKey: [k] });
+            // The charge's gas share goes on to the desk's network-fee balance
+            // by itself. A separate step: if it fails, the deposit stands and
+            // the button on the deposit-charge card does it later.
+            if (done && BigInt(a.costTreasury) !== 0n) {
+              const credit = await pc!
+                .readContract({ address: a.costTreasury, abi: costTreasuryAbi, functionName: "gasCredit", args: [address!] })
+                .catch(() => 0n);
+              if (credit >= MIN_REFILL) {
+                await dep.send({ address: a.costTreasury, abi: costTreasuryAbi, functionName: "refill", args: [address!] });
+              }
+            }
+            for (const k of ["v1d-sarraf", "v1g2-onhand", "v1g2-activity", "cost-treasury", "tank"]) qc.invalidateQueries({ queryKey: [k] });
           }}
         >
           {t("depositBacking")}
         </button>
       </div>
-      <DepositCostSummary desk={address} amount={amount} />
+      <DepositCostSummary amount={amount} />
       <TxStatus state={dep.state} />
     </>
   );
 }
 
-/** Audit D-B: opt in to receiving members of decertified desks (migrate). */
+/** Opt in to receiving other desks' customers (ReservePool.migrate). */
 export function AcceptingPanel() {
   const t = useTranslations("v1ef");
   const a = useV1();
@@ -189,6 +210,9 @@ export function SignupPanel() {
     <div id="become">
     <Card title={t("becomeTitle")} hint={t("becomeHint")} help={<HelpLink audience="desk" article="backing" />}>
       <Msg>{t("noGasNote")}</Msg>
+      <div className="mt-sm">
+        <CertNotice />
+      </div>
       {noFuel ? (
         <div className="mt-sm" data-testid="desk-low-gas">
           <Msg tone="danger">{t("lowGasWarning")}</Msg>

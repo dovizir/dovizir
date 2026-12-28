@@ -36,11 +36,9 @@ test("a recovery or payout already closed later in the same scan is not alerted"
   const n = eventNotices([
     log("RecoveryInitiated", { account: ACCT, sarraf: SARRAF, readyAt: 1n }, "0x01"),
     log("RecoveryCancelled", { account: ACCT.toLowerCase() }, "0x02"),
-    log("PayoutProposed", { id: 0n, to: SARRAF, amount: 5_000_000n, readyAt: 1n, reason: "" }, "0x03"),
-    log("PayoutExecuted", { id: 0n, to: SARRAF, amount: 5_000_000n }, "0x04"),
-    log("PayoutProposed", { id: 1n, to: SARRAF, amount: 7_250_000n, readyAt: 1_800_000_000n, reason: "dev grant" }, "0x05"),
+    log("RedeemFeeRaiseScheduled", { bps: 30n, effectiveAt: 1_800_000_000n }, "0x05"),
   ], s, { fmtUsdt: (v) => (Number(v) / 1e6).toFixed(2) });
-  assert.deepEqual(n, [`FeeTreasury payout #1 scheduled: 7.25 USDT to ${SARRAF}, executable 2027-01-15T08:00:00Z (dev grant)`]);
+  assert.deepEqual(n, ["REDEEM FEE RAISE announced: 30 bps from 2027-01-15T08:00:00Z"]);
 });
 
 test("pause alerts once per pause", () => {
@@ -324,4 +322,17 @@ test("an empty tank is noticed once per episode", () => {
   assert.equal(tankNotices(desk(5n), state, opts).length, 0);
   assert.equal(tankNotices(desk(500n), state, opts).length, 0);
   assert.equal(tankNotices(desk(0n), state, opts).length, 1);
+});
+
+test("cost claims and payments, charge raises, charity and swap changes alert once", () => {
+  const s = emptyState();
+  const logs = [
+    log("ClaimFiled", { id: 0n, amount: 5_000_000n, endsAt: 1_800_000_000n, link: "https://x.example" }, "0x10"),
+    log("ClaimPaid", { id: 0n, to: SARRAF, amount: 5_000_000n }, "0x11"),
+    log("IssuanceFeeRaiseScheduled", { bps: 20n, effectiveAt: 1_800_000_000n }, "0x12"),
+    log("CharityListProposed", { wallets: [SARRAF], effectiveAt: 1_800_000_000n }, "0x13"),
+    log("SwapProposed", { swap: ACCT, effectiveAt: 1_800_000_000n }, "0x14"),
+  ];
+  assert.equal(eventNotices(logs, s).length, 5);
+  assert.equal(eventNotices(logs, s).length, 0);
 });

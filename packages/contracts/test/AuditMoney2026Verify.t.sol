@@ -6,8 +6,8 @@ import {DeployV1} from "../script/DeployV1.s.sol";
 import {MockUsdt} from "../src/MockUsdt.sol";
 
 /// Independent verification of audit fix A1 (PR #74). `twab > 0` blocks a
-/// zero-backing caller but not a DUST-backed one: floor() = totalDeposits / 5
-/// rounds to 0 while TVL < 25 micro-USDT, so 1 micro-USDT certifies (sticky).
+/// zero-backing caller but not a DUST-backed one: the floor then
+/// (totalDeposits / 5) rounded to 0 while TVL < 25 micro-USDT, so 1 micro-USDT certifies (sticky).
 /// These tests failed against the `twab > 0` fix and pass with MIN_ENTRY_TWAB.
 contract AuditMoney2026VerifyTest is Test {
     DeployV1.V1 internal v;
@@ -17,6 +17,9 @@ contract AuditMoney2026VerifyTest is Test {
         vm.warp(1_800_000_000);
         usdt = new MockUsdt();
         v = (new DeployV1()).deploy(address(this), makeAddr("maintainer"), address(usdt));
+        // Deposit amounts here are exact: no charge (IssuanceFee.t.sol tests it).
+        vm.prank(makeAddr("maintainer"));
+        v.guard.lowerIssuanceFee(0);
         // Plain-key actors can never register words: assumed (HoldingLimit.t.sol tests the limit).
         vm.mockCall(address(v.recoveryModule), abi.encodeWithSignature("hasRecoveryWords(address)"), abi.encode(true));
     }
@@ -75,14 +78,14 @@ contract AuditMoney2026VerifyTest is Test {
     /// The floor returns to 0 later, when every sarraf has been redeemed out.
     function test_A1v_dustCannotCertify_afterTvlReturnsToZero() public {
         address s = makeAddr("sarraf");
-        _dep(s, 1_000e6);
+        _dep(s, 5_000e6);
         vm.warp(block.timestamp + 7 days);
         _eval(s);
         assertTrue(v.sarrafRegistry.isCertified(s));
         vm.startPrank(s);
         v.memberRegistry.addMember(s);
-        v.pool.issue(s, 1_000e6);
-        v.pool.redeem(s, 1_000e6);
+        v.pool.issue(s, 5_000e6);
+        v.pool.redeem(s, 5_000e6);
         vm.stopPrank();
         assertEq(v.pool.totalDeposits(), 0);
 
@@ -96,15 +99,14 @@ contract AuditMoney2026VerifyTest is Test {
     /// Re-entry after decertification needs real backing again.
     function test_A1v_reentryAfterDecertification_needsBacking() public {
         address s = makeAddr("sarraf");
-        _dep(s, 1_000e6);
+        _dep(s, 5_000e6);
         vm.warp(block.timestamp + 7 days);
         _eval(s);
         vm.startPrank(s);
         v.memberRegistry.addMember(s);
-        v.pool.issue(s, 1_000e6);
-        v.pool.redeem(s, 1_000e6);
+        v.pool.issue(s, 5_000e6);
+        v.pool.redeem(s, 5_000e6);
         vm.stopPrank();
-        _dep(makeAddr("whale"), 100_000e6);
         for (uint256 i; i < 3; i++) {
             vm.warp(block.timestamp + 8 days);
             _eval(s);
@@ -117,22 +119,22 @@ contract AuditMoney2026VerifyTest is Test {
         assertFalse(v.sarrafRegistry.isCertified(s), "re-entered without backing");
     }
 
-    /// Boundary: exactly $1k certifies on a fresh deploy; $1k minus 1 does not.
+    /// Boundary: exactly the 5k floor certifies; one unit less does not.
     function test_A1v_minimumEntry_boundary() public {
         address a = makeAddr("a");
         address b = makeAddr("b");
-        _dep(a, 1_000e6);
-        _dep(b, 1_000e6 - 1);
+        _dep(a, 5_000e6);
+        _dep(b, 5_000e6 - 1);
         vm.warp(block.timestamp + 7 days);
         _eval(a);
         _eval(b);
-        assertTrue(v.sarrafRegistry.isCertified(a), "$1k sarraf");
+        assertTrue(v.sarrafRegistry.isCertified(a), "floor sarraf");
         assertFalse(v.sarrafRegistry.isCertified(b), "below minimum");
     }
 
     /// D-A correction: the $100k sarraf cap bounds OUTSTANDING, not throughput.
     /// A certified sarraf cycles issue-to-self + redeem and recovers any excess
-    /// at 0.9%, in one transaction batch. It also stays certified (sticky) at
+    /// at 0.2%, in one transaction batch. It also stays certified (sticky) at
     /// zero backing afterwards.
     function test_DECISION_A_sarrafCap_doesNotThrottleExcessRecovery() public {
         address s = makeAddr("sarraf");
@@ -147,7 +149,7 @@ contract AuditMoney2026VerifyTest is Test {
         }
         vm.stopPrank();
         assertEq(v.pool.backingOf(s), 0, "all excess recovered");
-        assertEq(usdt.balanceOf(s), 300_000e6 - 2_700e6, "at 0.9%");
+        assertEq(usdt.balanceOf(s), 300_000e6 - 600e6, "at 0.2%");
         assertTrue(v.sarrafRegistry.isCertified(s), "still certified at zero backing");
     }
 }

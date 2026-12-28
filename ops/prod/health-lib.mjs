@@ -91,7 +91,6 @@ export function eventNotices(logs, state, { fmtUsdt = (v) => String(v) } = {}) {
     const a = l.args ?? {};
     if (l.eventName === "RecoveryCancelled" || l.eventName === "RecoveryExecuted") closedAfter.set(`r:${String(a.account).toLowerCase()}`, i);
     if (l.eventName === "DovizirRecoveryCancelled" || l.eventName === "RecoveryExecuted") closedAfter.set(`d:${String(a.account).toLowerCase()}`, i);
-    if (l.eventName === "PayoutCancelled" || l.eventName === "PayoutExecuted") closedAfter.set(`p:${a.id}`, i);
   });
   const closed = (k, i) => (closedAfter.get(k) ?? -1) > i;
   const once = (key, text) => {
@@ -116,10 +115,25 @@ export function eventNotices(logs, state, { fmtUsdt = (v) => String(v) } = {}) {
       case "DovizirRecovererChanged":
         once(`dovizir-key:${l.transactionHash}`, `DOVIZIR RECOVERY KEY CHANGED to ${a.recoverer}`);
         break;
-      case "PayoutProposed":
-        if (closed(`p:${a.id}`, i)) break;
-        once(`payout:${a.id}`,
-          `FeeTreasury payout #${a.id} scheduled: ${fmtUsdt(a.amount)} USDT to ${a.to}, executable ${when(a.readyAt)}${a.reason ? ` (${a.reason})` : ""}`);
+      case "RedeemFeeRaiseScheduled":
+        once(`redeem-fee:${l.transactionHash}`, `REDEEM FEE RAISE announced: ${a.bps} bps from ${when(a.effectiveAt)}`);
+        break;
+      case "IssuanceFeeRaiseScheduled":
+        once(`charge:${l.transactionHash}`, `DEPOSIT CHARGE RAISE announced: ${a.bps} bps from ${when(a.effectiveAt)}`);
+        break;
+      case "ClaimFiled":
+        once(`claim:${a.id}`,
+          `CostTreasury cost claim #${a.id}: ${fmtUsdt(a.amount)} USDT, payable or decided ${when(a.endsAt)}, document ${a.link}`);
+        break;
+      case "ClaimPaid":
+        once(`costs:${l.transactionHash}:${l.logIndex ?? 0}`,
+          `CostTreasury paid ${fmtUsdt(a.amount)} USDT of claim #${a.id} to ${a.to}`);
+        break;
+      case "CharityListProposed":
+        once(`charities:${l.transactionHash}`, `CHARITY LIST CHANGE announced: ${a.wallets.length} entries from ${when(a.effectiveAt)}`);
+        break;
+      case "SwapProposed":
+        once(`cost-swap:${l.transactionHash}`, `CostTreasury SWAP CHANGE announced: ${a.swap} from ${when(a.effectiveAt)}`);
         break;
       case "Paused":
         once(`pause:${a.until}`, `PAUSE ACTIVATED until ${when(a.until)}`);
@@ -132,8 +146,8 @@ export function eventNotices(logs, state, { fmtUsdt = (v) => String(v) } = {}) {
 /**
  * Certified desks whose backing is below the exit line → one-shot notices.
  * `desks` = [{ address, certified, twab, threshold }], read from the chain:
- * `threshold` is SarrafRegistry.exitThreshold() (90% of max(floor,
- * MIN_ENTRY_TWAB)), the rule evaluateFor applies. Only the maintainer can call
+ * `threshold` is SarrafRegistry.exitThreshold() (90% of the minimum
+ * certified desks are held to), the rule evaluateFor applies. Only the maintainer can call
  * evaluateFor, so the notice names the runbook. One notice per episode: the key
  * stays in state.lowBacking until the desk recovers or is decertified (a desk
  * not listed keeps its key, so a short indexer gap does not alert twice).

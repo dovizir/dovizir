@@ -19,17 +19,27 @@ import {SarrafRegistry} from "./SarrafRegistry.sol";
 ///    system to react to a bug; it can never freeze holders indefinitely;
 ///  - certified sarrafs are exempt from the wallet cap (they hold float);
 ///    their supply is bounded by the sarraf cap instead, if one is set. A
-///    deposit is never blocked by a wallet cap (see IouToken.mint).
+///    deposit is never blocked by a wallet cap (see IouToken.mint). Nor is a
+///    protocol contract on the token's holding list (the shop escrow).
 ///
-/// Issuance fee RATE (maintainer revenue). WHETHER it is charged is decided by
-/// the ReservePool from network volume alone (see {ReservePool.deposit}); the
-/// rate here starts at its ceiling, 10 bps, and the maintainer can only lower
-/// it (to 0 if they wish). No key can ever raise it, not even back.
+/// Deposit charge RATE (it pays network fees and running costs, see
+/// {CostTreasury}). The ReservePool takes it from the first deposit. It starts
+/// at 0.1% and can never exceed 0.3%. Lowering it is immediate; raising it
+/// takes effect only {FEE_NOTICE} after it is announced on chain.
+///
+/// Redeem fee RATE (it goes to the {CostTreasury}): 0.2% at first, never above
+/// 0.5%, changed the same way.
 contract ProtocolGuard {
     uint256 public constant PAUSE_MAX = 72 hours;
     uint256 public constant COOLDOWN = 7 days;
-    /// The issuance fee's ceiling and initial rate: 0.1%.
-    uint256 public constant MAX_ISSUANCE_FEE_BPS = 10;
+    /// The deposit charge: 0.1% at first, 0.3% at most.
+    uint256 public constant INITIAL_ISSUANCE_FEE_BPS = 10;
+    uint256 public constant MAX_ISSUANCE_FEE_BPS = 30;
+    /// The redeem fee: 0.2% at first, 0.5% at most.
+    uint256 public constant INITIAL_REDEEM_FEE_BPS = 20;
+    uint256 public constant MAX_REDEEM_FEE_BPS = 50;
+    /// Notice before a higher rate applies.
+    uint256 public constant FEE_NOTICE = 30 days;
 
     address public immutable maintainer;
     SarrafRegistry public immutable sarrafRegistry;
@@ -43,10 +53,21 @@ contract ProtocolGuard {
     /// Timestamp the current/last pause ends (0 = never paused).
     uint64 public pausedUntil;
 
-    /// The rate the ReservePool applies once the fee is active.
-    uint256 public issuanceFeeBps = MAX_ISSUANCE_FEE_BPS;
+    /// The rate before any announced raise takes effect (see {issuanceFeeBps}).
+    uint256 internal _feeBps = INITIAL_ISSUANCE_FEE_BPS;
+    /// An announced raise and when it applies (0 = none announced).
+    uint256 public pendingFeeBps;
+    uint64 public pendingFeeAt;
 
+    /// As {_feeBps}, {pendingFeeBps} and {pendingFeeAt}, for the redeem fee.
+    uint256 internal _redeemBps = INITIAL_REDEEM_FEE_BPS;
+    uint256 public pendingRedeemBps;
+    uint64 public pendingRedeemAt;
+
+    event RedeemFeeLowered(uint256 bps);
+    event RedeemFeeRaiseScheduled(uint256 bps, uint64 effectiveAt);
     event IssuanceFeeLowered(uint256 bps);
+    event IssuanceFeeRaiseScheduled(uint256 bps, uint64 effectiveAt);
     event DefaultWalletCapSet(uint256 cap);
     event DefaultSarrafCapSet(uint256 cap);
     event WalletCapSet(address indexed account, uint256 cap);
@@ -85,6 +106,16 @@ contract ProtocolGuard {
         return c == 0 ? defaultSarrafCap : c;
     }
 
+    /// The rate the ReservePool applies now.
+    function issuanceFeeBps() public view returns (uint256) {
+        return pendingFeeAt != 0 && block.timestamp >= pendingFeeAt ? pendingFeeBps : _feeBps;
+    }
+
+    /// The redeem fee rate the ReservePool applies now.
+    function redeemFeeBps() public view returns (uint256) {
+        return pendingRedeemAt != 0 && block.timestamp >= pendingRedeemAt ? pendingRedeemBps : _redeemBps;
+    }
+
     // ------------------------------------------------------------ hook checks
 
     /// Called by IouToken whenever `to`'s balance increases (mint or transfer).
@@ -92,7 +123,17 @@ contract ProtocolGuard {
     function checkInflow(address to, uint256 newTotal) external view {
         require(!paused(), "Guard: paused");
         if (sarrafRegistry.isCertified(to)) return;
-        require(newTotal <= walletCapOf(to), "Guard: wallet cap");
+        if (newTotal <= walletCapOf(to)) return;
+        require(_holdsForOthers(to), "Guard: wallet cap");
+    }
+
+    /// A protocol contract on the token's holding list (the shop escrow) holds
+    /// many people's hawala: a wallet cap must not throttle it. Asked of the
+    /// caller, which is the token; a caller without the list says no.
+    function _holdsForOthers(address to) internal view returns (bool) {
+        (bool ok, bytes memory ret) =
+            msg.sender.staticcall(abi.encodeWithSignature("holdingExempt(address)", to));
+        return ok && ret.length == 32 && abi.decode(ret, (bool));
     }
 
     /// Called by IouToken on every outbound move (transfer). Pause only.
@@ -135,11 +176,41 @@ contract ProtocolGuard {
         emit SarrafCapSet(sarraf, cap);
     }
 
-    /// Lower the issuance fee, at once and for good.
+    /// Lower the rate at once. Also drops any announced raise.
     function lowerIssuanceFee(uint256 bps) external onlyMaintainer {
-        require(bps < issuanceFeeBps, "Guard: not a decrease");
-        issuanceFeeBps = bps;
+        require(bps < issuanceFeeBps(), "Guard: not a decrease");
+        _feeBps = bps;
+        (pendingFeeBps, pendingFeeAt) = (0, 0);
         emit IssuanceFeeLowered(bps);
+    }
+
+    /// Announce a higher rate; it applies {FEE_NOTICE} from now. A new
+    /// announcement replaces the last one and restarts the notice.
+    function raiseIssuanceFee(uint256 bps) external onlyMaintainer {
+        uint256 current = issuanceFeeBps();
+        require(bps > current && bps <= MAX_ISSUANCE_FEE_BPS, "Guard: bad raise");
+        _feeBps = current;
+        pendingFeeBps = bps;
+        pendingFeeAt = uint64(block.timestamp + FEE_NOTICE);
+        emit IssuanceFeeRaiseScheduled(bps, pendingFeeAt);
+    }
+
+    /// Lower the redeem fee at once. Also drops any announced raise.
+    function lowerRedeemFee(uint256 bps) external onlyMaintainer {
+        require(bps < redeemFeeBps(), "Guard: not a decrease");
+        _redeemBps = bps;
+        (pendingRedeemBps, pendingRedeemAt) = (0, 0);
+        emit RedeemFeeLowered(bps);
+    }
+
+    /// Announce a higher redeem fee; it applies {FEE_NOTICE} from now.
+    function raiseRedeemFee(uint256 bps) external onlyMaintainer {
+        uint256 current = redeemFeeBps();
+        require(bps > current && bps <= MAX_REDEEM_FEE_BPS, "Guard: bad raise");
+        _redeemBps = current;
+        pendingRedeemBps = bps;
+        pendingRedeemAt = uint64(block.timestamp + FEE_NOTICE);
+        emit RedeemFeeRaiseScheduled(bps, pendingRedeemAt);
     }
 
     function pause() external onlyMaintainer {

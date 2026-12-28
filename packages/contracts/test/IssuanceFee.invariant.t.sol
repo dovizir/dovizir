@@ -8,7 +8,7 @@ import {ReservePool} from "../src/ReservePool.sol";
 import {IouToken} from "../src/IouToken.sol";
 
 /// Stands in for the ProtocolGuard so the pool's arithmetic can be driven at
-/// any rate, including one far above the real guard's 10 bps ceiling.
+/// any rate, including one far above the real guard's 30 bps ceiling.
 contract RateGuard {
     uint256 public immutable issuanceFeeBps;
 
@@ -27,24 +27,22 @@ contract FeeHandler is Test {
     address[2] internal sarrafs;
     address[2] internal members;
     uint256 public ghostFees;
-    uint256 public ghostIssued;
 
     constructor(MockUsdt u, IouToken i, ReservePool p, address[2] memory s, address[2] memory m) {
         (usdt, iou, pool, sarrafs, members) = (u, i, p, s, m);
-        ghostIssued = p.totalIssued(); // setUp's certification deposits
+        ghostFees = u.balanceOf(p.feeTreasury()); // setUp's certification deposits
     }
 
     function opDeposit(uint256 who, uint256 amount) external {
         address s = sarrafs[who % 2];
         amount = bound(amount, 1e4, 5_000_000e6);
-        uint256 fee = pool.issuanceFee(s, amount);
+        uint256 fee = pool.issuanceFee(amount);
         usdt.mint(s, amount);
         vm.startPrank(s);
         usdt.approve(address(pool), amount);
         pool.deposit(amount);
         vm.stopPrank();
         ghostFees += fee;
-        ghostIssued += amount - fee;
     }
 
     function opIssue(uint256 who, uint256 amount, bool everything) external {
@@ -112,11 +110,6 @@ abstract contract FeeSolvencyBase is ArmBase {
     function invariant_feesAllInTreasury() public view {
         assertEq(usdt.balanceOf(treasury), handler.ghostFees());
         if (_rate() == 0) assertEq(handler.ghostFees(), 0);
-    }
-
-    function invariant_volumeAndLatch() public view {
-        assertEq(pool.totalIssued(), handler.ghostIssued());
-        assertEq(pool.feeActivatedAt() != 0, pool.totalIssued() > 10_000_000e6);
     }
 }
 

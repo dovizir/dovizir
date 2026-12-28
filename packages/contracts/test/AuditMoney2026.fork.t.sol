@@ -37,6 +37,8 @@ contract AuditMoney2026ForkTest is Test {
         forked = true;
         dep = new DeployV1();
         v = dep.deploy(address(dep), maintainer, address(USDT));
+        vm.prank(maintainer);
+        v.guard.lowerIssuanceFee(0); // amounts here are exact (CostTreasury.fork.t.sol tests the charge)
         // Plain-key actors can never register words: assumed (HoldingLimit.t.sol tests the limit).
         vm.mockCall(address(v.recoveryModule), abi.encodeWithSignature("hasRecoveryWords(address)"), abi.encode(true));
         tid = uint256(uint160(sarraf));
@@ -66,9 +68,8 @@ contract AuditMoney2026ForkTest is Test {
         assertEq(USDT.balanceOf(address(v.pool)), 100_000e6, "pool received exactly the deposit");
         vm.prank(member);
         v.pool.redeem(sarraf, 2_000e6);
-        assertEq(USDT.balanceOf(member), 2_000e6 - 18e6, "net payout exact");
-        assertEq(USDT.balanceOf(address(v.fund)), 18e6, "fee exact");
-        assertEq(v.fund.totalReserves(), 18e6, "fee booked");
+        assertEq(USDT.balanceOf(member), 2_000e6 - 4e6, "net payout exact");
+        assertEq(v.costs.totalRedeemFees(), 4e6, "fee booked");
         assertEq(USDT.balanceOf(address(v.pool)), 98_000e6, "pool solvent");
     }
 
@@ -79,7 +80,7 @@ contract AuditMoney2026ForkTest is Test {
         _block(member);
         vm.prank(member);
         v.pool.redeem(sarraf, 1_000e6);
-        assertEq(USDT.balanceOf(member), 1_000e6 - 9e6);
+        assertEq(USDT.balanceOf(member), 1_000e6 - 2e6);
     }
 
     /// A blocked sarraf cannot add backing, but its holders still redeem.
@@ -88,17 +89,18 @@ contract AuditMoney2026ForkTest is Test {
         _block(sarraf);
         vm.prank(member);
         v.pool.redeem(sarraf, 2_000e6);
-        assertEq(USDT.balanceOf(member), 2_000e6 - 18e6);
+        assertEq(USDT.balanceOf(member), 2_000e6 - 4e6);
     }
 
-    /// A blocked InsuranceFund does not stop redemptions (it only receives),
+    /// A blocked CostTreasury does not stop redemptions (it only receives),
     /// but its own payouts would freeze.
     function test_fork_blockedFund_redeemStillWorks() public {
         if (!forked) return;
-        _block(address(v.fund));
+        _block(address(v.costs));
+        uint256 before = USDT.balanceOf(address(v.costs));
         vm.prank(member);
         v.pool.redeem(sarraf, 2_000e6);
-        assertEq(USDT.balanceOf(address(v.fund)), 18e6);
+        assertEq(USDT.balanceOf(address(v.costs)) - before, 4e6);
     }
 
     /// KNOWN, inherent: if Tether blocks the ReservePool itself, every

@@ -23,8 +23,8 @@ describe("issuance fee events", () => {
     expect(d.sarrafSupply(events, S)).toBe(5_999_000n);
     expect(d.supplyCheckpoints(events, S).at(-1)!.balance).toBe(5_999_000n);
     expect(d.totalDeposits(events)).toBe(5_999_000n);
-    expect(d.networkStats(events).totalSupply).toBe("5999000");
-    expect(d.networkStats(events).totalFees).toBe("0"); // the fund's fees only
+    expect(d.networkStats(events, 0).totalSupply).toBe("5999000");
+    expect(d.networkStats(events, 0).totalFees).toBe("0"); // the fund's fees only
   });
 
   it("shows on the deposit it was taken from, and is summed for the desk and ops", () => {

@@ -21,10 +21,6 @@ export const OPS_THRESHOLDS = {
     executor: { warn: 40, critical: 20 },
     utility: { warn: 10, critical: 5 },
   },
-  payouts: {
-    /** A pending payout is "warn"; this close to executable it is critical. */
-    criticalHoursLeft: 24,
-  },
   protocol: {
     /** Outstanding / cap, basis points. */
     warnUtilisationBps: 8_000,

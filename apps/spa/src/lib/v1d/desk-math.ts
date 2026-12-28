@@ -3,23 +3,18 @@
  * desk-math.test.ts.
  *
  * Fee semantics mirror ReservePool.redeem exactly:
- *   fee = amount * 90 / 10_000   (rounds DOWN, frozen)
- *   net = amount - fee           (USDT paid to the redeemer)
- * The fee goes to the InsuranceFund, which books it 50/50:
- *   maintenance = fee / 2 (down), overseeing = fee - maintenance.
+ *   fee = amount * rate / 10_000   (rounds DOWN, frozen)
+ *   net = amount - fee             (USDT paid to the redeemer)
+ * The rate is read from the pool (0.2% at first, 0.5% at most); the fee goes to
+ * the CostTreasury.
  */
-import { isValidHandle, PAY_TOKEN_RE, SARRAF_SLUG_RE } from "@dovizir/sdk";
+import { computeRedeemSplit, isValidHandle, PAY_TOKEN_RE, REDEEM_FEE_BPS, SARRAF_SLUG_RE } from "@dovizir/sdk";
 
-export const FEE_BPS = 90n;
-export const BPS_DENOMINATOR = 10_000n;
+export type FeeQuote = { amount: bigint; fee: bigint; net: bigint };
 
-export type FeeQuote = { amount: bigint; fee: bigint; net: bigint; maintenance: bigint; overseeing: bigint };
-
-export function redeemQuote(amount: bigint): FeeQuote {
-  const a = amount > 0n ? amount : 0n;
-  const fee = (a * FEE_BPS) / BPS_DENOMINATOR;
-  const maintenance = fee / 2n;
-  return { amount: a, fee, net: a - fee, maintenance, overseeing: fee - maintenance };
+export function redeemQuote(amount: bigint, bps: bigint = REDEEM_FEE_BPS): FeeQuote {
+  const { gross, fee, net } = computeRedeemSplit(amount > 0n ? amount : 0n, bps);
+  return { amount: gross, fee, net };
 }
 
 /** "12.5" -> 12_500_000n (6 decimals). Anything malformed or > 6 dp -> 0n. */
@@ -115,13 +110,18 @@ export function redeemLockedUntil(lastDepositAt: number, now: number): number {
   return lastDepositAt > 0 && now < until ? until : 0;
 }
 
+/** SarrafRegistry.NEWCOMER_NOTICE and CERTIFIED_NOTICE. */
+export const NEWCOMER_NOTICE_S = 30 * 86400;
+export const CERTIFIED_NOTICE_S = 60 * 86400;
+
 /**
- * The 7-day average of its total hawala a desk needs to certify: the floor, but never
- * below the registry's MIN_ENTRY_TWAB ($1k; audit A1, #78: a dust TWAB
- * certified while the floor rounded to 0).
+ * The announced rise of the certification minimum that does not apply to this
+ * desk yet, and from when it will; undefined when there is none.
  */
-export function entryThreshold(floor: bigint, minEntry: bigint): bigint {
-  return floor > minEntry ? floor : minEntry;
+export function pendingFloorRise(scheduled: bigint, raisedAt: number, certified: boolean, now: number): { floor: bigint; at: number } | undefined {
+  if (scheduled === 0n) return undefined;
+  const at = raisedAt + (certified ? CERTIFIED_NOTICE_S : NEWCOMER_NOTICE_S);
+  return now < at ? { floor: scheduled, at } : undefined;
 }
 
 /** 1_500_000_000_000_000_000n -> "1.5" (18 decimals, at most 4 dp, rounded down). */

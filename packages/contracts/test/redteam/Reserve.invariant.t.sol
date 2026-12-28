@@ -117,10 +117,10 @@ contract ReserveHandler is Test {
     /// (reentrant) redemptions are accounted too.
     modifier tracked() {
         uint256 p = usdt.balanceOf(address(v.pool));
-        uint256 f = usdt.balanceOf(address(v.fund));
+        uint256 f = usdt.balanceOf(address(v.costs));
         _;
         uint256 p2 = usdt.balanceOf(address(v.pool));
-        uint256 f2 = usdt.balanceOf(address(v.fund));
+        uint256 f2 = usdt.balanceOf(address(v.costs));
         if (p2 < p) gRedeemed += p - p2;
         if (f2 > f) gFees += f2 - f;
     }
@@ -137,9 +137,9 @@ contract ReserveHandler is Test {
             require(m);
         }
         _as(a, address(usdt), abi.encodeCall(usdt.approve, (address(v.pool), amt)));
-        uint256 t = usdt.balanceOf(address(v.treasury));
+        uint256 t = usdt.balanceOf(address(v.costs));
         bool ok = _as(a, address(v.pool), abi.encodeCall(v.pool.deposit, (amt)));
-        if (ok) gIn += amt - (usdt.balanceOf(address(v.treasury)) - t); // net of the issuance fee
+        if (ok) gIn += amt - (usdt.balanceOf(address(v.costs)) - t); // net of the issuance fee
         _count("deposit", ok);
     }
 
@@ -265,23 +265,28 @@ contract ReserveHandler is Test {
         );
     }
 
-    /// Push a sarraf out the real way (floor rises above its TWAB, three low
-    /// evaluations), so migration out of a failed tranche gets exercised.
-    function decertify(uint256 s) external {
+    /// Push a sarraf out the real way (its hawala is redeemed until under
+    /// 4,000 is left, then three low evaluations), so migration out of a failed
+    /// tranche gets exercised.
+    function decertify(uint256 s) external tracked {
         address a = _s(s);
         if (s % 2 != 0 || !v.sarrafRegistry.isCertified(a)) return;
-        this.deposit(2049, 500_000e6); // a plain holder (actor 8) lifts the floor
+        uint256 id = uint256(uint160(a));
+        uint256 keep = 4_000e6;
+        vm.warp(vm.getBlockTimestamp() + 1 days + 1); // a sarraf's own redeem lock
+        // Plain holders keep their hawala first, so there is someone to migrate.
+        for (uint256 i = actors.length; i > 0; --i) {
+            address who = actors[i - 1];
+            uint256 bal = v.iou.balanceOf(who, id);
+            uint256 left = bal < keep ? bal : keep;
+            keep -= left;
+            if (bal > left) _count("redeem", _as(who, address(v.pool), abi.encodeCall(v.pool.redeem, (a, bal - left))));
+        }
+        vm.warp(vm.getBlockTimestamp() + 7 days);
         for (uint256 i; i < 3; ++i) {
             vm.warp(vm.getBlockTimestamp() + 1 days);
             this.evaluateFor(s);
         }
-    }
-
-    /// Let the timelock run out, then execute.
-    function treasuryRipe(uint256 amt, uint256 id) external {
-        this.treasury(amt, id, false);
-        vm.warp(vm.getBlockTimestamp() + 7 days);
-        this.treasury(amt, id, true);
     }
 
     function setAccepting(uint256 s, bool b) external {
@@ -322,33 +327,23 @@ contract ReserveHandler is Test {
         _as(maintainer, address(v.guard), d);
     }
 
-    function treasury(uint256 amt, uint256 id, bool doExecute) external {
-        if (!doExecute) {
-            uint256 r = v.fund.totalReserves();
-            if (r == 0) return;
-            _as(
+    /// The maintainer files a cost claim, or anyone pays the approved ones.
+    function treasury(uint256 amt, bool pay) external {
+        uint256 p = usdt.balanceOf(address(v.pool));
+        uint256 f = usdt.balanceOf(address(v.costs));
+        bool ok;
+        if (!pay) {
+            ok = _as(
                 maintainer,
-                address(v.treasury),
-                abi.encodeCall(v.treasury.propose, (maintainer, uint96(_bound(amt, 1, r)), "x"))
+                address(v.costs),
+                abi.encodeCall(v.costs.fileClaim, (_bound(amt, 1, 1_000_000e6), keccak256("doc"), "https://x", ""))
             );
         } else {
-            uint256 n = v.treasury.payoutCount();
-            if (n == 0) return;
-            uint256 f = usdt.balanceOf(address(v.fund));
-            uint256 p = usdt.balanceOf(address(v.pool));
-            uint256 pick = id % n;
-            for (uint256 i; i < n; ++i) {
-                uint256 readyAt = v.treasury.payoutOf((id % n + i) % n).readyAt;
-                if (readyAt != 0 && readyAt <= vm.getBlockTimestamp()) {
-                    pick = (id % n + i) % n;
-                    break;
-                }
-            }
-            bool ok = _as(_a(id), address(v.treasury), abi.encodeCall(v.treasury.execute, (pick)));
-            gTreasuryPaid += f - usdt.balanceOf(address(v.fund));
-            assertEq(usdt.balanceOf(address(v.pool)), p, "treasury touched the pool");
-            _count("treasury", ok);
+            ok = _as(maintainer, address(v.costs), abi.encodeCall(v.costs.payClaims, ()));
+            gTreasuryPaid += f - usdt.balanceOf(address(v.costs));
         }
+        assertEq(usdt.balanceOf(address(v.pool)), p, "treasury touched the pool");
+        _count("treasury", ok);
     }
 
     function warp(uint256 dt) external {
@@ -418,7 +413,7 @@ contract ReserveInvariantTest is RedTeamBase {
         uint256 sumBal;
         for (uint256 j; j < n; ++j) {
             address s = h.actors(j);
-            uint256 supply = v.iou.balanceOf(address(v.fund), _tid(s));
+            uint256 supply;
             for (uint256 i; i < n; ++i) {
                 supply += v.iou.balanceOf(h.actors(i), _tid(s));
             }
@@ -434,8 +429,8 @@ contract ReserveInvariantTest is RedTeamBase {
         assertEq(sumB, v.pool.totalDeposits(), "sum backing != totalDeposits");
         assertEq(usdt.balanceOf(address(v.pool)), sumB, "pool USDT != book");
         assertEq(h.gIn() - h.gRedeemed(), usdt.balanceOf(address(v.pool)), "flow conservation");
-        assertEq(usdt.balanceOf(address(v.fund)), v.fund.totalReserves(), "fund USDT != book");
-        assertEq(h.gFees() - h.gTreasuryPaid(), v.fund.totalReserves(), "fee conservation");
+        assertEq(h.gFees(), v.costs.totalRedeemFees(), "fee conservation");
+        assertGe(usdt.balanceOf(address(v.costs)) + h.gTreasuryPaid(), v.costs.totalRedeemFees(), "fees missing");
     }
 
     /// The handler can actually reach migration (guards against a vacuous campaign).

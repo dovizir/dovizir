@@ -15,6 +15,11 @@ interface IMultiOwnable {
     function isOwnerAddress(address account) external view returns (bool);
 }
 
+/// {SarrafRegistry.isLive}: certified, backed above the line, not suspended.
+interface ILiveSarraf {
+    function isLive(address sarraf) external view returns (bool);
+}
+
 /// @title RecoveryModule — opt-in passkey recovery (v1)
 /// @notice TWO independent recoverers, each OFF until the account itself opts
 /// in: its sarraf (72 h delay) and Dovizir (7 days; phone and email are checked
@@ -189,6 +194,16 @@ contract RecoveryModule {
         }
     }
 
+    /// Hawala moved away from `fromSarraf`: that sarraf is no longer the
+    /// account's recoverer, and its request not yet executing is dropped (also
+    /// when it removed the member just before). A request already executing
+    /// carries on: the move itself must never be blocked.
+    function onMove(address account, address fromSarraf) external {
+        require(msg.sender == address(memberRegistry), "Recovery: only registry");
+        if (_requests[account].started || recovererOf[account] != fromSarraf) return;
+        _setRecoverer(account, address(0));
+    }
+
     /// Only the account's own sarraf, and only if the account chose it. A new
     /// request replaces a pending (not yet executing) one and restarts the clock.
     function initiate(address account, bytes32 x, bytes32 y) external {
@@ -196,6 +211,7 @@ contract RecoveryModule {
         require(sarraf != address(0) && sarraf == msg.sender, "Recovery: not the account's sarraf");
         require(recovererOf[account] == msg.sender, "Recovery: not chosen by the account");
         require(sarrafRegistry.isCertified(msg.sender), "Recovery: sarraf not certified");
+        require(ILiveSarraf(address(sarrafRegistry)).isLive(msg.sender), "Recovery: backing too low");
         _checkNewRequest(account, x, y);
         _spend(initiationsOf[msg.sender], MAX_INITIATIONS_PER_DAY);
         uint64 readyAt = _queuedReadyAt(DELAY, _dovizirLive(account), _dovizir[account].readyAt);

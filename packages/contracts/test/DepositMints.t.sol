@@ -85,7 +85,6 @@ contract DepositMintsTest is RedTeamBase {
         assertEq(v.pool.backingOf(sarraf), A);
         assertEq(v.pool.outstandingOf(sarraf), A);
         assertEq(v.pool.totalDeposits(), A);
-        assertEq(v.pool.totalIssued(), A);
     }
 
     function test_noWithdrawPathExists() public {
@@ -143,7 +142,11 @@ contract DepositMintsTest is RedTeamBase {
 
     function test_decertified_cannotHandOut() public {
         _certified();
-        _deposit(rival, 10_000_000e6); // floor => $1M
+        vm.warp(vm.getBlockTimestamp() + 1 days); // its own redeem lock
+        uint256 extra = _held(sarraf) - 1_000e6;
+        vm.prank(sarraf);
+        v.pool.redeem(sarraf, extra);
+        vm.warp(vm.getBlockTimestamp() + 7 days);
         for (uint256 i; i < 3; ++i) {
             vm.warp(vm.getBlockTimestamp() + 1 days);
             vm.prank(sarraf);
@@ -198,7 +201,7 @@ contract DepositMintsTest is RedTeamBase {
 
     /// Residual, stated in SECURITY.md: a CERTIFIED sarraf can hand fresh
     /// hawala to a member it controls, who redeems at once. It costs the same
-    /// 0.9% as any redemption, and needs a certification held for 7 days.
+    /// 0.2% as any redemption, and needs a certification held for 7 days.
     function test_residual_certifiedSarrafCanRedeemThroughAMember() public {
         _certified();
         _deposit(sarraf, A);
@@ -206,7 +209,7 @@ contract DepositMintsTest is RedTeamBase {
         v.pool.issue(member, A);
         vm.prank(member);
         v.pool.redeem(sarraf, A);
-        assertEq(usdt.balanceOf(member), A - (A * 90) / 10_000);
+        assertEq(usdt.balanceOf(member), A - (A * 20) / 10_000);
     }
 
     // ----------------------------------------------------------- guard rails

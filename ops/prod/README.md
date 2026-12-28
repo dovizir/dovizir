@@ -302,22 +302,27 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
    (`ALERT_WEBHOOK_URL` and `RPC_URL` come from `~/.dovizir-prod/env` via `env.sh`.) `stack.sh` rotates any log over
    `LOG_MAX_MB` (50) by copy-and-truncate and keeps `LOG_KEEP` (5) gzipped generations, at every start and hourly from cron.
 
-### The issuance fee
+### The deposit charge
 
-Nothing to configure at deploy. `ReservePool` charges it by itself once cumulative
-network issuance exceeds 10,000,000 USDT (design: `docs/design/issuance-fee.md`).
-The maintainer can only lower the rate, for good:
+Every deposit pays the deposit charge: 0.1%, never above 0.3% (design:
+`docs/design/issuance-fee.md`). Lowering applies at once; a raise applies after 30 days:
 
 ```sh
 cast send $PROTOCOL_GUARD "lowerIssuanceFee(uint256)" <bps> --rpc-url $RPC_URL <maintainer signer>
+cast send $PROTOCOL_GUARD "raiseIssuanceFee(uint256)" <bps> --rpc-url $RPC_URL <maintainer signer>
 ```
 
-Collected fees sit in the `FeeTreasury` (not in the insurance fund). Paying them out
-takes the usual 7-day public delay; `amount` is in USDT base units (6 decimals):
+The charges sit in the `CostTreasury`. Amounts are USDT base units (6 decimals):
 
 ```sh
-cast send $FEE_TREASURY "proposeFees(address,uint96,string)" <to> <amount> "<reason>" --rpc-url $RPC_URL <maintainer signer>
-cast send $FEE_TREASURY "execute(uint256)" <id> --rpc-url $RPC_URL <any signer>   # after 7 days
+# running costs: file a claim with its document (or use /admin). Certified desks
+# see it for 7 days (voting is off until `enableVoting`); then anyone pays approved claims to the maintainer
+cast send $COST_TREASURY "fileClaim(uint256,bytes32,string,string)" <amount> $(cast keccak < invoice.pdf) "<https link>" "<note>" --rpc-url $RPC_URL <maintainer signer>
+cast send $COST_TREASURY "payClaims()" --rpc-url $RPC_URL <any signer>
+# the charity list (applies after 30 days); shares are in basis points and add to 10000
+cast send $COST_TREASURY "proposeCharities(address[],uint16[],string[])" "[<a>,<b>]" "[5000,5000]" '["A","B"]' --rpc-url $RPC_URL <governor signer>
+cast send $COST_TREASURY "distribute()" --rpc-url $RPC_URL <any signer>          # everything above a year of costs
+cast send $COST_TREASURY "refill(address)" <sarraf> --rpc-url $RPC_URL <any signer>  # if a desk's refill did not run
 ```
 
 ## 3. What monitoring alerts on
@@ -352,18 +357,25 @@ run, after which the bounded block scan reads only the executor's own txs.
 
 It also sends a **one-shot notice** (once each; the alerted keys live in `$PROD_LOGS/health-state.json`, next to
 `health.log`) for: every new pending passkey recovery (`RecoveryInitiated`: the member has 72h to veto, and may not
-notice a malicious sarraf), every FeeTreasury payout proposed (7-day delay), every pause, and every certified desk
+notice a malicious sarraf), every announced redeem-fee raise, every CostTreasury cost claim and payment,
+charity list or swap change and announced charge raise, every pause, and every certified desk
 whose hawala average drops below the exit line (see "Decertifying a drained desk"). The maintainer's
 `/admin` → **Operations** tab shows the same things live (indexer `GET /admin/ops`, maintainer read session).
 `node --test ops/prod/health.test.mjs` covers the notice, burn-rate, reverted-bundle and executor-burn rules.
+
+### The certification minimum (maintainer)
+5,000 USDT of a desk's own hawala, averaged over 7 days. Change it on `/admin` or with
+`SarrafRegistry.setFloor(amount)` (6 decimals), between 1,000 and 50,000 USDT. A lowering applies at once. A rise
+reaches new desks after 30 days and certified desks after 60; to drop an announced rise, set the current minimum
+(`certifiedFloor()`) again.
 
 ### Decertifying a drained desk (maintainer)
 `SarrafRegistry.evaluateFor(desk)` is **maintainer-only** (the `ProtocolGuard` maintainer). A desk's own
 `evaluate()` is unchanged. Call it when a **certified** desk's hawala has shrunk and it is not evaluating
 itself: it (and its customers) redeemed it away (and with it keeps the exemption from any wallet cap, and the paymaster
 budget of a certified desk), or it is abandoned. It applies only the on-chain rule (7-day average below
-`exitThreshold()`), so it is not a fraud lever; for that, set a cap on the desk or pause. Check first: if the floor
-is high only because of one new large deposit, wait. Three low evaluations, at least 24h apart, decertify:
+`exitThreshold()`), so it is not a fraud lever; for that, set a cap on the desk or pause. A desk below that line
+already cannot add members, hand out hawala or start a recovery. Three low evaluations, at least 24h apart, decertify:
 
 ```bash
 REG=$(jq -r .sarrafRegistry packages/contracts/deployments/42220.json); DESK=0x<desk>
@@ -378,6 +390,9 @@ Never pass a raw private key. If the maintainer is a Safe, send the same call fr
 `health.mjs` watches this: a certified desk whose average is below `exitThreshold()` sends a `LOW BACKING` notice
 to the webhook, **once** per episode (again only after the desk recovered and fell again). Nothing repeats it, so
 plan the second and third call yourself, 24h apart. The `desk backing` line in `health.log` shows the current count.
+
+**Suspending a desk** (`/admin`, or `SarrafRegistry.suspend(desk, reason)`): applies 7 days after the announcement;
+`unsuspend(desk)` cancels or lifts it at once. The reason is public and permanent: no names or personal data in it.
 
 ## 4. Backups
 
@@ -426,8 +441,15 @@ ops/prod/stack.sh start indexer        # needs the SAME indexer-secrets.env (the
 - [ ] Backups are copied off the box.
 - [ ] The real sarraf is onboarded **through the app**, not a script.
 
+## Donor page (off by default)
+`/support` takes pledges (not payments) from people who would help if the deposit charge does not cover costs.
+Turn it on only after the charity registration is real, because the page says it is, and after the fee and treasury
+rules it describes are deployed. Both are needed: `FEATURE_DONOR_PLEDGES=1` for the indexer and
+`NEXT_PUBLIC_FEATURE_DONOR_PLEDGES=1` when building the app. Names and emails sit in the indexer database (so in its
+backups) and are shown only on `/admin?tab=pledges` to the maintainer, who can delete them.
+
 ## Tron payouts (v1: manual, no bot)
-Many customers hold USDT‑TRC20. In v1 the sarraf pays Tron payouts by hand from their own Tron wallet; there is no hot-key bot, a security decision. The sarraf refills that Tron float in bulk by redeeming hawala they hold (0.9%) and sending the USDT through the Legacy Mesh:
+Many customers hold USDT‑TRC20. In v1 the sarraf pays Tron payouts by hand from their own Tron wallet; there is no hot-key bot, a security decision. The sarraf refills that Tron float in bulk by redeeming hawala they hold (less the redeem fee) and sending the USDT through the Legacy Mesh:
 - 0.03% + about $8.50 per send;
 - one weekly refill of about $20k costs about 0.07%;
 - each payout then costs only Tron energy, about $0.65–4.

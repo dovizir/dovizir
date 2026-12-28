@@ -10,7 +10,8 @@ interface IIou1155 {
 }
 
 /// @title PurchaseInsurance — bonded shops, earned premiums, tranched losses
-/// @notice NOT DEPLOYABLE AS IS (not part of v1): a sarraf may move its own
+/// @notice FUTURE WORK: v1 has no protocol insurance.
+/// NOT DEPLOYABLE AS IS (not part of v1): a sarraf may move its own
 /// tranche only to its members, so the calls that pull a sarraf's OWN paper into
 /// this contract ({registerShop}, and a sarraf's {topUpBond}/{fundMaintainer})
 /// revert. The bond flow needs a decision before this contract ships.

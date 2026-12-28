@@ -139,14 +139,12 @@ desk's own hawala; a desk can give it only while certified, and only to its memb
 Sara's home shows the whole balance; there is no wallet cap. Sara pays Shop
 20 USDT: note the confirmation screen with the check code (Shop's Receive screen shows the same) and the first-payment warning.
 
-**The issuance fee panel.** The desk dashboard and Counter show the fee card:
-free until the whole network has issued $10M, then at most 0.1% of each deposit,
-taken out of it (desks first certified in the first 182 days that deposited over
-$100k beforehand are exempt for 182 days). Sending hawala to customers is free.
-To show it switching on (anvil only): run `ops/demo/demo.sh near-fee`, then Desk
-deposits 100 USDT on `/desk` (free: it is the crossing deposit) and 100 again
-(99.9 hawala is minted). `/desk/ledger` and the maintainer's `/admin` show it too.
-A deposit also restarts the desk's own 24 h wait before it can redeem.
+**The deposit charge.** Every deposit pays 0.1% from the first one (never more
+than 0.3%, a rise announced 30 days ahead). It first fills the desk's network-fee
+balance, the rest goes to the cost treasury. The desk dashboard and Counter show
+it before the deposit; redeeming costs 0.2% and also goes to the treasury. There
+is no insurance fund. A deposit restarts the desk's own 24 h wait before it can
+redeem.
 
 ### 4. Shop cash-in
 1. Desk: `/desk/shop-cash-in`, enter Shop's @handle, daily limit 500, commission 0.5, **Switch on**.
@@ -189,6 +187,8 @@ notes and open cash-in orders expire. Run `up --fresh` before the next show
 | P2P market and escrow | `INDEXER_ENABLE_P2P=1` | Screens are unrouted, `Escrow` is not deployed by `DeployV1`, and the REST routes trust an unsigned `?as=`. |
 | Carved offline notes (NoteVault) | none | Screens are unrouted and `NoteVault` is not deployed. `INDEXER_ENABLE_NOTES` only serves the serial feed. |
 | Purchase insurance / POS `payShop` | none | Contract not deployed; screens fall back to a plain payment. |
+| Donor page `/support` | `FEATURE_DONOR_PLEDGES=1` | The page says the charity is registered; it is not yet. |
+| Cost-claim voting | maintainer's one-way switch on `CostTreasury` | Held for a later version. |
 | WalletConnect | `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` | Needs a project id from WalletConnect. |
 
 The serial feed's `POST /serials` accepts unauthenticated data: turn it off

@@ -174,7 +174,7 @@ contract CourierInvariantTest is CourierBase {
         _optIn(payee);
         for (uint256 i = 2; i < 4; ++i) _optIn(vm.addr(pks[i]));
         h = new CourierHandler(relay, v, sarraf, pks);
-        h.addIssued(100_000e6); // the base deposit: all the hawala there is
+        h.addIssued(v.pool.outstandingOf(sarraf)); // the base deposit, less its charge: all the hawala there is
         targetContract(address(h));
         bytes4[] memory sel = new bytes4[](7);
         sel[0] = CourierHandler.sign.selector;

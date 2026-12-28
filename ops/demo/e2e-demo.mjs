@@ -37,6 +37,7 @@ const abi = parseAbi([
   "function hasRecoveryWords(address) view returns (bool)",
   "function isOwnerPublicKey(bytes32,bytes32) view returns (bool)",
   "function tankOf(address) view returns (uint256)",
+  "function lockedOf(address) view returns (uint256)",
   "function maintainerFund() view returns (uint256)",
 ]);
 const read = (address, functionName, args = []) => pub.readContract({ address, abi, functionName, args });
@@ -304,37 +305,24 @@ try {
   await shot(desk, "desk-ledger-no-cap", "[data-testid=ledger-history]");
   ok("customer holds 12,000 USDT");
 
-  step("3b. the issuance fee: near $10M, the crossing deposit is free, the next one pays 0.1%");
-  const fee = parseAbi(["function feeActivatedAt() view returns (uint64)", "function balanceOf(address) view returns (uint256)"]);
-  const activatedAt = () => pub.readContract({ address: DEP.reservePool, abi: fee, functionName: "feeActivatedAt" });
-  const treasury = () => pub.readContract({ address: DEP.usdt, abi: fee, functionName: "balanceOf", args: [DEP.feeTreasury] });
+  step("3b. the deposit charge: 0.1% from the first deposit, to the cost treasury");
+  const fee = parseAbi(["function balanceOf(address) view returns (uint256)"]);
+  const treasury = () => pub.readContract({ address: DEP.usdt, abi: fee, functionName: "balanceOf", args: [DEP.costTreasury] });
   const supply = () => read(DEP.reservePool, "backingOf", [deskAddr]);
-  console.log("  " + demo("near-fee"));
-  const typeDeposit = async () => {
-    await go(desk, "/desk/counter");
-    // Let the counter render: hopping back at once can remount the form after the fill.
-    await desk.getByPlaceholder(toField).waitFor();
-    await go(desk, "/desk");
-    await desk.getByTestId("desk-deposit-amount").fill("100");
-    await desk.getByTestId("deposit-cost").first().waitFor();
-  };
-  const deposit100 = async (done) => {
-    await typeDeposit();
-    await desk.getByRole("button", { name: "Deposit USDT" }).click();
-    await until(done, "fee deposit");
-  };
-  await typeDeposit();
-  await shot(desk, "desk-fee-before", "[data-testid=deposit-cost]");
-  await deposit100(async () => (await activatedAt()) !== 0n);
-  if ((await treasury()) !== 0n) throw new Error("the crossing deposit was charged");
-  const before = await supply();
-  await sleep(16_000); // the fee card refetches
-  await typeDeposit();
-  await shot(desk, "desk-fee-active", "[data-testid=deposit-cost]");
-  await deposit100(async () => (await treasury()) === 100_000n);
+  const [before, held] = [await supply(), await treasury()];
+  await go(desk, "/desk/counter");
+  // Let the counter render: hopping back at once can remount the form after the fill.
+  await desk.getByPlaceholder(toField).waitFor();
+  await go(desk, "/desk");
+  await desk.getByTestId("desk-deposit-amount").fill("100");
+  await desk.getByTestId("deposit-cost").first().waitFor();
+  await shot(desk, "desk-deposit-charge", "[data-testid=deposit-cost]");
+  await desk.getByRole("button", { name: "Deposit USDT" }).click();
   await until(async () => (await supply()) - before === 99_900_000n, "99.9 hawala minted");
+  // The charge stays in the treasury, or part of it buys this desk's locked gas.
+  if ((await treasury()) < held) throw new Error("the treasury lost money on a deposit");
   if ((await balance(custAddr)) !== 12_000) throw new Error("a deposit moved the customer's balance");
-  ok("fee active: a sponsored 100 USDT deposit paid 0.1 USDT and minted 99.9 hawala");
+  ok("a sponsored 100 USDT deposit paid 0.1 USDT and minted 99.9 hawala");
 
   step("4. payment confirmation, then shop cash-in");
   await shotDialog(cust, "confirm-payment", async (m) => {
@@ -548,7 +536,10 @@ try {
   const [got, tank2] = [(await usdtOf()) - had, await tankOf(deskAddr)];
   // MockTankSwap: 1 USDT (6 dp) = 20 coin. It must pay for the tank, not its stock.
   if (got > tank1 / 20_000_000_000_000n) throw new Error(`took back ${got} USDT units for a tank of ${tank1}`);
-  if (got === 0n || tank2 >= tank1 / 10n) throw new Error(`take back: got ${got}, tank ${tank1} -> ${tank2}`);
+  // Gas bought by the deposit charge is locked: it pays fees only and stays.
+  const locked = await read(DEP.paymaster, "lockedOf", [deskAddr]);
+  if (got === 0n || tank2 < locked || tank2 - locked >= (tank1 - locked) / 10n)
+    throw new Error(`take back: got ${got}, tank ${tank1} -> ${tank2}, locked ${locked}`);
   await feePanel(desk, "desk-fee-balance-taken-back");
   ok(`took back ${Number(got) / 1e6} USDT`);
 } catch (e) {

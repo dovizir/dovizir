@@ -135,6 +135,7 @@ describe("the paid RPC URL never leaves the process", () => {
       DIRECTORY_ADMIN_TOKEN: "admintoken",
       INDEXER_ENABLE_P2P: "1",
       INDEXER_ENABLE_NOTES: "1",
+      FEATURE_DONOR_PLEDGES: "1",
       PROTOCOL_GUARD_ADDRESS: GUARD,
       IOU_TOKEN_ADDRESS: A(1),
       RESERVE_POOL_ADDRESS: A(2),
@@ -252,6 +253,13 @@ describe("the paid RPC URL never leaves the process", () => {
         await call("POST", "/directory/handle", { action: { ...msg, issuedAt: String(msg.issuedAt) }, signature });
       }
       await call("POST", "/serials", { serial: word("2"), payload: "x" });
+      // donor pledges
+      await call("POST", "/pledges", { email: "donor@example.com", amountUsd: 5, consent: true });
+      await call("GET", "/admin/pledges", undefined, maintainer.address);
+      await call("DELETE", "/admin/pledges/1", undefined, maintainer.address);
+      // online shopping
+      await call("POST", "/shop/notes", { salt: `0x${"ab".repeat(16)}`, text: "x" }, C);
+      await call("GET", "/shop/me", undefined, C);
       // account recovery
       const who = { phone: "+989120000000", email: "a@example.com" };
       const codes = { challenge: "00", ...who, phoneCode: "000000", emailCode: "000000" };

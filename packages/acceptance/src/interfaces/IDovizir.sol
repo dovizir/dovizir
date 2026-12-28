@@ -45,7 +45,8 @@ interface IMemberRegistry {
     function sarrafOf(address member) external view returns (address); // 0x0 if none
     function isMember(address member) external view returns (bool);
 
-    /// Re-homing: called by the new Sarraf's open-acceptance flow (see IReservePool.migrate).
+    /// Re-homing: pool-only. A migration ends the old sponsorship instead of re-homing;
+    /// the new Sarraf adds the member (see IReservePool.migrate).
     function rehome(address member, address newSarraf) external;
 
     event MemberAdded(address indexed member, address indexed sarraf);
@@ -62,10 +63,10 @@ interface IReservePool {
     /// (fee goes to InsuranceFund); releases USDT to holder.
     function redeem(address sarraf, uint256 amount) external;
 
-    /// Holder-initiated migration from a non-certified Sarraf's tranche to a
-    /// consenting certified one: burn old-tranche IOU, move backing USDT
-    /// attribution, mint new-tranche IOU. Reverts if `fromSarraf` still
-    /// certified, if `toSarraf` not accepting, or if from-tranche impaired.
+    /// Holder-initiated migration from any Sarraf's tranche to a consenting,
+    /// certified one, 1:1 and free: burn old-tranche IOU, move backing USDT
+    /// attribution, mint new-tranche IOU. Reverts if `toSarraf` is not
+    /// certified or not accepting, or if from-tranche impaired.
     function migrate(address fromSarraf, address toSarraf, uint256 amount) external;
 
     function backingOf(address sarraf) external view returns (uint256 usdt);

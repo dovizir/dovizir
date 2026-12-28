@@ -17,6 +17,7 @@
  *   GET  /admin/sarrafs          maintainer console: every sarraf + stored profile
  *   POST /admin/sarraf-profile   maintainer-signed name / logo / listed
  *   GET  /admin/ops              maintainer read session: recoveries, gas, payouts, protocol
+ *   POST /pledges, GET|DELETE /admin/pledges   donor register (FEATURE_DONOR_PLEDGES)
  *   POST /members/shop           desk-signed shop mark;  GET /members/:addr/shop
  *   GET  /push/key, POST|DELETE /push/subscribe   web push (push.ts; best effort)
  */
@@ -48,9 +49,11 @@ import { registerTradeRoutes } from "./trade-routes.js";
 import { findTransfers } from "./activity.js";
 import { initMembersSchema, registerMembersRoutes } from "./members.js";
 import { registerAdminRoutes } from "./admin-routes.js";
+import { registerShopRoutes } from "./shop.js";
+import { mountPledges } from "./pledges.js";
 import { registerOpsRoutes } from "./ops.js";
 import { redactErrorReplies, redactProcessOutput } from "./redact.js";
-import { paymasterViews, entryPointViews, insuranceFundViews, issuanceViews, usdtBalanceView } from "./ops-abi.js";
+import { paymasterViews, entryPointViews, issuanceViews } from "./ops-abi.js";
 import { parseAbi, parseEventLogs } from "viem";
 import {
   createPushService,
@@ -159,7 +162,7 @@ async function main() {
     events: eventCount(db),
   }));
 
-  app.get("/stats", async () => networkStats(allEvents(db)));
+  app.get("/stats", async () => networkStats(allEvents(db), Math.floor(Date.now() / 1000)));
 
   app.get("/sarraf/:addr/pnl", async (req, reply) => {
     const parsed = addr.safeParse((req.params as { addr: string }).addr);
@@ -356,8 +359,6 @@ async function main() {
     addresses: {
       paymaster: A.paymaster,
       entryPoint: A.entryPoint,
-      feeTreasury: A.feeTreasury,
-      insuranceFund: A.insuranceFund,
       recoveryModule: A.recoveryModule,
       executor: cfg.bundlerExecutor,
       utility: cfg.bundlerUtility,
@@ -365,32 +366,34 @@ async function main() {
     chain: {
       head: () => chainClient.getBlockNumber(),
       headTime: async () => Number((await chainClient.getBlock({ blockTag: "latest" })).timestamp),
-      issuance: async (sarrafs) => {
-        const at = { address: A.reservePool, abi: issuanceViews } as const;
-        const [deployedAt, totalIssued, activatedAt, rateBps, treasuryBalance] = await Promise.all([
-          chainClient.readContract({ ...at, functionName: "deployedAt" }),
-          chainClient.readContract({ ...at, functionName: "totalIssued" }),
-          chainClient.readContract({ ...at, functionName: "feeActivatedAt" }),
-          chainClient.readContract({ address: cfg.protocolGuard, abi: issuanceViews, functionName: "issuanceFeeBps" }),
-          chainClient.readContract({ address: A.usdt, abi: usdtBalanceView, functionName: "balanceOf", args: [A.feeTreasury] }),
-        ]);
+      issuance: async () => {
+        const costs = { address: A.costTreasury, abi: issuanceViews } as const;
+        const [rateBps, treasuryBalance, gasCredit, claimsDue, approvedLastYear, totalPaidForCosts, totalDonated, totalToCharity, totalSacrificed, redeemFeeBps, totalRedeemFees] =
+          await Promise.all([
+            chainClient.readContract({ address: cfg.protocolGuard, abi: issuanceViews, functionName: "issuanceFeeBps" }),
+            chainClient.readContract({ ...costs, functionName: "funds" }),
+            chainClient.readContract({ ...costs, functionName: "totalGasCredit" }),
+            chainClient.readContract({ ...costs, functionName: "claimsDue" }),
+            chainClient.readContract({ ...costs, functionName: "approvedLastYear" }),
+            chainClient.readContract({ ...costs, functionName: "totalPaidForCosts" }),
+            chainClient.readContract({ ...costs, functionName: "totalDonated" }),
+            chainClient.readContract({ ...costs, functionName: "totalToCharity" }),
+            chainClient.readContract({ ...costs, functionName: "totalSacrificed" }),
+            chainClient.readContract({ address: cfg.protocolGuard, abi: issuanceViews, functionName: "redeemFeeBps" }),
+            chainClient.readContract({ ...costs, functionName: "totalRedeemFees" }),
+          ]);
         return {
-          deployedAt: Number(deployedAt),
-          totalIssued,
-          activatedAt: Number(activatedAt),
           rateBps: Number(rateBps),
           treasuryBalance,
-          sarrafs: await Promise.all(
-            sarrafs.map(async (sarraf) => {
-              const args = [sarraf as `0x${string}`] as const;
-              const [issuedBeforeFee, earlyAdopter, exempt] = await Promise.all([
-                chainClient.readContract({ ...at, functionName: "issuedBeforeFee", args }),
-                chainClient.readContract({ ...at, functionName: "isEarlyAdopter", args }),
-                chainClient.readContract({ ...at, functionName: "isFeeExempt", args }),
-              ]);
-              return { sarraf, issuedBeforeFee, earlyAdopter, exempt };
-            }),
-          ),
+          gasCredit,
+          claimsDue,
+          approvedLastYear,
+          totalPaidForCosts,
+          totalDonated,
+          totalToCharity,
+          totalSacrificed,
+          redeemFeeBps: Number(redeemFeeBps),
+          totalRedeemFees,
         };
       },
       paymasterInfo: async () => {
@@ -399,16 +402,20 @@ async function main() {
         return { deposit: fund, staked: i.staked, stake: i.stake, unstakeDelaySec: Number(i.unstakeDelaySec), withdrawTime: Number(i.withdrawTime) };
       },
       balance: (a) => chainClient.getBalance({ address: a as `0x${string}` }),
-      fund: async () => {
-        const [total, overseeing, maintenance] = await Promise.all(
-          (["totalReserves", "overseeingShare", "maintenanceShare"] as const).map((fn) =>
-            chainClient.readContract({ address: A.insuranceFund, abi: insuranceFundViews, functionName: fn }),
-          ),
-        );
-        return { total, overseeing, maintenance };
-      },
     },
   });
+
+  // Online shopping escrow: orders and their private texts (shop.ts).
+  registerShopRoutes(app, {
+    db,
+    reader,
+    maintainer,
+    canJudge: (sarraf) => isCertified(sarraf),
+    chainNow: async () => Number((await chainClient.getBlock({ blockTag: "latest" })).timestamp),
+  });
+
+  // Donor pledge register (pledges.ts). Off unless FEATURE_DONOR_PLEDGES=1.
+  mountPledges(app, process.env, { db, reader, maintainer });
 
   // Account recovery: phone + email requests for the maintainer to review, and
   // the backup-key lookup. The sender is checked HERE so a bad setting (the dev

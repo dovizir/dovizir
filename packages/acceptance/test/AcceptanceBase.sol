@@ -31,12 +31,11 @@ abstract contract AcceptanceBase is Test {
     // ----------------------------------------------------------- constants
     /// Fixed genesis timestamp so TWAB windows / expiries are deterministic.
     uint256 internal constant GENESIS_TS = 1_800_000_000;
-    /// PROTOCOL.md §1: certification floor cap = $1M mock USDT (6 decimals).
-    uint256 internal constant FLOOR_CAP = 1_000_000e6;
-    /// PROTOCOL.md §1 / IInsuranceFund: redemption fee = 90 bps.
-    uint256 internal constant FEE_BPS = 90;
-    /// Deposit used by the _certify helper. With <=5 equally-sized certified
-    /// sarrafs, floor = n*CERT_DEPOSIT/5 <= CERT_DEPOSIT, so TWAB >= floor.
+    /// Certification minimum: a fixed 5,000 mock USDT (6 decimals).
+    uint256 internal constant FLOOR = 5_000e6;
+    /// PROTOCOL.md §1 / IInsuranceFund: redemption fee = 20 bps.
+    uint256 internal constant FEE_BPS = 20;
+    /// Deposit used by the _certify helper (well above FLOOR).
     uint256 internal constant CERT_DEPOSIT = 100_000e6;
 
     // -------------------------------------------------------------- system
@@ -105,7 +104,7 @@ abstract contract AcceptanceBase is Test {
         return uint256(uint160(sarraf));
     }
 
-    /// 90 bps redemption fee, integer division => rounds DOWN (frozen spec,
+    /// 20 bps redemption fee, integer division => rounds DOWN (frozen spec,
     /// see README.md).
     function _fee(uint256 amount) internal pure returns (uint256) {
         return (amount * FEE_BPS) / 10_000;
@@ -138,15 +137,20 @@ abstract contract AcceptanceBase is Test {
         assertTrue(sarrafRegistry.isCertified(sarraf), "AcceptanceBase: _certify failed");
     }
 
-    /// Decertify via the spec's hysteresis path: a whale deposit pushes the
-    /// floor to FLOOR_CAP ($1M), the sarraf's TWAB (a few 100k at most in our
-    /// fixtures) is < 90% of floor, and three consecutive low evaluations
-    /// (spaced > 24h) drop certification.
+    /// Decertify via the spec's hysteresis path: the sarraf redeems its OWN
+    /// held tranche down to 1,000, so that with what its holders still have
+    /// (which must be under 3,500) its backing is below 90% of FLOOR; once the
+    /// 7-day TWAB has followed, three consecutive low evaluations (spaced
+    /// > 24h) drop certification.
     function _decertify(address sarraf) internal {
-        _deposit(whale, 10_000_000e6); // totalDeposits/5 > $1M => floor = FLOOR_CAP
+        uint256 held = iou1155().balanceOf(sarraf, _id(sarraf));
+        vm.warp(block.timestamp + 1 days + 1); // the sarraf's own redeem lock
+        vm.prank(sarraf);
+        pool.redeem(sarraf, held - 1_000e6);
+        vm.warp(block.timestamp + 7 days);
         assertLt(
             sarrafRegistry.twabOf(sarraf),
-            (FLOOR_CAP * 90) / 100,
+            (FLOOR * 90) / 100,
             "AcceptanceBase: _decertify precondition (TWAB must be < 90% of floor)"
         );
         for (uint256 i; i < 3; ++i) {

@@ -240,9 +240,13 @@ contract PaymasterTankTest is PaymasterBase {
 
     /// An abandoned desk with an empty tank cannot keep its members' balances.
     function test_security_coversMovingOffADeadDesk() public {
+        _certify(sarrafB);
+        vm.prank(sarrafB);
+        sarrafRegistry.setAccepting(true);
+        _issueBacked(sarrafA, memberA1, 1e6);
         _drainTank();
         bytes memory move = _exec(
-            address(pool), 0, abi.encodeWithSignature("migrate(address,address,uint256)", sarrafA, sarrafB, 1)
+            address(pool), 0, abi.encodeWithSignature("migrate(address,address,uint256)", sarrafA, sarrafB, 1e6)
         );
         uint256 fund = pm.maintainerFund();
         _validate(_op(memberA1, move));
@@ -425,6 +429,20 @@ contract PaymasterTankTest is PaymasterBase {
         vm.prank(maintainer);
         pm.setTopUpSwap(address(0));
         _refused(_fuelOp(address(desk), 5e6, 90 ether, "1"), "Paymaster: top-up off");
+    }
+
+    /// The dev chains' swap holds coin to sell: taking a tank back must be paid
+    /// for the tank only, not for that stock.
+    function test_takeItAllBack_onTheTestSwap_paysForTheTankOnly() public {
+        pm.depositFor{value: 3 ether}(sarrafA);
+        uint256 had = usdt.balanceOf(sarrafA);
+        uint256 all = pm.tankOf(sarrafA);
+        vm.startPrank(sarrafA);
+        pm.withdraw(payable(address(swap)), type(uint256).max);
+        swap.sellCelo(0, sarrafA);
+        vm.stopPrank();
+        assertEq(usdt.balanceOf(sarrafA) - had, swap.quoteCeloToUsdt(all));
+        assertEq(swap.stocked(), address(swap).balance);
     }
 
     function test_mockSwap_refusesMainnets() public {

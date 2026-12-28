@@ -86,16 +86,16 @@ contract RedTeamFindingsTest is RedTeamBase {
     }
 
     /// $1,000 locked for 7 days buys a sticky, cap-exempt "sarraf" address; the
-    /// capital comes back (minus 0.9%) and the exemption stays.
-    function test_F2_walletCap_exemptionCostsNineDollars() public {
-        _deployStack(); // young pool: entry is $1k (later min(TVL/5, $1M))
+    /// capital comes back (minus 0.2%) and the exemption stays.
+    function test_F2_walletCap_exemptionCostsTenDollars() public {
+        _deployStack(); // young pool: entry is $5k
         _setWalletCap();
         address x = makeAddr("x");
-        _certify(x, 1_000e6);
-        _issueTo(x, x, 1_000e6);
+        _certify(x, 5_000e6);
+        _issueTo(x, x, 5_000e6);
         vm.prank(x);
-        v.pool.redeem(x, 1_000e6);
-        assertEq(usdt.balanceOf(x), 991e6);
+        v.pool.redeem(x, 5_000e6);
+        assertEq(usdt.balanceOf(x), 4_990e6);
         assertTrue(v.sarrafRegistry.isCertified(x));
         _certify(sarraf, 50_000e6);
         _issueTo(sarraf, member, 2_000e6);
@@ -149,27 +149,8 @@ contract RedTeamFindingsTest is RedTeamBase {
         v.pool.redeem(sarraf, 2_000e6);
     }
 
-    /// FeeTreasury proposals never expire. A ladder proposed long before (even
-    /// while the fund is empty) is a standing, instant drain of all future fees.
-    function test_F4_staleTreasuryProposals_defeatTimelock() public {
-        address thief = makeAddr("thief");
-        vm.startPrank(maintainer);
-        for (uint256 i; i < 40; ++i) {
-            v.treasury.propose(thief, uint96(1 << i), "ops");
-        }
-        vm.stopPrank();
-        vm.warp(vm.getBlockTimestamp() + 365 days);
-        _issueTo(sarraf, member, 2_000e6);
-        vm.prank(member);
-        v.pool.redeem(sarraf, 2_000e6); // fee lands NOW
-
-        uint256 r = v.fund.totalReserves();
-        for (uint256 i; i < 40; ++i) {
-            if (r & (1 << i) != 0) v.treasury.execute(i); // same block, no notice
-        }
-        assertEq(usdt.balanceOf(thief), 18e6);
-        assertEq(v.fund.totalReserves(), 0);
-    }
+    // F4 (stale FeeTreasury proposals) is gone: v1 deploys no FeeTreasury and
+    // the redeem fee lands in the CostTreasury.
 
     // ------------------------------------------------------------------- grief
 
@@ -185,7 +166,11 @@ contract RedTeamFindingsTest is RedTeamBase {
         v.guard.setSarrafCap(b, 32_000e6); // its own 30k + room for 2k
 
         _issueTo(sarraf, member, 2_000e6);
-        _deposit(makeAddr("whale"), 1_000_000e6); // floor rises above sarraf's TWAB
+        vm.warp(vm.getBlockTimestamp() + 1 days); // its own redeem lock
+        uint256 held = v.iou.balanceOf(sarraf, _tid(sarraf));
+        vm.prank(sarraf);
+        v.pool.redeem(sarraf, held);
+        vm.warp(vm.getBlockTimestamp() + 7 days);
         for (uint256 i; i < 3; ++i) {
             vm.warp(vm.getBlockTimestamp() + 1 days);
             vm.prank(maintainer);
@@ -205,12 +190,14 @@ contract RedTeamFindingsTest is RedTeamBase {
 
     // ------------------------------------------------------------- stuck funds
 
-    /// No sweep anywhere: stray USDT and IOUs sent to the fund are permanent.
+    /// No sweep anywhere: stray USDT sent to the pool is permanent. Hawala sent
+    /// to the CostTreasury is refused (it is no token receiver).
     function test_F6_strayTransfers_lockedForever() public {
         _issueTo(sarraf, member, 2_000e6);
         vm.prank(member);
-        v.iou.safeTransferFrom(member, address(v.fund), _tid(sarraf), 2_000e6, "");
-        assertEq(v.pool.outstandingOf(sarraf), 100_000e6); // the fund's 2k can never leave
+        vm.expectRevert();
+        v.iou.safeTransferFrom(member, address(v.costs), _tid(sarraf), 2_000e6, "");
+        assertEq(v.pool.outstandingOf(sarraf), 100_000e6);
 
         _fund(address(this), 5e6);
         usdt.transfer(address(v.pool), 5e6);

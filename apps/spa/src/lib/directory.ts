@@ -32,8 +32,12 @@ export interface Recipient {
 export type DirectoryProblem = "notFound" | "limited" | "forbidden" | "taken" | "unavailable";
 
 export class DirectoryError extends Error {
-  constructor(public readonly problem: DirectoryProblem) {
-    super(problem);
+  constructor(
+    public readonly problem: DirectoryProblem,
+    /** The server's own word for it, when it sent one. */
+    public readonly detail?: string,
+  ) {
+    super(detail ? `${problem}: ${detail}` : problem);
   }
 }
 
@@ -52,7 +56,10 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
     throw new DirectoryError("unavailable");
   }
   if (res.status === 401) clearRampSession();
-  if (!res.ok) throw new DirectoryError(PROBLEM[res.status] ?? "unavailable");
+  if (!res.ok) {
+    const detail = await res.json().then((j: { error?: unknown }) => (typeof j.error === "string" ? j.error : undefined), () => undefined);
+    throw new DirectoryError(PROBLEM[res.status] ?? "unavailable", detail);
+  }
   return (await res.json()) as T;
 }
 

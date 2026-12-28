@@ -10,14 +10,11 @@
  */
 import type { Checkpoint, IndexedEvent } from "./types.js";
 
-export const REDEEM_FEE_BPS = 90n; // ReservePool FEE_BPS (0.9%), frozen
 export const BPS_DENOMINATOR = 10_000n;
-export const FLOOR_CAP = 1_000_000_000_000n; // 1_000_000e6 (SarrafRegistry.FLOOR_CAP)
+/** SarrafRegistry.DEFAULT_FLOOR: the certification minimum until a FloorChanged event. */
+export const DEFAULT_FLOOR = 5_000_000_000n;
 export const EXIT_BPS = 9_000n; // 90% of floor — decertification band (hysteresis)
 export const TWAB_WINDOW = 7 * 24 * 3600; // 7 days, seconds
-/** SarrafRegistry.MIN_ENTRY_TWAB ($1k): the entry minimum, and (audit D-B) the
- *  base of the exit band too: exit = 90% of max(floor, MIN_ENTRY_TWAB). */
-export const MIN_ENTRY_TWAB = 1_000_000_000n;
 
 function lc(a: string | undefined): string {
   return (a ?? "").toLowerCase();
@@ -48,27 +45,6 @@ export function sarrafSupply(events: IndexedEvent[], sarraf: string): bigint {
 /** The part of its own tranche a sarraf holds itself; the rest is with others. */
 export function heldBySarraf(events: IndexedEvent[], sarraf: string): bigint {
   return memberBalance(events, sarraf, trancheIdOf(sarraf));
-}
-
-// ------------------------------------------------------------------ fee split
-
-export interface FeeSplit {
-  fee: bigint;
-  /** maintenance takes fee/2 (rounds down), matching InsuranceFund.recordFee. */
-  maintenance: bigint;
-  /** overseeing takes the remainder. */
-  overseeing: bigint;
-}
-
-/** Mirrors InsuranceFund.recordFee: half = fee/2 (down); overseeing = fee − half. */
-export function splitFee(fee: bigint): FeeSplit {
-  const half = fee / 2n;
-  return { fee, maintenance: half, overseeing: fee - half };
-}
-
-/** Fee a single redemption sends to the fund (90bps, rounds down). */
-export function redeemFee(amount: bigint): bigint {
-  return (amount * REDEEM_FEE_BPS) / BPS_DENOMINATOR;
 }
 
 // ------------------------------------------------------------------- P&L
@@ -102,9 +78,8 @@ export interface SarrafPnl {
   /** Own hawala that came back to the sarraf. */
   returnedVolume: string;
   redemptionVolume: string;
-  /** Total fees this sarraf's redemptions routed to the fund. */
+  /** Total fees this sarraf's redemptions paid to the cost treasury. */
   feesGenerated: string;
-  feeSplit: { maintenance: string; overseeing: string };
   /** Effective fee bps against redemption volume (spread proxy). */
   spreadBps: number;
   redemptionCount: number;
@@ -132,7 +107,6 @@ export function sarrafPnl(events: IndexedEvent[], sarraf: string): SarrafPnl {
       redemptionCount += 1;
     }
   }
-  const split = splitFee(feesGenerated);
   const spreadBps =
     redemptionVolume === 0n
       ? 0
@@ -144,10 +118,6 @@ export function sarrafPnl(events: IndexedEvent[], sarraf: string): SarrafPnl {
     returnedVolume: returnedVolume.toString(),
     redemptionVolume: redemptionVolume.toString(),
     feesGenerated: feesGenerated.toString(),
-    feeSplit: {
-      maintenance: split.maintenance.toString(),
-      overseeing: split.overseeing.toString(),
-    },
     spreadBps,
     redemptionCount,
   };
@@ -280,7 +250,7 @@ export function supplyCheckpoints(events: IndexedEvent[], sarraf: string): Check
   return cps;
 }
 
-/** Network supply = all USDT in the pool (drives the certification floor). */
+/** Network supply = all USDT in the pool. */
 export function totalDeposits(events: IndexedEvent[]): bigint {
   let total = 0n;
   for (const e of events) {
@@ -292,16 +262,39 @@ export function totalDeposits(events: IndexedEvent[]): bigint {
   return total;
 }
 
-/** Certification floor = min(totalDeposits / 5, FLOOR_CAP). */
-export function certificationFloor(events: IndexedEvent[]): bigint {
-  const fifth = totalDeposits(events) / 5n;
-  return fifth < FLOOR_CAP ? fifth : FLOOR_CAP;
+export interface CertificationFloors {
+  /** SarrafRegistry.floor(): what a newcomer must average. */
+  entry: bigint;
+  /** SarrafRegistry.certifiedFloor(): what a certified sarraf is held to. */
+  certified: bigint;
+  /** A rise that certified sarrafs are not yet held to; times in unix seconds. */
+  pending?: { floor: bigint; newcomersAt: number; certifiedAt: number };
 }
 
-/** The entry threshold the chain applies: max(floor, MIN_ENTRY_TWAB). Feed
- *  this (not the raw floor) to exitFloor/certBand to mirror SarrafRegistry. */
-export function effectiveFloor(floor: bigint): bigint {
-  return floor > MIN_ENTRY_TWAB ? floor : MIN_ENTRY_TWAB;
+/**
+ * The certification minimum at `now`, replayed from FloorChanged(floor,
+ * newcomersAt, certifiedAt): a lowering has both times equal to its block, a
+ * rise has them in the future (SarrafRegistry.setFloor).
+ */
+export function certificationFloors(events: IndexedEvent[], now: number): CertificationFloors {
+  let base = DEFAULT_FLOOR;
+  let next: CertificationFloors["pending"];
+  for (const e of events) {
+    if (e.contract !== "sarrafRegistry" || e.event !== "FloorChanged") continue;
+    const floor = BigInt(e.args.floor);
+    const newcomersAt = Number(e.args.newcomersAt);
+    const certifiedAt = Number(e.args.certifiedAt);
+    if (newcomersAt === certifiedAt) {
+      base = floor;
+      next = undefined;
+    } else {
+      if (next && e.blockTime >= next.certifiedAt) base = next.floor;
+      next = { floor, newcomersAt, certifiedAt };
+    }
+  }
+  if (next && now >= next.certifiedAt) return { entry: next.floor, certified: next.floor };
+  const entry = next && now >= next.newcomersAt ? next.floor : base;
+  return { entry, certified: base, pending: next };
 }
 
 /** 90%-of-floor decertification band (hysteresis lower edge). */
@@ -339,6 +332,25 @@ export function certifiedSarrafs(events: IndexedEvent[]): string[] {
   return [...state.entries()].filter(([, c]) => c).map(([s]) => s);
 }
 
+/** A suspension that is announced or in force; `from` in unix seconds. */
+export interface Suspension {
+  from: number;
+  reason: string;
+}
+
+/** From SuspensionAnnounced / SuspensionLifted: the one that stands, if any. */
+export function suspensionOf(events: IndexedEvent[], sarraf: string): Suspension | undefined {
+  const s = lc(sarraf);
+  let standing: Suspension | undefined;
+  for (const e of events) {
+    if (e.contract !== "sarrafRegistry") continue;
+    if (e.event !== "SuspensionAnnounced" && e.event !== "SuspensionLifted") continue;
+    if (lc(e.args.sarraf) !== s) continue;
+    standing = e.event === "SuspensionAnnounced" ? { from: Number(e.args.from), reason: String(e.args.reason) } : undefined;
+  }
+  return standing;
+}
+
 /** Latest on-chain cert status from Certified/Decertified events. */
 export function certStatus(events: IndexedEvent[], sarraf: string): boolean {
   const s = lc(sarraf);
@@ -353,6 +365,12 @@ export function certStatus(events: IndexedEvent[], sarraf: string): boolean {
 }
 
 // ------------------------------------------------------------- network stats
+
+/** The later of wall-clock and the latest block time: on a time-warped dev
+ *  chain block time runs ahead; on a real chain the two coincide. */
+export function chainNow(events: IndexedEvent[], now: number): number {
+  return events.length ? Math.max(now, events[events.length - 1].blockTime) : now;
+}
 
 export interface NetworkStats {
   /** All hawala in existence == all USDT in the pool. */
@@ -373,12 +391,12 @@ export function knownSarrafs(events: IndexedEvent[]): string[] {
   return [...set];
 }
 
-export function networkStats(events: IndexedEvent[]): NetworkStats {
+export function networkStats(events: IndexedEvent[], now: number): NetworkStats {
   let totalFees = 0n;
   let claimsPaid = 0n;
   for (const e of events) {
-    if (e.contract === "insuranceFund" && e.event === "FeeReceived") {
-      totalFees += BigInt(e.args.amount);
+    if (e.contract === "reservePool" && e.event === "Redeemed") {
+      totalFees += BigInt(e.args.fee);
     } else if (e.contract === "insuranceFund" && e.event === "ClaimPaid") {
       claimsPaid += BigInt(e.args.amount);
     }
@@ -390,7 +408,7 @@ export function networkStats(events: IndexedEvent[]): NetworkStats {
     claimsPaid: claimsPaid.toString(),
     sarrafCount: knownSarrafs(events).length,
     memberCount: members.size,
-    certificationFloor: certificationFloor(events).toString(),
+    certificationFloor: certificationFloors(events, chainNow(events, now)).entry.toString(),
   };
 }
 

@@ -14,6 +14,7 @@ import {
   noteVaultAbi,
   escrowAbi,
   courierRelayAbi,
+  shopEscrowAbi,
 } from "@dovizir/sdk";
 import type { IndexerConfig } from "./config.js";
 import { makeClient } from "./config.js";
@@ -34,7 +35,6 @@ import { CHAIN_PUSH_MAX_AGE_S, type Notifier } from "./push.js";
 import { pruneReorgedRecoveryAlerts, recordRecoveryEvents } from "./recovery-alerts.js";
 import { redact } from "./redact.js";
 import {
-  feeTreasuryEvents,
   paymasterEvents,
   protocolGuardEvents,
   recoveryModuleEvents,
@@ -75,9 +75,9 @@ export function buildSources(cfg: IndexerConfig): Source[] {
   const ops: Array<[ContractName, `0x${string}` | undefined, readonly unknown[]]> = [
     // Also feeds the recovery-started push schedule (recovery-alerts.ts).
     ["recoveryModule", a.recoveryModule, recoveryModuleEvents],
-    ["feeTreasury", a.feeTreasury, feeTreasuryEvents],
     ["protocolGuard", live(a.protocolGuard) ? a.protocolGuard : cfg.protocolGuard, protocolGuardEvents],
     ["paymaster", a.paymaster, paymasterEvents],
+    ["shopEscrow", a.shopEscrow, shopEscrowAbi],
   ];
   const out: Source[] = [...specs, ...ops]
     .filter((x): x is [ContractName, `0x${string}`, readonly unknown[]] => live(x[1]))

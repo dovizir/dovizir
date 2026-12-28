@@ -15,7 +15,6 @@ export interface SarrafPnl {
   returnedVolume: string;
   redemptionVolume: string;
   feesGenerated: string;
-  feeSplit: { maintenance: string; overseeing: string };
   spreadBps: number;
   redemptionCount: number;
 }
@@ -30,6 +29,10 @@ export interface SarrafView {
   twab: string;
   certificationFloor: string;
   exitFloor: string;
+  live: boolean;
+  /** A suspension announced or in force; `from` in unix seconds. */
+  suspension?: { from: number; reason: string };
+  pendingFloor?: { floor: string; newcomersAt: number; certifiedAt: number };
   certBand: CertBand;
   memberCount: number;
   /** Only for the desk itself (read session) and the maintainer. */
@@ -117,7 +120,7 @@ export const indexer = {
   member: (addr: string, signal?: AbortSignal) => privateGet(`/member/${addr}`, signal),
   insurance: (addr: string, signal?: AbortSignal) =>
     get<SarrafInsuranceView>(`/sarraf/${addr}/insurance`, signal),
-  /** Audit D-B: certified desks (migrate targets; isAccepting is read live). */
+  /** Certified desks (move targets; isLive and isAccepting are read live). */
   certifiedSarrafs: (signal?: AbortSignal) =>
     get<{ sarrafs: { address: string; name: string | null }[] }>("/sarrafs/certified", signal),
 };

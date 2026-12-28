@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
 import { isValidHandle } from "@dovizir/sdk";
 import { useAddresses } from "@/lib/hooks/use-addresses";
-import { useHandleAction, useMe } from "@/lib/directory";
+import { DirectoryError, scrub, useHandleAction, useMe } from "@/lib/directory";
 
 /** "@handle" once set; otherwise the claim form (signed by the wallet, kept off chain). */
 export function V1cHandleCard() {
@@ -16,7 +16,7 @@ export function V1cHandleCard() {
   const act = useHandleAction();
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<"" | "handleFailed" | "handleRetry">("");
 
   if (!deployed || !address) return null;
   if (me.handle) {
@@ -31,13 +31,15 @@ export function V1cHandleCard() {
   const v = value.trim().toLowerCase();
   async function claim() {
     setBusy(true);
-    setError(false);
+    setError("");
     try {
       await act("claim", v);
-    } catch {
+    } catch (e) {
+      console.error("handle claim failed:", scrub((e as Error)?.message ?? String(e)));
       // Already has one (claimed on another device): learn it, else say so.
       const got = await me.show().catch(() => null);
-      setError(!got?.handle);
+      const taken = e instanceof DirectoryError && e.detail === "unavailable";
+      setError(got?.handle ? "" : taken ? "handleFailed" : "handleRetry");
     } finally {
       setBusy(false);
     }
@@ -57,7 +59,7 @@ export function V1cHandleCard() {
         />
       </div>
       <p className={`text-xs ${v && !isValidHandle(v) ? "text-danger" : "text-muted"}`}>{t("handleRules")}</p>
-      {error && <p className="text-xs text-danger">{t("handleFailed")}</p>}
+      {error && <p className="text-xs text-danger">{t(error)}</p>}
       <button
         type="button"
         onClick={claim}
