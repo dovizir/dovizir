@@ -33,3 +33,7 @@ export function safeLink(link: string): string | null {
     return null;
   }
 }
+
+/** CostTreasury.LONG_STANDING (seconds) and MIN_STANDING: the one-each count. */
+export const LONG_STANDING = 90n * 86_400n;
+export const MIN_STANDING = 3;

@@ -151,9 +151,9 @@ contract ReservePoolArmTest is ArmBase {
     // ------------------------------------------------------- insurance fund
 
     function test_fund_claimsDrainBucketsAndKeepPartition() public {
-        _issueBacked(sarrafA, memberA1, 1_000_000e6);
+        _issueBacked(sarrafA, memberA1, 4_500_000e6);
         vm.prank(memberA1);
-        pool.redeem(sarrafA, 1_000_000e6); // reserves 9_000e6, 4500/4500
+        pool.redeem(sarrafA, 4_500_000e6); // reserves 9_000e6, 4500/4500
 
         // Drain maintenance below half of the next claim: claim 8_000 takes
         // 4_000 from each; then a second claim must cascade.
@@ -172,9 +172,9 @@ contract ReservePoolArmTest is ArmBase {
     }
 
     function test_fund_claimBeyondReserves_reverts() public {
-        _issueBacked(sarrafA, memberA1, 100_000e6);
+        _issueBacked(sarrafA, memberA1, 450_000e6);
         vm.prank(memberA1);
-        pool.redeem(sarrafA, 100_000e6); // reserves 900e6
+        pool.redeem(sarrafA, 450_000e6); // reserves 900e6
         vm.prank(address(vault));
         vm.expectRevert(bytes("InsuranceFund: insufficient reserves"));
         fund.payClaim(recipient1, 900e6 + 1);

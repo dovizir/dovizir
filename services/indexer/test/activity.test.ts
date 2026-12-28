@@ -17,7 +17,7 @@ function deskRedeemEvents(): IndexedEvent[] {
   return [
     ...demoLoopEvents(),
     ev("iouToken", "TransferSingle", { operator: MEMBER_A, from: MEMBER_A, to: SARRAF, id: TRANCHE, value: "100000000" }),
-    ev("reservePool", "Redeemed", { sarraf: SARRAF, holder: SARRAF, amount: "100000000", fee: "900000" }),
+    ev("reservePool", "Redeemed", { sarraf: SARRAF, holder: SARRAF, amount: "100000000", fee: "200000" }),
     ev("iouToken", "TransferSingle", { operator: SARRAF, from: SARRAF, to: ZERO, id: TRANCHE, value: "100000000" }),
   ];
 }
@@ -26,7 +26,7 @@ describe("sarrafActivity", () => {
   it("lists deposit/sent/redeem newest first, with fee on redeems", () => {
     const a = sarrafActivity(demoLoopEvents(), SARRAF);
     expect(a.history.map((h) => h.kind)).toEqual(["redeem", "sent", "deposit"]);
-    expect(a.history[0]).toMatchObject({ counterparty: MEMBER_B, amount: "400000000", fee: "3600000" });
+    expect(a.history[0]).toMatchObject({ counterparty: MEMBER_B, amount: "400000000", fee: "800000" });
     expect(a.history[1]).toMatchObject({ counterparty: MEMBER_A, amount: "1000000000" });
     expect(a.history[2].fee).toBeUndefined();
   });
@@ -42,21 +42,20 @@ describe("sarrafActivity", () => {
   it("returned hawala stays with the sarraf; redeeming it drops the supply", () => {
     const events = deskRedeemEvents();
     const a = sarrafActivity(events, SARRAF);
-    expect(a.history[0]).toMatchObject({ kind: "redeem", counterparty: SARRAF, amount: "100000000", fee: "900000" });
+    expect(a.history[0]).toMatchObject({ kind: "redeem", counterparty: SARRAF, amount: "100000000", fee: "200000" });
     expect(a.history[1]).toMatchObject({ kind: "returned", counterparty: MEMBER_A, amount: "100000000" });
     expect(sarrafSupply(events, SARRAF)).toBe(999_500_000_000n);
     expect(a.held).toBe("999000000000");
     expect(a.circulation).toEqual([{ holder: MEMBER_A, balance: "500000000", member: true }]);
   });
 
-  it("totals fees and splits them 50/50", () => {
+  it("totals fees", () => {
     const a = sarrafActivity(deskRedeemEvents(), SARRAF);
     expect(a.totals).toEqual({
       sent: "1000000000",
       returned: "100000000",
       redeemed: "500000000",
-      fees: "4500000",
-      feeSplit: { maintenance: "2250000", overseeing: "2250000" },
+      fees: "1000000",
       redemptionCount: 2,
     });
   });

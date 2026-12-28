@@ -16,6 +16,7 @@ import { CheckCode } from "@/components/check-code";
 import { iouAbi, poolAbi, trancheIdOf } from "@/lib/v1d/abi";
 import { formatUsdt, hasCap, headroomAfterRedeem, parseUsdt, redeemLockedUntil, redeemQuote } from "@/lib/v1d/desk-math";
 import { short, useTx, useV1 } from "@/lib/v1d/use-v1d";
+import { useRedeemBps, useRedeemPct } from "@/components/desk/issuance-fee";
 
 type HistoryRow = { txHash: string; blockTime: number; direction: "in" | "out"; counterparty: string; trancheId: string; amount: string };
 
@@ -51,7 +52,7 @@ export function DeskPayCode() {
  * Desk redeem (optional): hawala of the desk's OWN tranche that it holds —
  * deposited or paid back by customers — is redeemed through
  * ReservePool.redeem(desk, amount). The pool burns it straight from the desk's
- * balance (no approval needed), sends 0.9% (rounded down) to the InsuranceFund
+ * balance (no approval needed), sends the redeem fee (rounded down) to the CostTreasury
  * and pays the desk the rest in USDT. The only way USDT comes back. Locked for
  * 24h after the desk's last deposit.
  */
@@ -65,6 +66,8 @@ export function CounterCashOut() {
   const s = useSarrafState().data;
   const [amt, setAmt] = useState("");
   const locale = useLocale();
+  const bps = useRedeemBps();
+  const feePct = useRedeemPct();
 
   const onHand = useQuery({
     queryKey: ["v1g2-onhand", address],
@@ -90,7 +93,7 @@ export function CounterCashOut() {
   if (!address) return null;
   const held = onHand.data ?? 0n;
   const amount = parseUsdt(amt);
-  const q = redeemQuote(amount);
+  const q = redeemQuote(amount, bps);
   const over = amount > held;
   const lockedUntil = s ? redeemLockedUntil(s.lastDepositAt, s.now) : 0;
 
@@ -106,7 +109,7 @@ export function CounterCashOut() {
   }
 
   return (
-    <Card title={t("redeemTitle")} hint={t("redeemHint")}>
+    <Card title={t("redeemTitle")} hint={t("redeemHint", { fee: feePct })}>
       <div data-testid="desk-redeem">
         <Row label={t("onHand")} value={<span data-testid="desk-onhand">{formatUsdt(held)} USDT</span>} />
 
@@ -147,7 +150,7 @@ export function CounterCashOut() {
         {amount > 0n ? (
           <div className="mt-md rounded-md bg-surface-alt p-md" data-testid="desk-redeem-quote">
             <Row label={t("amount")} value={`${formatUsdt(q.amount)} USDT`} />
-            <Row label={t("fee")} value={<span data-testid="desk-redeem-fee">−{formatUsdt(q.fee)} USDT</span>} />
+            <Row label={t("fee", { fee: feePct })} value={<span data-testid="desk-redeem-fee">−{formatUsdt(q.fee)} USDT</span>} />
             <p className="text-[11px] text-muted">{t("feeTo")}</p>
             <Row label={t("net")} value={<span data-testid="desk-redeem-net" className="font-bold">{formatUsdt(q.net)} USDT</span>} />
             {!over ? <Row label={t("afterRedeem")} value={`${formatUsdt(held - amount)} USDT`} /> : null}

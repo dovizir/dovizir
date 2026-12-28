@@ -10,11 +10,12 @@ import { useFeeDate } from "@/components/desk/issuance-fee";
 import { useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { costTreasuryAbi } from "@/lib/v1d/abi";
 import { groupUsdt as num, parseUsdt } from "@/lib/v1d/desk-math";
-import { MAX_CLAIM_TEXT, VOTING_DAYS, claimStatus, noShare, safeLink } from "@/lib/v1d/claims";
+import { LONG_STANDING, MAX_CLAIM_TEXT, MIN_STANDING, VOTING_DAYS, claimStatus, noShare, safeLink } from "@/lib/v1d/claims";
 
 const backingAbi = parseAbi([
   "function firstCertifiedAt(address) view returns (uint64)",
   "function twabAt(address sarraf, uint256 time) view returns (uint256)",
+  "function wasStanding(address sarraf, uint256 at, uint256 since) view returns (bool)",
 ]);
 /** The newest claims shown; older ones stay readable on chain. */
 const SHOWN = 8;
@@ -33,10 +34,11 @@ export function useCostClaims(desk?: Hex) {
       const c = { address: a.costTreasury, abi: costTreasuryAbi } as const;
       const r = { address: a.sarrafRegistry, abi: backingAbi } as const;
       // Whoever was ever certified keeps a vote (CostTreasury.voteNo).
-      const [count, block, since] = await Promise.all([
+      const [count, block, since, voting] = await Promise.all([
         pc!.readContract({ ...c, functionName: "claimCount" }),
         pc!.getBlock({ blockTag: "latest" }),
         desk ? pc!.readContract({ ...r, functionName: "firstCertifiedAt", args: [desk] }) : Promise.resolve(0n),
+        pc!.readContract({ ...c, functionName: "votingEnabled" }),
       ]);
       const now = Number(block.timestamp);
       const ids = Array.from({ length: Math.min(Number(count), SHOWN) }, (_, i) => count - 1n - BigInt(i));
@@ -49,13 +51,18 @@ export function useCostClaims(desk?: Hex) {
           ]);
           const status = claimStatus(claim, rejected, now);
           const weight =
-            desk && since !== 0n && status === "voting"
+            claim.votable && desk && since !== 0n && status === "voting"
               ? await pc!.readContract({ ...r, functionName: "twabAt", args: [desk, claim.filedAt] })
               : 0n;
-          return { id, ...claim, rejected, voted, status, canVote: weight > 0n && !voted };
+          // A long-standing desk counts one-each even with no weight.
+          const counted =
+            claim.votable && desk && since !== 0n && status === "voting" && claim.filedAt > LONG_STANDING
+              ? await pc!.readContract({ ...r, functionName: "wasStanding", args: [desk, claim.filedAt, claim.filedAt - LONG_STANDING] })
+              : false;
+          return { id, ...claim, rejected, voted, status, canVote: (weight > 0n || counted) && !voted };
         }),
       );
-      return { claims };
+      return { claims, voting };
     },
   });
 }
@@ -79,7 +86,7 @@ function ClaimItem({ claim: c, maintainer }: { claim: Claim; maintainer: boolean
   const busy = tx.state.status === "pending";
   const status =
     c.status === "voting"
-      ? t("voting", { date: date(Number(c.filedAt) + VOTING_DAYS * 86_400) })
+      ? t(c.votable ? "voting" : "waiting", { date: date(Number(c.filedAt) + VOTING_DAYS * 86_400) })
       : c.status === "owed"
         ? t("owed", { amount: usdt(c.amount - c.paid) })
         : t(c.status);
@@ -96,7 +103,10 @@ function ClaimItem({ claim: c, maintainer }: { claim: Claim; maintainer: boolean
         <p dir="ltr" className="break-all text-muted">{c.link}</p>
       )}
       <p className="text-xs text-muted">{t("fingerprint")} <span dir="ltr" className="break-all">{c.docHash}</span></p>
-      <p className="text-xs text-muted">{t("noShare", { share: iso(`${noShare(c.no, c.totalBacking)}%`) })}</p>
+      {c.votable ? <p className="text-xs text-muted">{t("noShare", { share: iso(`${noShare(c.no, c.totalBacking)}%`) })}</p> : null}
+      {c.votable && c.standing >= MIN_STANDING ? (
+        <p className="text-xs text-muted" data-testid="claim-count">{t("countShare", { no: c.noStanding, total: c.standing })}</p>
+      ) : null}
       {c.voted ? <p className="text-xs font-medium text-foreground">{t("youVotedNo")}</p> : null}
       {c.canVote && !maintainer ? (
         <button
@@ -142,13 +152,13 @@ function ClaimList({ claims, maintainer }: { claims: Claim[]; maintainer: boolea
   );
 }
 
-/** The desk's view: every claim, with its document, and the "no" vote. */
+/** The desk's view: every claim with its document, and the "no" vote once voting is on. */
 export function CostClaimsCard({ desk }: { desk: Hex | undefined }) {
   const t = useTranslations("claims");
   const q = useCostClaims(desk);
   if (!desk || !q.data) return null;
   return (
-    <Card title={t("title")} hint={t("hint", { days: VOTING_DAYS })}>
+    <Card title={t("title")} hint={t(q.data.voting ? "hint" : "hintPublic", { days: VOTING_DAYS })}>
       <div data-testid="cost-claims-card">
         <ClaimList claims={q.data.claims} maintainer={false} />
       </div>
@@ -186,6 +196,24 @@ export function CostClaimsAdmin() {
     bytes(link) <= MAX_CLAIM_TEXT && bytes(note) <= MAX_CLAIM_TEXT && tx.state.status !== "pending";
   return (
     <div data-testid="admin-cost-claims" className="flex flex-col gap-sm">
+      {q.data && !q.data.voting ? (
+        <div className="rounded-md bg-surface-alt p-md text-xs">
+          <p className="text-muted">{t("voteOff")}</p>
+          <button
+            type="button"
+            className={`${btn2Cls} mt-sm`}
+            data-testid="claim-enable-voting"
+            disabled={tx.state.status === "pending"}
+            onClick={async () => {
+              if (!window.confirm(t("enableConfirm"))) return;
+              await tx.send({ address: a.costTreasury, abi: costTreasuryAbi, functionName: "enableVoting", args: [] });
+              refresh();
+            }}
+          >
+            {t("enableVoting")}
+          </button>
+        </div>
+      ) : null}
       <Field label={t("amount")}>
         <input dir="ltr" inputMode="decimal" className={inputCls} value={amount} onChange={(e) => setAmount(e.target.value)} data-testid="claim-amount" />
       </Field>

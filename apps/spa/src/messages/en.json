@@ -82,9 +82,9 @@
     "title": "Redeem",
     "subtitle": "Cash out hawala for USDT",
     "fromSarraf": "Redeem from tranche",
-    "feeNote": "A {feeBps} redemption fee funds the insurance pool",
+    "feeNote": "A {feeBps} redemption fee pays Dovizir's running costs",
     "youRedeem": "You redeem",
-    "fee": "Insurance fee ({feeBps})",
+    "fee": "Redemption fee ({feeBps})",
     "youReceive": "You receive",
     "redeemNow": "Redeem",
     "exitHint": "Redemption is the exit door — everyday payments are free"
@@ -204,7 +204,7 @@
     "connectPrompt": "Connect your sarraf wallet",
     "syncedBlock": "Synced block",
     "feesEarned": "Fees earned",
-    "feesToFund": "Routed to the insurance fund",
+    "feesToFund": "Goes to running costs",
     "certification": "Certification",
     "certified": "Certified",
     "notCertified": "Not certified",
@@ -220,9 +220,6 @@
     "redemptionVolume": "Redemption volume",
     "spread": "Spread",
     "claimsPaid": "Claims paid",
-    "feeSplit": "Fee split",
-    "maintenance": "maintenance",
-    "overseeing": "overseeing",
     "redemptions": "Redemptions",
     "members": "Members",
     "noMembers": "No members onboarded yet",
@@ -610,7 +607,7 @@
     "handle": "Handle",
     "handleRules": "3 to 32 letters (a-z), digits or single hyphens; no hyphen at the start or end.",
     "claimHandle": "Claim handle",
-    "handleFailed": "Could not claim this handle. It may be taken.",
+    "handleFailed": "This handle is taken. Try another.",
     "payTitle": "Pay",
     "payTo": "Pay to (@handle, phone or email)",
     "badRecipient": "Enter an @handle, phone number or email",
@@ -673,7 +670,8 @@
     "advancedTitle": "Advanced: my account address",
     "advancedBody": "Needed only to use this account on another phone: after adding that phone, or after your sarraf recovers it. To get paid, share your @handle instead. Do not post this: it shows your balance and history to anyone.",
     "advancedCopy": "Copy address",
-    "haveHandle": "I already have a handle"
+    "haveHandle": "I already have a handle",
+    "handleRetry": "Could not claim the handle just now. Try again."
   },
   "v1d": {
     "nav": {
@@ -803,7 +801,7 @@
     "compareRates": "Compare rates",
     "feeLabel": "Cash-out fee ({feePct})",
     "netLabel": "Cashed out after the fee",
-    "feeNote": "Cashing out carries the same {feePct} fee as redeeming; it funds the insurance pool.",
+    "feeNote": "Cashing out carries the same {feePct} fee as redeeming; it pays Dovizir's running costs.",
     "payMethodIn": "How you'll pay",
     "payMethodOut": "How you'll be paid",
     "method_card": "Card to card",
@@ -826,18 +824,16 @@
     "noRecentIn": "No payments yet.",
     "amount": "Amount (USDT)",
     "max": "Max",
-    "fee": "Fee (0.9%)",
-    "feeTo": "Goes to the insurance fund, split 50/50 between overseeing and maintenance.",
+    "fee": "Fee ({fee})",
+    "feeTo": "Goes to Dovizir's running costs.",
     "net": "You receive",
     "headroomAfter": "Cap headroom after",
     "overBalance": "More than the hawala you hold from your own desk.",
     "redeemCta": "Redeem {amount} USDT, receive {net}",
     "indexerDown": "The indexer is unreachable. This will appear when it is back.",
     "feesTitle": "Fees",
-    "feesExplain": "0.9% of every redemption of your hawala goes to the insurance fund: half to overseeing, half to maintenance.",
+    "feesExplain": "A fee is taken each time your hawala is redeemed for USDT. It pays Dovizir's running costs; anything beyond a year of costs goes to charities.",
     "feesGenerated": "Redemption fees on your hawala",
-    "overseeing": "Overseeing share",
-    "maintenance": "Maintenance share",
     "redeemedTotal": "Redeemed in total",
     "circulationTitle": "With customers",
     "circulationHint": "Who holds hawala from your desk right now.",
@@ -863,7 +859,7 @@
     "tier2": "2 · Shop",
     "membersListTitle": "Your members",
     "noMembersYet": "No members yet.",
-    "orderFee": "Fee when you redeem (0.9%)",
+    "orderFee": "Fee when you redeem ({fee})",
     "orderNet": "Net USDT to you",
     "manualKyc": "Documents verified (level 1)",
     "sentTotal": "Sent to customers in total",
@@ -1136,18 +1132,6 @@
     "utility": "Utility",
     "notConfigured": "Not configured",
     "lowAt": "Alert below {amount}",
-    "payTitle": "Pending FeeTreasury payouts",
-    "payHint": "A payout waits 7 days before anyone can execute it. Cancel any payout you did not schedule.",
-    "payEmpty": "No pending payouts.",
-    "payReady": "Executable now",
-    "colTo": "Recipient",
-    "colReady": "Executable at",
-    "colReason": "Reason",
-    "fund": "Insurance fund",
-    "fundTotal": "Total",
-    "fundOverseeing": "Overseeing share",
-    "fundMaintenance": "Maintenance share",
-    "pendingTotal": "Pending payouts total",
     "protoTitle": "Protocol",
     "pauseState": "Pause",
     "running": "Running",
@@ -1254,7 +1238,7 @@
       "backing": {
         "title": "Depositing and the 7-day wait",
         "summary": "What a deposit gives you, and why certification takes a week.",
-        "body": "**A deposit** is USDT that you put into the Dovizir contract on the Celo network. USDT is a widely used digital currency that follows the US dollar. For every USDT you deposit, one hawala (digital dollar) is created in your desk account. There is no other way to make hawala, and there is never hawala without an owner: at first the owner is you, then the customer you give it to.\n\n**Why 7 days?** Certification looks at the average of your total hawala (what you hold plus what is with others) over the last 7 days, not at one moment. This stops someone from borrowing money for a few minutes just to look big. Keep it in place and the average climbs day by day.\n\n**The floor.** To be certified, your 7-day average must reach the floor: a fixed amount, 5,000 USDT at the start, whatever other desks hold. Dovizir can change it. A lower floor applies at once. A higher one, never above 50,000 USDT, is announced first: it applies to new desks after 30 days and to certified desks after 60.\n\n**Evaluate.** When the bar on your dashboard reaches the floor, tap Evaluate. You can evaluate once every 24 hours.\n\n**Staying certified.** If your average later falls below 90% of the floor on three evaluations in a row, your desk loses certification. Do not wait for that: as soon as your total hawala **right now** is below 90% of the floor, you cannot give hawala to customers, approve new members or start a recovery until you deposit more. Your customers can still send and redeem. Dovizir can also run this evaluation for your desk; nobody else can. It uses up your same 24-hour wait, so it cannot make the drop happen faster.\n\n**Suspension.** Dovizir can suspend a desk, with a public reason, after 7 days' notice. A suspended desk cannot add members, send hawala to customers, start a recovery or take in customers from other desks. No money is touched, and its customers can send, cash out or move as before.\n\n**Getting USDT back.** The only way is to redeem hawala you hold: **Redeem to USDT (optional)** on the Counter page. It costs 0.9%, which goes to the insurance fund. You can redeem 24 hours after your last deposit at the earliest, and not while the system is paused. While you are certified nothing is locked, but your certification follows your 7-day average.\n\n**Cap.** By default there is no sarraf cap. Dovizir can set one, and it then limits how much you can deposit. Your dashboard then shows the cap and the room left under it."
+        "body": "**A deposit** is USDT that you put into the Dovizir contract on the Celo network. USDT is a widely used digital currency that follows the US dollar. For every USDT you deposit, one hawala (digital dollar) is created in your desk account. There is no other way to make hawala, and there is never hawala without an owner: at first the owner is you, then the customer you give it to.\n\n**Why 7 days?** Certification looks at the average of your total hawala (what you hold plus what is with others) over the last 7 days, not at one moment. This stops someone from borrowing money for a few minutes just to look big. Keep it in place and the average climbs day by day.\n\n**The floor.** To be certified, your 7-day average must reach the floor: a fixed amount, 5,000 USDT at the start, whatever other desks hold. Dovizir can change it. A lower floor applies at once. A higher one, never above 50,000 USDT, is announced first: it applies to new desks after 30 days and to certified desks after 60.\n\n**Evaluate.** When the bar on your dashboard reaches the floor, tap Evaluate. You can evaluate once every 24 hours.\n\n**Staying certified.** If your average later falls below 90% of the floor on three evaluations in a row, your desk loses certification. Do not wait for that: as soon as your total hawala **right now** is below 90% of the floor, you cannot give hawala to customers, approve new members or start a recovery until you deposit more. Your customers can still send and redeem. Dovizir can also run this evaluation for your desk; nobody else can. It uses up your same 24-hour wait, so it cannot make the drop happen faster.\n\n**Suspension.** Dovizir can suspend a desk, with a public reason, after 7 days' notice. A suspended desk cannot add members, send hawala to customers, start a recovery or take in customers from other desks. No money is touched, and its customers can send, cash out or move as before.\n\n**Getting USDT back.** The only way is to redeem hawala you hold: **Redeem to USDT (optional)** on the Counter page. The fee is 0.2% at first and never more than 0.5%; it pays Dovizir's running costs. You can redeem 24 hours after your last deposit at the earliest, and not while the system is paused. While you are certified nothing is locked, but your certification follows your 7-day average.\n\n**Cap.** By default there is no sarraf cap. Dovizir can set one, and it then limits how much you can deposit. Your dashboard then shows the cap and the room left under it."
       },
       "invite": {
         "title": "Inviting your first customers",
@@ -1264,12 +1248,12 @@
       "counter": {
         "title": "Cash in and cash out at the counter",
         "summary": "Customer gives cash, you send hawala; customer pays you, you give cash.",
-        "body": "**Cash in: the customer gives you cash.**\n\n1. Take the cash.\n2. Open **Counter**. Enter the customer's @handle or address and the amount in USDT.\n3. Tap **Send to customer**. The digital dollars move from your account to their wallet.\n\nYou can send only to your own members, and only what you hold. To get more, deposit USDT on the dashboard.\n\n**Cash out: the customer wants cash.**\n\n1. Show your pay code on the Counter page. The customer scans it, or types your @handle, and pays you from their phone.\n2. Wait until the payment shows under Recent payments to the desk. Then hand over the cash.\n\n**What customers pay you** stays in your desk account as your hawala. Give it to the next customer, or, if you want USDT, use **Redeem to USDT (optional)**: 0.9% goes to the insurance fund and you receive the rest."
+        "body": "**Cash in: the customer gives you cash.**\n\n1. Take the cash.\n2. Open **Counter**. Enter the customer's @handle or address and the amount in USDT.\n3. Tap **Send to customer**. The digital dollars move from your account to their wallet.\n\nYou can send only to your own members, and only what you hold. To get more, deposit USDT on the dashboard.\n\n**Cash out: the customer wants cash.**\n\n1. Show your pay code on the Counter page. The customer scans it, or types your @handle, and pays you from their phone.\n2. Wait until the payment shows under Recent payments to the desk. Then hand over the cash.\n\n**What customers pay you** stays in your desk account as your hawala. Give it to the next customer, or, if you want USDT, use **Redeem to USDT (optional)**: you receive it less the redeem fee (0.2% at first)."
       },
       "remote": {
         "title": "Remote orders by bank transfer",
         "summary": "Quote, accept, bank details, receipt, confirm.",
-        "body": "Customers who are not at your counter can cash in or out by bank transfer. Each order goes through the same steps, and both of you see where it stands.\n\n**Remote cash in: the customer pays you by bank.**\n\n1. The customer asks for a quote. It appears in your **RFQ inbox**.\n2. The price is filled in from your posted rate; change it for the order size if you want. Tap **Sign & send quote**. The quote is valid for the time you set.\n3. When the customer accepts, open **Orders** and share your bank or card details.\n4. The customer transfers the money and uploads the bank receipt.\n5. Check in your own bank account that the agreed amount really arrived. Only then tap **Confirm & send**. The digital dollars go from your account to the customer.\n\n**Remote cash out: you pay the customer by bank.**\n\n1. The customer asks for a quote and gives their bank details. Send a quote from the RFQ inbox. The suggested price is worked out on the amount after the 0.9% fee, which you pay when you redeem.\n2. The customer accepts and sends you the digital dollars.\n3. Pay the agreed amount to their account, then upload your payment receipt in **Orders**. The order is settled.\n\n**Never confirm on a receipt picture alone.** Receipts can be faked. Always check your bank account."
+        "body": "Customers who are not at your counter can cash in or out by bank transfer. Each order goes through the same steps, and both of you see where it stands.\n\n**Remote cash in: the customer pays you by bank.**\n\n1. The customer asks for a quote. It appears in your **RFQ inbox**.\n2. The price is filled in from your posted rate; change it for the order size if you want. Tap **Sign & send quote**. The quote is valid for the time you set.\n3. When the customer accepts, open **Orders** and share your bank or card details.\n4. The customer transfers the money and uploads the bank receipt.\n5. Check in your own bank account that the agreed amount really arrived. Only then tap **Confirm & send**. The digital dollars go from your account to the customer.\n\n**Remote cash out: you pay the customer by bank.**\n\n1. The customer asks for a quote and gives their bank details. Send a quote from the RFQ inbox. The suggested price is worked out on the amount after the 0.2% fee, which you pay when you redeem.\n2. The customer accepts and sends you the digital dollars.\n3. Pay the agreed amount to their account, then upload your payment receipt in **Orders**. The order is settled.\n\n**Never confirm on a receipt picture alone.** Receipts can be faked. Always check your bank account."
       },
       "rates": {
         "title": "Setting your rates",
@@ -1287,9 +1271,9 @@
         "body": "A customer's wallet lives on their phone. If they lose it, you can move their account to a new phone. They keep the same account, the same balance and the same @handle.\n\n1. On the new phone, the customer opens **Recovery** and taps **Create a key on this phone**. A key code appears.\n2. Open **Recovery**. Enter the customer's @handle or account address, then scan or paste the key code from the new phone.\n3. Tap **Start recovery (72-hour wait)**.\n4. For 72 hours the customer's other devices show a warning and can cancel it. You can also withdraw the request.\n5. After 72 hours, tap **Complete recovery**. On the new phone the customer opens Security, scans the account code on your Recovery page and taps **Use my account on this phone**.\n\n**Your responsibility.** A recovery hands an account to a new phone. Before you start one, check the person's identity face to face, as carefully as for a large cash payout. Never start a recovery because of a phone call or a message. The 72-hour wait lets the real owner stop a mistake, but only if they still have another device.\n\nRecovery works only for your own members who switched it on for you themselves. The app never does this for them: they choose it after you approve them, or later under Recovery. It means that if they do not cancel within 72 hours, you control their money, so treat it that way. It is for a lost phone: if a thief has the phone unlocked, recovery may not help."
       },
       "fees": {
-        "title": "Fees: the 0.9% and where it goes",
+        "title": "Fees: the 0.2% and where it goes",
         "summary": "A fee on redemption, and, once the network is large, a small one on deposits.",
-        "body": "Customers meet one fee: **0.9%** each time digital dollars are turned back into USDT (a redemption). Sending and paying between accounts is free.\n\n- The fee goes to the **insurance fund**, a contract on the Celo network, not to your desk.\n- The fund is split into two equal halves: one for **overseeing** the system and one for its **maintenance**.\n- When you redeem what customers paid you at the counter, you pay the 0.9%. You can include it in your cash-out price.\n- For a remote cash out, the suggested quote already takes the fee off the customer's amount.\n\nYou earn from the difference between your buy and sell rates, as you do today. You pay the network fees for your desk and your members from your network fee balance; your members pay nothing. If the balance runs out, they cannot send until you add to it. Their money stays safe.\n\n**The deposit charge (desks only).** Every deposit pays a charge, **0.1%** at first, and you get hawala for the rest. It can never be more than 0.3%, and a higher rate is announced 30 days ahead. It first fills your desk's network fee balance, up to about 5 USDT plus 0.10 USDT for each member; that part pays fees only and cannot be taken back. The rest pays Dovizir's running costs, and only against claims with a document, which certified desks have 7 days to vote down (rejected above a third of all backing). Whatever exceeds a year of costs, and at least 100,000 USDT, goes to charities. The Counter page shows the rate and these figures, and before each deposit what you will receive."
+        "body": "Customers meet one fee: the redeem fee, **0.2%** at first, each time digital dollars are turned back into USDT. It can never be more than 0.5%, and a higher rate is announced 30 days ahead. Sending and paying between accounts is free.\n\n- The fee goes to Dovizir's **running costs**, not to your desk. Anything beyond a year of costs goes to charities.\n- When you redeem what customers paid you at the counter, you pay the 0.2%. You can include it in your cash-out price.\n- For a remote cash out, the suggested quote already takes the fee off the customer's amount.\n\nYou earn from the difference between your buy and sell rates, as you do today. You pay the network fees for your desk and your members from your network fee balance; your members pay nothing. If the balance runs out, they cannot send until you add to it. Their money stays safe.\n\n**The deposit charge (desks only).** Every deposit pays a charge, **0.1%** at first, and you get hawala for the rest. It can never be more than 0.3%, and a higher rate is announced 30 days ahead. It first fills your desk's network fee balance, up to about 5 USDT plus 0.10 USDT for each member; that part pays fees only and cannot be taken back. The rest pays Dovizir's running costs, and only against claims with a document, which are public for 7 days before they are paid. Whatever exceeds a year of costs, and at least 100,000 USDT, goes to charities. The Counter page shows the rate and these figures, and before each deposit what you will receive."
       },
       "security": {
         "title": "Keeping your desk safe",
@@ -1299,7 +1283,7 @@
       "disappears": {
         "title": "What if Dovizir disappears?",
         "summary": "Your USDT is in the contract, not with us.",
-        "body": "The USDT you deposit is not held by Dovizir. It sits in a contract on the public Celo network, and no one at Dovizir can move it.\n\n- Every hawala is a claim on that USDT. Anyone who holds one can redeem it for USDT straight from the contract, at the same 0.9% fee, without this app and without our servers.\n- Dovizir can pause the system in an emergency, but for at most 72 hours at a time, and then must wait 7 days before it can pause again. It cannot freeze money for longer.\n- Limits (caps) only limit money coming in. They never stop anyone from sending or redeeming.\n- The contract code cannot be changed after it is deployed.\n- The app and its server only make things easier: they show your book, carry quotes and receipts, and list rates. If they go away, the money and the rules stay on the blockchain.\n\nMembers can move their balance one for one, with no fee, to any certified desk that accepts them, at any time.\n\nOne exception you choose yourself: if you switch on recovery by Dovizir (phone and email), Dovizir can move your account to a new phone after 7 days unless you cancel. It is off unless you turn it on."
+        "body": "The USDT you deposit is not held by Dovizir. It sits in a contract on the public Celo network, and no one at Dovizir can move it.\n\n- Every hawala is a claim on that USDT. Anyone who holds one can redeem it for USDT straight from the contract, at the same 0.2% fee, without this app and without our servers.\n- Dovizir can pause the system in an emergency, but for at most 72 hours at a time, and then must wait 7 days before it can pause again. It cannot freeze money for longer.\n- Limits (caps) only limit money coming in. They never stop anyone from sending or redeeming.\n- The contract code cannot be changed after it is deployed.\n- The app and its server only make things easier: they show your book, carry quotes and receipts, and list rates. If they go away, the money and the rules stay on the blockchain.\n\nMembers can move their balance one for one, with no fee, to any certified desk that accepts them, at any time.\n\nOne exception you choose yourself: if you switch on recovery by Dovizir (phone and email), Dovizir can move your account to a new phone after 7 days unless you cancel. It is off unless you turn it on."
       },
       "shopCashIn": {
         "title": "Cash-in at your shops",
@@ -1336,7 +1320,7 @@
       "fees": {
         "title": "Fees",
         "summary": "What is free and what costs something.",
-        "body": "- **Creating a wallet, sending and paying:** free. Your sarraf covers the network fees.\n- **Cashing out:** 0.9% of the amount. It goes to the Dovizir insurance fund, which pays for overseeing and maintaining the system, not to your sarraf. On a bank cash out the screen shows the fee and what you get before you confirm. At the counter, ask your sarraf for the price.\n- **Exchange rate:** your sarraf buys and sells at their own rates, like any exchange desk. Compare rates on the rates board."
+        "body": "- **Creating a wallet, sending and paying:** free. Your sarraf covers the network fees.\n- **Cashing out:** a small fee, 0.2% at first and never more than 0.5%. It pays Dovizir's running costs; it does not go to your sarraf. On a bank cash out the screen shows the fee and what you get before you confirm. At the counter, ask your sarraf for the price.\n- **Exchange rate:** your sarraf buys and sells at their own rates, like any exchange desk. Compare rates on the rates board."
       },
       "lostPhone": {
         "title": "Lost your phone?",
@@ -1616,7 +1600,7 @@
     "pending": "From {date} it will be {rate}.",
     "credit": "{amount} from your charges is waiting to go to your network fee balance.",
     "refill": "Move it to my network fee balance",
-    "whereTitle": "Where the charges go",
+    "whereTitle": "Where the money goes",
     "held": "Held for running costs",
     "takenAll": "Taken for costs in all",
     "toCharity": "Given to charities",
@@ -1624,10 +1608,15 @@
     "unpaid": "Work given unpaid",
     "charityRule": "Anything above a year of approved costs ({reserve} is kept, never less than 100,000 USDT) and above what is still owed goes to charities.",
     "adminRaise": "Announce a raise",
-    "adminRules": "At most 30 bps (0.3%). Lowering also cancels an announced raise.",
+    "adminRules": "At most {ceiling}. Lowering also cancels an announced raise.",
     "opsGasCredit": "Waiting to become network fees",
     "owed": "Approved costs not yet paid",
-    "approvedYear": "Costs approved in the last 12 months"
+    "approvedYear": "Costs approved in the last 12 months",
+    "redeemTitle": "Redeem fee",
+    "redeemHint": "Taken each time hawala is redeemed for USDT. A raise applies 30 days after you announce it; a lower rate applies at once.",
+    "redeemActive": "{rate} of each redemption to USDT (never more than {ceiling}).",
+    "redeemPending": "From {date} the redeem fee will be {rate}.",
+    "redeemFees": "Redeem fees received"
   },
   "recovery": {
     "title": "Recovery",
@@ -1815,12 +1804,12 @@
     "orgBacking": "The backing stays in a contract on a blockchain, not with us.",
     "orgCharity": "A non-profit, registered as a charity in the UK, maintains the software. It takes no profit and only covers its costs.",
     "moneyTitle": "How it is paid for",
-    "money": "One small charge, 0.1%, when a sarraf deposits. It can rise to 0.3% at most, with a month's notice.",
-    "moneyCap": "The maintainer is paid only against documented costs, which certified sarrafs can vote down. Money beyond a year of costs goes to charities on Dovizir.",
+    "money": "Two small charges: 0.1% when a sarraf deposits (0.3% at most) and 0.2% when hawala is turned back into USDT (0.5% at most). A rise needs a month's notice.",
+    "moneyCap": "The maintainer is paid only against documented costs, published seven days before they are paid. Money beyond a year of costs goes to charities on Dovizir.",
     "givenTitle": "What is already given",
     "given": "The main developer leaves up to $100,000 of salary unpaid. The developer will not be repaid. If this money is ever recovered, it goes to charity.",
     "needTitle": "What is still needed",
-    "needServers": "Servers cost cash, about $15,000 a year. The deposit charge pays for them first.",
+    "needServers": "Servers cost cash, about $15,000 a year. These charges pay for them first.",
     "needGap": "There are few deposits in the early months. We estimate that a gap of up to about $15,000 in the first year is likely. This is an estimate, not a promise. In later years we may also need help with salaries.",
     "formTitle": "Register your interest",
     "formHint": "A pledge is not a payment. We ask only when we need it. A gift is not a loan or an investment: there is no return and no repayment. Gifts are shown publicly.",
@@ -1884,8 +1873,8 @@
   },
   "claims": {
     "title": "Running-cost claims",
-    "hint": "Dovizir is paid for its costs only against a document. Desks that are or were certified have {days} days to vote no. The claim is rejected if no votes hold more than a third of all backing; otherwise it is approved.",
-    "adminHint": "File the amount with its document. Desks have 7 days to vote it down. What cannot be paid yet stays owed. At most 5 claims in 7 days.",
+    "hint": "Dovizir is paid for its costs only against a document. Desks that are or were certified have {days} days to vote no. The claim is rejected if no votes hold more than a third of all backing, or if more than half of the long-standing desks (certified and backed for 90 days) vote no. Otherwise it is approved.",
+    "adminHint": "File the amount with its document. It is public for 7 days, then payable. What cannot be paid yet stays owed. At most 5 claims in 7 days.",
     "none": "No claims yet.",
     "notice": "A running-cost claim is open. If you object, vote no on the Counter page within {days} days of its filing. Silence counts as approval.",
     "voting": "Open for votes until {date}",
@@ -1904,7 +1893,13 @@
     "link": "Public link to the document (https)",
     "note": "Short description",
     "fileButton": "File claim",
-    "pay": "Pay approved claims"
+    "pay": "Pay approved claims",
+    "countShare": "Long-standing desks against: {no} of {total} (rejected above half)",
+    "hintPublic": "Dovizir is paid for its costs only against a document. Each claim is public with its document for {days} days before it can be paid.",
+    "waiting": "Public until {date}, then approved",
+    "voteOff": "Voting by desks is off. Claims are public with their documents.",
+    "enableVoting": "Turn voting on",
+    "enableConfirm": "Turn voting on? It cannot be turned off again."
   },
   "shopping": {
     "title": "Online shopping",

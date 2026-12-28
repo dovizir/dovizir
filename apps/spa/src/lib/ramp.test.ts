@@ -5,25 +5,25 @@ const SARRAF_A = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 const SARRAF_B = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
 const USDT = (n: number) => BigInt(Math.round(n * 1e6));
 
-describe("cashOutBreakdown — mirrors ReservePool.redeem (90 bps, rounds down)", () => {
-  it("200 → fee 1.80, net 198.20", () => {
+describe("cashOutBreakdown — mirrors ReservePool.redeem (20 bps by default, rounds down)", () => {
+  it("200 → fee 0.40, net 199.60", () => {
     const b = cashOutBreakdown(USDT(200));
-    expect(b.fee).toBe(USDT(1.8));
-    expect(b.net).toBe(USDT(198.2));
+    expect(b.fee).toBe(USDT(0.4));
+    expect(b.net).toBe(USDT(199.6));
     expect(b.fee + b.net).toBe(b.gross);
     expect(b.fiatNet).toBeNull();
   });
 
   it("rounds the fee down on dust", () => {
-    const b = cashOutBreakdown(111n); // 111 * 90 / 10000 = 0.999 → 0
+    const b = cashOutBreakdown(111n); // 111 * 20 / 10000 = 0.222 → 0
     expect(b.fee).toBe(0n);
     expect(b.net).toBe(111n);
   });
 
   it("prices the NET at the posted rate", () => {
     const b = cashOutBreakdown(USDT(100), "600000");
-    expect(b.net).toBe(USDT(99.1));
-    expect(b.fiatNet).toBe(59_460_000);
+    expect(b.net).toBe(USDT(99.8));
+    expect(b.fiatNet).toBe(59_880_000);
   });
 
   it("treats a negative gross as zero", () => {
@@ -80,9 +80,9 @@ describe("pickSarraf — override, then own sarraf, then none", () => {
 
 describe("deskSuggestedFiat — cash-out priced on the net, cash-in on the gross", () => {
   const rates = { buyRate: "1000", sellRate: "1100" };
-  it("off-ramp: buy rate × (amount − 0.9% fee), matching the customer's figure", () => {
-    // 100 USDT gross → 0.9 fee → 99.1 net → 99,100 at 1000
-    expect(deskSuggestedFiat("off-ramp", 100_000_000n, rates)).toBe(99_100);
+  it("off-ramp: buy rate × (amount − redeem fee), matching the customer's figure", () => {
+    // 100 USDT gross → 0.2 fee → 99.8 net → 99,800 at 1000
+    expect(deskSuggestedFiat("off-ramp", 100_000_000n, rates)).toBe(99_800);
     expect(deskSuggestedFiat("off-ramp", 100_000_000n, rates)).toBe(cashOutBreakdown(100_000_000n, "1000").fiatNet);
   });
   it("on-ramp: sell rate × gross (no fee on the way in)", () => {

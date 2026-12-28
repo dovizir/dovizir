@@ -33,10 +33,13 @@ interface ISarrafBacking {
     function firstCertifiedAt(address sarraf) external view returns (uint64);
     function twabAt(address sarraf, uint256 time) external view returns (uint256);
     function totalTwab() external view returns (uint256);
+    function standingCount(uint256 since) external view returns (uint256);
+    function wasStanding(address sarraf, uint256 at, uint256 since) external view returns (bool);
 }
 
-/// @title CostTreasury — deposit charges and donations, run at cost
-/// @notice Holds USDT from the ReservePool's deposit charge and from donations.
+/// @title CostTreasury — deposit charges, redeem fees and donations, run at cost
+/// @notice Holds USDT from the ReservePool's deposit charge and redeem fee, and
+/// from donations. A redeem fee is simply added to the funds.
 ///  - A charge first tops up the paying sarraf's own gas: up to {REFILL_TARGET}
 ///    plus {RESERVE_PER_MEMBER} per member is set aside as its {gasCredit} and
 ///    later bought as LOCKED CELO by {refill} (anyone; never during a deposit).
@@ -44,12 +47,22 @@ interface ISarrafBacking {
 ///    so a replaced swap cannot keep the money;
 ///  - running costs reach the maintainer only through a public CLAIM: an amount,
 ///    a document's hash and link, and a short text. There is no fixed cap.
+///  - VOTING IS OFF AT DEPLOY: a claim is then only published, waits
+///    {VOTING_PERIOD} and is approved; nothing can reject it. The maintainer can
+///    switch voting on once, for good ({enableVoting}), for claims filed from
+///    then on. For those:
 ///    Any sarraf that has EVER been certified may vote NO for {VOTING_PERIOD},
 ///    weighted by its backing averaged over the window before the claim was
 ///    filed. Its standing at the time of voting does not matter, so no
 ///    suspension, floor change or movement of hawala can switch the vote off. It is
-///    REJECTED only if "no" is more than one third ({REJECT_DIVISOR}) of all
-///    backing; otherwise it is approved, so silence passes. A rejected claim is
+///    REJECTED if "no" is more than one third ({REJECT_DIVISOR}) of all
+///    backing, OR if more than half of the long-standing sarrafs, counted one
+///    each, vote no; otherwise it is approved, so silence passes. Long-standing:
+///    certified and backed above the line for {LONG_STANDING} when the claim
+///    was filed (short dips within {SarrafRegistry.STANDING_GRACE} aside), and
+///    not suspended then. With fewer than {MIN_STANDING} of them the count is
+///    off. Money lent for a week cannot make "no" unreachable through it; money
+///    held for the whole 98 days can buy seats in the count. A rejected claim is
 ///    never paid or owed; it can only be filed again, for a new vote. Approved
 ///    claims are paid oldest first ({payClaims}, anyone); what cannot be paid
 ///    stays owed;
@@ -68,6 +81,10 @@ contract CostTreasury {
     /// A claim is rejected if "no" is MORE than 1/REJECT_DIVISOR of all backing.
     uint256 public constant REJECT_DIVISOR = 3;
     uint256 public constant MIN_RESERVE = 100_000e6;
+    /// The one-each count: how long a sarraf must have stood, and how many
+    /// such sarrafs there must be for the count to apply.
+    uint256 public constant LONG_STANDING = 90 days;
+    uint256 public constant MIN_STANDING = 3;
     uint256 public constant MAX_TEXT = 200;
     uint256 public constant REFILL_TARGET = 5e6;
     uint256 public constant RESERVE_PER_MEMBER = 100_000; // 0.10 USDT
@@ -86,6 +103,9 @@ contract CostTreasury {
     struct Claim {
         uint64 filedAt;
         bool withdrawn;
+        bool votable; // filed with voting on
+        uint32 standing; // long-standing sarrafs when filed
+        uint32 noStanding; // how many of them voted no
         uint256 amount;
         uint256 paid;
         uint256 no;
@@ -116,6 +136,8 @@ contract CostTreasury {
     uint256 public firstOpenClaim;
     mapping(uint256 => mapping(address => bool)) public hasVoted;
     bool internal _busy;
+    /// Whether claims filed from now on can be voted down. Never goes back.
+    bool public votingEnabled;
 
     mapping(address => uint256) public gasCredit;
     uint256 public totalGasCredit;
@@ -130,6 +152,7 @@ contract CostTreasury {
     uint256 public totalOwed;
 
     uint256 public totalCharged;
+    uint256 public totalRedeemFees;
     uint256 public totalDonated;
     uint256 public totalPaidForCosts;
     uint256 public totalToCharity;
@@ -137,6 +160,8 @@ contract CostTreasury {
 
     event Charged(address indexed sarraf, uint256 amount, uint256 toGas);
     event Refilled(address indexed sarraf, uint256 usdtAmount, uint256 celoAmount);
+    event RedeemFeeReceived(uint256 amount);
+    event VotingEnabled();
     event Donated(address indexed from, uint256 amount, string note);
     event SacrificeRecorded(uint256 amount, string note);
     event ClaimFiled(
@@ -265,6 +290,13 @@ contract CostTreasury {
         emit SwapProposed(swap_, pendingSwapAt);
     }
 
+    /// The pool has just sent the `amount` redeem fee here.
+    function recordFee(uint256 amount) external {
+        require(msg.sender == reservePool, "Costs: only pool");
+        totalRedeemFees += amount;
+        emit RedeemFeeReceived(amount);
+    }
+
     // ------------------------------------------------------- giving and costs
 
     /// Adds to the treasury. It is a gift: nothing is ever paid back.
@@ -288,6 +320,13 @@ contract CostTreasury {
 
     // ----------------------------------------------------------- cost claims
 
+    /// Let sarrafs vote claims down, from the next filing on. One way.
+    function enableVoting() external onlyMaintainer {
+        require(!votingEnabled, "Costs: voting already on");
+        votingEnabled = true;
+        emit VotingEnabled();
+    }
+
     /// Ask to be paid for running costs. `docHash` fixes the document behind
     /// `link`, so it cannot be swapped during the vote.
     function fileClaim(uint256 amount, bytes32 docHash, string calldata link, string calldata note)
@@ -305,8 +344,12 @@ contract CostTreasury {
         );
         Claim storage c = _claims.push();
         c.filedAt = uint64(block.timestamp);
+        c.votable = votingEnabled;
         c.amount = amount;
         c.totalBacking = sarrafs.totalTwab();
+        if (block.timestamp > LONG_STANDING) {
+            c.standing = uint32(sarrafs.standingCount(block.timestamp - LONG_STANDING));
+        }
         c.docHash = docHash;
         c.link = link;
         c.note = note;
@@ -319,11 +362,15 @@ contract CostTreasury {
     /// cannot count it twice.
     function voteNo(uint256 id) external {
         Claim storage c = _claims[id];
+        require(c.votable, "Costs: no vote on this claim");
         require(!c.withdrawn && block.timestamp < c.filedAt + VOTING_PERIOD, "Costs: voting closed");
         require(sarrafs.firstCertifiedAt(msg.sender) != 0, "Costs: not a certified sarraf");
         require(!hasVoted[id][msg.sender], "Costs: already voted");
         uint256 weight = sarrafs.twabAt(msg.sender, c.filedAt);
-        require(weight != 0, "Costs: no backing when filed");
+        bool counted = c.filedAt > LONG_STANDING
+            && sarrafs.wasStanding(msg.sender, c.filedAt, c.filedAt - LONG_STANDING);
+        require(weight != 0 || counted, "Costs: no backing when filed");
+        if (counted) c.noStanding += 1;
         hasVoted[id][msg.sender] = true;
         c.no += weight;
         emit ClaimOpposed(id, msg.sender, weight);
@@ -378,7 +425,8 @@ contract CostTreasury {
     }
 
     function _rejected(Claim storage c) internal view returns (bool) {
-        return c.no * REJECT_DIVISOR > c.totalBacking;
+        if (c.no * REJECT_DIVISOR > c.totalBacking) return true;
+        return c.standing >= MIN_STANDING && uint256(c.noStanding) * 2 > c.standing;
     }
 
     /// Approved and not yet paid: what the maintainer is owed.

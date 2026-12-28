@@ -201,7 +201,7 @@ contract DepositMintsTest is RedTeamBase {
 
     /// Residual, stated in SECURITY.md: a CERTIFIED sarraf can hand fresh
     /// hawala to a member it controls, who redeems at once. It costs the same
-    /// 0.9% as any redemption, and needs a certification held for 7 days.
+    /// 0.2% as any redemption, and needs a certification held for 7 days.
     function test_residual_certifiedSarrafCanRedeemThroughAMember() public {
         _certified();
         _deposit(sarraf, A);
@@ -209,7 +209,7 @@ contract DepositMintsTest is RedTeamBase {
         v.pool.issue(member, A);
         vm.prank(member);
         v.pool.redeem(sarraf, A);
-        assertEq(usdt.balanceOf(member), A - (A * 90) / 10_000);
+        assertEq(usdt.balanceOf(member), A - (A * 20) / 10_000);
     }
 
     // ----------------------------------------------------------- guard rails

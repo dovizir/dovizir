@@ -6,7 +6,7 @@ import { useAddresses } from "./use-addresses";
 
 /**
  * Redeem tranche IOU for USDT via ReservePool.redeem: burns the caller's
- * balance in the chosen sarraf's tranche, pays out net of the 0.9% fee.
+ * balance in the chosen sarraf's tranche, pays out net of the redeem fee.
  */
 export function useRedeem() {
   const { addresses, deployed } = useAddresses();
@@ -24,7 +24,7 @@ export function useRedeem() {
 
   return {
     redeem,
-    /** Mirror of the on-chain fee math for the 198.20 / 1.80 preview. */
+    /** Mirror of the on-chain fee math for the preview. */
     previewSplit: computeRedeemSplit,
     isPending,
   };

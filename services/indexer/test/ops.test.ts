@@ -28,7 +28,6 @@ const PM = "0x1111111111111111111111111111111111111111";
 const EP = "0x5ff137d4b0fdcd49dca30c7cf57e578a026d2789";
 const EXEC = "0x2222222222222222222222222222222222222222";
 const UTIL = "0x4444444444444444444444444444444444444444";
-const FUND = "0x5555555555555555555555555555555555555555";
 const E18 = 10n ** 18n;
 
 let seq = 0;
@@ -69,9 +68,6 @@ function fixture(): IndexedEvent[] {
     ev("recoveryModule", "RecoveryCancelled", { account: M2 }, NOW - 20 * 3600),
     ev("recoveryModule", "RecoveryInitiated", { account: M3, sarraf: S1, x: "0x01", y: "0x02", readyAt: String(NOW - 3600) }, NOW - 73 * 3600),
     // treasury: #0 executed, #1 pending
-    ev("feeTreasury", "PayoutProposed", { id: "0", to: S1, amount: "5000000", readyAt: String(NOW - DAY), reason: "old" }, NOW - 8 * DAY),
-    ev("feeTreasury", "PayoutExecuted", { id: "0", to: S1, amount: "5000000" }, NOW - DAY),
-    ev("feeTreasury", "PayoutProposed", { id: "1", to: S2, amount: "7000000", readyAt: String(NOW + 6 * DAY), reason: "dev grant" }, NOW - DAY + 10),
     // gas: 8 days ago (ignored), 3 days ago (7d only), today; one op with no Sponsored (attributed by sponsor)
     ...op(M1, 9n * E18, NOW - 8 * DAY, S1),
     ...op(M1, 2n * E18, NOW - 3 * DAY, S1),
@@ -102,11 +98,6 @@ describe("opsFromEvents", () => {
     expect(o.gas.perSarraf[0].sarraf).toBe(S2); // top by 7d gas
     // only what the maintainer paid (the zero row) drains its balance
     expect(o.gas.burnPerDay).toBe((1n * E18).toString());
-  });
-
-  it("pending payouts only", () => {
-    expect(o.payouts).toHaveLength(1);
-    expect(o.payouts[0]).toMatchObject({ id: "1", to: S2, amount: "7000000", reason: "dev grant", secondsLeft: 6 * DAY });
   });
 
   it("protocol: TVL, caps, utilisation, pause cooldown, floor band", () => {
@@ -169,7 +160,6 @@ function setup(opts: { maint?: () => Promise<string | null>; chain?: Partial<Ops
     head: async () => 1000n,
     paymasterInfo: async () => ({ deposit: 50n * E18, staked: true, stake: E18, unstakeDelaySec: 86400, withdrawTime: 0 }),
     balance: async (a) => (a === EXEC ? 7n * E18 : 30n * E18),
-    fund: async () => ({ total: 100n, overseeing: 50n, maintenance: 50n }),
     issuance: async () => ({
       rateBps: 10,
       treasuryBalance: 3n,
@@ -180,6 +170,8 @@ function setup(opts: { maint?: () => Promise<string | null>; chain?: Partial<Ops
       totalDonated: 2n,
       totalToCharity: 0n,
       totalSacrificed: 0n,
+      redeemFeeBps: 20,
+      totalRedeemFees: 4n,
     }),
     ...opts.chain,
   };
@@ -190,7 +182,7 @@ function setup(opts: { maint?: () => Promise<string | null>; chain?: Partial<Ops
     profilesPath,
     reader,
     maintainer: opts.maint ?? (async () => maintainer.address),
-    addresses: { paymaster: PM, entryPoint: EP, feeTreasury: GUARD, insuranceFund: FUND, recoveryModule: GUARD, executor: EXEC, utility: UTIL },
+    addresses: { paymaster: PM, entryPoint: EP, recoveryModule: GUARD, executor: EXEC, utility: UTIL },
     chain,
     now: () => NOW,
   });
@@ -240,9 +232,7 @@ describe("GET /admin/ops", () => {
       { role: "executor", address: EXEC, balance: (7n * E18).toString(), error: null },
       { role: "utility", address: UTIL, balance: (30n * E18).toString(), error: null },
     ]);
-    expect(j.treasury.pending).toHaveLength(1);
-    expect(j.treasury.pendingTotal).toBe("7000000");
-    expect(j.treasury.fund).toEqual({ total: "100", overseeing: "50", maintenance: "50" });
+    expect(j.issuance.state).toMatchObject({ redeemFeeBps: 20, totalRedeemFees: "4" });
     expect(j.indexer).toEqual({ lastSyncedBlock: "990", head: "1000", lag: 10, error: null });
     expect(j.protocol.certifiedCount).toBe(2);
   });

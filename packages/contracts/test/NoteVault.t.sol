@@ -148,9 +148,9 @@ contract NoteVaultArmTest is ArmBase {
     function test_conviction_withNothingLocked_victimFullyInsured() public {
         // Seed the fund.
         _addMember(sarrafA, memberA2);
-        _issueBacked(sarrafA, memberA2, 1_000_000e6);
+        _issueBacked(sarrafA, memberA2, 4_500_000e6);
         vm.prank(memberA2);
-        pool.redeem(sarrafA, 1_000_000e6); // reserves 9_000e6
+        pool.redeem(sarrafA, 4_500_000e6); // reserves 9_000e6
 
         _carve(rootA, 10_000e6);
         _reconcile(rootA, serialsA, 0, recipient1, 10_000e6, "drain"); // locked -> 0

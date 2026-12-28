@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  coin, explorerBase, indexerLevel, paymasterLevel, payoutLevel, protocolLevel, recoveryLevel, splitDuration,
+  coin, explorerBase, indexerLevel, paymasterLevel, protocolLevel, recoveryLevel, splitDuration,
   utilisationLevel, walletLevel, worst, type OpsPayload, type OpsRecovery,
 } from "./status";
 import { OPS_THRESHOLDS as T } from "./thresholds";
@@ -39,9 +39,7 @@ describe("ops status rules", () => {
     expect(walletLevel(w("utility", null))).toBe("unknown");
   });
 
-  it("payouts, utilisation, pause, lag", () => {
-    expect(payoutLevel({ secondsLeft: 3 * 86400 } as never)).toBe("warn");
-    expect(payoutLevel({ secondsLeft: 3600 } as never)).toBe("critical");
+  it("utilisation, pause, lag", () => {
     expect(utilisationLevel(7999)).toBe("ok");
     expect(utilisationLevel(8000)).toBe("warn");
     expect(utilisationLevel(9500)).toBe("critical");

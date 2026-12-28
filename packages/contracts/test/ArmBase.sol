@@ -50,7 +50,7 @@ abstract contract ArmBase is Test {
         registry = new MemberRegistry(sarrafRegistry);
         fund = new InsuranceFund(IUsdtLike(address(usdt)));
         pool = new ReservePool(
-            IUsdt(address(usdt)), IIouToken(address(iou)), registry, sarrafRegistry, fund
+            IUsdt(address(usdt)), IIouToken(address(iou)), registry, sarrafRegistry, address(fund)
         );
         vault = new NoteVault(iou, registry, fund);
         iou.init(address(pool), address(vault));

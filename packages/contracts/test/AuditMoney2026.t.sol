@@ -138,7 +138,7 @@ contract AuditMoney2026Test is Test {
     // ------------------------------------------- DECISION (documented, unfixed)
 
     /// D-A, superseded: there is no excess backing. A depositor that never
-    /// certifies holds its own hawala and redeems it, at the usual 0.9%, once
+    /// certifies holds its own hawala and redeems it, at the usual 0.2%, once
     /// its 24h wait is over.
     function test_DA_nonCertifiedDepositor_redeemsItsOwnHawala() public {
         _deposit(sarraf, 4_000e6); // under the 5k floor
@@ -149,12 +149,11 @@ contract AuditMoney2026Test is Test {
         assertFalse(v.sarrafRegistry.isCertified(sarraf));
         assertEq(v.iou.balanceOf(sarraf, uint256(uint160(sarraf))), 4_000e6);
 
-        uint256 fundBefore = v.fund.totalReserves();
+        uint256 fundBefore = v.costs.funds();
         vm.prank(sarraf);
         v.pool.redeem(sarraf, 4_000e6);
-        assertEq(usdt.balanceOf(sarraf), 4_000e6 - 36e6, "net of 0.9%");
-        assertEq(v.fund.totalReserves() - fundBefore, 36e6, "fee booked in the fund");
-        assertEq(usdt.balanceOf(address(v.fund)), 36e6, "fee held by the fund");
+        assertEq(usdt.balanceOf(sarraf), 4_000e6 - 8e6, "net of 0.2%");
+        assertEq(v.costs.funds() - fundBefore, 8e6, "fee in the cost treasury");
         assertEq(v.pool.backingOf(sarraf), 0);
         assertEq(v.pool.totalDeposits(), 1_000_000e6, "only the whale is left");
     }
@@ -180,26 +179,5 @@ contract AuditMoney2026Test is Test {
             vm.warp(block.timestamp + 1 days);
         }
         assertFalse(v.sarrafRegistry.isCertified(sarraf), "decertified by the maintainer");
-    }
-
-    /// DECISION D-C (fee custody): the maintainer alone can pay out 100% of
-    /// the fund, the overseeing half included; the 7-day delay is public but
-    /// nobody except the maintainer can cancel.
-    function test_DECISION_maintainer_canPayOutOverseeingShareToo() public {
-        _certify(sarraf, 100_000e6);
-        vm.prank(sarraf);
-        v.memberRegistry.addMember(sarraf);
-        vm.prank(sarraf);
-        v.pool.issue(sarraf, 100_000e6);
-        vm.prank(sarraf);
-        v.pool.redeem(sarraf, 100_000e6); // 900 USDT fee
-        uint256 all = v.fund.totalReserves();
-        assertEq(all, 900e6);
-        vm.prank(maintainer);
-        uint256 id = v.treasury.propose(maintainer, uint96(all), "everything");
-        vm.warp(block.timestamp + 7 days);
-        v.treasury.execute(id);
-        assertEq(usdt.balanceOf(maintainer), 900e6);
-        assertEq(v.fund.overseeingShare(), 0, "overseeing half gone too");
     }
 }

@@ -53,7 +53,7 @@ import { registerShopRoutes } from "./shop.js";
 import { mountPledges } from "./pledges.js";
 import { registerOpsRoutes } from "./ops.js";
 import { redactErrorReplies, redactProcessOutput } from "./redact.js";
-import { paymasterViews, entryPointViews, insuranceFundViews, issuanceViews } from "./ops-abi.js";
+import { paymasterViews, entryPointViews, issuanceViews } from "./ops-abi.js";
 import { parseAbi, parseEventLogs } from "viem";
 import {
   createPushService,
@@ -359,8 +359,6 @@ async function main() {
     addresses: {
       paymaster: A.paymaster,
       entryPoint: A.entryPoint,
-      feeTreasury: A.feeTreasury,
-      insuranceFund: A.insuranceFund,
       recoveryModule: A.recoveryModule,
       executor: cfg.bundlerExecutor,
       utility: cfg.bundlerUtility,
@@ -370,7 +368,7 @@ async function main() {
       headTime: async () => Number((await chainClient.getBlock({ blockTag: "latest" })).timestamp),
       issuance: async () => {
         const costs = { address: A.costTreasury, abi: issuanceViews } as const;
-        const [rateBps, treasuryBalance, gasCredit, claimsDue, approvedLastYear, totalPaidForCosts, totalDonated, totalToCharity, totalSacrificed] =
+        const [rateBps, treasuryBalance, gasCredit, claimsDue, approvedLastYear, totalPaidForCosts, totalDonated, totalToCharity, totalSacrificed, redeemFeeBps, totalRedeemFees] =
           await Promise.all([
             chainClient.readContract({ address: cfg.protocolGuard, abi: issuanceViews, functionName: "issuanceFeeBps" }),
             chainClient.readContract({ ...costs, functionName: "funds" }),
@@ -381,6 +379,8 @@ async function main() {
             chainClient.readContract({ ...costs, functionName: "totalDonated" }),
             chainClient.readContract({ ...costs, functionName: "totalToCharity" }),
             chainClient.readContract({ ...costs, functionName: "totalSacrificed" }),
+            chainClient.readContract({ address: cfg.protocolGuard, abi: issuanceViews, functionName: "redeemFeeBps" }),
+            chainClient.readContract({ ...costs, functionName: "totalRedeemFees" }),
           ]);
         return {
           rateBps: Number(rateBps),
@@ -392,6 +392,8 @@ async function main() {
           totalDonated,
           totalToCharity,
           totalSacrificed,
+          redeemFeeBps: Number(redeemFeeBps),
+          totalRedeemFees,
         };
       },
       paymasterInfo: async () => {
@@ -400,14 +402,6 @@ async function main() {
         return { deposit: fund, staked: i.staked, stake: i.stake, unstakeDelaySec: Number(i.unstakeDelaySec), withdrawTime: Number(i.withdrawTime) };
       },
       balance: (a) => chainClient.getBalance({ address: a as `0x${string}` }),
-      fund: async () => {
-        const [total, overseeing, maintenance] = await Promise.all(
-          (["totalReserves", "overseeingShare", "maintenanceShare"] as const).map((fn) =>
-            chainClient.readContract({ address: A.insuranceFund, abi: insuranceFundViews, functionName: fn }),
-          ),
-        );
-        return { total, overseeing, maintenance };
-      },
     },
   });
 

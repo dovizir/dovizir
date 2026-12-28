@@ -10,14 +10,17 @@ import { formatIou, parseIou } from "@dovizir/sdk";
 import { AmountField } from "@/components/amount-field";
 import { NotDeployedBanner } from "@/components/not-deployed-banner";
 import { useIouBalance, useRedeem } from "@/lib/hooks";
+import { useRedeemBps, useRedeemPct } from "@/components/desk/issuance-fee";
 
-/** Redeem: burn tranche IOU for USDT, previewing the 0.9% fee split. */
+/** Redeem: burn tranche IOU for USDT, previewing the redeem fee. */
 export default function RedeemPage() {
   const t = useTranslations("redeem");
   const tCommon = useTranslations("common");
   const { isConnected } = useAccount();
   const { byTranche } = useIouBalance();
   const { redeem, previewSplit, isPending } = useRedeem();
+  const bps = useRedeemBps();
+  const feePct = useRedeemPct();
 
   const [amount, setAmount] = useState("");
   const [trancheIndex, setTrancheIndex] = useState(0);
@@ -39,7 +42,7 @@ export default function RedeemPage() {
       return 0n;
     }
   })();
-  const split = previewSplit(parsedAmount);
+  const split = previewSplit(parsedAmount, bps);
   const tranche = byTranche[trancheIndex];
 
   async function onRedeem() {
@@ -89,7 +92,7 @@ export default function RedeemPage() {
 
         <AmountField value={amount} onChange={setAmount} id="redeem-amount" />
 
-        {/* 198.20 / 1.80-style split preview, mirroring on-chain math */}
+        {/* fee / net preview, mirroring on-chain math */}
         <dl className="flex flex-col gap-sm rounded-md bg-surface-alt p-lg text-sm">
           <div className="flex items-center justify-between">
             <dt className="text-muted">{t("youRedeem")}</dt>
@@ -98,7 +101,7 @@ export default function RedeemPage() {
             </dd>
           </div>
           <div className="flex items-center justify-between">
-            <dt className="text-muted">{t("fee", { feeBps: "0.9%" })}</dt>
+            <dt className="text-muted">{t("fee", { feeBps: feePct })}</dt>
             <dd className="font-medium text-danger">
               <bdi dir="ltr">−{formatIou(split.fee)}</bdi> {tCommon("usdt")}
             </dd>
@@ -111,7 +114,7 @@ export default function RedeemPage() {
           </div>
         </dl>
 
-        <p className="text-xs text-muted">{t("feeNote", { feeBps: "0.9%" })}</p>
+        <p className="text-xs text-muted">{t("feeNote", { feeBps: feePct })}</p>
         <p className="text-xs text-muted">{t("exitHint")}</p>
 
         {error && <p className="text-sm text-danger">{error}</p>}

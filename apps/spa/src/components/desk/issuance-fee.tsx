@@ -8,7 +8,8 @@ import { Card, TxStatus, btnCls } from "@/components/v1d-ui";
 import { useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { costTreasuryAbi, guardAbi } from "@/lib/v1d/abi";
 import { groupUsdt as num } from "@/lib/v1d/desk-math";
-import { MAX_FEE_BPS, MIN_REFILL, FEE_NOTICE_DAYS, bpsPercent, depositQuote, pendingRaise } from "@/lib/v1d/issuance-fee";
+import { REDEEM_FEE_BPS } from "@dovizir/sdk";
+import { MAX_FEE_BPS, MAX_REDEEM_BPS, MIN_REFILL, FEE_NOTICE_DAYS, bpsPercent, depositQuote, pendingRaise } from "@/lib/v1d/issuance-fee";
 
 const iso = (s: string) => `⁦${s}⁩`;
 const usdt = (v: bigint) => iso(`${num(v)} USDT`);
@@ -39,6 +40,36 @@ export function useChargeRate() {
   });
 }
 
+/** The redeem fee rate now, and any announced raise. */
+export function useRedeemRate() {
+  const a = useV1();
+  const pc = usePublicClient();
+  return useQuery({
+    queryKey: ["redeem-rate"],
+    enabled: !!pc,
+    refetchInterval: 10_000,
+    queryFn: async () => {
+      const g = { address: a.protocolGuard, abi: guardAbi } as const;
+      const [bps, pendingBps, pendingAt] = await Promise.all([
+        pc!.readContract({ ...g, functionName: "redeemFeeBps" }),
+        pc!.readContract({ ...g, functionName: "pendingRedeemBps" }),
+        pc!.readContract({ ...g, functionName: "pendingRedeemAt" }),
+      ]);
+      return { bps, pending: pendingRaise(pendingBps, Number(pendingAt), Math.floor(Date.now() / 1000)) };
+    },
+  });
+}
+
+/** The rate for a quote: the chain's, or the starting 0.2% until it is read. */
+export function useRedeemBps(): bigint {
+  return useRedeemRate().data?.bps ?? REDEEM_FEE_BPS;
+}
+
+/** "0.2%" for the rate in force, isolated for right-to-left sentences. */
+export function useRedeemPct(): string {
+  return pct(useRedeemBps());
+}
+
 /** The running-costs treasury, and what it has set aside for `desk`'s gas. */
 export function useCostTreasury(desk?: Hex) {
   const a = useV1();
@@ -49,7 +80,7 @@ export function useCostTreasury(desk?: Hex) {
     refetchInterval: 10_000,
     queryFn: async () => {
       const c = { address: a.costTreasury, abi: costTreasuryAbi } as const;
-      const [held, reserve, due, lastYear, paidOut, donated, charity, sacrificed, credit] = await Promise.all([
+      const [held, reserve, due, lastYear, paidOut, donated, charity, sacrificed, redeemFees, credit] = await Promise.all([
         pc!.readContract({ ...c, functionName: "funds" }),
         pc!.readContract({ ...c, functionName: "reserve" }),
         pc!.readContract({ ...c, functionName: "claimsDue" }),
@@ -58,9 +89,10 @@ export function useCostTreasury(desk?: Hex) {
         pc!.readContract({ ...c, functionName: "totalDonated" }),
         pc!.readContract({ ...c, functionName: "totalToCharity" }),
         pc!.readContract({ ...c, functionName: "totalSacrificed" }),
+        pc!.readContract({ ...c, functionName: "totalRedeemFees" }),
         desk ? pc!.readContract({ ...c, functionName: "gasCredit", args: [desk] }) : Promise.resolve(0n),
       ]);
-      return { held, reserve, due, lastYear, paidOut, donated, charity, sacrificed, credit };
+      return { held, reserve, due, lastYear, paidOut, donated, charity, sacrificed, redeemFees, credit };
     },
   });
 }
@@ -83,6 +115,7 @@ export function TreasuryFigures() {
   return (
     <div data-testid="treasury-figures">
       <Line label={t("held")} value={usdt(s.held)} />
+      <Line label={t("redeemFees")} value={usdt(s.redeemFees)} />
       <Line label={t("owed")} value={usdt(s.due)} />
       <Line label={t("approvedYear")} value={usdt(s.lastYear)} />
       <Line label={t("takenAll")} value={usdt(s.paidOut)} />
@@ -102,6 +135,7 @@ export function IssuanceFeeCard({ desk }: { desk: Hex | undefined }) {
   const date = useFeeDate();
   const rate = useChargeRate().data;
   const credit = useCostTreasury(desk).data?.credit ?? 0n;
+  const redeem = useRedeemRate().data;
   const tx = useTx();
   if (!desk || !rate) return null;
   return (
@@ -112,6 +146,16 @@ export function IssuanceFeeCard({ desk }: { desk: Hex | undefined }) {
           <p className="mb-sm font-medium text-danger" data-testid="fee-pending">
             {t("pending", { rate: pct(rate.pending.bps), date: date(rate.pending.at) })}
           </p>
+        ) : null}
+        {redeem ? (
+          <>
+            <p className="mb-sm text-foreground" data-testid="redeem-rate">{t("redeemActive", { rate: pct(redeem.bps), ceiling: pct(MAX_REDEEM_BPS) })}</p>
+            {redeem.pending ? (
+              <p className="mb-sm font-medium text-danger" data-testid="redeem-pending">
+                {t("redeemPending", { rate: pct(redeem.pending.bps), date: date(redeem.pending.at) })}
+              </p>
+            ) : null}
+          </>
         ) : null}
         {credit >= MIN_REFILL ? (
           <div className="mb-md rounded-md bg-surface-alt p-md">

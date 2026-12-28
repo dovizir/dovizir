@@ -31,6 +31,7 @@ contract CostClaimsTest is Test {
         vm.etch(v.entryPoint, address(new MockEntryPoint()).code);
         vm.mockCall(address(v.recoveryModule), abi.encodeWithSignature("hasRecoveryWords(address)"), abi.encode(true));
         vm.startPrank(maintainer);
+        costs.enableVoting(); // off at deploy; CostVotingSwitch.t.sol covers that
         v.guard.setDefaultSarrafCap(type(uint256).max);
         v.guard.setDefaultWalletCap(type(uint256).max);
         vm.stopPrank();

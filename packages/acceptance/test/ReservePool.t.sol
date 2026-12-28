@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import {AcceptanceBase} from "./AcceptanceBase.sol";
 import {IReservePool} from "../src/interfaces/IDovizir.sol";
 
-/// IReservePool acceptance: fully-funded issuance (no headroom in M1), 90 bps
+/// IReservePool acceptance: fully-funded issuance (no headroom in M1), 20 bps
 /// redemption fee routed to the InsuranceFund, holder migration
 /// (IDovizir.sol; PROTOCOL.md §1).
 contract ReservePoolTest is AcceptanceBase {
@@ -120,15 +120,15 @@ contract ReservePoolTest is AcceptanceBase {
     }
 
     /// IDovizir.sol: redeem burns the holder's tranche IOU, pays USDT minus
-    /// the 90 bps fee, routes the fee to the InsuranceFund, decreases backing
+    /// the 20 bps fee, routes the fee to the InsuranceFund, decreases backing
     /// and outstanding, emits Redeemed(sarraf, holder, amount, fee).
     function test_redeem_paysNetOfFee_feeLandsInInsuranceFund_emitsRedeemed() public {
         vm.prank(sarrafA);
         pool.issue(memberA1, 50_000e6);
 
         uint256 amount = 20_000e6;
-        uint256 fee = _fee(amount); // 90 bps => 180e6
-        assertEq(fee, 180e6, "fixture sanity");
+        uint256 fee = _fee(amount); // 20 bps => 40e6
+        assertEq(fee, 40e6, "fixture sanity");
         uint256 backingBefore = pool.backingOf(sarrafA);
 
         vm.expectEmit(true, true, true, true, address(pool));
@@ -136,7 +136,7 @@ contract ReservePoolTest is AcceptanceBase {
         vm.prank(memberA1);
         pool.redeem(sarrafA, amount);
 
-        assertEq(usdt.balanceOf(memberA1), amount - fee, "holder paid net of 90 bps");
+        assertEq(usdt.balanceOf(memberA1), amount - fee, "holder paid net of 20 bps");
         assertEq(iou1155().balanceOf(memberA1, _id(sarrafA)), 30_000e6, "tranche IOU burned");
         assertEq(pool.outstandingOf(sarrafA), CERT_DEPOSIT - amount, "outstanding reduced by full amount");
         assertEq(pool.backingOf(sarrafA), backingBefore - amount, "backing released in full");
@@ -160,12 +160,12 @@ contract ReservePoolTest is AcceptanceBase {
         assertEq(pool.outstandingOf(sarrafA), CERT_DEPOSIT - 10_000e6);
     }
 
-    /// Fuzz: fee is exactly amount*90/10_000 (rounded DOWN) for any amount.
-    function testFuzz_redeem_feeIsNinetyBpsRoundedDown(uint256 amount) public {
+    /// Fuzz: fee is exactly amount*20/10_000 (rounded DOWN) for any amount.
+    function testFuzz_redeem_feeIsTwentyBpsRoundedDown(uint256 amount) public {
         amount = bound(amount, 1, 100_000e6);
         _issueBacked(sarrafA, memberA1, 100_000e6);
 
-        uint256 fee = (amount * 90) / 10_000;
+        uint256 fee = (amount * 20) / 10_000;
         vm.prank(memberA1);
         pool.redeem(sarrafA, amount);
 

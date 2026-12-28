@@ -25,9 +25,9 @@ export const reservePoolAbi = [
         "internalType": "contract SarrafRegistry"
       },
       {
-        "name": "insuranceFund_",
+        "name": "redeemFeeSink_",
         "type": "address",
-        "internalType": "contract InsuranceFund"
+        "internalType": "address"
       }
     ],
     "stateMutability": "nonpayable"
@@ -47,7 +47,7 @@ export const reservePoolAbi = [
   },
   {
     "type": "function",
-    "name": "FEE_BPS",
+    "name": "DEFAULT_REDEEM_FEE_BPS",
     "inputs": [],
     "outputs": [
       {
@@ -185,19 +185,6 @@ export const reservePoolAbi = [
     ],
     "outputs": [],
     "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "insuranceFund",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "address",
-        "internalType": "contract InsuranceFund"
-      }
-    ],
-    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -340,6 +327,32 @@ export const reservePoolAbi = [
     ],
     "outputs": [],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "redeemFeeBps",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "redeemFeeSink",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
   },
   {
     "type": "function",

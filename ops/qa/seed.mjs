@@ -5,7 +5,7 @@
  *   صرافی گلستان (anvil #1) — deposits USDT, waits out the 7-day TWAB by
  *     time-warp, certifies; profile name + logo.
  *   Offline-notes personas (carver, seller1, seller2, redeemer) — members,
- *     carver holds hawala, the double-spend insurance fund holds reserves.
+ *     carver holds hawala.
  *
  * Only for a DEV chain: it time-warps and signs with public anvil keys.
  *   ANVIL_RPC=http://127.0.0.1:<port> QA_HOME=<state dir> node ops/qa/seed.mjs
@@ -57,8 +57,8 @@ const send = async (who, address, a, functionName, args = []) => {
 const read = (address, a, functionName, args = []) => pub.readContract({ address, abi: a, functionName, args });
 const usd = (v) => (Number(v) / 1e6).toLocaleString("en-US");
 
-const [usdtAbi, poolAbi, sarregAbi, memregAbi, fundAbi, iouAbi] =
-  ["MockUsdt", "ReservePool", "SarrafRegistry", "MemberRegistry", "InsuranceFund", "IouToken"].map(abi);
+const [usdtAbi, poolAbi, sarregAbi, memregAbi, iouAbi] =
+  ["MockUsdt", "ReservePool", "SarrafRegistry", "MemberRegistry", "IouToken"].map(abi);
 const TRANCHE = BigInt(A.sarraf.address);
 
 async function main() {
@@ -98,8 +98,7 @@ async function main() {
   // The sarraf issues out of its own hawala. After deploy-v1.sh it is already
   // certified with less than steps 3 and 4 issue, so deposit what is missing.
   const needCarver = (await read(dep.iouToken, iouAbi, "balanceOf", [A.carver.address, TRANCHE])) < 50_000_000000n;
-  const needInsurance = (await read(dep.insuranceFund, fundAbi, "totalReserves")) < 10_000_000000n;
-  const toIssue = (needCarver ? 80_000_000000n : 0n) + (needInsurance ? 1_200_000_000000n : 0n);
+  const toIssue = needCarver ? 80_000_000000n : 0n;
   const short = toIssue - (await read(dep.iouToken, iouAbi, "balanceOf", [A.sarraf.address, TRANCHE]));
   if (short > 0n) {
     const pay = (short * 1000n) / 997n + 1n; // covers the deposit charge at any rate up to its ceiling
@@ -123,22 +122,13 @@ async function main() {
     console.log("   ✓ issued 80,000 to carver");
   }
 
-  // 4. The double-spend insurance fund needs reserves to make a victim whole;
-  //    the 0.9% redemption fee is what fills it.
-  if (needInsurance) {
-    await send(A.sarraf, dep.reservePool, poolAbi, "issue", [A.redeemer.address, 1_200_000_000000n]);
-    await send(A.redeemer, dep.reservePool, poolAbi, "redeem", [A.sarraf.address, 1_120_000_000000n]);
-    console.log("   ✓ insurance reserves funded via a redemption");
-  }
-
-  // 5. Profile (served by the indexer only while the sarraf is certified).
+  // 4. Profile (served by the indexer only while the sarraf is certified).
   const profiles = `${QA_HOME}/sarraf-profiles.json`;
   const map = existsSync(profiles) ? JSON.parse(readFileSync(profiles, "utf8")) : {};
   map[A.sarraf.address] = { name: "صرافی گلستان", logo: "/logos/golestan.svg" };
   writeFileSync(profiles, JSON.stringify(map, null, 2) + "\n");
 
   console.log(`   hawala    ${usd(await read(dep.reservePool, poolAbi, "backingOf", [A.sarraf.address]))} USDT`);
-  console.log(`   insurance ${usd(await read(dep.insuranceFund, fundAbi, "totalReserves"))} USDT reserves`);
   console.log(`   invite    ${process.env.PUBLIC_ORIGIN ?? "https://qa.dovizir.com"}/welcome?sarraf=s-${keccak256(toBytes(A.sarraf.address.toLowerCase())).slice(2, 14)}`); // SDK sarrafSlug
 }
 main().catch((e) => { console.error(e.shortMessage ?? e); process.exit(1); });

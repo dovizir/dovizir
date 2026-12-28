@@ -559,10 +559,10 @@ try {
   await cust.locator("[data-testid=ramp-sarraf][data-source=own]").waitFor();
   await cust.goto(`${BASE}/cash-out`);
   await cust.locator("#cashout-amount").fill("100");
-  await cust.getByTestId("cashout-fee").filter({ hasText: "0.9" }).waitFor();
-  await cust.getByTestId("cashout-net").filter({ hasText: "99.1" }).waitFor();
+  await cust.getByTestId("cashout-fee").filter({ hasText: "0.2" }).waitFor();
+  await cust.getByTestId("cashout-net").filter({ hasText: "99.8" }).waitFor();
   await shot(cust, "customer-cashout-fee");
-  console.log("  ✓ cash-in/out default to own sarraf; cash-out shows fee 0.90 / net 99.10 on 100");
+  console.log("  ✓ cash-in/out default to own sarraf; cash-out shows fee 0.20 / net 99.80 on 100");
   await shots360(cust, "toman-home", async () => { await cust.goto(`${BASE}/`); await cust.getByTestId("balance-irr").waitFor(); });
   await shots360(cust, "toman-rates-board", async () => { await cust.goto(`${BASE}/rates`); await cust.locator("main li bdi").first().waitFor(); });
   for (const dir of ["in", "out"]) {
@@ -586,13 +586,13 @@ try {
   });
   await shots360(cust, "security", async () => { await cust.goto(`${BASE}/recovery`); await cust.getByTestId("own-address").waitFor(); });
 
-  step("7c. the desk redeems the 20 paid back: supply −20, fee 0.18");
+  step("7c. the desk redeems the 20 paid back: supply −20, fee 0.04");
   const R2 = (sig, args) => r(dep.reservePool, sig, args);
   const out0 = await R2(["outstandingOf", ["address"], "uint256"], [deskAddr]);
   await desk.goto(`${BASE}/desk/counter`);
   await desk.getByTestId("desk-pay-code").waitFor();
   await desk.getByTestId("desk-redeem-amount").fill("20");
-  await desk.getByTestId("desk-redeem-fee").filter({ hasText: "0.18" }).waitFor();
+  await desk.getByTestId("desk-redeem-fee").filter({ hasText: "0.04" }).waitFor();
   await shot(desk, "desk-redeem-quote");
   await desk.getByRole("button", { name: /Redeem 20/ }).click();
   for (let i = 0; ; i++) {
@@ -677,7 +677,7 @@ try {
   await cust.getByRole("button", { name: "Accept quote" }).waitFor({ timeout: 90_000 });
   const firm = digits(await cust.getByText("You receive").locator("xpath=following-sibling::span").first().textContent());
   if (firm !== indicative) throw new Error(`desk quote ${firm} ≠ customer's net indicative ${indicative}`);
-  console.log(`  ✓ desk's suggested quote = the customer's net figure (${firm} Toman, after the 0.9% fee)`);
+  console.log(`  ✓ desk's suggested quote = the customer's net figure (${firm} Toman, after the redeem fee)`);
   await shot(cust, "customer-cashout-quote");
   await cust.getByRole("button", { name: "Accept quote" }).click();
   await cust.getByRole("button", { name: "Send USDT on-chain" }).click({ timeout: 90_000 });
@@ -1281,17 +1281,33 @@ try {
       await adm.getByTestId("claim-submit").click();
       await until("claim filed", async () => (await costs("claimCount")) === 1n);
       await at390(adm, "/admin", "cost-claim", "claims-admin", openAdmin);
+      // Voting is off at deploy: the desk sees the claim and its document, and no vote.
       await desk.addInitScript((l) => { try { localStorage.setItem("dovizir.locale", l); } catch {} }, "en");
       await desk.setViewportSize({ width: 390, height: 844 });
+      await at390(desk, "/desk/counter", "cost-claim", "claims-desk-public");
+      if (await desk.getByTestId("claim-vote-no").count() || await desk.getByTestId("claim-count").count()) throw new Error("a vote is offered with voting off");
+      // The maintainer switches it on, for good; the next claim can be voted down.
+      await adm.goto(`${BASE}/admin`);
+      await openAdmin(adm);
+      adm.once("dialog", (d) => d.accept());
+      await adm.getByTestId("claim-enable-voting").click();
+      await until("voting on", async () => r(dep10.costTreasury, ["votingEnabled", [], "bool"], []));
+      await adm.getByTestId("claim-amount").fill("900");
+      await adm.getByTestId("claim-file").setInputFiles({ name: "invoice2.pdf", mimeType: "application/pdf", buffer: Buffer.from("servers, next month") });
+      await adm.getByTestId("claim-link").fill("https://dovizir.example/invoice2.pdf");
+      await adm.getByTestId("claim-note").fill("Servers, next month");
+      await adm.getByTestId("claim-submit").click();
+      await until("second claim filed", async () => (await costs("claimCount")) === 2n);
       await desk.goto(`${BASE}/desk`);
       await desk.getByTestId("claim-vote-notice").first().waitFor({ timeout: 90_000 });
       await at390(desk, "/desk/counter", "claim-vote-no", "claims-desk-open");
       await desk.getByTestId("claim-vote-no").click();
-      const voted = () => r(dep10.costTreasury, ["hasVoted", ["uint256", "address"], "bool"], [0n, deskAddr]);
+      const voted = () => r(dep10.costTreasury, ["hasVoted", ["uint256", "address"], "bool"], [1n, deskAddr]);
       await until("the desk's no vote", voted);
-      if (!(await r(dep10.costTreasury, ["isRejected", ["uint256"], "bool"], [0n]))) throw new Error("the only backer's no did not reject");
+      if (!(await r(dep10.costTreasury, ["isRejected", ["uint256"], "bool"], [1n]))) throw new Error("the only backer's no did not reject");
+      if (await r(dep10.costTreasury, ["isRejected", ["uint256"], "bool"], [0n])) throw new Error("a claim filed with voting off was rejected");
       await at390(desk, "/desk/counter", "cost-claim", "claims-desk-voted");
-      console.log("  ✓ a documented claim was filed in /admin and voted down from the desk's sponsored account");
+      console.log("  ✓ a claim filed with voting off is public and unvotable; after the switch the desk votes the next one down");
     }
     // The desk just deposited: its own redeem waits 24h.
     await desk.goto(`${BASE}/desk/counter`);

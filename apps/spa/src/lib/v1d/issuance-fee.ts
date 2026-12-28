@@ -5,6 +5,8 @@
  * is announced. Unit-tested in issuance-fee.test.ts.
  */
 export const MAX_FEE_BPS = 30n;
+/** ProtocolGuard.MAX_REDEEM_FEE_BPS. */
+export const MAX_REDEEM_BPS = 50n;
 export const FEE_NOTICE_DAYS = 30;
 /** CostTreasury.MIN_REFILL: smaller set-aside amounts wait. */
 export const MIN_REFILL = 500_000n;

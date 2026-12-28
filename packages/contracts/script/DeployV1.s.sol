@@ -12,11 +12,9 @@ import {
 import {IouToken} from "../src/IouToken.sol";
 import {SarrafRegistry} from "../src/SarrafRegistry.sol";
 import {MemberRegistry} from "../src/MemberRegistry.sol";
-import {InsuranceFund, IUsdtLike} from "../src/InsuranceFund.sol";
 import {ReservePool, IUsdt} from "../src/ReservePool.sol";
 import {KycRegistry} from "../src/KycRegistry.sol";
 import {RecoveryModule} from "../src/RecoveryModule.sol";
-import {FeeTreasury} from "../src/FeeTreasury.sol";
 import {CostTreasury, ITreasuryToken, IMemberCount, IGasTanks, IPriceRef, ISarrafBacking} from "../src/CostTreasury.sol";
 import {TwapPriceRef, IPoolOracle} from "../src/TwapPriceRef.sol";
 import {MockPriceRef} from "./mocks/MockPriceRef.sol";
@@ -27,9 +25,9 @@ import {IIouToken} from "dovizir-acceptance/interfaces/IDovizir.sol";
 
 /// @dev Handles are deliberately NOT on chain: a public handle → address registry
 /// would expose every member's wallet, so the indexer holds them (directory.ts).
-/// @title DeployV1 — the v1 guard-railed deploy (no NoteVault, Escrow or PurchaseInsurance)
+/// @title DeployV1 — the v1 guard-railed deploy (no NoteVault, Escrow, PurchaseInsurance or insurance fund)
 /// @notice Deploys the v1 stack and wires it: the IOU token, the registries, the
-/// insurance fund and reserve pool, the KYC / recovery modules, the
+/// cost treasury and reserve pool, the KYC / recovery modules, the
 /// ProtocolGuard (caps + bounded pause) and the DovizirPaymaster (each sarraf
 /// pays its members' gas, topped up with USDT). Every `noteVault` / `vault` slot that the v1 contracts
 /// require is pointed at the burn address DEAD: v1 has no vault, so nothing can
@@ -152,15 +150,13 @@ contract DeployV1 is Script {
         IouToken iou;
         SarrafRegistry sarrafRegistry;
         MemberRegistry memberRegistry;
-        InsuranceFund fund;
         ReservePool pool;
         KycRegistry kycRegistry;
         RecoveryModule recoveryModule;
         ProtocolGuard guard;
         DovizirPaymaster paymaster;
         address tankSwap; // zero: top-up with USDT is off
-        FeeTreasury treasury;
-        CostTreasury costs; // deposit charges and donations
+        CostTreasury costs; // deposit charges, redeem fees and donations
         ShopEscrow shopEscrow; // buyer protection for online shopping
     }
 
@@ -179,10 +175,6 @@ contract DeployV1 is Script {
         v.iou = new IouToken();
         v.sarrafRegistry = new SarrafRegistry(twabWindow);
         v.memberRegistry = new MemberRegistry(v.sarrafRegistry);
-        v.fund = new InsuranceFund(IUsdtLike(usdt));
-        // Review D1: the fund's payer is a 7-day timelocked treasury, never DEAD
-        // (fees locked forever) and never a bare key (fund emptied at once).
-        v.treasury = new FeeTreasury(maintainer);
         v.costs = new CostTreasury(
             ITreasuryToken(usdt),
             IMemberCount(address(v.memberRegistry)),
@@ -191,7 +183,7 @@ contract DeployV1 is Script {
             _priceRef(usdt)
         );
         v.pool = new ReservePool(
-            IUsdt(usdt), IIouToken(address(v.iou)), v.memberRegistry, v.sarrafRegistry, v.fund
+            IUsdt(usdt), IIouToken(address(v.iou)), v.memberRegistry, v.sarrafRegistry, address(v.costs)
         );
 
         // 2. Modules that depend only on the registries.
@@ -241,14 +233,12 @@ contract DeployV1 is Script {
         v.tankSwap = _tankSwap(usdt, v.paymaster);
         if (v.tankSwap != address(0)) v.paymaster.initTopUpSwap(v.tankSwap);
 
-        // 5. Wiring. v1 has no NoteVault: DEAD fills the IouToken vault slot; the
-        //    fund's payer slot is the FeeTreasury.
+        // 5. Wiring. v1 has no NoteVault: DEAD fills the IouToken vault slot.
+        //    No insurance fund: the redeem fee goes to the CostTreasury.
         v.iou.init(address(v.pool), DEAD);
         v.sarrafRegistry.init(address(v.pool));
         v.memberRegistry.init(address(v.pool));
         v.memberRegistry.initRecovery(address(v.recoveryModule));
-        v.fund.init(address(v.pool), address(v.treasury));
-        v.treasury.setFund(address(v.fund));
         v.iou.initGuard(address(v.guard));
         // No recovery words, under 1,000 hawala. The pool and the DEAD vault
         // slot are exempt inside IouToken; the shop escrow holds buyers' money
@@ -375,14 +365,12 @@ contract DeployV1 is Script {
         console2.log("iouToken       ", address(v.iou));
         console2.log("sarrafRegistry ", address(v.sarrafRegistry));
         console2.log("memberRegistry ", address(v.memberRegistry));
-        console2.log("insuranceFund  ", address(v.fund));
         console2.log("reservePool    ", address(v.pool));
         console2.log("kycRegistry    ", address(v.kycRegistry));
         console2.log("recoveryModule ", address(v.recoveryModule));
         console2.log("protocolGuard  ", address(v.guard));
         console2.log("paymaster      ", address(v.paymaster));
         console2.log("tankSwap       ", v.tankSwap);
-        console2.log("feeTreasury    ", address(v.treasury));
         console2.log("costTreasury   ", address(v.costs));
         console2.log("shopEscrow     ", address(v.shopEscrow));
         console2.log("entryPoint     ", v.entryPoint);
@@ -402,14 +390,12 @@ contract DeployV1 is Script {
         vm.serializeAddress(obj, "iouToken", address(v.iou));
         vm.serializeAddress(obj, "sarrafRegistry", address(v.sarrafRegistry));
         vm.serializeAddress(obj, "memberRegistry", address(v.memberRegistry));
-        vm.serializeAddress(obj, "insuranceFund", address(v.fund));
         vm.serializeAddress(obj, "reservePool", address(v.pool));
         vm.serializeAddress(obj, "kycRegistry", address(v.kycRegistry));
         vm.serializeAddress(obj, "recoveryModule", address(v.recoveryModule));
         vm.serializeAddress(obj, "protocolGuard", address(v.guard));
         vm.serializeAddress(obj, "paymaster", address(v.paymaster));
         vm.serializeAddress(obj, "tankSwap", v.tankSwap);
-        vm.serializeAddress(obj, "feeTreasury", address(v.treasury));
         vm.serializeAddress(obj, "costTreasury", address(v.costs));
         vm.serializeAddress(obj, "shopEscrow", address(v.shopEscrow));
         vm.serializeAddress(obj, "entryPoint", v.entryPoint);
@@ -425,14 +411,12 @@ contract DeployV1 is Script {
         env = string.concat(env, _line("IOU_TOKEN", address(v.iou)));
         env = string.concat(env, _line("SARRAF_REGISTRY", address(v.sarrafRegistry)));
         env = string.concat(env, _line("MEMBER_REGISTRY", address(v.memberRegistry)));
-        env = string.concat(env, _line("INSURANCE_FUND", address(v.fund)));
         env = string.concat(env, _line("RESERVE_POOL", address(v.pool)));
         env = string.concat(env, _line("KYC_REGISTRY", address(v.kycRegistry)));
         env = string.concat(env, _line("RECOVERY_MODULE", address(v.recoveryModule)));
         env = string.concat(env, _line("PROTOCOL_GUARD", address(v.guard)));
         env = string.concat(env, _line("PAYMASTER", address(v.paymaster)));
         env = string.concat(env, _line("TANK_SWAP", v.tankSwap));
-        env = string.concat(env, _line("FEE_TREASURY", address(v.treasury)));
         env = string.concat(env, _line("COST_TREASURY", address(v.costs)));
         env = string.concat(env, _line("SHOP_ESCROW", address(v.shopEscrow)));
         env = string.concat(env, _line("ENTRYPOINT", v.entryPoint));

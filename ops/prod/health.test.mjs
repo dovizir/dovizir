@@ -36,11 +36,9 @@ test("a recovery or payout already closed later in the same scan is not alerted"
   const n = eventNotices([
     log("RecoveryInitiated", { account: ACCT, sarraf: SARRAF, readyAt: 1n }, "0x01"),
     log("RecoveryCancelled", { account: ACCT.toLowerCase() }, "0x02"),
-    log("PayoutProposed", { id: 0n, to: SARRAF, amount: 5_000_000n, readyAt: 1n, reason: "" }, "0x03"),
-    log("PayoutExecuted", { id: 0n, to: SARRAF, amount: 5_000_000n }, "0x04"),
-    log("PayoutProposed", { id: 1n, to: SARRAF, amount: 7_250_000n, readyAt: 1_800_000_000n, reason: "dev grant" }, "0x05"),
+    log("RedeemFeeRaiseScheduled", { bps: 30n, effectiveAt: 1_800_000_000n }, "0x05"),
   ], s, { fmtUsdt: (v) => (Number(v) / 1e6).toFixed(2) });
-  assert.deepEqual(n, [`FeeTreasury payout #1 scheduled: 7.25 USDT to ${SARRAF}, executable 2027-01-15T08:00:00Z (dev grant)`]);
+  assert.deepEqual(n, ["REDEEM FEE RAISE announced: 30 bps from 2027-01-15T08:00:00Z"]);
 });
 
 test("pause alerts once per pause", () => {

@@ -30,26 +30,6 @@ describe("tranche supply (== USDT held)", () => {
   });
 });
 
-describe("fee split accounting", () => {
-  it("mirrors InsuranceFund.recordFee: maintenance = fee/2 (down), overseeing = rest", () => {
-    const s = d.splitFee(3_600_000n);
-    expect(s.maintenance).toBe(1_800_000n);
-    expect(s.overseeing).toBe(1_800_000n);
-    expect(s.maintenance + s.overseeing).toBe(3_600_000n);
-  });
-
-  it("odd fee rounds the extra unit to overseeing", () => {
-    const s = d.splitFee(7n);
-    expect(s.maintenance).toBe(3n);
-    expect(s.overseeing).toBe(4n);
-  });
-
-  it("redeemFee is 90bps rounding down", () => {
-    expect(d.redeemFee(400_000_000n)).toBe(3_600_000n); // the demo-loop number
-    expect(d.redeemFee(199n)).toBe(1n); // 199*90/10000 = 1.79 → 1
-  });
-});
-
 describe("sarraf P&L (act-2 yardstick)", () => {
   it("attributes fees, redemption volume and spread to the sarraf", () => {
     const pnl = d.sarrafPnl(demoLoopEvents(), SARRAF);
@@ -57,9 +37,8 @@ describe("sarraf P&L (act-2 yardstick)", () => {
     expect(pnl.sentVolume).toBe("1000000000");
     expect(pnl.returnedVolume).toBe("0");
     expect(pnl.redemptionVolume).toBe("400000000");
-    expect(pnl.feesGenerated).toBe("3600000"); // 3.60 mUSDT
-    expect(pnl.feeSplit).toEqual({ maintenance: "1800000", overseeing: "1800000" });
-    expect(pnl.spreadBps).toBe(90); // effective 0.9%
+    expect(pnl.feesGenerated).toBe("800000"); // 0.80 mUSDT
+    expect(pnl.spreadBps).toBe(20); // effective 0.2%
     expect(pnl.redemptionCount).toBe(1);
   });
 
@@ -198,7 +177,7 @@ describe("network stats", () => {
   it("aggregates totals, fees and the sarraf/member counts", () => {
     const s = d.networkStats(demoLoopEvents(), 0);
     expect(s.totalSupply).toBe("999600000000");
-    expect(s.totalFees).toBe("3600000");
+    expect(s.totalFees).toBe("800000");
     expect(s.sarrafCount).toBe(1);
     expect(s.memberCount).toBe(2);
   });

@@ -164,13 +164,6 @@ export function DeskBook() {
         </div>
         <div className="mt-md flex flex-wrap gap-lg text-xs text-muted">
           <span>
-            {t("feeSplit")}:{" "}
-            <span dir="ltr" className="text-foreground">
-              {t("maintenance")} {fmt(b.pnl.feeSplit.maintenance)} · {t("overseeing")}{" "}
-              {fmt(b.pnl.feeSplit.overseeing)}
-            </span>
-          </span>
-          <span>
             {t("redemptions")}:{" "}
             <span dir="ltr" className="text-foreground">
               {b.pnl.redemptionCount}

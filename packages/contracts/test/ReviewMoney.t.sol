@@ -61,10 +61,10 @@ contract ReviewMoneyTest is ArmBase {
     }
 }
 
-/// D1 (fixed by FeeTreasury): fees are no longer locked — a payout needs a
-/// public 7-day proposal by the maintainer, then anyone executes it.
-contract DeployV1FundLockTest is ArmBase {
-    function test_D1_feesReachableOnlyThroughTheTimelockedTreasury() public {
+/// D1: there is no insurance fund any more. The redeem fee lands in the
+/// CostTreasury, which pays the maintainer only through claims the sarrafs see.
+contract DeployV1RedeemFeeTest is ArmBase {
+    function test_D1_redeemFeeGoesToTheCostTreasury() public {
         MockUsdt u = new MockUsdt();
         DeployV1 dep = new DeployV1();
         DeployV1.V1 memory v = dep.deploy(address(dep), makeAddr("maintainer"), address(u));
@@ -83,47 +83,17 @@ contract DeployV1FundLockTest is ArmBase {
         v.memberRegistry.addMember(m);
         v.pool.issue(m, 2_000e6);
         vm.stopPrank();
+        uint256 before = v.costs.funds();
         vm.prank(m);
         v.pool.redeem(s, 2_000e6);
-        assertEq(u.balanceOf(address(v.fund)), 18e6, "fee arrived");
-        assertEq(v.fund.noteVault(), address(v.treasury), "the treasury is the fund's only payer");
-
-        // no direct path: not the maintainer, not anyone
+        assertEq(v.pool.redeemFeeSink(), address(v.costs));
+        assertEq(v.costs.funds() - before, 4e6, "0.2% to the treasury");
+        assertEq(v.costs.totalRedeemFees(), 4e6);
+        // only the pool can report a fee, and nobody can take it without a claim
+        vm.expectRevert(bytes("Costs: only pool"));
+        v.costs.recordFee(1);
         vm.prank(v.maintainer);
-        vm.expectRevert(bytes("InsuranceFund: only vault"));
-        v.fund.payClaim(v.maintainer, 18e6);
-        // the deployer cannot re-link the treasury
-        vm.prank(address(dep));
-        vm.expectRevert(bytes("Treasury: fund already set"));
-        v.treasury.setFund(address(this));
-        // only the maintainer proposes
-        vm.expectRevert(bytes("Treasury: not maintainer"));
-        v.treasury.propose(m, 10e6, "x");
-
-        address ops = makeAddr("maintenance-wallet");
-        vm.prank(v.maintainer);
-        uint256 id = v.treasury.propose(ops, 9e6, "Q1 infrastructure");
-        vm.expectRevert(bytes("Treasury: delay not over"));
-        v.treasury.execute(id);
-        vm.warp(vm.getBlockTimestamp() + 7 days);
-        v.treasury.execute(id); // anyone
-        assertEq(u.balanceOf(ops), 9e6);
-        vm.expectRevert(bytes("Treasury: no payout"));
-        v.treasury.execute(id); // once
-    }
-
-    function test_D1_maintainerCanCancelDuringTheDelay() public {
-        MockUsdt u = new MockUsdt();
-        DeployV1 dep = new DeployV1();
-        DeployV1.V1 memory v = dep.deploy(address(dep), makeAddr("maintainer"), address(u));
-        // Plain-key actors can never register words: assumed (HoldingLimit.t.sol tests the limit).
-        vm.mockCall(address(v.recoveryModule), abi.encodeWithSignature("hasRecoveryWords(address)"), abi.encode(true));
-        vm.startPrank(v.maintainer);
-        uint256 id = v.treasury.propose(makeAddr("x"), 1e6, "typo");
-        v.treasury.cancel(id);
-        vm.stopPrank();
-        vm.warp(vm.getBlockTimestamp() + 7 days);
-        vm.expectRevert(bytes("Treasury: no payout"));
-        v.treasury.execute(id);
+        v.costs.payClaims();
+        assertEq(u.balanceOf(v.maintainer), 0);
     }
 }

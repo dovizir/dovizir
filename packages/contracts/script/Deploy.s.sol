@@ -81,7 +81,7 @@ contract Deploy is Script {
             IIouToken(address(sys.iou)),
             sys.memberRegistry,
             sys.sarrafRegistry,
-            sys.fund
+            address(sys.fund)
         );
         sys.vault = new NoteVault(sys.iou, sys.memberRegistry, sys.fund);
 
