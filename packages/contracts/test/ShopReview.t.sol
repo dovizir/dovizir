@@ -27,7 +27,7 @@ contract ShopBuyerStepSponsorTest is PaymasterBase {
             DovizirPaymaster.Config(
                 IEntryPointV06(address(ep)), maintainer, factory, IMembership(address(registry)),
                 ICertification(address(sarrafRegistry)), IRecoveryRequests(address(rec)), address(usdt),
-                OPS, SARRAF_OPS, 0.01 ether, 400_000, 1_500_000, 1_000_000, 2 gwei, 0.01 gwei
+                OPS, SARRAF_OPS, 0.01 ether, 400_000, 1_500_000, 1_000_000, 2 gwei, 0.01 gwei, address(0)
             ),
             t
         );

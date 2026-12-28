@@ -4,7 +4,7 @@
  * self-paid if the account holds gas. Used by the wagmi connector (one call) and by account recovery
  * (atomic batches, and accounts signed by a recovery key).
  */
-import { createPublicClient, http, parseAbi, type Address, type Hex } from "viem";
+import { createPublicClient, http, parseAbi, toFunctionSelector, type Address, type Hex } from "viem";
 import { createBundlerClient, type SmartAccount } from "viem/account-abstraction";
 import {
   getAddresses,
@@ -48,6 +48,28 @@ const chainFees = (pub: ReturnType<typeof client>) => async () => {
   return { maxFeePerGas: (block.baseFeePerGas ?? 0n) * 2n + tip, maxPriorityFeePerGas: tip };
 };
 
+/** CourierRelay.relay((address,address,uint256,uint256,uint256,uint256,bytes32),bytes). */
+const RELAY_SELECTOR = toFunctionSelector(
+  "relay((address,address,uint256,uint256,uint256,uint256,bytes32),bytes)",
+).toLowerCase();
+
+/** A single courier relay gets the paymaster's COURIER_CALL_GAS in place of
+ *  maxCallGasLimit (a P-256-verified note needs ~0.45M; see DovizirPaymaster). */
+let courierGasP: Promise<bigint | undefined> | undefined;
+async function capsFor(pub: ReturnType<typeof client>, paymaster: Address, calls: Call[], caps: PaymasterCaps) {
+  const courier = (process.env.NEXT_PUBLIC_COURIER_RELAY_ADDRESS || undefined) as Address | undefined;
+  const call = calls[0];
+  const isRelay =
+    !!courier && calls.length === 1 && call!.to.toLowerCase() === courier.toLowerCase() &&
+    (call!.data ?? "0x").slice(0, 10).toLowerCase() === RELAY_SELECTOR;
+  if (!isRelay) return caps;
+  courierGasP ??= pub
+    .readContract({ address: paymaster, abi: parseAbi(["function COURIER_CALL_GAS() view returns (uint256)"]), functionName: "COURIER_CALL_GAS" })
+    .catch(() => undefined) as Promise<bigint | undefined>;
+  const gas = await courierGasP;
+  return gas ? { ...caps, maxCallGasLimit: gas } : caps;
+}
+
 /** Sends `calls` as ONE operation and returns the settlement transaction hash. */
 export async function sendFromAccount(account: SmartAccount, calls: Call[]): Promise<Hex> {
   const aa = aaConfig();
@@ -64,7 +86,7 @@ export async function sendFromAccount(account: SmartAccount, calls: Call[]): Pro
   let hash: Hex;
   if (paymaster) {
     try {
-      hash = await sendSponsoredUserOperation({ bundler: b, account, calls, paymaster, fees, caps: await caps(pub, paymaster) });
+      hash = await sendSponsoredUserOperation({ bundler: b, account, calls, paymaster, fees, caps: await capsFor(pub, paymaster, calls, await caps(pub, paymaster)) });
     } catch (e) {
       // Not sponsorable (e.g. the sarraf's tank is empty): self-pay ONLY if
       // the account holds gas; otherwise say why, in the reader's language.

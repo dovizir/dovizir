@@ -32,7 +32,7 @@ export function useAccountInput(raw: string, { addresses = true }: { addresses?:
     queryFn: () => resolve(q),
   });
 
-  const none = { address: undefined, handle: undefined };
+  const none = { address: undefined, handle: undefined, sarraf: null };
   if (parsed.kind === "empty") return { state: "empty" as const, ...none };
   if (parsed.kind === "invalid" || (parsed.kind === "address" && !addresses)) return { state: "invalid" as const, ...none };
   if (parsed.kind === "address") return { state: "found" as const, ...none, address: parsed.address };
@@ -42,6 +42,7 @@ export function useAccountInput(raw: string, { addresses = true }: { addresses?:
       state: "found" as const,
       address: lookup.data.account,
       handle: lookup.data.handle ?? handle,
+      sarraf: lookup.data.sarraf,
     };
   if (!stale && lookup.isError) {
     const missing = lookup.error instanceof DirectoryError && lookup.error.problem === "notFound";

@@ -40,7 +40,16 @@ export function AddFromTron({ account }: { account: Address }) {
   const [txid, setTxid] = useState("");
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
-  if (getChain().id !== 42220) return null;
+  // The route moves REAL money between the two mainnets. A test or demo chain
+  // can never receive it, so nothing here may offer a wallet, an address or a
+  // bridge link: only the note.
+  if (getChain().id !== 42220) {
+    return (
+      <p className="mt-lg border-t border-border pt-md text-xs text-muted" data-testid="tron-off">
+        {t("tronOff")}
+      </p>
+    );
+  }
 
   const fail = (e: unknown) => {
     if (e instanceof TronError) {

@@ -1,0 +1,30 @@
+# Demo web server (template, ops/qa/stack.sh fills @…@): one origin for the app
+# and its three backends, so any HTTPS proxy in front needs a single upstream.
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+:@WEB_PORT@ {
+	bind 127.0.0.1
+
+	handle_path /_bundler* {
+		reverse_proxy 127.0.0.1:@BUNDLER_PORT@
+	}
+	handle_path /_rpc* {
+		reverse_proxy 127.0.0.1:@GUARD_PORT@
+	}
+	handle_path /_indexer/* {
+		reverse_proxy 127.0.0.1:@INDEXER_PORT@
+	}
+	handle {
+		root * @QA_WWW@
+		@immutable path /assets/*
+		header @immutable Cache-Control "public, max-age=31536000, immutable"
+		@revalidate not path /assets/*
+		header @revalidate Cache-Control "no-cache"
+		encode gzip
+		try_files {path} /index.html
+		file_server
+	}
+}

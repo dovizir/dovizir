@@ -7,6 +7,7 @@
  *   GET /member/:addr            balance, sponsor, tx history
  *   GET /member/:addr/activity   recent IOU transfers (consumer home)
  *   GET /sarraf/:addr/activity   desk ledger: history + every holder's balance
+ *   GET /courier/:addr           settled / cancelled offline notes (v1.1)
  *   GET /sarraf/:addr            public figures; `members` only to the desk itself
  *   GET /snapshot                public figures; `members` likewise
  *
@@ -23,6 +24,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { allEvents, type DB } from "./db.js";
 import { holderActivity, sarrafActivity } from "./activity.js";
+import { courierActivity } from "./courier.js";
 import { sponsorOf } from "./derive.js";
 import type { Party } from "./labels.js";
 import { memberView, sarrafView, snapshot, type SarrafView } from "./store.js";
@@ -116,6 +118,21 @@ export function registerPrivateReads(app: FastifyInstance, deps: PrivateReadsDep
     const g = await gate(req, reply, false);
     if ("done" in g) return g.done;
     return sarrafActivity(g.events, g.target);
+  });
+
+  // Redacted like member history: the other side by name, no address or hash.
+  app.get("/courier/:addr", async (req, reply) => {
+    const g = await gate(req, reply, false);
+    if ("done" in g) return g.done;
+    const notes = courierActivity(g.events, g.target);
+    if (g.full) return { notes };
+    return {
+      notes: notes.map(({ txHash, counterparty, relayer: _relayer, ...n }, i) => ({
+        ...n,
+        ref: ref(txHash, i),
+        ...(counterparty ? { party: deps.partyOf(counterparty) } : {}),
+      })),
+    };
   });
 
   // ------------------------------------------- books: public figures only

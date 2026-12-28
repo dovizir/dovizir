@@ -63,7 +63,8 @@ contract PaymasterForkTest is ArmBase {
                 maxVerificationGasLimit: 1_500_000,
                 maxCallGasLimit: 1_000_000,
                 maxFeePerGas: block.basefee * 5 + 0.5 gwei, // fits the forked chain (Base ~0.005 gwei, Celo 200 gwei)
-                maxPriorityFeePerGas: 1 gwei
+                maxPriorityFeePerGas: 1 gwei,
+                courier: address(0)
             }),
             targets
         );

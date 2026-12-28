@@ -42,8 +42,10 @@ else
   echo "== 2. DeployV1"
   # The qa sarraf and seed personas are plain keys (never any recovery words):
   # exempt from the no-words limit on this dev chain only.
-  (cd "$C" && PRIVATE_KEY="$DEPLOYER_KEY" MAINTAINER="$MAINTAINER" \
-     RECOVERY_SIGNER="$(cast wallet address --private-key "$RECOVERY_KEY")" DEV_WORDS_EXEMPT="$SARRAF,$PERSONAS" \
+  # DEMO BRANCH: courier mode makes the paymaster too big for the code size limit
+  # without the IR pipeline (the courier check also lives in CourierPolicy).
+  (cd "$C" && FOUNDRY_VIA_IR=true PRIVATE_KEY="$DEPLOYER_KEY" MAINTAINER="$MAINTAINER" \
+     RECOVERY_SIGNER="$(cast wallet address --private-key "$RECOVERY_KEY")" DEV_WORDS_EXEMPT="$SARRAF,$PERSONAS${DEV_WORDS_EXEMPT_EXTRA:+,$DEV_WORDS_EXEMPT_EXTRA}" \
      forge script script/DeployV1.s.sol:DeployV1 --rpc-url "$RPC" --broadcast \
      >"$QA_LOGS/deploy.log" 2>&1) || { tail -20 "$QA_LOGS/deploy.log"; exit 1; }
   cp "$C/deployments/$CHAIN_ID.json" "$C/deployments/$CHAIN_ID.env" "$QA_DEPLOYMENTS/"
@@ -78,7 +80,10 @@ else
   cast send "$USDT" "mint(address,uint256)" "$SARRAF" 50000000000 --private-key "$DEPLOYER_KEY" --rpc-url "$RPC" >/dev/null
   cast send "$USDT" "approve(address,uint256)" "$POOL" 50000000000 --private-key "$SARRAF_KEY" --rpc-url "$RPC" >/dev/null
   cast send "$POOL" "deposit(uint256)" 50000000000 --private-key "$SARRAF_KEY" --rpc-url "$RPC" >/dev/null
-  cast rpc evm_increaseTime 604801 --rpc-url "$RPC" >/dev/null; cast rpc evm_mine --rpc-url "$RPC" >/dev/null
+  # A shortened TWAB_WINDOW (ops/demo) is waited out, keeping chain time = wall clock.
+  if [ -n "${TWAB_WINDOW:-}" ]; then sleep $((TWAB_WINDOW + 5))
+  else cast rpc evm_increaseTime 604801 --rpc-url "$RPC" >/dev/null; fi
+  cast rpc evm_mine --rpc-url "$RPC" >/dev/null
   cast send "$REG" "evaluate()" --private-key "$SARRAF_KEY" --rpc-url "$RPC" >/dev/null
   [ "$(cast call "$REG" "isCertified(address)(bool)" "$SARRAF" --rpc-url "$RPC")" = "true" ] \
     || { echo "FAIL: sarraf not certified"; exit 1; }

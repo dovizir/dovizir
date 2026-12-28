@@ -15,11 +15,13 @@ import { checkRecipient, loadPaid, type Paid } from "@/lib/v1h/recipient";
  * with warnings for a first payment and for look-alikes
  * of people already paid. No address: the handle is who they are.
  */
-export function V1hConfirmPayment({ me, recipient, amount, memo, onCancel, onConfirm }: {
+export function V1hConfirmPayment({ me, recipient, amount, memo, offline, onCancel, onConfirm }: {
   me: string;
   recipient: Recipient;
   amount: bigint;
   memo: string;
+  /** Offline note (v1.1 courier): the sarraf cannot be checked; the check code still can. */
+  offline?: boolean;
   onCancel: () => void;
   onConfirm: (to: Paid) => void;
 }) {
@@ -50,13 +52,14 @@ export function V1hConfirmPayment({ me, recipient, amount, memo, onCancel, onCon
       )}
 
       <dl className="flex flex-col gap-md rounded-lg border border-border bg-surface p-lg">
-        <div>
+        {/* Offline, a scanned code names no @handle: say nothing rather than "no handle". */}
+        <div hidden={offline && !handle}>
           <dt className="text-xs text-muted">{t("payHandle")}</dt>
           <dd data-testid="confirm-handle" className="text-base font-bold text-foreground">
             {handle ? <span dir="ltr">@{handle}</span> : t("noHandle")}
           </dd>
         </div>
-        <div>
+        <div hidden={offline && !recipient.sarraf}>
           <dt className="text-xs text-muted">{t("paySarraf")}</dt>
           <dd data-testid="confirm-sarraf" className="text-sm text-foreground">
             {recipient.sarraf ? (
@@ -78,6 +81,9 @@ export function V1hConfirmPayment({ me, recipient, amount, memo, onCancel, onCon
           </div>
         )}
       </dl>
+      {offline && (
+        <p data-testid="confirm-offline" className="rounded-md bg-warning/10 p-md text-sm text-foreground">{t("payOffline")}</p>
+      )}
 
       <div className="mt-auto flex flex-col gap-sm">
         <button

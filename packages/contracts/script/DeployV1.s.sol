@@ -19,6 +19,7 @@ import {CostTreasury, ITreasuryToken, IMemberCount, IGasTanks, IPriceRef, ISarra
 import {TwapPriceRef, IPoolOracle} from "../src/TwapPriceRef.sol";
 import {MockPriceRef} from "./mocks/MockPriceRef.sol";
 import {ProtocolGuard} from "../src/ProtocolGuard.sol";
+import {CourierRelay, ICourierIou} from "../src/CourierRelay.sol";
 import {ShopEscrow, IShopIou, IShopMembers, IShopSarrafs} from "../src/ShopEscrow.sol";
 import {DovizirPaymaster, IEntryPointV06, IMembership, ICertification, IRecoveryRequests} from "../src/DovizirPaymaster.sol";
 import {IIouToken} from "dovizir-acceptance/interfaces/IDovizir.sol";
@@ -156,6 +157,7 @@ contract DeployV1 is Script {
         ProtocolGuard guard;
         DovizirPaymaster paymaster;
         address tankSwap; // zero: top-up with USDT is off
+        CourierRelay courier;
         CostTreasury costs; // deposit charges, redeem fees and donations
         ShopEscrow shopEscrow; // buyer protection for online shopping
     }
@@ -200,38 +202,14 @@ contract DeployV1 is Script {
             maintainer
         );
 
-        // 4. Paymaster: the maintainer each sarraf pays its members' gas, for these targets only.
-        address[] memory targets = new address[](8);
-        targets[0] = address(v.iou);
-        targets[1] = address(v.pool);
-        targets[2] = address(v.memberRegistry);
-        targets[3] = address(v.sarrafRegistry);
-        targets[4] = address(v.kycRegistry);
-        targets[5] = address(v.recoveryModule);
-        targets[6] = address(v.costs);
-        targets[7] = address(v.shopEscrow);
-        v.paymaster = new DovizirPaymaster(
-            DovizirPaymaster.Config({
-                entryPoint: IEntryPointV06(entryPoint),
-                owner: maintainer,
-                accountFactory: cbFactory,
-                members: IMembership(address(v.memberRegistry)),
-                sarrafs: ICertification(address(v.sarrafRegistry)),
-                recovery: IRecoveryRequests(address(v.recoveryModule)),
-                usdt: usdt,
-                opsPerDay: opsPerDay,
-                sarrafOpsPerDay: sarrafOpsPerDay,
-                maxCostPerOp: maxCostPerOp,
-                maxPreVerificationGas: maxPreVerificationGas,
-                maxVerificationGasLimit: maxVerificationGasLimit,
-                maxCallGasLimit: maxCallGasLimit,
-                maxFeePerGas: maxFeePerGas,
-                maxPriorityFeePerGas: maxPriorityFeePerGas
-            }),
-            targets
-        );
-        v.tankSwap = _tankSwap(usdt, v.paymaster);
-        if (v.tankSwap != address(0)) v.paymaster.initTopUpSwap(v.tankSwap);
+        // 4. Courier relay (v1.1 offline notes) and the ONE paymaster: each sarraf
+        //    pays its members' gas from its own tank, courier relays included.
+        //    The relay is an opt-in IouToken operator: it holds nothing and moves
+        //    nothing until a payer approves it, which the app only offers behind
+        //    NEXT_PUBLIC_FEATURE_COURIER. docs/design/courier-mode.md "One paymaster".
+        v.courier = new CourierRelay(ICourierIou(address(v.iou)), v.cbFactory);
+        v.paymaster = paymasterFor(v, address(v.courier));
+        v.tankSwap = v.paymaster.topUpSwap();
 
         // 5. Wiring. v1 has no NoteVault: DEAD fills the IouToken vault slot.
         //    No insurance fund: the redeem fee goes to the CostTreasury.
@@ -263,6 +241,44 @@ contract DeployV1 is Script {
         }
         if (block.chainid == 31337 || block.chainid == CELO_SEPOLIA) return IPriceRef(address(new MockPriceRef()));
         return IPriceRef(address(0));
+    }
+
+    /// The paymaster policy for a deployed stack, sponsoring `courier` (0 = no
+    /// courier path). One function for DeployV1 and DeployCourier, so a
+    /// replacement paymaster can never drift from v1 in caps or quotas.
+    function paymasterFor(V1 memory v, address courier) public returns (DovizirPaymaster pm) {
+        address[] memory targets = new address[](8);
+        targets[0] = address(v.iou);
+        targets[1] = address(v.pool);
+        targets[2] = address(v.memberRegistry);
+        targets[3] = address(v.sarrafRegistry);
+        targets[4] = address(v.kycRegistry);
+        targets[5] = address(v.recoveryModule);
+        targets[6] = address(v.costs);
+        targets[7] = address(v.shopEscrow);
+        pm = new DovizirPaymaster(
+            DovizirPaymaster.Config({
+                entryPoint: IEntryPointV06(v.entryPoint),
+                owner: v.maintainer,
+                accountFactory: v.cbFactory,
+                members: IMembership(address(v.memberRegistry)),
+                sarrafs: ICertification(address(v.sarrafRegistry)),
+                recovery: IRecoveryRequests(address(v.recoveryModule)),
+                usdt: v.usdt,
+                opsPerDay: opsPerDay,
+                sarrafOpsPerDay: sarrafOpsPerDay,
+                maxCostPerOp: maxCostPerOp,
+                maxPreVerificationGas: maxPreVerificationGas,
+                maxVerificationGasLimit: maxVerificationGasLimit,
+                maxCallGasLimit: maxCallGasLimit,
+                maxFeePerGas: maxFeePerGas,
+                maxPriorityFeePerGas: maxPriorityFeePerGas,
+                courier: courier
+            }),
+            targets
+        );
+        address swap = _tankSwap(v.usdt, pm);
+        if (swap != address(0)) pm.initTopUpSwap(swap);
     }
 
     /// Uniswap on Celo; a fixed-rate mock on the test chains (where USDT is the
@@ -373,6 +389,7 @@ contract DeployV1 is Script {
         console2.log("tankSwap       ", v.tankSwap);
         console2.log("costTreasury   ", address(v.costs));
         console2.log("shopEscrow     ", address(v.shopEscrow));
+        console2.log("courierRelay   ", address(v.courier));
         console2.log("entryPoint     ", v.entryPoint);
         console2.log("cbFactory      ", v.cbFactory);
         console2.log("maintainer     ", v.maintainer);
@@ -398,6 +415,7 @@ contract DeployV1 is Script {
         vm.serializeAddress(obj, "tankSwap", v.tankSwap);
         vm.serializeAddress(obj, "costTreasury", address(v.costs));
         vm.serializeAddress(obj, "shopEscrow", address(v.shopEscrow));
+        vm.serializeAddress(obj, "courierRelay", address(v.courier));
         vm.serializeAddress(obj, "entryPoint", v.entryPoint);
         vm.serializeAddress(obj, "cbFactory", v.cbFactory);
         string memory json = vm.serializeAddress(obj, "maintainer", v.maintainer);
@@ -419,6 +437,9 @@ contract DeployV1 is Script {
         env = string.concat(env, _line("TANK_SWAP", v.tankSwap));
         env = string.concat(env, _line("COST_TREASURY", address(v.costs)));
         env = string.concat(env, _line("SHOP_ESCROW", address(v.shopEscrow)));
+        // The relay's address only. The feature flag is NEVER written by a
+        // script: turning courier mode on is a deliberate, manual app-env step.
+        env = string.concat(env, _line("COURIER_RELAY", address(v.courier)));
         env = string.concat(env, _line("ENTRYPOINT", v.entryPoint));
         env = string.concat(env, _line("CB_FACTORY", v.cbFactory));
         env = string.concat(env, _line("MAINTAINER", v.maintainer));

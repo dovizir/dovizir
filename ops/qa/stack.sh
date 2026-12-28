@@ -23,7 +23,7 @@ start_one() {
       # against an unclean stop (reboot) losing the whole demo world.
       setsid anvil --host 127.0.0.1 --port "$ANVIL_PORT" --chain-id "$CHAIN_ID" \
         --state "$QA_STATE/anvil.json" --state-interval 30 \
-        --base-fee 5000000 --no-priority-fee \
+        --base-fee 5000000 --no-priority-fee ${ANVIL_EXTRA_ARGS:-} \
         >>"$QA_LOGS/anvil.log" 2>&1 < /dev/null &
       ;;
     guard)
@@ -59,7 +59,8 @@ start_one() {
       ) &
       ;;
     web)
-      sed -e "s#@WEB_PORT@#$WEB_PORT#; s#@QA_WWW@#$QA_WWW#; s#@BUNDLER_PORT@#$BUNDLER_PORT#" "$REPO/ops/qa/spa.Caddyfile" > "$QA_STATE/spa.Caddyfile"
+      sed -e "s#@WEB_PORT@#$WEB_PORT#; s#@QA_WWW@#$QA_WWW#; s#@BUNDLER_PORT@#$BUNDLER_PORT#; s#@GUARD_PORT@#$GUARD_PORT#; s#@INDEXER_PORT@#$INDEXER_PORT#" \
+        "${WEB_CADDY_TEMPLATE:-$REPO/ops/qa/spa.Caddyfile}" > "$QA_STATE/spa.Caddyfile"
       XDG_DATA_HOME="$QA_STATE" XDG_CONFIG_HOME="$QA_STATE" \
         setsid caddy run --config "$QA_STATE/spa.Caddyfile" --adapter caddyfile \
         >>"$QA_LOGS/web.log" 2>&1 < /dev/null &

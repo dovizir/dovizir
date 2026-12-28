@@ -159,7 +159,7 @@ export function TankPanel() {
             </button>
             <p className="mt-xs text-xs text-muted">
               {usdt !== undefined && usdt < MIN_FUEL_USDT
-                ? t("needUsdt", { min: ltr(formatUnits(MIN_FUEL_USDT, 6)) })
+                ? t(getChain().id === 42220 ? "needUsdt" : "needUsdtTest", { min: ltr(formatUnits(MIN_FUEL_USDT, 6)) })
                 : t("twice")}
             </p>
             {tank.withdrawable > 0n ? (
