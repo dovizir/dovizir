@@ -47,6 +47,10 @@ interface ISarrafBacking {
 ///    so a replaced swap cannot keep the money;
 ///  - running costs reach the maintainer only through a public CLAIM: an amount,
 ///    a document's hash and link, and a short text. There is no fixed cap.
+///  - VOTING IS OFF AT DEPLOY: a claim is then only published, waits
+///    {VOTING_PERIOD} and is approved; nothing can reject it. The maintainer can
+///    switch voting on once, for good ({enableVoting}), for claims filed from
+///    then on. For those:
 ///    Any sarraf that has EVER been certified may vote NO for {VOTING_PERIOD},
 ///    weighted by its backing averaged over the window before the claim was
 ///    filed. Its standing at the time of voting does not matter, so no
@@ -54,10 +58,11 @@ interface ISarrafBacking {
 ///    REJECTED if "no" is more than one third ({REJECT_DIVISOR}) of all
 ///    backing, OR if more than half of the long-standing sarrafs, counted one
 ///    each, vote no; otherwise it is approved, so silence passes. Long-standing:
-///    certified and backed above the line without a break for {LONG_STANDING}
-///    when the claim was filed, and not suspended then. With fewer than
-///    {MIN_STANDING} of them the count is off, so money deposited for a week
-///    cannot make "no" unreachable. A rejected claim is
+///    certified and backed above the line for {LONG_STANDING} when the claim
+///    was filed (short dips within {SarrafRegistry.STANDING_GRACE} aside), and
+///    not suspended then. With fewer than {MIN_STANDING} of them the count is
+///    off. Money lent for a week cannot make "no" unreachable through it; money
+///    held for the whole 98 days can buy seats in the count. A rejected claim is
 ///    never paid or owed; it can only be filed again, for a new vote. Approved
 ///    claims are paid oldest first ({payClaims}, anyone); what cannot be paid
 ///    stays owed;
@@ -98,6 +103,7 @@ contract CostTreasury {
     struct Claim {
         uint64 filedAt;
         bool withdrawn;
+        bool votable; // filed with voting on
         uint32 standing; // long-standing sarrafs when filed
         uint32 noStanding; // how many of them voted no
         uint256 amount;
@@ -130,6 +136,8 @@ contract CostTreasury {
     uint256 public firstOpenClaim;
     mapping(uint256 => mapping(address => bool)) public hasVoted;
     bool internal _busy;
+    /// Whether claims filed from now on can be voted down. Never goes back.
+    bool public votingEnabled;
 
     mapping(address => uint256) public gasCredit;
     uint256 public totalGasCredit;
@@ -153,6 +161,7 @@ contract CostTreasury {
     event Charged(address indexed sarraf, uint256 amount, uint256 toGas);
     event Refilled(address indexed sarraf, uint256 usdtAmount, uint256 celoAmount);
     event RedeemFeeReceived(uint256 amount);
+    event VotingEnabled();
     event Donated(address indexed from, uint256 amount, string note);
     event SacrificeRecorded(uint256 amount, string note);
     event ClaimFiled(
@@ -311,6 +320,13 @@ contract CostTreasury {
 
     // ----------------------------------------------------------- cost claims
 
+    /// Let sarrafs vote claims down, from the next filing on. One way.
+    function enableVoting() external onlyMaintainer {
+        require(!votingEnabled, "Costs: voting already on");
+        votingEnabled = true;
+        emit VotingEnabled();
+    }
+
     /// Ask to be paid for running costs. `docHash` fixes the document behind
     /// `link`, so it cannot be swapped during the vote.
     function fileClaim(uint256 amount, bytes32 docHash, string calldata link, string calldata note)
@@ -328,6 +344,7 @@ contract CostTreasury {
         );
         Claim storage c = _claims.push();
         c.filedAt = uint64(block.timestamp);
+        c.votable = votingEnabled;
         c.amount = amount;
         c.totalBacking = sarrafs.totalTwab();
         if (block.timestamp > LONG_STANDING) {
@@ -345,6 +362,7 @@ contract CostTreasury {
     /// cannot count it twice.
     function voteNo(uint256 id) external {
         Claim storage c = _claims[id];
+        require(c.votable, "Costs: no vote on this claim");
         require(!c.withdrawn && block.timestamp < c.filedAt + VOTING_PERIOD, "Costs: voting closed");
         require(sarrafs.firstCertifiedAt(msg.sender) != 0, "Costs: not a certified sarraf");
         require(!hasVoted[id][msg.sender], "Costs: already voted");

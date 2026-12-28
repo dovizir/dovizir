@@ -1281,17 +1281,33 @@ try {
       await adm.getByTestId("claim-submit").click();
       await until("claim filed", async () => (await costs("claimCount")) === 1n);
       await at390(adm, "/admin", "cost-claim", "claims-admin", openAdmin);
+      // Voting is off at deploy: the desk sees the claim and its document, and no vote.
       await desk.addInitScript((l) => { try { localStorage.setItem("dovizir.locale", l); } catch {} }, "en");
       await desk.setViewportSize({ width: 390, height: 844 });
+      await at390(desk, "/desk/counter", "cost-claim", "claims-desk-public");
+      if (await desk.getByTestId("claim-vote-no").count() || await desk.getByTestId("claim-count").count()) throw new Error("a vote is offered with voting off");
+      // The maintainer switches it on, for good; the next claim can be voted down.
+      await adm.goto(`${BASE}/admin`);
+      await openAdmin(adm);
+      adm.once("dialog", (d) => d.accept());
+      await adm.getByTestId("claim-enable-voting").click();
+      await until("voting on", async () => r(dep10.costTreasury, ["votingEnabled", [], "bool"], []));
+      await adm.getByTestId("claim-amount").fill("900");
+      await adm.getByTestId("claim-file").setInputFiles({ name: "invoice2.pdf", mimeType: "application/pdf", buffer: Buffer.from("servers, next month") });
+      await adm.getByTestId("claim-link").fill("https://dovizir.example/invoice2.pdf");
+      await adm.getByTestId("claim-note").fill("Servers, next month");
+      await adm.getByTestId("claim-submit").click();
+      await until("second claim filed", async () => (await costs("claimCount")) === 2n);
       await desk.goto(`${BASE}/desk`);
       await desk.getByTestId("claim-vote-notice").first().waitFor({ timeout: 90_000 });
       await at390(desk, "/desk/counter", "claim-vote-no", "claims-desk-open");
       await desk.getByTestId("claim-vote-no").click();
-      const voted = () => r(dep10.costTreasury, ["hasVoted", ["uint256", "address"], "bool"], [0n, deskAddr]);
+      const voted = () => r(dep10.costTreasury, ["hasVoted", ["uint256", "address"], "bool"], [1n, deskAddr]);
       await until("the desk's no vote", voted);
-      if (!(await r(dep10.costTreasury, ["isRejected", ["uint256"], "bool"], [0n]))) throw new Error("the only backer's no did not reject");
+      if (!(await r(dep10.costTreasury, ["isRejected", ["uint256"], "bool"], [1n]))) throw new Error("the only backer's no did not reject");
+      if (await r(dep10.costTreasury, ["isRejected", ["uint256"], "bool"], [0n])) throw new Error("a claim filed with voting off was rejected");
       await at390(desk, "/desk/counter", "cost-claim", "claims-desk-voted");
-      console.log("  ✓ a documented claim was filed in /admin and voted down from the desk's sponsored account");
+      console.log("  ✓ a claim filed with voting off is public and unvotable; after the switch the desk votes the next one down");
     }
     // The desk just deposited: its own redeem waits 24h.
     await desk.goto(`${BASE}/desk/counter`);

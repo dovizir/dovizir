@@ -65,6 +65,14 @@ or price never blocks a deposit.
 - There is no fixed cap. The maintainer is paid only through a **claim**: an
   amount, the document's keccak256 hash and link, and a short note.
   `fileClaim`, at most 5 in any 7 days.
+- **Voting is off at deployment** (held for a later version). Every claim is
+  public for 7 days and is then payable; nothing on chain can reject it. The
+  maintainer can switch voting on **once, for good** (`enableVoting`, event
+  `VotingEnabled`); it applies to claims filed from then on. While it is off the
+  app and help texts say only that claims are public with their documents, so
+  they need updating when it is switched on.
+
+The rest of this section describes a claim filed **with voting on**:
 - Any sarraf that has **ever** been certified has **7 days** to vote **no**
   (`voteNo`; there is no yes vote), whatever its standing when it votes, so a
   suspension, a floor rise or hawala leaving cannot switch the vote off. The
@@ -73,9 +81,12 @@ or price never blocks a deposit.
   hawala afterwards cannot vote twice. The claim is **rejected** if "no" is
   more than **one third** of all backing (averaged the same way), **or** if more
   than half of the **long-standing** sarrafs, counted one each, vote no.
-  Long-standing means certified and backed at or above the exit line without a
-  break for **90 days** when the claim was filed, and not suspended then
-  (`SarrafRegistry.standingCount`); with fewer than **3** of them this second
+  Long-standing means certified and backed at or above the exit line for **90
+  days** when the claim was filed, and not suspended then
+  (`SarrafRegistry.standingCount`). A dip below the line is forgiven if backing
+  returns within **7 days**, and the sarraf counts meanwhile (holders can move
+  its hawala away free); the dips of one stretch share those 7 days, paid off by
+  one day per 12 days backed; with fewer than **3** of them this second
   route is off. Otherwise the claim is approved: silence passes. There is no override; a rejected claim is never paid
   or owed, and can only be filed again for a new vote.
 - `payClaims()` (anyone) pays approved claims to the maintainer, oldest first.
@@ -92,20 +103,29 @@ or price never blocks a deposit.
 
 ## What this does not guarantee
 
+- **With voting off (as deployed) there is no on-chain limit on costs.** The
+  maintainer's claims are checked only by the public seeing them. Charity gets
+  what is left.
 - The chain cannot check a document. It fixes its hash and shows its link; the
   sarrafs have to read it. **If nobody votes, any amount passes**, and a claim can
   take all the treasury's funds (and later income until it is paid).
-- Money can still be padded into "all backing" for **about 7 days** (it counts
-  by its average up to the filing and can be redeemed right after), which puts
-  the one-third route out of reach. The one-each route is what remains. It does
-  not exist in the first 90 days, or with fewer than 3 long-standing sarrafs.
-- The one-each route can be gamed by setting up more puppet sarrafs than there
-  are real ones, each holding the minimum (about 4,500 USDT) for 90 days, in
-  public. Suspending real sarrafs (7 days' public notice) removes them from the
-  count, and can switch the route off.
-- A real sarraf whose backing drops below the line even briefly starts its 90
-  days again. After the minimum changes, `SarrafRegistry.sync(sarraf)` (anyone)
-  brings its standing up to date; otherwise the next backing change does.
+- Money can be padded into "all backing" for **about 7 days** (it counts by its
+  average up to the filing and can be redeemed right after), which puts the
+  one-third route out of reach. The one-each route does not yield to a week's
+  money. It does yield to money held longer:
+- **Seats in the count can be bought.** A puppet sarraf costs about 5,006 USDT,
+  held for about **98 days** (7 to certify, 90 to stand, the rest returned after,
+  less the fees). Enough puppets to outnumber the real sarrafs make it
+  impossible for the real ones to reject a claim, and enough puppets voting no
+  can veto every claim. They are visible on chain for those 98 days, and nothing
+  in the contract stops them.
+- The count does not exist in the first 90 days or with fewer than 3
+  long-standing sarrafs. Suspending real sarrafs (7 days' public notice) removes
+  them from it, and can switch it off.
+- A sarraf that stays below the line longer than the grace starts its 90 days
+  again. After the minimum changes, `SarrafRegistry.sync(sarraf)` (anyone) brings
+  its standing up to date; otherwise the next backing change does. Sarrafs that
+  ran out of grace are walked over at each filing until someone calls `sync`.
 - A rejected claim can be filed again, again and again.
 - The maintainer chooses the first charity list and is its first governor.
 - The maintainer can lower the sarraf cap, pause (bounded) and change the

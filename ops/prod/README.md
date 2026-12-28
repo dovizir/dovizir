@@ -316,7 +316,7 @@ The charges sit in the `CostTreasury`. Amounts are USDT base units (6 decimals):
 
 ```sh
 # running costs: file a claim with its document (or use /admin). Certified desks
-# have 7 days to vote it down; then anyone pays approved claims to the maintainer
+# see it for 7 days (voting is off until `enableVoting`); then anyone pays approved claims to the maintainer
 cast send $COST_TREASURY "fileClaim(uint256,bytes32,string,string)" <amount> $(cast keccak < invoice.pdf) "<https link>" "<note>" --rpc-url $RPC_URL <maintainer signer>
 cast send $COST_TREASURY "payClaims()" --rpc-url $RPC_URL <any signer>
 # the charity list (applies after 30 days); shares are in basis points and add to 10000

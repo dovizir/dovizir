@@ -607,7 +607,7 @@
     "handle": "Handle",
     "handleRules": "3 to 32 letters (a-z), digits or single hyphens; no hyphen at the start or end.",
     "claimHandle": "Claim handle",
-    "handleFailed": "Could not claim this handle. It may be taken.",
+    "handleFailed": "This handle is taken. Try another.",
     "payTitle": "Pay",
     "payTo": "Pay to (@handle, phone or email)",
     "badRecipient": "Enter an @handle, phone number or email",
@@ -670,7 +670,8 @@
     "advancedTitle": "Advanced: my account address",
     "advancedBody": "Needed only to use this account on another phone: after adding that phone, or after your sarraf recovers it. To get paid, share your @handle instead. Do not post this: it shows your balance and history to anyone.",
     "advancedCopy": "Copy address",
-    "haveHandle": "I already have a handle"
+    "haveHandle": "I already have a handle",
+    "handleRetry": "Could not claim the handle just now. Try again."
   },
   "v1d": {
     "nav": {
@@ -1272,7 +1273,7 @@
       "fees": {
         "title": "Fees: the 0.2% and where it goes",
         "summary": "A fee on redemption, and, once the network is large, a small one on deposits.",
-        "body": "Customers meet one fee: the redeem fee, **0.2%** at first, each time digital dollars are turned back into USDT. It can never be more than 0.5%, and a higher rate is announced 30 days ahead. Sending and paying between accounts is free.\n\n- The fee goes to Dovizir's **running costs**, not to your desk. Anything beyond a year of costs goes to charities.\n- When you redeem what customers paid you at the counter, you pay the 0.2%. You can include it in your cash-out price.\n- For a remote cash out, the suggested quote already takes the fee off the customer's amount.\n\nYou earn from the difference between your buy and sell rates, as you do today. You pay the network fees for your desk and your members from your network fee balance; your members pay nothing. If the balance runs out, they cannot send until you add to it. Their money stays safe.\n\n**The deposit charge (desks only).** Every deposit pays a charge, **0.1%** at first, and you get hawala for the rest. It can never be more than 0.3%, and a higher rate is announced 30 days ahead. It first fills your desk's network fee balance, up to about 5 USDT plus 0.10 USDT for each member; that part pays fees only and cannot be taken back. The rest pays Dovizir's running costs, and only against claims with a document, which certified desks have 7 days to vote down (rejected if the no votes hold more than a third of all backing, or if more than half of the long-standing desks vote no). Whatever exceeds a year of costs, and at least 100,000 USDT, goes to charities. The Counter page shows the rate and these figures, and before each deposit what you will receive."
+        "body": "Customers meet one fee: the redeem fee, **0.2%** at first, each time digital dollars are turned back into USDT. It can never be more than 0.5%, and a higher rate is announced 30 days ahead. Sending and paying between accounts is free.\n\n- The fee goes to Dovizir's **running costs**, not to your desk. Anything beyond a year of costs goes to charities.\n- When you redeem what customers paid you at the counter, you pay the 0.2%. You can include it in your cash-out price.\n- For a remote cash out, the suggested quote already takes the fee off the customer's amount.\n\nYou earn from the difference between your buy and sell rates, as you do today. You pay the network fees for your desk and your members from your network fee balance; your members pay nothing. If the balance runs out, they cannot send until you add to it. Their money stays safe.\n\n**The deposit charge (desks only).** Every deposit pays a charge, **0.1%** at first, and you get hawala for the rest. It can never be more than 0.3%, and a higher rate is announced 30 days ahead. It first fills your desk's network fee balance, up to about 5 USDT plus 0.10 USDT for each member; that part pays fees only and cannot be taken back. The rest pays Dovizir's running costs, and only against claims with a document, which are public for 7 days before they are paid. Whatever exceeds a year of costs, and at least 100,000 USDT, goes to charities. The Counter page shows the rate and these figures, and before each deposit what you will receive."
       },
       "security": {
         "title": "Keeping your desk safe",
@@ -1804,7 +1805,7 @@
     "orgCharity": "A non-profit, registered as a charity in the UK, maintains the software. It takes no profit and only covers its costs.",
     "moneyTitle": "How it is paid for",
     "money": "Two small charges: 0.1% when a sarraf deposits (0.3% at most) and 0.2% when hawala is turned back into USDT (0.5% at most). A rise needs a month's notice.",
-    "moneyCap": "The maintainer is paid only against documented costs, which certified sarrafs can vote down. Money beyond a year of costs goes to charities on Dovizir.",
+    "moneyCap": "The maintainer is paid only against documented costs, published seven days before they are paid. Money beyond a year of costs goes to charities on Dovizir.",
     "givenTitle": "What is already given",
     "given": "The main developer leaves up to $100,000 of salary unpaid. The developer will not be repaid. If this money is ever recovered, it goes to charity.",
     "needTitle": "What is still needed",
@@ -1872,8 +1873,8 @@
   },
   "claims": {
     "title": "Running-cost claims",
-    "hint": "Dovizir is paid for its costs only against a document. Desks that are or were certified have {days} days to vote no. The claim is rejected if no votes hold more than a third of all backing, or if more than half of the long-standing desks (certified and backed without a break for 90 days) vote no. Otherwise it is approved.",
-    "adminHint": "File the amount with its document. Desks have 7 days to vote it down. What cannot be paid yet stays owed. At most 5 claims in 7 days.",
+    "hint": "Dovizir is paid for its costs only against a document. Desks that are or were certified have {days} days to vote no. The claim is rejected if no votes hold more than a third of all backing, or if more than half of the long-standing desks (certified and backed for 90 days) vote no. Otherwise it is approved.",
+    "adminHint": "File the amount with its document. It is public for 7 days, then payable. What cannot be paid yet stays owed. At most 5 claims in 7 days.",
     "none": "No claims yet.",
     "notice": "A running-cost claim is open. If you object, vote no on the Counter page within {days} days of its filing. Silence counts as approval.",
     "voting": "Open for votes until {date}",
@@ -1893,7 +1894,12 @@
     "note": "Short description",
     "fileButton": "File claim",
     "pay": "Pay approved claims",
-    "countShare": "Long-standing desks against: {no} of {total} (rejected above half)"
+    "countShare": "Long-standing desks against: {no} of {total} (rejected above half)",
+    "hintPublic": "Dovizir is paid for its costs only against a document. Each claim is public with its document for {days} days before it can be paid.",
+    "waiting": "Public until {date}, then approved",
+    "voteOff": "Voting by desks is off. Claims are public with their documents.",
+    "enableVoting": "Turn voting on",
+    "enableConfirm": "Turn voting on? It cannot be turned off again."
   },
   "shopping": {
     "title": "Online shopping",

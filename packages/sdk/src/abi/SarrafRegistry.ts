@@ -40,6 +40,19 @@ export const sarrafRegistryAbi = [
   },
   {
     "type": "function",
+    "name": "DIP_PAYOFF",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "EVALUATE_COOLDOWN",
     "inputs": [],
     "outputs": [
@@ -106,6 +119,19 @@ export const sarrafRegistryAbi = [
   {
     "type": "function",
     "name": "NEWCOMER_NOTICE",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "STANDING_GRACE",
     "inputs": [],
     "outputs": [
       {

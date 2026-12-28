@@ -108,18 +108,103 @@ contract CostVoteCountTest is CostClaimsTest {
         assertEq(_standing(), 3);
     }
 
-    /// Topping up again restarts the ninety days.
-    function test_aBreakRestartsTheClock() public {
-        _wait(90 days);
-        _wait(24 hours);
+    /// Takes `a` below the line (its backing is 9,990).
+    function _dip() internal {
+        uint256 held = v.iou.balanceOf(a, uint160(a));
         vm.prank(a);
-        v.pool.redeem(a, 6_000e6);
-        assertEq(_standing(), 2);
-        _deposit(a, 6_000e6);
+        v.pool.redeem(a, held);
+    }
+
+    function test_aDipWithinSevenDaysKeepsTheStretch() public {
+        _wait(90 days);
+        _dip();
+        _wait(7 days - 1);
+        assertEq(_standing(), 3, "still standing while in grace");
+        _deposit(a, 10_000e6);
+        _wait(30 days);
+        assertEq(_standing(), 3, "old start kept");
+    }
+
+    function test_aLongerDipRestartsTheNinetyDays() public {
+        _wait(90 days);
+        _dip();
+        _wait(7 days);
+        assertEq(_standing(), 2, "out of grace, with no transaction needed");
+        _deposit(a, 10_000e6);
         assertEq(_standing(), 2, "standing again, but not for ninety days");
         assertEq(v.sarrafRegistry.standingCount(vm.getBlockTimestamp()), 3);
         _wait(90 days);
         assertEq(_standing(), 3);
+    }
+
+    /// In and out of grace: the allowance runs out, however short each backed spell.
+    function test_cyclingInAndOutOfGraceDoesNotKeepAPlace() public {
+        _wait(90 days);
+        _wait(24 hours);
+        _dip();
+        _wait(6 days);
+        _deposit(a, 10_000e6);
+        assertEq(_standing(), 3);
+        _wait(24 hours);
+        _dip();
+        _wait(6 days);
+        _deposit(a, 10_000e6);
+        assertEq(_standing(), 2, "12 days of dips in 2 weeks: restarted");
+    }
+
+    /// An ordinary sarraf that dips now and then keeps its place for years.
+    function test_occasionalDipsArePaidOff() public {
+        _wait(90 days);
+        for (uint256 i; i < 6; ++i) {
+            _wait(60 days); // pays off 5 days
+            _dip();
+            _wait(4 days);
+            _deposit(a, 10_000e6);
+            assertEq(_standing(), 3);
+        }
+    }
+
+    /// A holder moves a working sarraf's hawala away for free just before a
+    /// claim is filed: the sarraf still counts and can vote.
+    function test_aHolderMovingAwayDoesNotSwitchTheCountOff() public {
+        address member = makeAddr("member");
+        vm.startPrank(a);
+        v.memberRegistry.addMember(member);
+        v.pool.issue(member, 5_600e6);
+        vm.stopPrank();
+        vm.prank(b);
+        v.sarrafRegistry.setAccepting(true);
+        _wait(90 days);
+        _pad();
+        vm.prank(member);
+        v.pool.migrate(a, b, 5_600e6);
+        _wait(1);
+        uint256 id = _file(1e6);
+        assertEq(costs.claimAt(id).standing, 3);
+        _no(a, id);
+        _no(b, id);
+        _no(c, id);
+        assertTrue(_rejected(id));
+    }
+
+    function test_leavingInTheFilingSecond_isCountedOnBothSides() public {
+        _wait(90 days);
+        _pad();
+        vm.prank(a);
+        v.pool.redeem(a, 9_000e6);
+        uint256 id = _file(1e6);
+        assertEq(costs.claimAt(id).standing, 3);
+        _no(a, id);
+        assertEq(costs.claimAt(id).noStanding, 1);
+    }
+
+    function test_anExpiredDipIsClosedBySync() public {
+        _wait(90 days);
+        _dip();
+        _wait(8 days);
+        v.sarrafRegistry.sync(a);
+        assertEq(_standing(), 2);
+        assertFalse(v.sarrafRegistry.wasStanding(a, vm.getBlockTimestamp(), vm.getBlockTimestamp() - 90 days));
     }
 
     /// The vote is judged as of the filing: nothing afterwards silences it.
@@ -178,8 +263,9 @@ contract CostVoteCountTest is CostClaimsTest {
         _wait(60 days);
         assertEq(_standing(), 3, "nothing has moved yet");
         v.sarrafRegistry.sync(a);
-        assertEq(_standing(), 2);
         v.sarrafRegistry.sync(a);
+        assertEq(_standing(), 3, "the raised line starts a dip");
+        _wait(7 days);
         assertEq(_standing(), 2);
     }
 
@@ -200,7 +286,8 @@ contract CostVoteCountTest is CostClaimsTest {
         for (uint256 step; step < 40; ++step) {
             seed = uint256(keccak256(abi.encode(seed)));
             address x = s[seed % s.length];
-            _wait(1 days + (seed >> 16) % 3 days);
+            _wait(1 days + (seed >> 16) % 10 days);
+            if (step % 7 == 6) v.sarrafRegistry.sync(x);
             uint256 held = v.iou.balanceOf(x, uint160(x));
             if (held >= 5_000e6) {
                 vm.prank(x);

@@ -123,7 +123,7 @@ export function eventNotices(logs, state, { fmtUsdt = (v) => String(v) } = {}) {
         break;
       case "ClaimFiled":
         once(`claim:${a.id}`,
-          `CostTreasury cost claim #${a.id}: ${fmtUsdt(a.amount)} USDT, vote ends ${when(a.endsAt)}, document ${a.link}`);
+          `CostTreasury cost claim #${a.id}: ${fmtUsdt(a.amount)} USDT, payable or decided ${when(a.endsAt)}, document ${a.link}`);
         break;
       case "ClaimPaid":
         once(`costs:${l.transactionHash}:${l.logIndex ?? 0}`,

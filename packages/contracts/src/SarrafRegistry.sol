@@ -112,12 +112,16 @@ contract SarrafRegistry is ISarrafRegistry {
     address[] internal _suspensions;
     mapping(address => uint256) internal _suspensionAt; // index + 1
 
-    /// A stretch during which a sarraf was certified AND backed by at least
-    /// {exitThreshold}, without a break. `id` orders all stretches by start.
+    /// A stretch during which a sarraf stood: certified, and backed by at least
+    /// {exitThreshold} apart from short dips (see {STANDING_GRACE}). `id` orders
+    /// all stretches by start.
     struct Standing {
         uint64 start;
         uint64 end; // 0 = still running
         uint64 id;
+        uint64 downAt; // when the current dip began; 0 = backed
+        uint64 upSince; // since when backed without a dip
+        uint64 debt; // recent time spent in dips, paid off by time backed
     }
 
     mapping(address => Standing[]) internal _standing;
@@ -125,6 +129,18 @@ contract SarrafRegistry is ISarrafRegistry {
     uint64[] internal _standingStarts;
     /// Fenwick tree over stretch ids: 1 while the stretch runs.
     mapping(uint256 => uint256) internal _standingTree;
+    /// Sarrafs in a dip, or out of grace and not yet closed by {sync}.
+    address[] internal _dipped;
+    mapping(address => uint256) internal _dippedAt; // index + 1
+
+    /// A certified sarraf whose backing falls below the line still stands this
+    /// long, and keeps its stretch if the backing returns in time: holders can
+    /// move its hawala away free, so a dip must not reset {standingCount}. The
+    /// dips of one stretch share this allowance; it is paid off by one second
+    /// for every {DIP_PAYOFF} seconds backed, so a stretch backed less than
+    /// about 92% of the time ends.
+    uint256 public constant STANDING_GRACE = 7 days;
+    uint256 public constant DIP_PAYOFF = 12;
 
     /// @param twabWindow_ TWAB averaging window in seconds; pass 0 for the
     /// production default of 7 days. A short value is TESTNET-ONLY.
@@ -244,7 +260,7 @@ contract SarrafRegistry is ISarrafRegistry {
     // --------------------------------------------------------------- standing
 
     /// @notice How many sarrafs have been standing (certified and backed above
-    /// the line) without a break since `since` or earlier, and are not
+    /// the line, dips within grace aside) since `since` or earlier, and are not
     /// suspended now. The cost vote's one-each count.
     function standingCount(uint256 since) external view returns (uint256 n) {
         // Stretches that started by `since`: ids 1..lo.
@@ -256,11 +272,16 @@ contract SarrafRegistry is ISarrafRegistry {
             else hi = mid - 1;
         }
         n = _prefix(lo);
+        // Out of grace but not closed yet.
+        for (uint256 i; i < _dipped.length; ++i) {
+            Standing storage d = _last(_dipped[i]);
+            if (d.start <= since && _expired(d, block.timestamp)) --n;
+        }
         for (uint256 i; i < _suspensions.length; ++i) {
             address s = _suspensions[i];
-            if (!isSuspended(s)) continue;
-            Standing[] storage st = _standing[s];
-            if (st.length != 0 && st[st.length - 1].end == 0 && st[st.length - 1].start <= since) --n;
+            if (!isSuspended(s) || _standing[s].length == 0) continue;
+            Standing storage st = _last(s);
+            if (st.end == 0 && st.start <= since && !_expired(st, block.timestamp)) --n;
         }
     }
 
@@ -281,7 +302,11 @@ contract SarrafRegistry is ISarrafRegistry {
         }
         if (lo == 0) return false;
         Standing storage last = st[lo - 1];
-        return last.start <= since && (last.end == 0 || last.end >= at);
+        if (last.start > since) return false;
+        // `>=`: ended in this very second still counts (a vote must not be
+        // switched off in the block that files the claim).
+        if (last.end != 0) return last.end >= at;
+        return !_expired(last, at);
     }
 
     /// @notice Bring `sarraf`'s standing up to date (after the minimum changed;
@@ -291,23 +316,71 @@ contract SarrafRegistry is ISarrafRegistry {
     }
 
     function _sync(address sarraf) internal {
-        bool up = _certified[sarraf] && backingNow(sarraf) >= exitThreshold();
-        Standing[] storage st = _standing[sarraf];
-        uint256 len = st.length;
-        bool running = len != 0 && st[len - 1].end == 0;
-        if (up == running) return;
-        if (up) {
-            _standingStarts.push(uint64(block.timestamp));
-            uint256 id = _standingStarts.length;
-            st.push(Standing(uint64(block.timestamp), 0, uint64(id)));
-            // Append to the Fenwick tree: node `id` covers (id - low, id].
-            _standingTree[id] = 1 + _prefix(id - 1) - _prefix(id - (id & (~id + 1)));
-        } else {
-            st[len - 1].end = uint64(block.timestamp);
-            for (uint256 i = st[len - 1].id; i <= _standingStarts.length; i += i & (~i + 1)) {
-                _standingTree[i] -= 1;
+        bool certified = _certified[sarraf];
+        bool up = certified && backingNow(sarraf) >= exitThreshold();
+        Standing[] storage all = _standing[sarraf];
+        if (all.length != 0 && all[all.length - 1].end == 0) {
+            Standing storage st = all[all.length - 1];
+            uint64 nowTs = uint64(block.timestamp);
+            if (!certified) {
+                _close(sarraf, st, _expired(st, nowTs) ? st.downAt + uint64(STANDING_GRACE) : nowTs);
+                return;
+            }
+            if (st.downAt == 0) {
+                if (up) return;
+                st.downAt = nowTs;
+                _dipped.push(sarraf);
+                _dippedAt[sarraf] = _dipped.length;
+                return;
+            }
+            if (_expired(st, nowTs)) {
+                _close(sarraf, st, st.downAt + uint64(STANDING_GRACE));
+            } else {
+                if (!up) return;
+                uint256 paid = (st.downAt - st.upSince) / DIP_PAYOFF;
+                uint256 debt = (st.debt > paid ? st.debt - paid : 0) + (nowTs - st.downAt);
+                if (debt <= STANDING_GRACE) {
+                    st.debt = uint64(debt);
+                    st.upSince = nowTs;
+                    st.downAt = 0;
+                    _undip(sarraf);
+                    return;
+                }
+                _close(sarraf, st, nowTs);
             }
         }
+        if (!up) return;
+        _standingStarts.push(uint64(block.timestamp));
+        uint256 id = _standingStarts.length;
+        all.push(Standing(uint64(block.timestamp), 0, uint64(id), 0, uint64(block.timestamp), 0));
+        // Append to the Fenwick tree: node `id` covers (id - low, id].
+        _standingTree[id] = 1 + _prefix(id - 1) - _prefix(id - (id & (~id + 1)));
+    }
+
+    function _close(address sarraf, Standing storage st, uint64 end) internal {
+        st.end = end;
+        if (st.downAt != 0) _undip(sarraf);
+        for (uint256 i = st.id; i <= _standingStarts.length; i += i & (~i + 1)) {
+            _standingTree[i] -= 1;
+        }
+    }
+
+    function _undip(address sarraf) internal {
+        uint256 at = _dippedAt[sarraf];
+        address moved = _dipped[_dipped.length - 1];
+        _dipped[at - 1] = moved;
+        _dippedAt[moved] = at;
+        _dipped.pop();
+        delete _dippedAt[sarraf];
+    }
+
+    function _last(address sarraf) internal view returns (Standing storage) {
+        Standing[] storage st = _standing[sarraf];
+        return st[st.length - 1];
+    }
+
+    function _expired(Standing storage st, uint256 at) internal view returns (bool) {
+        return st.downAt != 0 && at >= uint256(st.downAt) + STANDING_GRACE;
     }
 
     function _prefix(uint256 i) internal view returns (uint256 sum) {
