@@ -518,7 +518,7 @@ export default function AdminPage() {
   const canPause = !d.paused && now >= cooldownEnds;
 
   const tabs = (
-    <div role="tablist" className="flex gap-xs border-b border-border">
+    <div role="tablist" className="flex flex-wrap gap-xs border-b border-border">
       {(["console", "ops", "recovery", ...(DONOR_PLEDGES ? (["pledges"] as const) : []), ...(SHOP_ESCROW ? (["shopping"] as const) : [])] as const).map((k) => (
         <button key={k} type="button" role="tab" aria-selected={tab === k} data-testid={`admin-tab-${k}`}
           className={`-mb-px border-b-2 px-md py-sm text-sm font-medium ${tab === k ? "border-primary text-primary" : "border-transparent text-muted"}`}

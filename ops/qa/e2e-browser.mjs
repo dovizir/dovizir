@@ -559,10 +559,10 @@ try {
   await cust.locator("[data-testid=ramp-sarraf][data-source=own]").waitFor();
   await cust.goto(`${BASE}/cash-out`);
   await cust.locator("#cashout-amount").fill("100");
-  await cust.getByTestId("cashout-fee").filter({ hasText: "0.9" }).waitFor();
-  await cust.getByTestId("cashout-net").filter({ hasText: "99.1" }).waitFor();
+  await cust.getByTestId("cashout-fee").filter({ hasText: "0.2" }).waitFor();
+  await cust.getByTestId("cashout-net").filter({ hasText: "99.8" }).waitFor();
   await shot(cust, "customer-cashout-fee");
-  console.log("  ✓ cash-in/out default to own sarraf; cash-out shows fee 0.90 / net 99.10 on 100");
+  console.log("  ✓ cash-in/out default to own sarraf; cash-out shows fee 0.20 / net 99.80 on 100");
   await shots360(cust, "toman-home", async () => { await cust.goto(`${BASE}/`); await cust.getByTestId("balance-irr").waitFor(); });
   await shots360(cust, "toman-rates-board", async () => { await cust.goto(`${BASE}/rates`); await cust.locator("main li bdi").first().waitFor(); });
   for (const dir of ["in", "out"]) {
@@ -586,13 +586,13 @@ try {
   });
   await shots360(cust, "security", async () => { await cust.goto(`${BASE}/recovery`); await cust.getByTestId("own-address").waitFor(); });
 
-  step("7c. the desk redeems the 20 paid back: supply −20, fee 0.18");
+  step("7c. the desk redeems the 20 paid back: supply −20, fee 0.04");
   const R2 = (sig, args) => r(dep.reservePool, sig, args);
   const out0 = await R2(["outstandingOf", ["address"], "uint256"], [deskAddr]);
   await desk.goto(`${BASE}/desk/counter`);
   await desk.getByTestId("desk-pay-code").waitFor();
   await desk.getByTestId("desk-redeem-amount").fill("20");
-  await desk.getByTestId("desk-redeem-fee").filter({ hasText: "0.18" }).waitFor();
+  await desk.getByTestId("desk-redeem-fee").filter({ hasText: "0.04" }).waitFor();
   await shot(desk, "desk-redeem-quote");
   await desk.getByRole("button", { name: /Redeem 20/ }).click();
   for (let i = 0; ; i++) {
