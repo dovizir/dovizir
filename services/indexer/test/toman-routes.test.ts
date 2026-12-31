@@ -169,6 +169,13 @@ describe("representatives", () => {
     expect((await s.appoint({ kind: "branch" }, sarraf2, lo(shop))).statusCode).toBe(403); // another sarraf's member
   });
 
+  it("a sarraf cannot take another sarraf as its branch (which would lock that sarraf out of its own)", async () => {
+    const s = setup();
+    expect((await s.appoint({ kind: "branch" }, sarraf, lo(sarraf2))).statusCode).toBe(403);
+    expect((await s.appoint({ kind: "branch" }, sarraf2, lo(sarraf2))).statusCode).toBe(201); // its own account is fine
+    expect((await s.appoint({ kind: "branch" }, sarraf, lo(stranger))).statusCode).toBe(201); // nobody's member: fine
+  });
+
   it("the shop sees itself without addresses; the sarraf's map has them", async () => {
     const s = setup();
     await s.appoint();
@@ -283,6 +290,32 @@ describe("deals: names and the one card", () => {
     expect((await s.get(`/toman/deals/${id}/card`, stranger)).statusCode).toBe(404);
     expect((await s.get(`/toman/deals/${id}/card`)).statusCode).toBe(401);
     expect(JSON.stringify(s.db.prepare("SELECT * FROM toman_deals").all())).not.toContain("6037991234567893");
+  });
+});
+
+describe("review fixes over HTTP", () => {
+  it("the maintainer settings route is rate limited per IP before any signature check", async () => {
+    const s = setup();
+    const bad = { settings: toWire(DEFAULT_TOMAN_SETTINGS), issuedAt: T, signature: `0x${"11".repeat(65)}` };
+    const codes: number[] = [];
+    for (let i = 0; i < 62; i++) codes.push((await s.post("/admin/toman-settings", undefined, bad)).statusCode);
+    expect(codes.slice(0, 60).every((c) => c === 401)).toBe(true);
+    expect(codes.at(-1)).toBe(429);
+  });
+
+  it("the ledger refuses a flood of proposals the other side has not signed", async () => {
+    const s = setup();
+    await s.appoint();
+    const { account } = (await s.post("/toman/rep/accounts", shop, { bank: "melli", kind: "business", receives: true, pays: true })).json();
+    const ten = { entries: Array(10).fill({ kind: "handover-sent", amount: "1", account: account.id, method: "pol", ref: "x" }) };
+    for (let i = 0; i < 10; i++) {
+      s.clock.t += 30; // stay inside the write rate limit
+      expect((await s.post(`/toman/reps/${shop.address}/ledger`, shop, ten)).statusCode).toBe(201);
+    }
+    s.clock.t += 30;
+    const r = await s.post(`/toman/reps/${shop.address}/ledger`, shop, ten);
+    expect(r.statusCode).toBe(400);
+    expect(r.json().error).toMatch(/wait for a signature/);
   });
 });
 
