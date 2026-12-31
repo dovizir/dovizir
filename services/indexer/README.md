@@ -45,6 +45,7 @@ pnpm start          # API on :4000, background sync loop
 | `PORT`            | `4000`                      | API port                                           |
 | `DIRECTORY_PEPPER` | unset                      | keys phone/email hashes; unset = phone/email off |
 | `DIRECTORY_ADMIN_TOKEN` | unset                 | operator registration of a phone/email             |
+| `TOMAN_DATA_KEY` | unset                        | 32 bytes (64 hex or base64): encrypts checked names and shared cards (AES-256-GCM); unset = those refused |
 
 ## Sync model
 

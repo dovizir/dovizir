@@ -103,6 +103,14 @@ if [ ! -f "$PROD_SECRETS/indexer-secrets.env" ]; then
     { echo "DIRECTORY_PEPPER=$(openssl rand -hex 32)"
       echo "DIRECTORY_ADMIN_TOKEN=$(openssl rand -hex 24)"; } > "$PROD_SECRETS/indexer-secrets.env" )
 fi
+# TOMAN_DATA_KEY encrypts checked names and shared cards at rest. Added later:
+# appended once to older installs. Losing it makes every stored name unreadable.
+if ! grep -q '^TOMAN_DATA_KEY=' "$PROD_SECRETS/indexer-secrets.env"; then
+  # A hand-edited file may lack its last newline: never glue the key onto (and so
+  # corrupt) the secret on the last line.
+  ( umask 077; [ -z "$(tail -c1 "$PROD_SECRETS/indexer-secrets.env" 2>/dev/null)" ] || echo >> "$PROD_SECRETS/indexer-secrets.env"
+    echo "TOMAN_DATA_KEY=$(openssl rand -hex 32)" >> "$PROD_SECRETS/indexer-secrets.env" )
+fi
 
 # prod_key <executor|utility> → prints the private key (field 1). Refuses a key
 # file readable by anyone but the owner. Only ever used inside $(…) for Alto.

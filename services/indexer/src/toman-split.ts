@@ -335,12 +335,12 @@ function poolRoom(ledger: Ledger, limits: BankLimits, o: Owner, acc: BankAccount
 }
 
 /**
- * Receive room for a representative (customer buys): no new toman once their
- * paying accounts have reached today's limit, or they hold as much as those
- * accounts can send in one day (a smaller month remainder counts), or the
- * sarraf's ceiling is reached.
+ * What a representative's paying accounts can send: `todayLeft` = still today
+ * (each bank pool's day and month remainders, smaller one counts), `dayCap` =
+ * one day's limit (or the smaller month remainder). Accounts at one bank of
+ * one kind share the person's limit; different banks add up.
  */
-export function receiveRoom(c: Candidate, limits: BankLimits): bigint {
+export function sendRoom(c: Pick<Candidate, "id" | "accounts" | "limits">, limits: BankLimits): { todayLeft: bigint; dayCap: bigint } {
   const o: Owner = { id: c.id, accounts: c.accounts, overrides: c.limits };
   const ledger = new Ledger([o]);
   const seen = new Set<string>();
@@ -356,6 +356,17 @@ export function receiveRoom(c: Candidate, limits: BankLimits): bigint {
     dayCap += monthLeft > 0n ? min2(pl.daily, monthLeft) : 0n;
     todayLeft += poolRoom(ledger, limits, o, acc);
   }
+  return { todayLeft, dayCap };
+}
+
+/**
+ * Receive room for a representative (customer buys): no new toman once their
+ * paying accounts have reached today's limit, or they hold as much as those
+ * accounts can send in one day (a smaller month remainder counts), or the
+ * sarraf's ceiling is reached.
+ */
+export function receiveRoom(c: Candidate, limits: BankLimits): bigint {
+  const { todayLeft, dayCap } = sendRoom(c, limits);
   if (todayLeft <= 0n) return 0n;
   const held = c.held ?? 0n;
   let room = dayCap - held;
