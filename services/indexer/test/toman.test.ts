@@ -26,12 +26,14 @@ import {
   autoAcceptLeft,
   checkTomanDeal,
   dealCard,
+  EntryRefused,
   entriesOf,
   figuresOf,
   getRep,
   initTomanSchema,
   LedgerTampered,
   luhnOk,
+  MAX_PENDING_PROPOSALS,
   nameStatus,
   openDeal,
   patchRepSelf,
@@ -461,7 +463,85 @@ describe("the one card a deal shares", () => {
     expect(dealCard(db, KEY, r.deal.id)).toEqual(card);
     setDealStatus(db, r.deal.id, "ended", T0);
     expect(purgeEnded(db, S, T0 + 300 * DAY)).toBe(0);
-    expect(purgeEnded(db, S, T0 + 361 * DAY)).toBe(1);
+    expect(purgeEnded(db, S, T0 + 361 * DAY)).toBe(0); // 12 months are a year, not 360 days
+    expect(purgeEnded(db, S, T0 + 366 * DAY)).toBe(1);
     expect(dealCard(db, KEY, r.deal.id)).toBeNull();
+  });
+
+  it("the hourly purge never deletes a disputed deal's card, however old", () => {
+    const { db, home } = setup();
+    storeNameCheck(db, KEY, { member: CUST, sarraf: SARRAF, name: "Sara", method: "in-person", issuedAt: T0, signature: "0x" }, T0);
+    const deps: DealCheckDeps = { key: KEY, settings: S, homeOf: (x) => home.get(x), now: T0 };
+    const card = { card: "6037991234567893", holder: "Sara Karimi" };
+    const r = openDeal(db, deps, { customer: CUST, sarraf: SARRAF, usdt: 5n * USDT, direction: "customer-sells", card });
+    if (!r.ok) throw new Error(r.code);
+    setDealStatus(db, r.deal.id, "ended", T0);
+    setDealStatus(db, r.deal.id, "disputed", T0 + DAY); // reopened by a dispute: it has not ended
+    expect(purgeEnded(db, S, T0 + 5 * 366 * DAY)).toBe(0);
+    expect(dealCard(db, KEY, r.deal.id)).toEqual(card);
+    // Ended again: the 12 months count from the new end.
+    setDealStatus(db, r.deal.id, "ended", T0 + 400 * DAY);
+    expect(purgeEnded(db, S, T0 + 700 * DAY)).toBe(0);
+    expect(purgeEnded(db, S, T0 + 767 * DAY)).toBe(1);
+  });
+});
+
+describe("review fixes", () => {
+  it("a late representative's own handover record buys at most 48 hours without the sarraf's co-signature", () => {
+    const { db, home } = setup();
+    appoint(db, { workingAmount: 10n * M });
+    const acc = addAccount(db, REP, { bank: "melli", kind: "business", receives: true, pays: true, hasCard: true, nickname: "" }, T0);
+    cosign(db, appendEntries(db, D, REP, REP, [{ kind: "receive", amount: 50n * M, account: acc.id, method: "cash" }], T0));
+    const asked = requestSettle(db, REP, figuresOf(db, REP, S, D, T0)!, undefined, S, T0);
+    storeNameCheck(db, KEY, { member: CUST, sarraf: SARRAF, name: "Sara", method: "in-person", issuedAt: T0, signature: "0x" }, T0);
+    const deps = (now: number): DealCheckDeps => ({ key: KEY, settings: S, homeOf: (x) => home.get(x), now });
+    const q = { customer: CUST, sarraf: SARRAF, rep: REP, usdt: 10n * USDT, direction: "customer-buys" as const };
+    // A handover that never happened, recorded and signed by the representative alone.
+    const fake = appendEntries(db, D, REP, REP, [{ kind: "handover-sent", amount: 40n * M, account: acc.id, method: "pol", ref: "fake" }], asked.due + 60);
+    recordLedgerSignature(db, REP, REP, [fake[0].hash], T0, "0x", T0);
+    expect(checkTomanDeal(db, deps(asked.due + 3600), q).ok).toBe(true); // within the grace
+    const later = asked.due + 49 * 3600;
+    expect(checkTomanDeal(db, deps(later), q)).toMatchObject({ ok: false, code: "settle-overdue" });
+    expect(figuresOf(db, REP, S, D, later)!).toMatchObject({ stopReceiving: "settle-overdue", settle: { progress: 40n * M, confirmed: 0n, state: "overdue" } });
+    // Recording yet another one does not restart the grace.
+    const again = appendEntries(db, D, REP, REP, [{ kind: "buy-with-hawala", amount: 40n * M, usdt: 1n, rate: 1n, ref: "fake2" }], later);
+    recordLedgerSignature(db, REP, REP, [again[0].hash], later, "0x", later);
+    expect(checkTomanDeal(db, deps(later), q)).toMatchObject({ ok: false, code: "settle-overdue" });
+    // Once the sarraf co-signs a real one, it is done.
+    cosign(db, fake, later);
+    expect(figuresOf(db, REP, S, D, later)!.settle).toMatchObject({ confirmed: 40n * M, state: "done" });
+    expect(checkTomanDeal(db, deps(later), q).ok).toBe(true);
+  });
+
+  it("a side cannot pile up entries that wait for a signature", () => {
+    const { db } = setup();
+    appoint(db);
+    const acc = addAccount(db, REP, { bank: "melli", kind: "business", receives: true, pays: true, hasCard: true, nickname: "" }, T0);
+    const one = { kind: "handover-sent" as const, amount: 1n, account: acc.id, method: "pol", ref: "x" };
+    const cap = { maxPending: MAX_PENDING_PROPOSALS };
+    for (let i = 0; i < MAX_PENDING_PROPOSALS / 10; i++) appendEntries(db, D, REP, REP, Array(10).fill(one), T0, cap);
+    expect(() => appendEntries(db, D, REP, REP, [one], T0, cap)).toThrow(EntryRefused);
+    expect(entriesOf(db, REP)).toHaveLength(MAX_PENDING_PROPOSALS); // nothing half-written
+    // The other side's proposals have their own allowance.
+    expect(appendEntries(db, D, REP, SARRAF, [{ kind: "handover-confirmed", amount: 1n, ref: "x" }], T0, cap)).toHaveLength(1);
+    // Once signed by both, they no longer wait.
+    cosign(db, entriesOf(db, REP).slice(0, 10));
+    expect(appendEntries(db, D, REP, REP, Array(10).fill(one), T0, cap)).toHaveLength(10);
+    // Server-made payment entries are not capped.
+    expect(appendEntries(db, D, REP, REP, [one], T0)).toHaveLength(1);
+  });
+
+  it("a branch that has since joined another sarraf no longer works for this one", () => {
+    const { db, home } = setup();
+    const BRANCH = a(9);
+    expect(upsertRep(db, SARRAF, BRANCH, { kind: "branch", ceiling: 2_000n * M, workingAmount: 0n, pays: [], receives: [], commissionBps: 10, paused: false }, T0, T0)).toBe("ok");
+    storeNameCheck(db, KEY, { member: CUST, sarraf: SARRAF, name: "Sara", method: "in-person", issuedAt: T0, signature: "0x" }, T0);
+    const deps: DealCheckDeps = { key: KEY, settings: S, homeOf: (x) => home.get(x), now: T0 };
+    const q = { customer: CUST, sarraf: SARRAF, rep: BRANCH, usdt: 1n * USDT, direction: "customer-sells" as const };
+    expect(checkTomanDeal(db, deps, q).ok).toBe(true); // nobody's member: fine
+    home.set(BRANCH, SARRAF);
+    expect(checkTomanDeal(db, deps, q).ok).toBe(true); // this sarraf's member: fine
+    home.set(BRANCH, SARRAF2);
+    expect(checkTomanDeal(db, deps, q)).toMatchObject({ ok: false, code: "representative-not-this-sarrafs" });
   });
 });

@@ -68,6 +68,7 @@ import {
   initTomanSchema,
   LedgerTampered,
   ledgerSignatures,
+  MAX_PENDING_PROPOSALS,
   nameStatus,
   NAME_RE_BAD,
   patchRepSelf,
@@ -219,6 +220,8 @@ export function registerTomanRoutes(app: FastifyInstance, deps: TomanDeps): { pu
   app.get("/toman/settings", async () => toWire(loadTomanSettings(db)));
 
   app.post("/admin/toman-settings", async (req, reply) => {
+    // Per IP before the signature check: each attempt can cost a chain call (ERC-1271).
+    if (limited(`ip:${req.ip}`, reply)) return reply;
     const b = settingsBody.safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: b.error.issues[0]?.message ?? "bad request" });
     const w = settingsWire.safeParse(b.data.settings);
@@ -332,7 +335,9 @@ export function registerTomanRoutes(app: FastifyInstance, deps: TomanDeps): { pu
     if (!deps.isSarraf(sarraf)) return reply.code(403).send({ error: "only a sarraf appoints representatives" });
     const home = deps.homeOf(rep);
     if (a.kind === "shop" && home !== sarraf) return reply.code(403).send({ error: "a shop representative must be this sarraf's sponsored member" });
-    if (a.kind === "branch" && rep !== sarraf && home !== undefined && home !== sarraf)
+    // A branch is the sarraf's own: never another sarraf (who would then be locked out of
+    // appointing itself), never another sarraf's member.
+    if (a.kind === "branch" && rep !== sarraf && (deps.isSarraf(rep) || (home !== undefined && home !== sarraf)))
       return reply.code(403).send({ error: "that account belongs to another sarraf" });
     if (!consumeOnce(db, typed, a.issuedAt + TOMAN_AUTH_TTL_SECONDS, now())) return reply.code(409).send({ error: "already used; sign again" });
     const r = upsertRep(
@@ -507,7 +512,7 @@ export function registerTomanRoutes(app: FastifyInstance, deps: TomanDeps): { pu
       } else items.push(e);
     }
     try {
-      const out = appendEntries(db, d, s.r.rep, who!, items, now());
+      const out = appendEntries(db, d, s.r.rep, who!, items, now(), { maxPending: MAX_PENDING_PROPOSALS });
       return reply.code(201).send({ entries: out.map((e) => entryView(e, s.as === "sarraf")) });
     } catch (e) {
       if (e instanceof EntryRefused) return reply.code(400).send({ error: e.message });
@@ -519,6 +524,7 @@ export function registerTomanRoutes(app: FastifyInstance, deps: TomanDeps): { pu
     const who = deps.reader(req);
     const s = side(who, (req.params as { rep: string }).rep);
     if ("code" in s) return reply.code(s.code).send({ error: s.error });
+    if (limited(who!, reply)) return reply;
     const b = signBody.safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: b.error.issues[0]?.message ?? "bad request" });
     if (!fresh(b.data.issuedAt)) return reply.code(401).send({ error: "stale: sign again" });
@@ -646,7 +652,7 @@ function figuresView(f: Figures) {
       sentToday: str(a.sentToday),
       sentThisMonth: str(a.sentThisMonth),
     })),
-    settle: f.settle && { amount: str(f.settle.amount), due: f.settle.due, progress: str(f.settle.progress), state: f.settle.state },
+    settle: f.settle && { amount: str(f.settle.amount), due: f.settle.due, progress: str(f.settle.progress), confirmed: str(f.settle.confirmed), state: f.settle.state },
   };
 }
 

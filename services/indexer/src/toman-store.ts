@@ -44,7 +44,6 @@ import {
 export const GENESIS = `0x${"0".repeat(64)}` as const;
 export const DAY = 86_400;
 export const WEEK = 7 * DAY;
-export const MONTH_S = 30 * DAY;
 
 export function initTomanSchema(db: DB): void {
   db.exec(`
@@ -526,12 +525,39 @@ export interface NewEntry {
 
 export class EntryRefused extends Error {}
 
-/** Append entries for `rep` in one transaction (each chained to the one before). Returns them, unsigned. */
-export function appendEntries(db: DB, d: Deployment, rep: string, proposer: string, items: NewEntry[], now: number): Entry[] {
+/**
+ * Most entries a side may have proposed that still wait for a signature. Every
+ * read folds (and re-hashes) the whole ledger, so without a cap one party could
+ * pile up unsigned entries until the indexer's event loop stalls on them.
+ */
+export const MAX_PENDING_PROPOSALS = 100;
+
+/** Entries of `rep` proposed by `proposer` that do not count yet (one side's signature missing). */
+export function pendingProposals(db: DB, rep: string, proposer: string): number {
+  return (
+    db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM toman_ledger l
+         WHERE l.rep = ? AND l.proposer = ?
+           AND (NOT EXISTS (SELECT 1 FROM toman_ledger_signed s WHERE s.hash = l.hash AND s.signer = l.rep)
+             OR NOT EXISTS (SELECT 1 FROM toman_ledger_signed s WHERE s.hash = l.hash AND s.signer = l.sarraf))`,
+      )
+      .get(lc(rep), lc(proposer)) as { n: number }
+  ).n;
+}
+
+/**
+ * Append entries for `rep` in one transaction (each chained to the one before). Returns them, unsigned.
+ * `maxPending`: refuse if the proposer would then have more than this many entries waiting for a signature
+ * (the routes pass MAX_PENDING_PROPOSALS for what a party proposes by hand).
+ */
+export function appendEntries(db: DB, d: Deployment, rep: string, proposer: string, items: NewEntry[], now: number, opts: { maxPending?: number } = {}): Entry[] {
   const r = getRep(db, rep);
   if (!r) throw new EntryRefused("not a representative");
   const accounts = new Map(accountsOf(db, rep, true).map((a) => [a.id, a]));
   return db.transaction(() => {
+    if (opts.maxPending !== undefined && pendingProposals(db, r.rep, proposer) + items.length > opts.maxPending)
+      throw new EntryRefused(`at most ${opts.maxPending} entries may wait for a signature: have the other side sign first`);
     const last = db.prepare("SELECT seq, hash FROM toman_ledger WHERE rep = ? ORDER BY seq DESC LIMIT 1").get(r.rep) as
       | { seq: number; hash: string }
       | undefined;
@@ -714,7 +740,43 @@ export interface Figures {
   /** Entries that do not count yet: waiting for one side's signature. */
   unsigned: number;
   accounts: AccountFigures[];
-  settle: { amount: bigint; due: number; progress: bigint; state: "open" | "done" | "overdue" } | null;
+  settle: SettleState | null;
+}
+
+/**
+ * How long past the due time the representative's own record of a handover
+ * (or a hawala purchase) keeps them from being late while the sarraf has not
+ * co-signed it: the design's 48 hours for a receiver to confirm. After that
+ * only co-signed entries count, so a representative cannot stay "not late"
+ * by recording handovers that never happened.
+ */
+export const SETTLE_CONFIRM_GRACE_S = 48 * 3600;
+
+export interface SettleState {
+  amount: bigint;
+  due: number;
+  /** Handed over or bought with hawala since the request, signed by the representative. */
+  progress: bigint;
+  /** The part of `progress` the sarraf has co-signed too. */
+  confirmed: bigint;
+  state: "open" | "done" | "overdue";
+}
+
+/** The settle request's state, from the ledger (the one rule fold() and checkTomanDeal() share). */
+export function settleState(r: Rep, entries: Entry[], now: number): SettleState | null {
+  if (!r.settle) return null;
+  let progress = 0n;
+  let confirmed = 0n;
+  for (const e of entries) {
+    if ((e.kind !== "handover-sent" && e.kind !== "buy-with-hawala") || e.createdAt < r.settle.at || !e.signedBy.includes(e.rep)) continue;
+    progress += e.amount;
+    if (counts(e)) confirmed += e.amount;
+  }
+  const { amount, due } = r.settle;
+  // Done once co-signed; the representative's own record covers it only until due + the grace.
+  const covered = confirmed >= amount || (progress >= amount && now <= due + SETTLE_CONFIRM_GRACE_S);
+  const state = confirmed >= amount ? "done" : now > due && !covered ? "overdue" : "open";
+  return { amount, due, progress, confirmed, state };
 }
 
 const max0 = (x: bigint) => (x > 0n ? x : 0n);
@@ -845,15 +907,7 @@ export function fold(
 
   // Settle request: progress = toman handed over or bought with hawala since the request (signed or not:
   // the representative is not late because the receiver is slow to confirm).
-  let settle: Figures["settle"] = null;
-  if (r.settle) {
-    let progress = 0n;
-    for (const e of entries)
-      if ((e.kind === "handover-sent" || e.kind === "buy-with-hawala") && e.createdAt >= r.settle.at && e.signedBy.includes(e.rep))
-        progress += e.amount;
-    const state = progress >= r.settle.amount ? "done" : now > r.settle.due ? "overdue" : "open";
-    settle = { amount: r.settle.amount, due: r.settle.due, progress, state };
-  }
+  const settle = settleState(r, entries, now);
 
   let stop: StopReason | null = null;
   const room = receiveRoom({ id: r.rep, role: r.kind, accounts: bankAccounts, readyToPay, held, ceiling: r.ceiling, limits: r.limits }, settings.bankLimits);
@@ -1054,18 +1108,15 @@ export function checkTomanDeal(db: DB, deps: DealCheckDeps, q: DealCheckInput): 
   if (q.rep) {
     const r = getRep(db, q.rep);
     if (!r) return { ok: false, code: "not-a-representative", message: "not a representative" };
-    const shopStillHis = r.kind !== "shop" || deps.homeOf(r.rep) === r.sarraf;
-    if (r.sarraf !== lc(q.sarraf) || !shopStillHis)
+    // A shop must still be this sarraf's member; a branch (the sarraf's own account,
+    // or one that is nobody's member) must not have joined another sarraf since.
+    const repHome = deps.homeOf(r.rep);
+    const stillHis = r.kind === "shop" ? repHome === r.sarraf : r.rep === r.sarraf || repHome === undefined || repHome === r.sarraf;
+    if (r.sarraf !== lc(q.sarraf) || !stillHis)
       return { ok: false, code: "representative-not-this-sarrafs", message: "this representative does not work for that sarraf" };
     if (r.paused) return { ok: false, code: "representative-paused", message: "this representative is paused" };
-    if (q.direction === "customer-buys" && r.settle && deps.now > r.settle.due) {
-      // Overdue unless the handover already covers the request.
-      const progress = entriesOf(db, r.rep)
-        .filter((e) => (e.kind === "handover-sent" || e.kind === "buy-with-hawala") && e.createdAt >= r.settle!.at && e.signedBy.includes(e.rep))
-        .reduce((s, e) => s + e.amount, 0n);
-      if (progress < r.settle.amount)
-        return { ok: false, code: "settle-overdue", message: "this representative must settle with the sarraf before taking in more toman" };
-    }
+    if (q.direction === "customer-buys" && r.settle && deps.now > r.settle.due && settleState(r, entriesOf(db, r.rep), deps.now)?.state === "overdue")
+      return { ok: false, code: "settle-overdue", message: "this representative must settle with the sarraf before taking in more toman" };
   }
   return { ok: true, name, usedIn7d: used };
 }
@@ -1163,9 +1214,12 @@ export function dealCard(db: DB, key: DataKey | null, id: string): SharedCard | 
   return plain === null ? null : (JSON.parse(plain) as SharedCard);
 }
 
+/** Average Gregorian month (365.2425 / 12 days): 12 of them are a year, not 360 days. */
+export const AVG_MONTH_S = 2_629_746;
+
 /** Delete shared cards (and, later, receipts) `receiptMonths` after a deal ended. A deal in dispute has not ended. */
 export function purgeEnded(db: DB, settings: TomanSettings, now: number): number {
-  const before = now - settings.receiptMonths * MONTH_S;
+  const before = now - settings.receiptMonths * AVG_MONTH_S;
   return db
     .prepare("UPDATE toman_deals SET card_blob = NULL WHERE card_blob IS NOT NULL AND status IN ('ended','cancelled') AND ended_at <= ?")
     .run(before).changes;
