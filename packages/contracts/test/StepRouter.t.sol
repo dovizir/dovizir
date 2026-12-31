@@ -215,6 +215,55 @@ contract StepRouterTest is PaymasterBase {
         assertLe(pm.tankOf(sarrafA), tank - cost);
     }
 
+    /// Verification of PR #131: with the deal's sarraf's tank empty the
+    /// maintainer pays, so per-account budgets alone let sybil parties of one
+    /// sarraf's deals drain the maintainer's balance. Those steps share 20 a
+    /// day per paying sarraf.
+    function test_toman_maintainerPaidSteps_boundedPerSarrafPerDay() public {
+        vm.prank(sarrafA);
+        pm.withdraw(payable(sarrafA), type(uint256).max);
+        uint256 n = router.MAINTAINER_STEPS_PER_DAY() + 1;
+        address[] memory reps = new address[](n);
+        uint256[] memory ids = new uint256[](n);
+        for (uint256 i; i < n; ++i) {
+            reps[i] = makeAddr(string.concat("sybilRep", vm.toString(i)));
+            _addMember(sarrafA, reps[i]);
+            TomanEscrow.Leg[] memory l = new TomanEscrow.Leg[](1);
+            l[0] = TomanEscrow.Leg(1, reps[i], sarrafA);
+            vm.prank(cust);
+            iou.safeTransferFrom(cust, address(toman), _id(sarrafA), 1, abi.encode(uint8(1), sarrafA, uint256(0), l));
+            ids[i] = toman.dealCount();
+        }
+        uint256 fund = pm.maintainerFund();
+        for (uint256 i; i + 1 < n; ++i) {
+            _run(_op(reps[i], _exec(address(toman), 0, abi.encodeCall(toman.markSent, (ids[i], 0, bytes32(0), bytes32(0))))));
+        }
+        assertLt(pm.maintainerFund(), fund, "the maintainer paid");
+        _refused(
+            _op(reps[n - 1], _exec(address(toman), 0, abi.encodeCall(toman.markSent, (ids[n - 1], 0, bytes32(0), bytes32(0))))),
+            "Toman: maintainer budget"
+        );
+        assertEq(router.maintainerStepsOn(sarrafA, block.timestamp / 1 days), n - 1);
+    }
+
+    /// With the tank able to pay, only the per-account budgets apply.
+    function test_toman_tankPaidSteps_noSharedCap() public {
+        uint256 n = router.MAINTAINER_STEPS_PER_DAY() + 1;
+        for (uint256 i; i < n; ++i) {
+            address r = makeAddr(string.concat("rep", vm.toString(i)));
+            _addMember(sarrafA, r);
+            TomanEscrow.Leg[] memory l = new TomanEscrow.Leg[](1);
+            l[0] = TomanEscrow.Leg(1, r, sarrafA);
+            vm.prank(cust);
+            iou.safeTransferFrom(cust, address(toman), _id(sarrafA), 1, abi.encode(uint8(1), sarrafA, uint256(0), l));
+            uint256 id = toman.dealCount();
+            vm.prank(sarrafA);
+            registry.removeMember(r);
+            _run(_op(r, _exec(address(toman), 0, abi.encodeCall(toman.markSent, (id, 0, bytes32(0), bytes32(0))))));
+        }
+        assertEq(router.maintainerStepsOn(sarrafA, block.timestamp / 1 days), 0);
+    }
+
     // ----------------------------------------------------------------- shop
 
     function _falselyDelivered() internal returns (uint256 id) {

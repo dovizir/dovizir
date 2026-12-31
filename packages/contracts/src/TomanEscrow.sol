@@ -81,6 +81,11 @@ contract TomanEscrow {
     /// Gas for one payout, and what must be left over to book it if it fails.
     uint256 internal constant PAY_GAS = 150_000;
     uint256 internal constant PAY_RESERVE = 60_000;
+    /// EIP-2935 block-hash history (on Celo): a committed block's hash stays
+    /// readable for 8191 blocks, not 256, so a party that lets it lapse to
+    /// reroll the judges must wait that long each time.
+    address internal constant HASH_HISTORY = 0x0000F90827F1C53a10cb7A02335B175320002935;
+    uint256 internal constant HISTORY_BLOCKS = 8191;
 
     uint8 internal constant KIND_SALE = 1; // flows 1, 3: the customer funds
     uint8 internal constant KIND_PURCHASE = 2; // flow 4: the sarraf funds
@@ -527,14 +532,16 @@ contract TomanEscrow {
     /// @notice Anyone draws the judges a dispute (or a refusal) is waiting
     /// for, once the committed block exists. Its hash is the seed: unknown to
     /// whoever opened the dispute, and fixed, so the caller cannot choose
-    /// (a sequencer still has some influence on Celo). Past 256 blocks the
-    /// hash is gone and a new block is committed instead. With nobody left to
+    /// (a sequencer still has some influence on Celo). Once the hash is gone
+    /// (256 blocks, or 8191 where EIP-2935 keeps them, as on Celo) a new block
+    /// is committed instead: a reroll, so the parties' apps (or a keeper)
+    /// should draw as soon as they can. With nobody left to
     /// judge the part is Undecided.
     function drawJudges(uint256 id, uint256 partId) external nonReentrant {
         P storage p = _part(id, partId);
         uint256 at = p.drawBlock;
         require(p.state == State.Disputed && at != 0 && block.number > at, "Toman: nothing to draw");
-        bytes32 h = blockhash(at);
+        bytes32 h = _hashOf(at);
         if (h == 0) {
             p.drawBlock = uint64(block.number + 1);
             return;
@@ -790,6 +797,15 @@ contract TomanEscrow {
         p.drawBlock = uint64(block.number + 1);
         _move(id, partId, p, State.Disputed, 0);
         emit Disputed(id, partId, msg.sender, reason, p.drawBlock);
+    }
+
+    /// Block `at`'s hash: the opcode for the last 256 blocks, then EIP-2935's
+    /// history where the chain has it (zero where it has none, or past it).
+    function _hashOf(uint256 at) internal view returns (bytes32 h) {
+        h = blockhash(at);
+        if (h != 0 || block.number - at > HISTORY_BLOCKS) return h;
+        (bool ok, bytes memory r) = HASH_HISTORY.staticcall(abi.encode(at));
+        if (ok && r.length == 32) h = abi.decode(r, (bytes32));
     }
 
     /// Fill the empty judge slots from the pool: certified, not suspended, not

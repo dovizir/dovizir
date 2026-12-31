@@ -21,6 +21,8 @@
 #      the DEFAULT production rate limits; test USDT is real Tether taken from the
 #      Legacy Mesh pool by impersonation and the 7-day/72-hour waits are warped
 #      (ops/qa/fork/*.sh, fork-only tooling)
+#   8b. ops/qa/e2e-toman-escrow.mjs: the toman escrow's sponsored steps (member
+#      and StepRouter paths) through /_bundler, also with --quick
 #   9. backup.sh, then a restore drill: the backup restored into a fresh dir, a
 #      second indexer started on it, and it must serve the same state
 #
@@ -246,6 +248,14 @@ if [ "$QUICK" = 0 ]; then
   [ "$GOOD" -gt 0 ] || fail "the guard saw no included op during the e2e (it is not tracking Alto's statuses)"
   ! grep -q "BREAKER OPEN" "$PROD_HOME/logs/guard.log" || fail "the honest e2e opened the guard's breaker"
 fi
+
+echo "== 8b. toman escrow: sponsored steps through /_bundler (guard → Alto), ordinary and StepRouter paths"
+# Also in --quick: the toman escrow has no browser flow yet, so this is its only
+# end-to-end check against production's bundler.
+E2E_RPC="$RPC" E2E_DEPLOYMENT="$DEP" E2E_BUNDLER="$ROOT/_bundler/rpc" \
+  "$REPO/services/indexer/node_modules/.bin/tsx" "$REPO/ops/qa/e2e-toman-escrow.mjs" 2>&1 | tee "$T/e2e-toman.log" | sed 's/^/   /' || true
+grep -q "^TOMAN ESCROW E2E OK" "$T/e2e-toman.log" || fail "toman escrow e2e failed (see $T/e2e-toman.log)"
+"${HEALTH[@]}" | sed 's/^/   /'   # still healthy after the routed steps
 
 echo "== 9. backup.sh + restore drill"
 DB="$PROD_HOME/state/indexer-42220.db"

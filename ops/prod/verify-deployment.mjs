@@ -37,7 +37,7 @@ if (TETHER[chainId]) ok(getAddress(d.usdt) === getAddress(TETHER[chainId]), `bac
 
 console.log("code present");
 for (const k of ["usdt", "iouToken", "sarrafRegistry", "memberRegistry", "reservePool", "kycRegistry",
-  "recoveryModule", "protocolGuard", "paymaster", "entryPoint", "cbFactory", "costTreasury", "tankSwap", "shopEscrow"]) {
+  "recoveryModule", "protocolGuard", "paymaster", "entryPoint", "cbFactory", "costTreasury", "tankSwap", "shopEscrow", "tomanEscrow", "stepRouter"]) {
   if (!d[k]) { ok(false, `${k} listed`); continue; }
   if (k === "tankSwap" && BigInt(d[k]) === 0n) { console.log("  · no USDT top-up swap on this chain"); continue; }
   ok((await pub.getCode({ address: d[k] }))?.length > 2, `${k} ${d[k]}`);
@@ -98,12 +98,25 @@ console.log("shop escrow");
 // Unlisted, the escrow would be capped under 1,000 hawala for good.
 ok(await r(d.iouToken, "holdingExempt(address) view returns (bool)", [d.shopEscrow]), "IouToken: the shop escrow may hold any amount");
 ok(await r(d.paymaster, "isTarget(address) view returns (bool)", [d.shopEscrow]), "Paymaster sponsors shop escrow calls");
-ok(eq(await r(d.paymaster, "shopEscrow() view returns (address)"), d.shopEscrow), "Paymaster.shopEscrow (buyer steps)");
-ok(eq(await r(d.shopEscrow, "paymaster() view returns (address)"), d.paymaster), "ShopEscrow.paymaster");
+// The paymaster's one escrow slot holds the StepRouter, which forwards shop
+// steps to the shop escrow and answers toman steps from the toman escrow.
+ok(eq(await r(d.paymaster, "shopEscrow() view returns (address)"), d.stepRouter), "Paymaster.shopEscrow = StepRouter (escrow steps)");
+ok(eq(await r(d.shopEscrow, "paymaster() view returns (address)"), d.stepRouter), "ShopEscrow.paymaster = StepRouter");
 ok(eq(await r(d.shopEscrow, "iou() view returns (address)"), d.iouToken), "ShopEscrow.iou");
 ok(eq(await r(d.shopEscrow, "members() view returns (address)"), d.memberRegistry), "ShopEscrow.members");
 ok(eq(await r(d.shopEscrow, "sarrafs() view returns (address)"), d.sarrafRegistry), "ShopEscrow.sarrafs");
 ok(eq(await r(d.shopEscrow, "maintainer() view returns (address)"), d.maintainer), "ShopEscrow.maintainer");
+
+console.log("toman escrow + step router");
+ok(eq(await r(d.stepRouter, "paymaster() view returns (address)"), d.paymaster), "StepRouter.paymaster");
+ok(eq(await r(d.stepRouter, "shopEscrow() view returns (address)"), d.shopEscrow), "StepRouter.shopEscrow");
+ok(eq(await r(d.stepRouter, "tomanEscrow() view returns (address)"), d.tomanEscrow), "StepRouter.tomanEscrow");
+ok(await r(d.iouToken, "holdingExempt(address) view returns (bool)", [d.tomanEscrow]), "IouToken: the toman escrow may hold any amount");
+ok(await r(d.paymaster, "isTarget(address) view returns (bool)", [d.tomanEscrow]), "Paymaster sponsors toman escrow calls");
+ok(eq(await r(d.reservePool, "handOutEscrow() view returns (address)"), d.tomanEscrow), "ReservePool.handOutEscrow = TomanEscrow");
+ok(eq(await r(d.tomanEscrow, "iou() view returns (address)"), d.iouToken), "TomanEscrow.iou");
+ok(eq(await r(d.tomanEscrow, "members() view returns (address)"), d.memberRegistry), "TomanEscrow.members");
+ok(eq(await r(d.tomanEscrow, "sarrafs() view returns (address)"), d.sarrafRegistry), "TomanEscrow.sarrafs");
 
 console.log("accounts");
 ok(eq(await r(d.recoveryModule, "memberRegistry() view returns (address)"), d.memberRegistry), "RecoveryModule.memberRegistry");
