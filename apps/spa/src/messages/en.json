@@ -2577,9 +2577,9 @@
       "partN": "Part {n}",
       "method": {
         "card": "Card to card",
-        "pol": "پل",
-        "paya": "پایا",
-        "satna": "ساتنا"
+        "pol": "Pol (پل)",
+        "paya": "Paya (پایا)",
+        "satna": "Satna (ساتنا)"
       },
       "kind": {
         "branch": "A branch",
@@ -2604,7 +2604,7 @@
       "decline": "I cannot",
       "payBy": "Pay before",
       "cardNumber": "Card number",
-      "sheba": "شبا",
+      "sheba": "Sheba (شبا)",
       "copy": "Copy",
       "copied": "Copied",
       "holder": "In the name of",
