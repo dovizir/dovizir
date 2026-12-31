@@ -102,6 +102,9 @@ contract ReservePool is IReservePool {
 
     /// Receives the deposit charge (the {CostTreasury}).
     address public feeTreasury;
+    /// The toman escrow: a sarraf may put its own hawala there for deals with
+    /// its own members (the escrow checks that). Set once; zero = none.
+    address public handOutEscrow;
 
     /// `amount` is the USDT paid in; `amount - fee` was minted.
     event IssuanceFeeCharged(address indexed sarraf, uint256 amount, uint256 fee);
@@ -146,6 +149,14 @@ contract ReservePool is IReservePool {
         require(feeTreasury == address(0), "ReservePool: treasury already set");
         require(treasury_ != address(0), "ReservePool: zero address");
         feeTreasury = treasury_;
+    }
+
+    /// @notice v1: one-time wiring of the toman escrow (see {checkHandOut}).
+    function initHandOutEscrow(address escrow_) external {
+        require(msg.sender == deployer, "ReservePool: only deployer");
+        require(handOutEscrow == address(0), "ReservePool: escrow already set");
+        require(escrow_ != address(0), "ReservePool: zero address");
+        handOutEscrow = escrow_;
     }
 
     // ------------------------------------------------------------------ views
@@ -220,12 +231,16 @@ contract ReservePool is IReservePool {
     }
 
     /// @notice Reverts unless `sarraf` may move its own tranche to `to` now:
-    /// it is certified, backed above the line, and `to` is its member. {IouToken} calls this on every
-    /// transfer out of a tranche's own sarraf.
+    /// it is certified, backed above the line, and `to` is its member or the
+    /// toman escrow (which pays a sarraf's own hawala only to its members).
+    /// {IouToken} calls this on every transfer out of a tranche's own sarraf.
     function checkHandOut(address sarraf, address to) public view {
         require(sarrafRegistry.isCertified(sarraf), "ReservePool: caller not certified");
         require(ILiveSarraf(address(sarrafRegistry)).isLive(sarraf), "ReservePool: backing too low");
-        require(memberRegistry.sarrafOf(to) == sarraf, "ReservePool: not your member");
+        require(
+            memberRegistry.sarrafOf(to) == sarraf || (to == handOutEscrow && to != address(0)),
+            "ReservePool: not your member"
+        );
     }
 
     /// @inheritdoc IReservePool
