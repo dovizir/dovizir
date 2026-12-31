@@ -27,6 +27,7 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { TOMAN_KIND_SALE, tomanDealData, type Hex } from "@dovizir/sdk";
 import type { DB } from "./db.js";
+import { orderByEscrowId } from "./toman-orders.js";
 import type { DataKey } from "./toman-crypto.js";
 import { getIndicativeRate } from "./ramp-store.js";
 import { loadTomanSettings, type TomanSettings } from "./toman-settings.js";
@@ -277,6 +278,7 @@ export function registerTomanSaleRoutes(app: FastifyInstance, deps: TomanSaleDep
     if (fresh.state === "expired" && fresh.answerBy !== null) return "the representative never accepted this sale";
     if (fresh.state !== "accepted" && fresh.state !== "expired") return "this sale is not waiting for the hawala";
     if (saleByEscrowId(db, hit.dealId)) return "that escrow deal belongs to another sale";
+    if (orderByEscrowId(db, hit.dealId)) return "that escrow deal belongs to a large order";
     const t = now();
     db.transaction(() => {
       let reservation = fresh.reservation;

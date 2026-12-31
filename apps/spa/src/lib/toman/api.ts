@@ -194,6 +194,9 @@ export interface RepAccount {
   receives: boolean;
   pays: boolean;
   hasCard: boolean;
+  /** A number customers of a large purchase can pay into is kept (encrypted). */
+  hasNumber?: boolean;
+  hasSheba?: boolean;
   nickname: string;
 }
 
@@ -434,3 +437,125 @@ export function tomanToPayFor(usdt: bigint, rate: string | null): bigint {
   if (!rate || !/^\d+$/.test(rate)) return 0n;
   return (usdt * BigInt(rate) + 999_999n) / 1_000_000n;
 }
+
+// ------------------------------------------------------------------ flows 3 and 4: large orders
+
+export type OrderDirection = "sell" | "buy";
+export type OrderState = "asking" | "quoted" | "funded" | "done" | "returned" | "cancelled" | "expired" | "declined";
+export const OPEN_ORDER: OrderState[] = ["asking", "quoted", "funded"];
+export type OrderMethod = "card" | "pol" | "paya" | "satna";
+
+export interface OrderPartView {
+  idx: number;
+  toman: string;
+  rial: string;
+  usdt: string;
+  method: OrderMethod;
+  payOn: number;
+  arrivesAt: number;
+  state: PartState;
+  outcome: "paid" | "returned" | "divided" | null;
+  sentAt: number | null;
+  representative: { handle: string | null; kind: TomanRepKind; isSarraf: boolean };
+  account: { bank: string; kind: "personal" | "business" } | null;
+  receipt: { codeLabel: string; code: string; hasImage: boolean } | null;
+  /** The representative's and the sarraf's views. */
+  offer?: "offered" | "accepted" | "declined" | "none";
+  answerBy?: number | null;
+  from?: { holder: string; ends: string };
+  /** The sarraf's view only. */
+  representativeAddress?: Hex;
+  declined?: number;
+}
+
+export interface OrderView {
+  id: string;
+  role: "customer" | "sarraf" | "representative";
+  direction: OrderDirection;
+  state: OrderState;
+  usdt: string;
+  rate: string | null;
+  toman: string | null;
+  finishBy: number | null;
+  quoteUntil: number | null;
+  askUntil: number | null;
+  payBy: number | null;
+  createdAt: number;
+  doneAt: number | null;
+  sarraf: Label;
+  counts?: { parts: number; sent: number; confirmed: number };
+  parts: OrderPartView[];
+  escrow: { dealId: string } | null;
+  /** Funded after its price lapsed (or was declined or cancelled): only given back. */
+  late?: boolean;
+  accounts?: { ends: string; holder: string; kind?: "sheba" | "card"; bank?: string }[];
+  customer?: {
+    handle: string | null;
+    checkedName: { name: string; by: Label; method: string; checkedAt: number } | null;
+    address?: Hex;
+    accounts?: { ends: string; holder: string; bank: string }[];
+  };
+  needsReassign?: number[];
+  pending?: { calls: EscrowCall[]; at: number } | null;
+  fund?: { escrow: Hex; data: Hex; usdt: string; trancheId?: string };
+}
+
+export interface EscrowCall {
+  fn: "assignPayer" | "splitPart" | "returnToOwner";
+  args: string[];
+}
+
+export interface OrderTerms {
+  sarraf: Label;
+  rate: string | null;
+  maxUsdt: string;
+  perDealUsdt: string;
+  left7dUsdt: string;
+  maxWorkingDays: number;
+  name: { checked: boolean; void: boolean };
+  openOrder: string | null;
+}
+
+export interface PlanPart {
+  rep: Hex;
+  handle: string | null;
+  role: "sarraf" | "branch" | "shop";
+  method: OrderMethod;
+  toman: string;
+  account: string;
+  customerAccount: string;
+  day: number;
+  payOn: number;
+  arrivesAt: number;
+}
+
+export interface OrderPlan {
+  rate: string;
+  workingDays: number;
+  finishBy: number;
+  toman: string;
+  parts: PlanPart[];
+  shortfall: string;
+  lateMethods: OrderMethod[];
+  violations: string[];
+  tooManyParts: boolean;
+  days: number[];
+  candidates: {
+    rep: Hex;
+    handle: string | null;
+    role: "sarraf" | "branch" | "shop";
+    accounts: { id: string; bank: string; kind: "personal" | "business"; pays: boolean; receives: boolean; hasNumber: boolean }[];
+    capacity: string;
+    methods: string[];
+  }[];
+  customerAccounts: string[];
+}
+
+export const useOrders = (refetchInterval: number | false = 5_000) =>
+  useSessionQuery<{ orders: OrderView[] }>(["orders"], "/toman/orders", { refetchInterval });
+export const useOrder = (id: string | null) =>
+  useSessionQuery<OrderView>(["order", id], id ? `/toman/orders/${encodeURIComponent(id)}` : null, { refetchInterval: 4_000 });
+export const useOrderTerms = (direction: OrderDirection) =>
+  useSessionQuery<OrderTerms>(["order-terms", direction], `/toman/order/terms?direction=${direction}`, { refetchInterval: 20_000 });
+export const useOrderPlan = (id: string | null, rate: string, days: number) =>
+  useSessionQuery<OrderPlan>(["order-plan", id, rate, days], id ? `/toman/orders/${encodeURIComponent(id)}/plan?${rate ? `rate=${rate}&` : ""}days=${days}` : null);

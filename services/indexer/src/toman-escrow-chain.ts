@@ -42,6 +42,8 @@ export interface PartNow {
   paid: boolean;
   drawBlock: bigint;
   judge1: string;
+  /** Who pays the toman now (a large sale's sarraf may give a part to another representative). */
+  payer?: string;
 }
 
 export interface EscrowChain {
@@ -49,6 +51,8 @@ export interface EscrowChain {
   /** The deals a transaction opened in this escrow (DealOpened + its PartAdded). */
   fundedIn(txHash: Hex): Promise<FundedDeal[]>;
   partsOf(dealId: bigint, count: number, fromBlock: number): Promise<PartNow[]>;
+  /** How many parts a deal has now (a large sale's sarraf may split one). Absent: the count stays as funded. */
+  partCount?(dealId: bigint): Promise<number>;
   evidenceUsed(hash: Hex): Promise<boolean>;
   /** Flow 2: the hawala a sarraf has set aside for a representative and not put in a deal. */
   floatOf(sarraf: string, rep: string, trancheId: bigint): Promise<bigint>;
@@ -131,7 +135,7 @@ export function viemEscrowChain(client: PublicClient, address: `0x${string}`, io
       for (const l of statusLogs) if (Number(l.args.state) === 2) confirmed.add(Number(l.args.partId));
       const out: PartNow[] = [];
       for (let i = 0; i < count; i++) {
-        const p = await read<{ amount: bigint; toPayee: bigint; state: number; drawBlock: bigint; judge1: string }>("partOf", [dealId, BigInt(i)]);
+        const p = await read<{ amount: bigint; toPayee: bigint; state: number; drawBlock: bigint; judge1: string; payer: string }>("partOf", [dealId, BigInt(i)]);
         const state = STATES[Number(p.state)] ?? "closed";
         const paid = state === "closed" && confirmed.has(i) && !closedBy.has(i);
         out.push({
@@ -142,10 +146,12 @@ export function viemEscrowChain(client: PublicClient, address: `0x${string}`, io
           paid,
           drawBlock: p.drawBlock,
           judge1: lc(p.judge1 ?? ZERO),
+          payer: lc(p.payer ?? ZERO),
         });
       }
       return out;
     },
+    partCount: async (dealId) => Number(await read<bigint>("partCount", [dealId])),
     evidenceUsed: (hash) => read<boolean>("usedEvidence", [hash]),
     floatOf: (sarraf, rep, trancheId) => read<bigint>("floatOf", [sarraf, rep, trancheId]),
     async floatSetIn(txHash) {

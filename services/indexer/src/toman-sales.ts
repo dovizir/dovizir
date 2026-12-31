@@ -358,7 +358,7 @@ export interface ReceiptRow {
  */
 /** Evidence one of flow 2's receipts or a handover already uses (one use in the whole system). */
 function usedElsewhere(db: DB, hash: string): boolean {
-  for (const t of ["toman_purchase_receipts", "toman_handovers"]) {
+  for (const t of ["toman_purchase_receipts", "toman_handovers", "toman_order_receipts"]) {
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t)) continue;
     if (db.prepare(`SELECT 1 FROM ${t} WHERE receipt_hash = ? OR code_hash = ?`).get(hash, hash)) return true;
   }

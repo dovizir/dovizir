@@ -358,6 +358,22 @@ describe("the paid RPC URL never leaves the process", () => {
       await call("POST", "/toman/purchases/nope/received", {}, C);
       await call("POST", "/toman/purchases/nope/sent-back", { code: "123", codeLabel: "x" }, C);
       await call("GET", "/toman/purchases/nope/receipt/customer", undefined, C);
+      // Flows 3 and 4: large orders.
+      await call("GET", "/toman/order/terms", undefined, C);
+      await call("POST", "/toman/orders", { direction: "sell", usdt: "1000000", accounts: [{ sheba: "IR820540102680020817909002", holder: "X" }] }, C);
+      await call("GET", "/toman/orders", undefined, C);
+      await call("GET", "/toman/orders/nope", undefined, C);
+      await call("POST", "/toman/orders/nope/cancel", {}, C);
+      await call("POST", "/toman/orders/nope/decline", {}, S);
+      await call("GET", "/toman/orders/nope/plan", undefined, S);
+      await call("POST", "/toman/orders/nope/quote", { rate: "290000", workingDays: 1 }, S);
+      await call("POST", "/toman/orders/nope/reassign", { idx: 0 }, S);
+      await call("POST", "/toman/orders/nope/sync", { txHash: `0x${"ab".repeat(32)}` }, C);
+      await call("POST", "/toman/orders/nope/parts/0/answer", { accept: true }, S);
+      await call("GET", "/toman/orders/nope/parts/0/pay-to", undefined, S);
+      await call("POST", "/toman/orders/nope/parts/0/receipt", { image: "data:image/png;base64,AAAA", code: "123", codeLabel: "x" }, C);
+      await call("GET", "/toman/orders/nope/parts/0/receipt", undefined, C);
+      await call("POST", "/toman/orders/nope/parts/0/received", { nameMatches: true }, S);
       await call("GET", "/toman/rep/peers", undefined, C);
       await call("POST", `/toman/reps/${C}/handovers`, { amount: "1", account: "x", method: "pol", to: "sarraf", image: "data:image/png;base64,AAAA", code: "123", codeLabel: "x" }, C);
       await call("GET", "/toman/handovers", undefined, S);

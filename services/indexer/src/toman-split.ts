@@ -53,6 +53,8 @@ export interface BankAccount {
   pays: boolean;
   /** Has a 16-digit card (needed for کارت به کارت). Default true. */
   hasCard?: boolean;
+  /** Its شبا is known, to be paid into by پل, پایا, ساتنا. Default true. */
+  hasSheba?: boolean;
   usage?: AccountUsage;
 }
 
@@ -117,6 +119,13 @@ export interface Candidate {
   /** The sarraf's ceiling for this representative; null/undefined = none (the sarraf's own account). */
   ceiling?: bigint | null;
   limits?: LimitOverrides;
+  /** The ways this candidate may pay or be paid (the sarraf's choice); undefined = every method. */
+  methods?: Method[];
+  /**
+   * Ready to pay without today's sending cap (customer sells, plans over several
+   * days): what later days may still pay out. undefined = readyToPay.
+   */
+  readyAllDays?: bigint;
 }
 
 export interface SellCustomer {
@@ -476,7 +485,11 @@ function buildContext(input: SplitInput, excluded: ReadonlySet<string>): { ctx: 
       for (const m of METHODS) {
         const at = arrives.get(m);
         if (at === undefined) continue;
+        if (cand.methods && !cand.methods.includes(m)) continue;
         if (input.limits.methods[m].needs === "card" && (pr.fromAcc.hasCard === false || pr.toAcc.hasCard === false))
+          continue;
+        // Any account can send by شبا; it must be paid INTO a known one.
+        if (input.limits.methods[m].needs === "sheba" && pr.toAcc.hasSheba === false)
           continue;
         channels.push({
           cand,
@@ -613,5 +626,155 @@ export function planViolations(input: SplitInput, parts: Part[]): string[] {
   }
   const total = sum(parts);
   if (total > input.amount) out.push(`parts total ${total} exceeds amount ${input.amount}`);
+  return out;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Over several days (a large order's promised finish time)                   */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * One day of a plan: when its transfers are made, and the candidates and
+ * customer as they stand THAT day (usage already planned for that day by other
+ * deals included; this plan's earlier days are added here).
+ */
+export interface PlanDay {
+  /** Epoch ms. Day 0 is now; later days start at a working hour. */
+  now: number;
+  candidates: Candidate[];
+  customer: SellCustomer | BuyCustomer;
+}
+
+export interface DayPart extends Part {
+  /** Index into the days: the day this transfer is made. */
+  day: number;
+}
+
+export interface PlanBase {
+  amount: bigint;
+  direction: Direction;
+  /** Epoch ms. */
+  promisedBy: number;
+  limits: BankLimits;
+}
+
+export interface DaysResult {
+  parts: DayPart[];
+  total: bigint;
+  shortfall: bigint;
+  /** Methods day 0 leaves out as arriving after the promised time. */
+  lateMethods: Method[];
+}
+
+/** This plan's use so far: toman per candidate, and per sending account this month. */
+interface Carry {
+  used: Map<string, bigint>;
+  month: Map<string, bigint>;
+}
+
+function applyCarry(base: PlanBase, day: PlanDay, carry: Carry): SplitInput["candidates"] {
+  const sells = base.direction === "customerSells";
+  return day.candidates.map((c) => {
+    const used = carry.used.get(c.id) ?? 0n;
+    const accounts = c.accounts.map((a) => {
+      const extra = carry.month.get(accKey(c.id, a.id)) ?? 0n;
+      if (extra === 0n) return a;
+      const u = a.usage ?? {};
+      return { ...a, usage: { ...u, sentThisMonth: (u.sentThisMonth ?? 0n) + extra } };
+    });
+    if (sells) {
+      const all = (c.readyAllDays ?? c.readyToPay) - used;
+      return { ...c, accounts, readyToPay: min2(c.readyToPay, all > 0n ? all : 0n) };
+    }
+    // Toman a representative takes in stays with it: it counts against the next day's room.
+    return { ...c, accounts, held: (c.held ?? 0n) + used };
+  });
+}
+
+function carryCustomer(base: PlanBase, day: PlanDay, carry: Carry): SellCustomer | BuyCustomer {
+  if (base.direction === "customerSells") return day.customer;
+  const bc = day.customer as BuyCustomer;
+  return {
+    accounts: bc.accounts.map((a) => {
+      const extra = carry.month.get(accKey(CUSTOMER, a.id)) ?? 0n;
+      if (extra === 0n) return a;
+      const u = a.usage ?? {};
+      return { ...a, usage: { ...u, sentThisMonth: (u.sentThisMonth ?? 0n) + extra } };
+    }),
+  };
+}
+
+function carryPart(carry: Carry, p: Part): void {
+  carry.used.set(p.candidateId, (carry.used.get(p.candidateId) ?? 0n) + p.amount);
+  const k = accKey(p.from.owner, p.from.accountId);
+  carry.month.set(k, (carry.month.get(k) ?? 0n) + p.amount);
+}
+
+/**
+ * Split over the days up to the promised finish time: as much as possible on
+ * day 0, then the rest on each following day, every day within that day's
+ * limits (the per-day limits start again; this plan's own transfers carry into
+ * the month's and into the candidates' toman). Fewest parts first, as each day
+ * is the splitter's greedy. Days after the promised time are not used.
+ */
+export function splitOverDays(base: PlanBase, days: PlanDay[]): DaysResult {
+  const carry: Carry = { used: new Map(), month: new Map() };
+  const parts: DayPart[] = [];
+  let remaining = base.amount;
+  let lateMethods: Method[] = [];
+  let seq = 0;
+  days.forEach((day, k) => {
+    if (remaining <= 0n || day.now > base.promisedBy) return;
+    const r = splitPayment({
+      amount: remaining,
+      direction: base.direction,
+      now: day.now,
+      promisedBy: base.promisedBy,
+      candidates: applyCarry(base, day, carry),
+      limits: base.limits,
+      customer: carryCustomer(base, day, carry),
+    });
+    if (k === 0) lateMethods = r.lateMethods;
+    for (const p of r.parts) {
+      carryPart(carry, p);
+      parts.push({ ...p, id: `p${++seq}`, day: k });
+    }
+    remaining -= r.total;
+  });
+  const total = sum(parts);
+  return { parts, total, shortfall: base.amount - total, lateMethods };
+}
+
+/** Every rule a plan over several days breaks (an edited one too), day by day; empty = valid. */
+export function planViolationsOverDays(base: PlanBase, days: PlanDay[], parts: DayPart[]): string[] {
+  const out: string[] = [];
+  const carry: Carry = { used: new Map(), month: new Map() };
+  const ids = new Set<string>();
+  for (const p of parts) {
+    if (ids.has(p.id)) out.push(`${p.id}: duplicate part id`);
+    ids.add(p.id);
+    if (!Number.isInteger(p.day) || p.day < 0 || p.day >= days.length) out.push(`${p.id}: no such day`);
+  }
+  days.forEach((day, k) => {
+    const today = parts.filter((p) => p.day === k);
+    if (!today.length) return;
+    if (day.now > base.promisedBy) {
+      out.push(...today.map((p) => `${p.id}: that day is after the promised time`));
+      return;
+    }
+    const input: SplitInput = {
+      amount: base.amount,
+      direction: base.direction,
+      now: day.now,
+      promisedBy: base.promisedBy,
+      candidates: applyCarry(base, day, carry),
+      limits: base.limits,
+      customer: carryCustomer(base, day, carry),
+    };
+    out.push(...planViolations(input, today).filter((v) => !v.startsWith("parts total")));
+    for (const p of today) carryPart(carry, p);
+  });
+  const total = sum(parts);
+  if (total > base.amount) out.push(`parts total ${total} exceeds amount ${base.amount}`);
   return out;
 }

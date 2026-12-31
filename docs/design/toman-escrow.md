@@ -57,6 +57,44 @@ float. Every receipt into a representative's account counts toward that
 account's receive limits; every payment out (a transfer sent back, a handover)
 toward its send limits.
 
+### Flows 3 and 4 in the app (large orders)
+
+A large order is with the customer's own sarraf (`toman-order-routes.ts`,
+records in `toman-orders.ts`), up to the largest toman deal (10,000 USDT, 20,000
+per 7 days, the same `checkTomanDeal`). The customer asks with its شبا (flow 3;
+پل, پایا and ساتنا need one) or the one or two accounts it pays from (flow 4),
+kept encrypted. The sarraf's desk gets a suggested split (`splitOverDays` in
+`toman-split.ts`): ready-to-pay toman only, fewest parts, branches before shops,
+the sarraf's own account as a branch, every bank limit on each day up to the
+promised finish time (each day's limits start again; the plan's own transfers
+carry into the month and into each representative's toman), and no method
+that would arrive after it. Any shortfall is shown and refused before a firm
+price. The sarraf may edit the split (checked again by `planViolationsOverDays`)
+and gives the firm rate with a finish time of at most five working days (never
+past the escrow's 7 days). The parts' toman is reserved (and counted against
+each account's limits) from the quote on, like a QR sale's.
+
+Flow 3: the customer accepts by funding kind 1 (each leg: payer = the
+representative, payee = the sarraf) within 15 minutes. Each representative
+then has 30 minutes (`partAcceptSeconds`) to accept its part; a declined (or
+unanswered) part goes back to the sarraf, whose desk asks the indexer for a new
+split of that part among the others and sends it (`assignPayer`, or
+`assignPayer(0)` + `splitPart` + `assignPayer` for more than one), or gives it
+back (`assignPayer(0)` + `returnToOwner`). The indexer moves a part to its new
+representative only once the escrow shows it. Only an accepted payer is shown
+the customer's شبا. Each part is paid with its own receipt and tracking number
+(one use across every flow), `markSent`, and the customer confirms each part as
+it arrives; a part paid out to the sarraf is the representative's co-signed
+`pay` entry. A part not paid goes back (by its payer, or `settle` after the
+finish time): the hawala is divided by what arrived.
+
+Flow 4: the firm price is the sarraf funding kind 2 (each leg: confirmer = the
+representative) within 15 minutes. Representatives' receiving accounts need a
+stored card or شبا (encrypted, shown only to the customer paying that part).
+The customer pays each part from the account the plan names, with a receipt;
+the representative checks its bank and that the name is the customer's checked
+name, and confirms: that toman is a `receive` fact in its ledger.
+
 ### Settling with the sarraf
 
 The sarraf asks for the toman ready above the working amount (one working day).

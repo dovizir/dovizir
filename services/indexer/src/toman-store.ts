@@ -163,6 +163,11 @@ export function initTomanSchema(db: DB): void {
       created_at INTEGER NOT NULL
     );
   `);
+  // A representative's own card / شبا (flow 4: customers pay into it), encrypted; added after the first accounts.
+  const cols = db.prepare("PRAGMA table_info(toman_rep_accounts)").all() as { name: string }[];
+  if (!cols.some((c) => c.name === "number_blob")) db.exec("ALTER TABLE toman_rep_accounts ADD COLUMN number_blob TEXT");
+  if (!cols.some((c) => c.name === "has_sheba")) db.exec("ALTER TABLE toman_rep_accounts ADD COLUMN has_sheba INTEGER NOT NULL DEFAULT 0");
+  if (!cols.some((c) => c.name === "has_number")) db.exec("ALTER TABLE toman_rep_accounts ADD COLUMN has_number INTEGER NOT NULL DEFAULT 0");
 }
 
 type Row = Record<string, unknown>;
@@ -399,6 +404,10 @@ export interface RepAccount {
   receives: boolean;
   pays: boolean;
   hasCard: boolean;
+  /** A شبا is stored for it (customers can pay into it by پل, پایا, ساتنا). */
+  hasSheba: boolean;
+  /** Its card or شبا is stored (encrypted), so a customer of a large purchase can pay into it. */
+  hasNumber: boolean;
   nickname: string;
   createdAt: number;
   removedAt: number | null;
@@ -412,23 +421,48 @@ const rowToAccount = (x: Row): RepAccount => ({
   receives: x.receives === 1,
   pays: x.pays === 1,
   hasCard: x.has_card === 1,
+  hasSheba: x.has_sheba === 1,
+  hasNumber: x.has_number === 1,
   nickname: x.nickname as string,
   createdAt: x.created_at as number,
   removedAt: (x.removed_at as number | null) ?? null,
 });
+
+/** A representative's own account number (card and/or شبا, with the holder's name), kept encrypted. */
+export interface AccountNumber {
+  card?: string;
+  sheba?: string;
+  holder: string;
+}
+
+const accountAad = (id: string) => `racct|${id}`;
 
 export function addAccount(
   db: DB,
   rep: string,
   a: Pick<RepAccount, "bank" | "kind" | "receives" | "pays" | "hasCard" | "nickname">,
   now: number,
+  /** Flow 4: the number customers pay into (sealed with the data key; refused without one). */
+  number?: { key: DataKey | null; value: AccountNumber },
 ): RepAccount {
   const id = randomUUID();
+  const blob = number ? seal(number.key, JSON.stringify(number.value), accountAad(id)) : null;
+  const hasSheba = !!number?.value.sheba;
+  // A stored number decides whether it has a card; without one, what the representative said.
+  const hasCard = number ? !!number.value.card : a.hasCard;
   db.prepare(
-    `INSERT INTO toman_rep_accounts (id, rep, bank, kind, receives, pays, has_card, nickname, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(id, lc(rep), a.bank, a.kind, a.receives ? 1 : 0, a.pays ? 1 : 0, a.hasCard ? 1 : 0, a.nickname, now);
-  return { id, rep: lc(rep), ...a, createdAt: now, removedAt: null };
+    `INSERT INTO toman_rep_accounts (id, rep, bank, kind, receives, pays, has_card, nickname, created_at, number_blob, has_sheba, has_number)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(id, lc(rep), a.bank, a.kind, a.receives ? 1 : 0, a.pays ? 1 : 0, hasCard ? 1 : 0, a.nickname, now, blob, hasSheba ? 1 : 0, blob ? 1 : 0);
+  return { id, rep: lc(rep), ...a, hasCard, hasSheba, hasNumber: !!blob, createdAt: now, removedAt: null };
+}
+
+/** The account's number, decrypted, or null. Callers release it only to the customer paying into that account. */
+export function accountNumber(db: DB, key: DataKey | null, id: string): AccountNumber | null {
+  const x = db.prepare("SELECT number_blob FROM toman_rep_accounts WHERE id = ?").get(id) as { number_blob: string | null } | undefined;
+  if (!x?.number_blob) return null;
+  const plain = open(key, x.number_blob, accountAad(id));
+  return plain === null ? null : (JSON.parse(plain) as AccountNumber);
 }
 
 /** Removed accounts keep their history (the ledger names them) but carry nothing new. */
@@ -672,11 +706,17 @@ export function entriesOf(db: DB, rep: string): Entry[] {
     ...(has("toman_handovers")
       ? (db.prepare("SELECT id FROM toman_handovers WHERE to_rep = ? AND state = 'confirmed'").all(lc(rep)) as { id: string }[]).map((x) => `handover:${x.id}`)
       : []),
+    // A large purchase's part the representative confirmed on chain (flow 4): its word, like a purchase.
+    ...(has("toman_order_parts")
+      ? (db.prepare("SELECT order_id, idx FROM toman_order_parts WHERE rep = ? AND direction = 'buy' AND booked = 1").all(lc(rep)) as { order_id: string; idx: number }[]).map(
+          (x) => `orderin:${x.order_id}:${x.idx}`,
+        )
+      : []),
   ]);
   return rows.map((x) => {
     const e = rowToEntry(x, by.get(x.hash as string) ?? []);
     if (e.kind === "buy-with-hawala" && paid.has(e.ref)) e.onChain = true;
-    if (facts.has(e.ref) && (e.ref.startsWith("purchase:") || e.kind === "receive")) e.fact = true;
+    if (facts.has(e.ref) && (e.ref.startsWith("purchase:") || e.ref.startsWith("orderin:") || e.kind === "receive")) e.fact = true;
     return e;
   });
 }
@@ -780,6 +820,10 @@ export interface Figures {
   sendableToday: bigint;
   /** آمادهٔ پرداخت: held − on its way − reserved − handing over − not in paying accounts, capped by sendableToday. */
   readyToPay: bigint;
+  /** The same before today's sending cap: what later days may pay out (a large order's plan). */
+  readyAllDays: bigint;
+  /** The accounts as the splitter sees them (usage today and this month), removed ones' usage included. */
+  bankAccounts: BankAccount[];
   /** Toman more the representative may receive now (0 = stop receiving). */
   receiveRoom: bigint;
   stopReceiving: StopReason | null;
@@ -951,6 +995,7 @@ export function fold(
       receives: a.receives,
       pays: a.pays && !usedUp,
       hasCard: a.hasCard,
+      hasSheba: a.hasSheba,
       usage: { sentToday: u?.day ?? 0n, sentThisMonth: u?.month ?? 0n, sentTodayBy: u?.byMethod ?? {}, receivedTodayBy: u?.recv ?? {} },
     };
   });
@@ -972,7 +1017,8 @@ export function fold(
   const paying = new Set(live.filter((a) => a.pays).map((a) => a.id));
   for (const [id, v] of bal) if (!paying.has(id)) notInPaying += max0(v - (way.get(id) ?? 0n));
 
-  const readyToPay = max0(min(held - onItsWay - reserved - handingOver - notInPaying, sendableToday));
+  const readyAllDays = max0(held - onItsWay - reserved - handingOver - notInPaying);
+  const readyToPay = min(readyAllDays, sendableToday);
 
   // Settle request: progress = toman handed over or bought with hawala since the request (signed or not:
   // the representative is not late because the receiver is slow to confirm).
@@ -1010,6 +1056,8 @@ export function fold(
     notInPayingAccounts: notInPaying,
     sendableToday,
     readyToPay,
+    readyAllDays,
+    bankAccounts,
     receiveRoom: stop ? 0n : room,
     stopReceiving: stop,
     commissionEarned: commission,
@@ -1102,13 +1150,63 @@ export function purchaseUsageOf(db: DB, rep: string, now: number): AccountUsage[
 }
 
 /** The figures for one representative, from the database. */
-export function figuresOf(db: DB, rep: string, settings: TomanSettings, d: Deployment, now: number): Figures | undefined {
+/**
+ * `liveAt` is the real time, when `now` is a later day being planned: whether
+ * another order's firm price still holds is a question about the real time,
+ * not the planned day.
+ */
+export function figuresOf(db: DB, rep: string, settings: TomanSettings, d: Deployment, now: number, liveAt: number = now): Figures | undefined {
   const r = getRep(db, rep);
   if (!r) return undefined;
-  return fold(r, entriesOf(db, rep), accountsOf(db, rep, true), reservedOf(db, rep, now), settings, d, now, [
+  return fold(r, entriesOf(db, rep), accountsOf(db, rep, true), reservedOf(db, rep, now) + orderReservedOf(db, rep, liveAt), settings, d, now, [
     ...saleUsageOf(db, rep, now),
     ...purchaseUsageOf(db, rep, now),
+    ...orderUsageOf(db, rep, liveAt),
   ]);
+}
+
+/** Large-order parts (toman-orders.ts) still to come: quoted (within its time) or funded, not declined, not closed or booked. */
+const LIVE_PART = `p.offer <> 'declined' AND p.booked = 0 AND p.closed = 0
+  AND (o.state = 'funded' OR (o.state = 'quoted' AND o.quote_until >= ?))`;
+
+/**
+ * Toman a representative has promised to pay out in large sales (flow 3) and
+ * not yet booked: reserved like an accepted QR sale, so ready-to-pay never
+ * counts it twice. Released when the part is paid (the ledger then has it),
+ * declined, or given back.
+ */
+export function orderReservedOf(db: DB, rep: string, now: number): bigint {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'toman_order_parts'").get()) return 0n;
+  const rows = db
+    .prepare(`SELECT p.toman FROM toman_order_parts p JOIN toman_orders o ON o.id = p.order_id WHERE p.rep = ? AND p.direction = 'sell' AND ${LIVE_PART}`)
+    .all(lc(rep), now) as { toman: string }[];
+  return rows.reduce((s, x) => s + BigInt(x.toman), 0n);
+}
+
+/**
+ * The bank-limit usage of a representative's large-order parts that the
+ * ledger does not carry yet: a part it pays (flow 3) uses its sending
+ * account's limits on its planned day (or when it was marked sent); a part a
+ * customer pays into it (flow 4) is one receipt into that account on its day
+ * (five پل a day). A booked part is the ledger's entry, counted there.
+ */
+export function orderUsageOf(db: DB, rep: string, now: number): AccountUsage[] {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'toman_order_parts'").get()) return [];
+  const rows = db
+    .prepare(
+      `SELECT p.direction, p.method, p.toman, p.from_account, p.to_account, p.pay_on, p.sent_at FROM toman_order_parts p JOIN toman_orders o ON o.id = p.order_id
+       WHERE p.rep = ? AND p.booked = 0 AND ((${LIVE_PART}) OR (p.sent_at IS NOT NULL AND p.sent_at >= ?))`,
+    )
+    .all(lc(rep), now, now - 40 * DAY) as Row[];
+  const out: AccountUsage[] = [];
+  for (const x of rows) {
+    // On its planned day; one planned for a day already past and not sent yet can still go today.
+    const at = (x.sent_at as number | null) ?? Math.max(now, x.pay_on as number);
+    const method = x.method as Method;
+    if (x.direction === "sell") out.push({ account: x.from_account as string, amount: BigInt(x.toman as string), method, at });
+    else out.push({ account: x.to_account as string, amount: 0n, method, at, dir: "in" });
+  }
+  return out;
 }
 
 // =============================================================== reservations

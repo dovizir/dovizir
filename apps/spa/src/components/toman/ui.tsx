@@ -96,6 +96,16 @@ export function useTomanErrorText() {
         "no-quote",
         "quote-ended",
         "lapsed",
+        // large orders
+        "sheba-needed",
+        "open-order",
+        "shortfall",
+        "plan",
+        "too-many-parts",
+        "out-of-step",
+        "not-declined",
+        "nothing",
+        "late",
       ];
       if (e.code && known.includes(e.code)) return t(e.code as "refused");
       if (e.status === 401) return t("signIn");

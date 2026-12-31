@@ -64,6 +64,9 @@ The QR sale at another sarraf's representative, in two browser contexts (a custo
 A customer buying hawala with toman at a representative (cash, کارتخوان, transfer, and a transfer from another name sent back) and the representative settling with its sarraf (toman with a receipt, then hawala at the mid rate), on the same kind of fresh local stack as flow 1 (`TOMAN_KEEPER_KEY` in `$QA_HOME/secrets.env`, `TWAB_WINDOW=120`, `e2e-origin.Caddyfile`). `OUT=<dir> node ops/qa/e2e-toman-flow2.mjs $PUBLIC_ORIGIN` shoots every flow-2 screen at 360px in en and fa into `$OUT`.
 ## Why the RPC guard exists
 
+## Toman large orders e2e (`e2e-toman-large.mjs`)
+Flows 3 and 4 (large orders split over several representatives) on the same kind of fresh local stack as flow 2 (`TOMAN_KEEPER_KEY` in `$QA_HOME/secrets.env`, `TWAB_WINDOW=120`, `e2e-origin.Caddyfile`). A 10,000 USDT sale: the shortfall before any toman is held, the split within every bank limit, one part declined and given to another shop, one part the shop cannot pay (the hawala is divided by what arrived); then a 2,000 USDT purchase paid into two shops' stored accounts; and the rates page's cost warning. `OUT=<dir> node ops/qa/e2e-toman-large.mjs $PUBLIC_ORIGIN` shoots every new screen at 360px in en and fa into `$OUT`.
+
 Anvil exposes cheat methods (`anvil_reset`, `evm_increaseTime`, `anvil_setBalance`),
 and its accounts are **unlocked**: #0 is the maintainer, #1 the demo sarraf.
 Without the guard, anyone on the internet could wipe the demo mid-pitch, or act

@@ -47,6 +47,8 @@ export interface TomanSettings {
   receiptMonths: number;
   /** A representative's time to answer a sale request at the shop (an app setting; starts at 5 minutes). */
   repAnswerSeconds: number;
+  /** A representative's time to accept a part of a large order before it goes to someone else (an app setting; 30 minutes). */
+  partAcceptSeconds: number;
 }
 
 export const DEFAULT_TOMAN_SETTINGS: TomanSettings = {
@@ -64,6 +66,7 @@ export const DEFAULT_TOMAN_SETTINGS: TomanSettings = {
   settleWorkingDays: 1,
   receiptMonths: 12,
   repAnswerSeconds: 300,
+  partAcceptSeconds: 1800,
 };
 
 // ---------------------------------------------------------------- money rules
@@ -198,6 +201,7 @@ export const settingsWire = z
     receiptMonths: z.number().int().min(1).max(120),
     // Added after the first settings were stored: a stored row without it reads as 5 minutes.
     repAnswerSeconds: z.number().int().min(60).max(1800).default(300),
+    partAcceptSeconds: z.number().int().min(300).max(7200).default(1800),
   })
   .strict()
   .refine((w) => BigInt(w.deal.perDealUsdt) > 0n && BigInt(w.deal.perDealUsdt) <= BigInt(w.deal.perCustomer7dUsdt), {
@@ -243,6 +247,7 @@ export function fromWire(w: SettingsWire): TomanSettings {
     settleWorkingDays: w.settleWorkingDays,
     receiptMonths: w.receiptMonths,
     repAnswerSeconds: w.repAnswerSeconds,
+    partAcceptSeconds: w.partAcceptSeconds,
   };
 }
 
@@ -279,6 +284,7 @@ export function toWire(s: TomanSettings): SettingsWire {
     settleWorkingDays: s.settleWorkingDays,
     receiptMonths: s.receiptMonths,
     repAnswerSeconds: s.repAnswerSeconds,
+    partAcceptSeconds: s.partAcceptSeconds,
   };
 }
 
