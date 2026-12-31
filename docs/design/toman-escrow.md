@@ -8,7 +8,7 @@ deadline-bound steps here as it already does for the shop escrow.
 
 ## One deal, four flows
 
-A deal has an owner of the hawala, a tranche, and 1 to 40 parts. Each part
+A deal has an owner of the hawala, a tranche, and 1 to 12 parts (so funding the largest deal fits one sponsored call). Each part
 has an amount, a payer (sends the toman), a confirmer (receives it and says so)
 and a payee (gets the hawala).
 
@@ -26,6 +26,11 @@ app turns 5 working days into a date). `kind 3` puts hawala in a
 representative's float; the sarraf takes back what is not in a deal with
 `withdrawFloat`. A float deal reserves the amount for 15 minutes.
 
+Representatives are the sarraf's own: a sale's payers and a purchase's
+confirmers must be the deal's sarraf or its members, and so must a float's
+holder. The customer's sarraf at the time the deal opens is stored and never
+judges it.
+
 A sarraf may send its own tranche here (the ReservePool's `handOutEscrow`),
 but the escrow only pays it to the sarraf's own members: a sale with one's own
 tranche is refused, and a purchase or float deal names a member as customer.
@@ -39,9 +44,9 @@ a waiting part to another representative (`assignPayer`), e.g. after a decline.
 |---|---|---|---|
 | Waiting | marked sent (`markSent`, receipt + tracking-code hashes) | payer | until the deal's finish time; then back to the owner |
 | Sent | confirmed; disputed | confirmer; either side | 48 h, then disputed by itself (never released) |
-| Disputed | evidence, refuse one judge each; judge divides | either side; judge | 24 h evidence, then 3 days per judge, at most 2 |
-| Undecided | split both sides signed (EIP-712 `Split`) | anyone submits | none: stays until both sign or one gives way |
-| Confirmed | paid with the deal's other confirmed parts | | once no part is Waiting or Sent |
+| Disputed | judges drawn (`drawJudges`, anyone); evidence, refuse one judge each; judge divides; split both sides signed | either side; judge | 24 h evidence, then 3 days per judge, at most 2 |
+| Undecided | split both sides signed (EIP-712 `Split`); evidence in the first 24 h | anyone submits | none: stays until both sign or one gives way |
+| Confirmed | paid with the deal's other confirmed parts (`payOut`, anyone, if the last one was disputed) | | once no part is Waiting or Sent |
 | Closed | hawala that could not be received waits in `owed` | | |
 
 Give way, always open before the part is confirmed or closed: the payer
@@ -53,14 +58,19 @@ so nothing is left behind.
 
 ## Judges
 
-A certified sarraf opts in with `setJudging(true)` (at most 32). When a dispute
-opens, two are drawn uniformly from those that are certified, not suspended,
-and not the deal's sarraf, the customer's own sarraf, the owner or a party.
-Randomness is `block.prevrandao` with the deal and part: a sequencer can
-influence it on Celo, and the opener chooses the block; each side's one
-refusal (in the 24 h evidence window, replaced by a new draw if anyone is left)
-is the check. With one eligible sarraf there is one judge; with none the part
-is Undecided at once. A judge who has since lost certification, been
+A certified sarraf opts in with `setJudging(true)` (at most 24, which keeps a
+draw near 250k gas). Opening a dispute commits to the next block; once it
+exists anyone calls `drawJudges`, and that block's hash, with the deal and
+part, picks two judges uniformly from the pool members that are certified, not
+suspended, and not the deal's sarraf, the customer's sarraf (then or now), the
+customer or the part's representative. Neither side knows the hash when it
+opens the dispute and the caller cannot pick it; a Celo sequencer still has
+some influence. If nobody draws within 256 blocks the hash is gone and a new
+block is committed (a reroll, possible only if every party waits about four
+minutes). Each side may refuse one judge in the 24 h evidence window: the other
+judge takes the first turn and a new second one is drawn from a new committed
+block. With one eligible sarraf there is one judge; with none the part is
+Undecided once drawn. A judge who has since lost certification, been
 suspended or become the customer's sarraf cannot decide; the next judge's turn
 comes when its 3 days start. Judges are not paid.
 
@@ -69,12 +79,15 @@ payouts: they are booked in `owed`.
 
 ## The parties can always act
 
-`markSent`, `dispute`, `addEvidence`, `refuseJudge` and `settle` by a party,
-when due, are sponsored even if the party's sarraf removed it, emptied its tank
-or used its quota: the paymaster's one escrow slot holds the `StepRouter`,
-which asks the escrow being called. The deal's sarraf pays, else the
-maintainer; 2 tries per part and step, 20 a day per paying sarraf, kept in the
-router. Shop-escrow steps pass through unchanged and keep their own budget.
+`markSent`, `dispute`, `addEvidence`, `refuseJudge`, `drawJudges` and (for
+the customer) `payOut`, by a party when due, are sponsored even if the party's
+sarraf removed it, emptied its tank or used its quota: the paymaster's one
+escrow slot holds the `StepRouter`, which asks the escrow being called. The
+deal's sarraf pays, else the maintainer. The router allows 2 tries per account,
+part and step, and 10 sponsored steps a day per account and paying sarraf, so
+neither side can use up the other's tries. `settle` is not sponsored (waiting
+loses nothing; any keeper or party can pay for it). Shop-escrow steps pass
+through unchanged and keep their own budget.
 
 ## Privacy
 
@@ -86,7 +99,7 @@ guessed from its hash while reuse stays detectable.
 
 ## Not there yet
 
-- No keeper for `settle`.
+- No keeper for `settle` or `drawJudges`.
 - Signatures from not-yet-deployed smart accounts (ERC-6492) are not accepted.
 - Bundler validation rules: the router reads escrow state and `block.timestamp`
   during validation, exactly as the shop escrow already does; re-run the dress

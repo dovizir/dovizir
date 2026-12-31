@@ -181,6 +181,30 @@ contract TomanHandler is Test {
         e.settle(id, partId);
     }
 
+    function drawJudges(uint256 r) external {
+        vm.roll(block.number + 2);
+        uint256 n = e.dealCount();
+        for (uint256 k; k < n; ++k) {
+            uint256 id = 1 + (r % n + k) % n;
+            uint256 m = e.partCount(id);
+            for (uint256 partId; partId < m; ++partId) {
+                TomanEscrow.Part memory p = e.partOf(id, partId);
+                if (p.state != TomanEscrow.State.Disputed || p.drawBlock == 0) continue;
+                e.drawJudges(id, partId);
+                return;
+            }
+        }
+    }
+
+    function payOut(uint256 r) external {
+        uint256 n = e.dealCount();
+        if (n == 0) return;
+        uint256 id = 1 + r % n;
+        TomanEscrow.Deal memory d = e.dealOf(id);
+        if (d.open != 0 || d.confirmed == 0) return;
+        e.payOut(id);
+    }
+
     function warp(uint256 s) external {
         vm.warp(block.timestamp + bound(s, 1, 3 days));
     }
@@ -250,8 +274,7 @@ contract TomanEscrowInvariantTest is TomanBase {
         assertEq(iou.balanceOf(address(escrow), tidB), _held(tidB), "tranche B");
     }
 
-    /// The open counter matches the parts Waiting or Sent; confirmed parts
-    /// never wait once nothing is Waiting or Sent.
+    /// The counters match the parts Waiting or Sent, and Confirmed.
     /// forge-config: default.invariant.runs = 64
     /// forge-config: default.invariant.depth = 120
     /// forge-config: default.invariant.fail-on-revert = true
@@ -269,7 +292,6 @@ contract TomanEscrowInvariantTest is TomanBase {
             }
             assertEq(d.open, open, "open");
             assertEq(d.confirmed, confirmed, "confirmed");
-            if (open == 0) assertEq(confirmed, 0, "confirmed parts left waiting");
         }
     }
 }

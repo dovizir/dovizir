@@ -157,6 +157,14 @@ abstract contract TomanBase is ArmBase {
         _sent(id, 0, rep1);
         vm.prank(cust);
         escrow.dispute(id, 0, 1, keccak256(abi.encode("statement", id)));
+        _drawJudges(id, 0);
+    }
+
+    /// Two blocks on, anyone draws from the committed block's hash.
+    function _drawJudges(uint256 id, uint256 partId) internal {
+        vm.roll(block.number + 2);
+        vm.prank(outsider);
+        escrow.drawJudges(id, partId);
     }
 
     // --------------------------------------------------------------- views
@@ -432,7 +440,7 @@ contract TomanEscrowTest is TomanBase {
         escrow.assignPayer(id, 1, rep2);
         vm.expectRevert("Toman: cannot split");
         escrow.splitPart(id, 0, 1e6); // assigned
-        vm.expectRevert("Toman: payer is the customer");
+        vm.expectRevert("Toman: bad payer");
         escrow.assignPayer(id, 1, cust);
         escrow.assignPayer(id, 1, rep3); // rep2 declined
         vm.stopPrank();
@@ -471,7 +479,7 @@ contract TomanEscrowTest is TomanBase {
         iou.safeTransferFrom(cust, address(escrow), tidB, 2e6, abi.encode(SALE, sA, uint256(0), _legs1(1e6, rep1, sA)));
         vm.expectRevert("Toman: bad payee");
         iou.safeTransferFrom(cust, address(escrow), tidB, 1e6, abi.encode(SALE, sA, uint256(0), _legs1(1e6, rep1, rep2)));
-        vm.expectRevert("Toman: payer is the customer");
+        vm.expectRevert("Toman: bad payer");
         iou.safeTransferFrom(cust, address(escrow), tidB, 1e6, abi.encode(SALE, sA, uint256(0), _legs1(1e6, cust, sA)));
         vm.expectRevert("Toman: sarraf not certified");
         iou.safeTransferFrom(cust, address(escrow), tidB, 1e6, abi.encode(SALE, rep1, uint256(0), _legs1(1e6, rep2, rep1)));
@@ -668,17 +676,24 @@ contract TomanEscrowTest is TomanBase {
         vm.prank(rep1);
         escrow.refuseJudge(id, 0, p.judge1);
         TomanEscrow.Part memory q = escrow.partOf(id, 0);
-        assertTrue(q.judge1 != p.judge1 && q.judge1 != p.judge2 && q.judge1 != address(0), "replaced");
-        assertEq(q.judge2, p.judge2);
+        assertEq(q.judge1, p.judge2, "the other judge goes first");
+        assertEq(q.judge2, address(0), "a new second judge is drawn later");
+        assertEq(q.drawBlock, block.number + 1);
+        vm.expectRevert("Toman: nothing to draw");
+        escrow.drawJudges(id, 0); // not from a block that exists yet
+        _drawJudges(id, 0);
+        q = escrow.partOf(id, 0);
+        assertTrue(q.judge2 != address(0) && q.judge2 != p.judge1 && q.judge2 != p.judge2, "replaced");
         vm.prank(rep1);
         vm.expectRevert("Toman: already refused");
         escrow.refuseJudge(id, 0, q.judge2);
         vm.prank(cust);
         escrow.refuseJudge(id, 0, q.judge2);
+        _drawJudges(id, 0);
         TomanEscrow.Part memory r = escrow.partOf(id, 0);
         // Four in the pool, two refused: the two left judge.
+        assertEq(r.judge1, p.judge2);
         assertTrue(r.judge2 != address(0) && r.judge2 != q.judge2 && r.judge2 != p.judge1);
-        assertTrue(r.judge1 != r.judge2);
     }
 
     function test_refusal_noReplacement_shrinksToUndecided() public {
@@ -687,12 +702,104 @@ contract TomanEscrowTest is TomanBase {
         TomanEscrow.Part memory p = escrow.partOf(id, 0);
         vm.prank(rep1);
         escrow.refuseJudge(id, 0, p.judge1);
+        _drawJudges(id, 0);
         TomanEscrow.Part memory q = escrow.partOf(id, 0);
         assertEq(q.judge1, p.judge2, "the second moves up");
-        assertEq(q.judge2, address(0));
+        assertEq(q.judge2, address(0), "nobody left to draw");
         vm.prank(cust);
         escrow.refuseJudge(id, 0, q.judge1);
+        _is(id, 0, TomanEscrow.State.Disputed);
+        _drawJudges(id, 0);
         _is(id, 0, TomanEscrow.State.Undecided);
+    }
+
+    /// The draw uses a block made after the dispute opened: the opener cannot
+    /// know it, and the one who draws cannot choose it.
+    function test_draw_fromACommittedBlock_sameForAnyCaller() public {
+        _optIn(4);
+        uint256 id = _shopSale(100e6);
+        _sent(id, 0, rep1);
+        vm.prank(cust);
+        escrow.dispute(id, 0, 1, 0);
+        TomanEscrow.Part memory p = escrow.partOf(id, 0);
+        assertEq(p.judge1, address(0), "nobody drawn when it opens");
+        assertEq(p.drawBlock, block.number + 1);
+        vm.roll(block.number + 2);
+        uint256 snap = vm.snapshotState();
+        vm.prevrandao(bytes32(uint256(1)));
+        vm.prank(rep1);
+        escrow.drawJudges(id, 0);
+        address a = escrow.partOf(id, 0).judge1;
+        vm.revertToState(snap);
+        vm.prevrandao(bytes32(uint256(2)));
+        vm.warp(block.timestamp + 1 hours);
+        vm.prank(cust);
+        escrow.drawJudges(id, 0);
+        assertEq(escrow.partOf(id, 0).judge1, a, "the caller and time do not change it");
+        vm.expectRevert("Toman: nothing to draw");
+        escrow.drawJudges(id, 0);
+    }
+
+    function test_draw_hashGone_recommits() public {
+        _optIn(4);
+        uint256 id = _shopSale(100e6);
+        _sent(id, 0, rep1);
+        vm.prank(cust);
+        escrow.dispute(id, 0, 1, 0);
+        vm.roll(block.number + 300);
+        escrow.drawJudges(id, 0);
+        TomanEscrow.Part memory p = escrow.partOf(id, 0);
+        assertEq(p.judge1, address(0));
+        assertEq(p.drawBlock, block.number + 1, "a new block committed");
+        _drawJudges(id, 0);
+        assertTrue(escrow.partOf(id, 0).judge1 != address(0));
+    }
+
+    /// The customer's sarraf when the deal opened is never a judge, even after
+    /// the customer left it.
+    function test_customersSarrafAtOpen_neverJudges() public {
+        vm.prank(sB);
+        escrow.setJudging(true);
+        _optIn(1);
+        uint256 id = _shopSale(100e6);
+        _sent(id, 0, rep1);
+        vm.prank(sB);
+        registry.removeMember(cust);
+        assertEq(registry.sarrafOf(cust), address(0));
+        vm.prank(cust);
+        escrow.dispute(id, 0, 1, 0);
+        _drawJudges(id, 0);
+        TomanEscrow.Part memory p = escrow.partOf(id, 0);
+        assertEq(p.judge1, j[0]);
+        assertEq(p.judge2, address(0), "sB stays out");
+        assertEq(escrow.dealOf(id).custSarraf, sB);
+    }
+
+    function test_evidence_whenUndecidedAtOnce() public {
+        uint256 id = _disputed(100e6); // nobody to judge
+        _is(id, 0, TomanEscrow.State.Undecided);
+        vm.prank(cust);
+        escrow.addEvidence(id, 0, keccak256("statement line"));
+        vm.warp(block.timestamp + 24 hours);
+        vm.prank(cust);
+        vm.expectRevert("Toman: too late");
+        escrow.addEvidence(id, 0, keccak256("later"));
+    }
+
+    function test_partiesMustBeTheSarrafsOwn() public {
+        vm.prank(cust);
+        vm.expectRevert("Toman: bad payer");
+        iou.safeTransferFrom(cust, address(escrow), tidB, 1e6, abi.encode(SALE, sA, uint256(0), _legs1(1e6, outsider, sA)));
+        vm.prank(sA);
+        vm.expectRevert("Toman: bad confirmer");
+        iou.safeTransferFrom(sA, address(escrow), tidA, 1e6, abi.encode(PURCHASE, custA, uint256(0), _legs1(1e6, address(0xdead), address(0))));
+        vm.prank(sA);
+        vm.expectRevert("Toman: bad representative");
+        iou.safeTransferFrom(sA, address(escrow), tidA, 1e6, abi.encode(FLOAT, outsider, uint256(0), new TomanEscrow.Leg[](0)));
+        uint256 id = _sale(_legs1(1e6, address(0), sA), 1 days);
+        vm.prank(sA);
+        vm.expectRevert("Toman: bad payer");
+        escrow.assignPayer(id, 0, outsider);
     }
 
     function test_refusal_onlyInTheEvidenceWindow() public {
@@ -734,7 +841,12 @@ contract TomanEscrowTest is TomanBase {
         assertEq(_bal(sA, tidB), 0);
         vm.prank(cust);
         escrow.dispute(id, 1, 1, 0);
+        assertEq(_bal(sA, tidB), 0, "a dispute opening pays nothing (kept cheap)");
+        vm.prank(outsider);
+        escrow.payOut(id);
         assertEq(_bal(sA, tidB), 60e6, "confirmed part paid once the other is disputed");
+        vm.expectRevert("Toman: nothing to pay");
+        escrow.payOut(id);
     }
 
     function test_judgeSuspendedOrDecertified_cannotDecide() public {
@@ -852,6 +964,49 @@ contract TomanEscrowTest is TomanBase {
         vm.expectRevert("Toman: not the confirmer");
         escrow.confirm(id, 0);
         vm.stopPrank();
+    }
+
+    // ===================================================================== gas
+
+    /// Under the paymaster's 300k for sponsored steps with a full judge pool
+    /// (measured as whole transactions with --isolate: 21k base included),
+    /// and funding / paying out a 12-part deal under the 800k ordinary cap.
+    function test_gas_fullPool_andLargestDeal() public {
+        address[] memory more = new address[](20);
+        for (uint256 i; i < 20; ++i) more[i] = makeAddr(string.concat("pool", vm.toString(i)));
+        _certifyAll(more);
+        _optIn(4);
+        for (uint256 i; i < 20; ++i) {
+            vm.prank(more[i]);
+            escrow.setJudging(true);
+        }
+        assertEq(escrow.judgePoolSize(), 24);
+        vm.prank(sA);
+        vm.expectRevert("Toman: judge pool full");
+        escrow.setJudging(true);
+
+        TomanEscrow.Leg[] memory l = new TomanEscrow.Leg[](12);
+        for (uint256 i; i < 12; ++i) l[i] = TomanEscrow.Leg(10e6, rep1, i % 2 == 0 ? sA : rep1);
+        uint256 g0 = gasleft();
+        uint256 id = _sale(l, 1 days);
+        assertLt(g0 - gasleft(), 700_000, "fund 12 parts, under the 800k ordinary cap");
+        for (uint256 i; i < 12; ++i) _sent(id, i, rep1);
+        for (uint256 i; i < 11; ++i) {
+            vm.prank(cust);
+            escrow.confirm(id, i);
+        }
+        vm.prank(cust);
+        uint256 g = gasleft();
+        escrow.dispute(id, 11, 1, 0);
+        assertLt(g - gasleft(), 120_000, "dispute");
+        vm.roll(block.number + 2);
+        g = gasleft();
+        escrow.drawJudges(id, 11);
+        assertLt(g - gasleft(), 250_000, "draw, full pool");
+        g = gasleft();
+        escrow.payOut(id);
+        assertLt(g - gasleft(), 600_000, "pay out 11 parts");
+        assertEq(_bal(sA, tidB) + _bal(rep1, tidB), 110e6);
     }
 
     // ==================================================== the hand-out rule

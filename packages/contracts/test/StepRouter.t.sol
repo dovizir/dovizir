@@ -97,7 +97,57 @@ contract StepRouterTest is PaymasterBase {
         _run(_op(cust, _disputeCall(id)));
         _run(_op(cust, _disputeCall(id)));
         _refused(_op(cust, _disputeCall(id)), "Toman: step budget");
-        assertEq(router.stepTries(keccak256(abi.encode(id, uint256(0), toman.dispute.selector))), 2);
+        assertEq(router.stepTries(keccak256(abi.encode(id, uint256(0), toman.dispute.selector, cust))), 2);
+    }
+
+    /// M1: the other side's tries are its own; it cannot use up the customer's.
+    function test_toman_counterpartyCannotBurnYourTries() public {
+        uint256 id = _sentSale();
+        vm.startPrank(sarrafA);
+        registry.removeMember(cust);
+        registry.removeMember(rep);
+        vm.stopPrank();
+        bytes memory bad = _exec(address(toman), 0, abi.encodeCall(toman.dispute, (id, 0, uint8(0), bytes32(0))));
+        _run(_op(rep, bad));
+        _run(_op(rep, bad));
+        _refused(_op(rep, bad), "Toman: step budget");
+        _run(_op(cust, _disputeCall(id)));
+    }
+
+    /// M2: one account's steps do not use up another's day at the same sarraf.
+    function test_toman_dailyBudgetPerAccount() public {
+        uint256[] memory ids = new uint256[](11);
+        for (uint256 i; i < 11; ++i) {
+            TomanEscrow.Leg[] memory l = new TomanEscrow.Leg[](1);
+            l[0] = TomanEscrow.Leg(1, rep, sarrafA);
+            vm.prank(cust);
+            iou.safeTransferFrom(cust, address(toman), _id(sarrafA), 1, abi.encode(uint8(1), sarrafA, uint256(0), l));
+            ids[i] = toman.dealCount();
+        }
+        uint256 id = _sentSaleBy(rep);
+        vm.startPrank(sarrafA);
+        registry.removeMember(rep);
+        registry.removeMember(cust);
+        vm.stopPrank();
+        for (uint256 i; i < 10; ++i) {
+            _run(_op(rep, _exec(address(toman), 0, abi.encodeCall(toman.markSent, (ids[i], 0, bytes32(0), bytes32(0))))));
+        }
+        _refused(
+            _op(rep, _exec(address(toman), 0, abi.encodeCall(toman.markSent, (ids[10], 0, bytes32(0), bytes32(0))))),
+            "Toman: step budget"
+        );
+        // The customer's own day is untouched.
+        _run(_op(cust, _disputeCall(id)));
+    }
+
+    function _sentSaleBy(address payer) internal returns (uint256 id) {
+        TomanEscrow.Leg[] memory l = new TomanEscrow.Leg[](1);
+        l[0] = TomanEscrow.Leg(100e6, payer, sarrafA);
+        vm.prank(cust);
+        iou.safeTransferFrom(cust, address(toman), _id(sarrafA), 100e6, abi.encode(uint8(1), sarrafA, uint256(0), l));
+        id = toman.dealCount();
+        vm.prank(payer);
+        toman.markSent(id, 0, keccak256(abi.encode("r2", id)), 0);
     }
 
     function test_toman_onlyDueStepsOfAParty_areSponsored() public {
@@ -112,6 +162,8 @@ contract StepRouterTest is PaymasterBase {
         );
         vm.prank(sarrafA);
         registry.removeMember(rep);
+        // settle is not a sponsored step (anyone may call it, nothing is lost by waiting).
+        vm.warp(block.timestamp + 48 hours);
         _refused(
             _op(rep, _exec(address(toman), 0, abi.encodeCall(toman.settle, (id, 0)))), "Paymaster: not a member"
         );
@@ -124,14 +176,36 @@ contract StepRouterTest is PaymasterBase {
         DovizirPaymaster.Call[] memory one = new DovizirPaymaster.Call[](1);
         one[0] = two[0];
         _run(_op(cust, _batch(one)));
-        // 48 hours on, settling is a party's due step.
-        vm.warp(block.timestamp + 48 hours);
-        _run(_op(rep, _exec(address(toman), 0, abi.encodeCall(toman.settle, (id, 0)))));
-        // A stranger's settle is not.
-        _refused(
-            _op(recipient1, _exec(address(toman), 0, abi.encodeCall(toman.settle, (id, 0)))),
-            "Paymaster: not a member"
-        );
+        // Once disputed (for real), drawing the judges is a party's step.
+        vm.prank(cust);
+        toman.dispute(id, 0, 1, 0);
+        vm.roll(block.number + 2);
+        bytes memory draw = _exec(address(toman), 0, abi.encodeCall(toman.drawJudges, (id, 0)));
+        _run(_op(rep, draw));
+        _refused(_op(recipient1, draw), "Paymaster: not a member");
+    }
+
+    /// The customer is paid out (flow 4 shape: the customer is the payee).
+    function test_toman_payOut_byTheCustomer() public {
+        TomanEscrow.Leg[] memory l = new TomanEscrow.Leg[](2);
+        l[0] = TomanEscrow.Leg(60e6, rep, sarrafA);
+        l[1] = TomanEscrow.Leg(40e6, rep, sarrafA);
+        vm.prank(cust);
+        iou.safeTransferFrom(cust, address(toman), _id(sarrafA), 100e6, abi.encode(uint8(1), sarrafA, uint256(1 days), l));
+        uint256 id = toman.dealCount();
+        vm.startPrank(rep);
+        toman.markSent(id, 0, keccak256("p0"), 0);
+        toman.markSent(id, 1, keccak256("p1"), 0);
+        vm.stopPrank();
+        vm.startPrank(cust);
+        toman.confirm(id, 0);
+        toman.dispute(id, 1, 1, 0);
+        vm.stopPrank();
+        vm.prank(sarrafA);
+        registry.removeMember(cust);
+        bytes memory pay = _exec(address(toman), 0, abi.encodeCall(toman.payOut, (id)));
+        _run(_op(cust, pay));
+        _refused(_op(recipient1, pay), "Paymaster: not a member");
     }
 
     function test_toman_ordinaryStep_paidByTheCallersSarraf() public {
