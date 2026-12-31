@@ -26,6 +26,8 @@ export interface IndexerConfig {
   protocolGuard: `0x${string}`;
   /** KycRegistry (tierOf only; no events indexed). Used by shop cash-in; zero if unset. */
   kycRegistry?: `0x${string}`;
+  /** TomanEscrow (read by the toman sale routes and the keeper; not event-synced); zero if unset. */
+  tomanEscrow: `0x${string}`;
   /** Block to start indexing from (env START_BLOCK, default 0). */
   startBlock: bigint;
   /** getLogs page size. */
@@ -121,6 +123,7 @@ export async function loadConfig(): Promise<IndexerConfig> {
     addresses,
     protocolGuard: pickAddress("PROTOCOL_GUARD_ADDRESS", fileEnv),
     kycRegistry: pickAddress("KYC_REGISTRY_ADDRESS", fileEnv),
+    tomanEscrow: pickAddress("TOMAN_ESCROW_ADDRESS", fileEnv),
     startBlock: BigInt(process.env.START_BLOCK ?? "0"),
     pageSize: BigInt(process.env.PAGE_SIZE ?? "5000"),
     reorgDepth: BigInt(process.env.REORG_DEPTH ?? "12"),

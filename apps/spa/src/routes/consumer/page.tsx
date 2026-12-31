@@ -26,6 +26,8 @@ import { MigrateBanner } from "@/components/v1ef-migrate";
 import { useIsMember, useSponsorCheck } from "@/lib/v1c/hooks";
 import { SHOP_CASH_IN } from "@/lib/cashin/flag";
 import { SHOP_ESCROW } from "@/lib/shop/flag";
+import { TOMAN } from "@/lib/toman/flag";
+import { TomanHomeLinks } from "@/components/toman/home-links";
 import { V1leaveSponsorWarning } from "@/components/v1leave-sponsor-warning";
 
 /** Home: ONE aggregated IOU number (tranches hidden) + recent activity. */
@@ -204,6 +206,8 @@ export default function HomePage() {
           {tShop("title")}
         </Link>
       ) : null}
+
+      {TOMAN ? <TomanHomeLinks /> : null}
 
       {SHOP_CASH_IN ? (
         <Link

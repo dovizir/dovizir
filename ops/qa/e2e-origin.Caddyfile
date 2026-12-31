@@ -1,0 +1,30 @@
+# One local origin for a browser e2e on your OWN qa-style stack (template;
+# fill @…@ with sed): the SPA plus /_rpc, /_indexer and /_bundler, as the
+# root Caddy does for qa.dovizir.com. http://localhost is a secure context,
+# so passkeys work without TLS. Never the live qa ports.
+#
+#   sed -e "s#@WEB_PORT@#$WEB_PORT#; s#@QA_WWW@#$QA_WWW#; s#@BUNDLER_PORT@#$BUNDLER_PORT#; s#@GUARD_PORT@#$GUARD_PORT#; s#@INDEXER_PORT@#$INDEXER_PORT#" \
+#     ops/qa/e2e-origin.Caddyfile > "$QA_STATE/e2e.Caddyfile"
+#   caddy run --config "$QA_STATE/e2e.Caddyfile" --adapter caddyfile
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+:@WEB_PORT@ {
+	bind 127.0.0.1
+	handle_path /_bundler* {
+		reverse_proxy 127.0.0.1:@BUNDLER_PORT@
+	}
+	handle_path /_rpc* {
+		reverse_proxy 127.0.0.1:@GUARD_PORT@
+	}
+	handle_path /_indexer/* {
+		reverse_proxy 127.0.0.1:@INDEXER_PORT@
+	}
+	handle {
+		root * @QA_WWW@
+		try_files {path} /index.html
+		file_server
+	}
+}

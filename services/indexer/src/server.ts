@@ -72,6 +72,9 @@ import { verifierOf } from "./auth.js";
 import { recoveryModuleAbi } from "@dovizir/sdk";
 import { registerTomanRoutes } from "./toman-routes.js";
 import { loadDataKey } from "./toman-crypto.js";
+import { keeperStore, keeperTick, viemEscrowChain, viemKeeperChain } from "./toman-escrow-chain.js";
+import { createWalletClient, defineChain, http } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
 
 const guardAbi = parseAbi(["function maintainer() view returns (address)"]);
 const memberRegistryAbi = parseAbi(["function sarrafOf(address member) view returns (address)"]);
@@ -414,12 +417,16 @@ async function main() {
   // refused, never stored in plain text.
   const tomanKey = loadDataKey(process.env);
   if (!tomanKey) console.warn("[indexer] TOMAN_DATA_KEY unset or not 32 bytes: checked names and shared cards are off");
+  // Flow 1 sales read TomanEscrow; without its address they are refused.
+  const tomanEscrow = cfg.tomanEscrow !== ZERO ? viemEscrowChain(chainClient, cfg.tomanEscrow) : null;
+  if (!tomanEscrow) console.warn("[indexer] TOMAN_ESCROW_ADDRESS unset: toman sales are off");
   const toman = registerTomanRoutes(app, {
     db,
     chainId: cfg.chainId,
     guard: cfg.protocolGuard,
     chain: chainClient,
     key: tomanKey,
+    escrow: tomanEscrow,
     reader,
     maintainer,
     homeOf: (account) => {
@@ -437,6 +444,44 @@ async function main() {
       console.log(`[toman] purge: ${(e as Error).name}`);
     }
   }, 3_600_000).unref();
+  // Sales follow the escrow even when no party's app asks (a keeper's settle, a confirm from another device).
+  if (tomanEscrow) {
+    let syncing = false;
+    setInterval(() => {
+      if (syncing) return;
+      syncing = true;
+      void toman.syncSales().finally(() => (syncing = false));
+    }, 10_000).unref();
+  }
+  // The toman keeper (toman-escrow-chain.ts): draws judges, settles timeouts, pays out. Its OWN key,
+  // TOMAN_KEEPER_KEY (an EOA holding a little gas coin); unset or malformed = off, never another key.
+  const keeperKey = process.env.TOMAN_KEEPER_KEY?.trim();
+  if (tomanEscrow && keeperKey && /^0x[0-9a-fA-F]{64}$/.test(keeperKey)) {
+    const account = privateKeyToAccount(keeperKey as `0x${string}`);
+    const wallet = createWalletClient({
+      account,
+      chain: defineChain({ id: cfg.chainId, name: `chain-${cfg.chainId}`, nativeCurrency: { name: "gas", symbol: "GAS", decimals: 18 }, rpcUrls: { default: { http: [cfg.rpcUrl] } } }),
+      transport: http(cfg.rpcUrl),
+    });
+    const kdeps = {
+      chain: viemKeeperChain(chainClient, wallet, cfg.tomanEscrow),
+      store: keeperStore(db),
+      startBlock: cfg.startBlock,
+      onMoved: (dealId: bigint) => void toman.syncSales(dealId),
+      log: (m: string) => console.log(m),
+    };
+    let busy = false;
+    setInterval(() => {
+      if (busy) return;
+      busy = true;
+      keeperTick(kdeps)
+        .catch((e) => console.log(`[toman-keeper] ${(e as Error).message.split("\n")[0]?.slice(0, 160)}`))
+        .finally(() => (busy = false));
+    }, 5_000).unref();
+    console.log(`[toman-keeper] on, sending from ${account.address}`);
+  } else if (tomanEscrow) {
+    console.warn("[toman-keeper] off: TOMAN_KEEPER_KEY unset or malformed (disputes then wait for a party's app to draw the judges)");
+  }
 
   // Online shopping escrow: orders and their private texts (shop.ts).
   registerShopRoutes(app, {

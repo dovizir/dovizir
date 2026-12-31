@@ -104,13 +104,26 @@ Stored: amounts, times, parties and evidence hashes. Never names, card numbers
 or toman balances. An evidence hash is accepted once in the whole contract, so
 a receipt or tracking code cannot be used twice. The app must hash a tracking
 code with one fixed, secret key (not per deal), or the short code could be
-guessed from its hash while reuse stays detectable.
+guessed from its hash while reuse stays detectable. The indexer derives that
+key from `TOMAN_DATA_KEY` (HMAC-SHA256 of the normalised code: any digit
+script, spaces and dashes dropped), and the receipt image's hash is its
+keccak256.
+
+## Keeper
+
+The keeper (`services/indexer/src/toman-escrow-chain.ts`, run by the
+indexer every 5 s) calls `drawJudges` one block after a dispute or a
+refusal commits (so a reroll needs both sides to stay silent AND the keeper
+to be down), `settle` once `dueAt` has passed, and `payOut` for confirmed
+parts held back by a dispute. It sends from its own key,
+`TOMAN_KEEPER_KEY` in the indexer's secrets: an EOA holding a little gas
+coin, never a party's key and never the paymaster. Unset or malformed: the
+keeper is off (logged at start), and the parties' apps are the only ones
+who draw or settle. Fund it and watch its balance like the bundler's
+wallets.
 
 ## Not there yet
 
-- No keeper for `settle` or `drawJudges` (see the reroll above: the app of
-  the side that did not open the dispute should call `drawJudges` as soon as
-  the committed block exists).
 - Signatures from not-yet-deployed smart accounts (ERC-6492) are not accepted.
 - Bundler validation rules: the router reads escrow state, `block.timestamp`
   and `block.number` during validation, exactly as the shop escrow already

@@ -17,7 +17,7 @@
  *                       representative and the sarraf have signed it.
  *  - TomanLedgerEntry:  the entry itself; its EIP-712 hash is the entry hash.
  */
-import { hashTypedData, type Address, type Hex } from "viem";
+import { encodeAbiParameters, hashTypedData, type Address, type Hex } from "viem";
 import { deploymentDomain } from "./domain";
 
 export const TOMAN_DOMAIN_NAME = "Dovizir Toman";
@@ -207,4 +207,42 @@ export function buildTomanLedgerSignTypedData(s: TomanLedgerSign, chainId: numbe
     primaryType: "TomanLedgerSign" as const,
     message: s,
   };
+}
+
+
+// ----------------------------------------------------------------- the escrow
+
+/** TomanEscrow deal kinds (the first word of the funding `data`). */
+export const TOMAN_KIND_SALE = 1;
+export const TOMAN_KIND_PURCHASE = 2;
+export const TOMAN_KIND_FLOAT = 3;
+
+/** One part as the funder sends it: `who` pays (sale) or confirms (purchase); `payee` only for a sale. */
+export interface TomanLeg {
+  amount: bigint;
+  who: Address;
+  payee: Address;
+}
+
+const LEG_TUPLE = {
+  type: "tuple[]",
+  components: [
+    { name: "amount", type: "uint256" },
+    { name: "who", type: "address" },
+    { name: "payee", type: "address" },
+  ],
+} as const;
+
+/**
+ * `data` of a funding transfer: safeTransferFrom(from, escrow, tranche, amount, data)
+ * with data = abi.encode(uint8 kind, address other, uint256 finish, Leg[] legs).
+ * Flow 1 (a sale at a representative): kind 1, other = the deal's sarraf, finish 0
+ * (the escrow's 15-minute shop window), one leg paid to the sarraf and, for the
+ * representative's own toman, one paid to the representative.
+ */
+export function tomanDealData(kind: number, other: Address, finish: bigint, legs: TomanLeg[]): Hex {
+  return encodeAbiParameters(
+    [{ type: "uint8" }, { type: "address" }, { type: "uint256" }, LEG_TUPLE],
+    [kind, other, finish, legs.map((l) => ({ amount: l.amount, who: l.who, payee: l.payee }))],
+  );
 }

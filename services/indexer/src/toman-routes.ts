@@ -23,6 +23,7 @@
  *   POST /toman/reps/:rep/settle           the sarraf asks for toman back above the working amount
  *   GET  /toman/deals/:id                  a deal, to its parties (names released here)
  *   GET  /toman/deals/:id/card             the one shared card: the sarraf and the paying representative only
+ *   …/toman/sales, /toman/rep/code, /toman/sale/terms   flow 1, the QR sale (toman-sale-routes.ts)
  *
  * The privacy rule of this product: members and shops never see a wallet
  * address or a transaction; people are shown by @handle (or checked name), a
@@ -44,6 +45,9 @@ import { consumeOnce, initAuthSchema, verifierOf, verifySigned } from "./auth.js
 import { tokenBucket } from "./rate-limit.js";
 import { getIndicativeRate, initRampSchema } from "./ramp-store.js";
 import type { DataKey } from "./toman-crypto.js";
+import type { EscrowChain } from "./toman-escrow-chain.js";
+import { registerTomanSaleRoutes } from "./toman-sale-routes.js";
+import { initSaleSchema, purgeReceipts } from "./toman-sales.js";
 import {
   canonicalJson,
   initTomanSettingsSchema,
@@ -82,6 +86,7 @@ import {
   storeNameCheck,
   upsertRep,
   appendEntries,
+  AVG_MONTH_S,
   verifyChain,
   type Deployment,
   type Entry,
@@ -104,6 +109,8 @@ export interface TomanDeps {
   isSarraf: (account: string) => boolean;
   sarrafName: (sarraf: string) => string | null;
   handleOf: (account: string) => string | null;
+  /** TomanEscrow on chain (flow 1 sales); null/absent = not deployed: sales are refused. */
+  escrow?: EscrowChain | null;
   now?: () => number;
 }
 
@@ -172,6 +179,8 @@ const proposeBody = z
           z.object({ kind: z.literal("handover-sent"), amount: toman, account: z.string().max(64), method: z.enum(["card", "pol", "paya", "satna"]), ref }).strict(),
           z.object({ kind: z.literal("handover-confirmed"), amount: toman, ref }).strict(),
           z.object({ kind: z.literal("buy-with-hawala"), amount: toman, ref }).strict(),
+          // Toman that reached the representative outside a deal (e.g. handed over by the sarraf), into a named account.
+          z.object({ kind: z.literal("receive"), amount: toman, account: z.string().min(1).max(64), method: z.enum(["transfer", "cash"]), ref }).strict(),
         ]),
       )
       .min(1)
@@ -184,7 +193,7 @@ const settingsBody = z.object({ settings: z.unknown(), issuedAt, signature }).st
 
 const str = (x: bigint) => x.toString();
 
-export function registerTomanRoutes(app: FastifyInstance, deps: TomanDeps): { purge: () => number } {
+export function registerTomanRoutes(app: FastifyInstance, deps: TomanDeps): { purge: () => number; syncSales: (dealId?: bigint) => Promise<void> } {
   const { db, chainId, key } = deps;
   const guard = deps.guard as `0x${string}`;
   const d: Deployment = { chainId, guard };
@@ -193,6 +202,7 @@ export function registerTomanRoutes(app: FastifyInstance, deps: TomanDeps): { pu
   initAuthSchema(db);
   initTomanSchema(db);
   initTomanSettingsSchema(db);
+  initSaleSchema(db);
   initRampSchema(db); // the mid rate comes from the sarraf's published rate
   const writes = tokenBucket({ burst: 60, perSecond: 0.5, now });
   const unauth = { error: "sign in first: POST /session/challenge, then /session" };
@@ -500,7 +510,7 @@ export function registerTomanRoutes(app: FastifyInstance, deps: TomanDeps): { pu
     const items = [];
     for (const e of b.data.entries) {
       // The side the toman leaves records the send; the receiver records the arrival.
-      if ((e.kind === "move" || e.kind === "handover-sent" || e.kind === "buy-with-hawala") && s.as !== "representative")
+      if ((e.kind === "move" || e.kind === "handover-sent" || e.kind === "buy-with-hawala" || e.kind === "receive") && s.as !== "representative")
         return reply.code(403).send({ error: `${e.kind} is recorded by the representative` });
       if (e.kind === "handover-confirmed" && s.as !== "sarraf") return reply.code(403).send({ error: "the receiver confirms a handover" });
       if (e.kind === "buy-with-hawala") {
@@ -618,14 +628,38 @@ export function registerTomanRoutes(app: FastifyInstance, deps: TomanDeps): { pu
     // The customer already has it on the phone; nobody else gets it.
     if (!deal || (who !== deal.sarraf && who !== deal.rep)) return reply.code(404).send({ error: "no such deal" });
     if (deal.status === "ended" || deal.status === "cancelled") return reply.code(410).send({ error: "the deal is over" });
+    // A QR sale releases its card only once the hawala is in the escrow (GET /toman/sales/:id/card).
+    const sale = db.prepare("SELECT state FROM toman_sales WHERE id = ?").get(deal.id) as { state: string } | undefined;
+    if (sale && sale.state !== "funded" && sale.state !== "sent") return reply.code(404).send({ error: "no card to show" });
     const card = dealCard(db, key, deal.id);
     if (!card) return reply.code(404).send({ error: "no card on this deal" });
     reply.header("cache-control", "no-store");
     return { card };
   });
 
-  /** Delete shared cards `receiptMonths` after their deal ended (server.ts runs it hourly). */
-  return { purge: () => purgeEnded(db, loadTomanSettings(db), now()) };
+  const sales = registerTomanSaleRoutes(app, {
+    db,
+    d,
+    key,
+    reader: deps.reader,
+    homeOf: deps.homeOf,
+    isSarraf: deps.isSarraf,
+    sarrafName: deps.sarrafName,
+    handleOf: deps.handleOf,
+    escrow: deps.escrow ?? null,
+    now,
+    limited,
+  });
+
+  /** Delete shared cards and receipts `receiptMonths` after their deal ended (server.ts runs it hourly). */
+  return {
+    purge: () => {
+      const settings = loadTomanSettings(db);
+      // Receipts first: they find their deal by its end, which purging the card does not change.
+      return purgeReceipts(db, settings, now(), AVG_MONTH_S) + purgeEnded(db, settings, now());
+    },
+    syncSales: sales.syncAll,
+  };
 }
 
 // ------------------------------------------------------------------ views

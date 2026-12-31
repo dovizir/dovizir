@@ -113,3 +113,19 @@ export function formatFiatAmount(
   if (opts.approx) t = [BigInt(toTypedAmount(s, fiat)), ""];
   return `${tomanNumber(t[0], t[1], locale)} ${unit}`;
 }
+
+/**
+ * The toman API (/toman/*) speaks whole toman, not the stored rial: its figure
+ * → the stored digits every formatter above takes. "" when not a whole number.
+ */
+export function tomanToStored(toman: string | bigint): string {
+  const s = String(toman);
+  return /^\d+$/.test(s) ? String(BigInt(s) * RIALS_PER_TOMAN) : "";
+}
+
+/** What was typed as toman → whole toman for the toman API (null: not a whole positive number). */
+export function parseTomanInput(typed: string): string | null {
+  const digits = toAsciiDigits(typed).replace(GROUPING, "");
+  if (!/^\d+$/.test(digits) || BigInt(digits) === 0n) return null;
+  return String(BigInt(digits));
+}
