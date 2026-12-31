@@ -6,7 +6,8 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
-import type { Hex } from "@dovizir/sdk";
+import { rateCostWarning, rateSpreadBps, type Hex } from "@dovizir/sdk";
+import { TOMAN } from "@/lib/toman/flag";
 import { useRampSign } from "@/lib/hooks";
 import { FiatAmount } from "@/components/fiat-amount";
 import { fiatKeystroke, fiatUnit, formatFiatAmount, parseFiatInput } from "@/lib/fiat-amount";
@@ -31,6 +32,8 @@ export default function DeskRatesPage() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [costOk, setCostOk] = useState(false);
+  const tt = useTranslations("toman.large");
 
   const current = useQuery<IndicativeRateRecord | null>({
     queryKey: ["ramp", "rate", address, fiat],
@@ -44,6 +47,9 @@ export default function DeskRatesPage() {
   const buy = parseFiatInput(buyRate, fiat);
   const sell = parseFiatInput(sellRate, fiat);
   const currency = fiatUnit(fiat, locale);
+  // Toman through representatives costs about 0.6% a round trip (commissions, Dovizir's fee, the banks'): warn before a narrower spread is published.
+  const costWarn = TOMAN && fiat === "IRR" && !!buy && !!sell && rateCostWarning(BigInt(buy), BigInt(sell));
+  const spread = buy && sell ? rateSpreadBps(BigInt(buy), BigInt(sell)) : null;
 
   async function publish() {
     setError(null);
@@ -138,10 +144,21 @@ export default function DeskRatesPage() {
             {t("confirm", { unit, buy: formatFiatAmount(buy, fiat, locale), sell: formatFiatAmount(sell, fiat, locale) })}
           </p>
         )}
+        {costWarn ? (
+          <div data-testid="rate-cost-warning" className="mt-md flex flex-col gap-sm rounded-md border border-danger/50 bg-danger/5 p-md text-sm text-foreground">
+            <p className="font-semibold text-danger">{tt("costWarnTitle", { pct: new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format((spread ?? 0) / 100) })}</p>
+            <p>{tt("costWarnBody")}</p>
+            <label className="flex items-start gap-sm">
+              <input type="checkbox" data-testid="rate-cost-ok" checked={costOk} onChange={(e) => setCostOk(e.target.checked)} />
+              <span>{tt("costWarnOk")}</span>
+            </label>
+          </div>
+        ) : null}
         <p className="mt-md text-xs text-muted">{t("signHint")}</p>
         <button
           type="button"
-          disabled={!isConnected || !buy || !sell || busy}
+          data-testid="rate-publish"
+          disabled={!isConnected || !buy || !sell || busy || (costWarn && !costOk)}
           onClick={publish}
           className="mt-md rounded-pill bg-primary px-xl py-sm text-sm font-bold text-primary-foreground disabled:opacity-50"
         >

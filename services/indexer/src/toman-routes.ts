@@ -26,6 +26,7 @@
  *   …/toman/sales, /toman/rep/code, /toman/sale/terms   flow 1, the QR sale (toman-sale-routes.ts)
  *   …/toman/purchases, /toman/purchase/terms           flow 2, buying at a representative (toman-purchase-routes.ts)
  *   …/toman/handovers, /toman/reps/:rep/hawala, …/float settling with the sarraf, the float (toman-settle-routes.ts)
+ *   …/toman/orders, /toman/order/terms                 flows 3 and 4, large orders with splitting (toman-order-routes.ts)
  *
  * The privacy rule of this product: members and shops never see a wallet
  * address or a transaction; people are shown by @handle (or checked name), a
@@ -53,6 +54,8 @@ import { registerTomanPurchaseRoutes } from "./toman-purchase-routes.js";
 import { purgeHandoverReceipts, registerTomanSettleRoutes } from "./toman-settle-routes.js";
 import { initPurchaseSchema, purgePurchaseReceipts } from "./toman-purchases.js";
 import { initSaleSchema, purgeReceipts, saleByEscrowId } from "./toman-sales.js";
+import { initOrderSchema, purgeOrders } from "./toman-orders.js";
+import { registerTomanOrderRoutes } from "./toman-order-routes.js";
 import {
   canonicalJson,
   initTomanSettingsSchema,
@@ -67,6 +70,8 @@ import {
   addAccount,
   checkedName,
   dealCard,
+  luhnOk,
+  shebaOk,
   EntryRefused,
   entriesOf,
   figuresOf,
@@ -171,10 +176,20 @@ const accountBody = z
     pays: z.boolean(),
     hasCard: z.boolean().default(true),
     nickname: z.string().max(40).refine((s) => !NAME_RE_BAD.test(s), "nickname has control characters").default(""),
+    // Flow 4: the number customers of a large purchase pay into (kept encrypted, shown only to that part's customer).
+    card: z.string().regex(/^\d{16}$/).optional(),
+    sheba: z.string().regex(/^IR\d{24}$/).optional(),
+    holder: nameText.optional(),
   })
   .strict()
-  .refine((a) => a.receives || a.pays, "an account receives, pays, or both");
-const ref = z.string().max(80).regex(/^[\w:.-]*$/);
+  .refine((a) => a.receives || a.pays, "an account receives, pays, or both")
+  .refine((a) => (!a.card && !a.sheba) || !!a.holder, "the name on the account, with its number");
+// The refs the flows book themselves (a large order's parts) are theirs: a proposed entry cannot take one.
+const ref = z
+  .string()
+  .max(80)
+  .regex(/^[\w:.-]*$/)
+  .refine((r) => !/^order(in|out):/.test(r), "that reference is the app's own");
 const proposeBody = z
   .object({
     entries: z
@@ -208,6 +223,7 @@ export function registerTomanRoutes(app: FastifyInstance, deps: TomanDeps): { pu
   initTomanSettingsSchema(db);
   initSaleSchema(db);
   initPurchaseSchema(db);
+  initOrderSchema(db);
   initRampSchema(db); // the mid rate comes from the sarraf's published rate
   const writes = tokenBucket({ burst: 60, perSecond: 0.5, now });
   const unauth = { error: "sign in first: POST /session/challenge, then /session" };
@@ -467,7 +483,12 @@ export function registerTomanRoutes(app: FastifyInstance, deps: TomanDeps): { pu
     const b = accountBody.safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: b.error.issues[0]?.message ?? "bad request" });
     if (accountsOf(db, who).length >= 20) return reply.code(409).send({ error: "at most 20 accounts" });
-    return reply.code(201).send({ account: accountView(addAccount(db, who, b.data, now())) });
+    const { card, sheba, holder, ...a } = b.data;
+    if (card && !luhnOk(card)) return reply.code(422).send({ error: "check the card number", code: "card-invalid" });
+    if (sheba && !shebaOk(sheba)) return reply.code(422).send({ error: "check the شبا", code: "sheba-invalid" });
+    if ((card || sheba) && !key) return noKey(reply);
+    const number = card || sheba ? { key, value: { ...(card ? { card } : {}), ...(sheba ? { sheba } : {}), holder: holder! } } : undefined;
+    return reply.code(201).send({ account: accountView(addAccount(db, who, a, now(), number)) });
   });
 
   app.delete("/toman/rep/accounts/:id", async (req, reply) => {
@@ -661,6 +682,19 @@ export function registerTomanRoutes(app: FastifyInstance, deps: TomanDeps): { pu
     limited,
     floatScanFrom: deps.floatScanFrom,
   });
+  const orders = registerTomanOrderRoutes(app, {
+    db,
+    d,
+    key,
+    reader: deps.reader,
+    homeOf: deps.homeOf,
+    isSarraf: deps.isSarraf,
+    sarrafName: deps.sarrafName,
+    handleOf: deps.handleOf,
+    escrow: deps.escrow ?? null,
+    now,
+    limited,
+  });
   registerTomanSettleRoutes(app, {
     db,
     d,
@@ -684,6 +718,7 @@ export function registerTomanRoutes(app: FastifyInstance, deps: TomanDeps): { pu
         purgeReceipts(db, settings, now(), AVG_MONTH_S) +
         purgePurchaseReceipts(db, settings, now(), AVG_MONTH_S) +
         purgeHandoverReceipts(db, settings.receiptMonths, now(), AVG_MONTH_S) +
+        purgeOrders(db, settings, now(), AVG_MONTH_S) +
         purgeEnded(db, settings, now())
       );
     },
@@ -691,8 +726,9 @@ export function registerTomanRoutes(app: FastifyInstance, deps: TomanDeps): { pu
     syncSales: async (dealId?: bigint) => {
       if (dealId === undefined || saleByEscrowId(db, dealId)) await sales.syncAll(dealId);
       if (dealId === undefined || purchases.known(dealId)) await purchases.syncAll(dealId);
+      if (dealId === undefined || orders.known(dealId)) await orders.syncAll(dealId);
     },
-    knownDeal: (dealId: bigint) => !!saleByEscrowId(db, dealId) || purchases.known(dealId),
+    knownDeal: (dealId: bigint) => !!saleByEscrowId(db, dealId) || purchases.known(dealId) || orders.known(dealId),
   };
 }
 
@@ -731,6 +767,8 @@ const accountView = (a: RepAccount) => ({
   receives: a.receives,
   pays: a.pays,
   hasCard: a.hasCard,
+  hasSheba: a.hasSheba,
+  hasNumber: a.hasNumber,
   nickname: a.nickname,
 });
 

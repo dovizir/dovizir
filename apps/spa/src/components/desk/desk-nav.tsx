@@ -22,6 +22,7 @@ const items = [
   ...(TOMAN
     ? ([
         { href: "/desk/representatives", key: "representatives", toman: true },
+        { href: "/desk/large-orders", key: "largeOrders", toman: true },
         { href: "/desk/names", key: "names", toman: true },
       ] as const)
     : []),

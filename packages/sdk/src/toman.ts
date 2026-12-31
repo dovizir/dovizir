@@ -246,3 +246,32 @@ export function tomanDealData(kind: number, other: Address, finish: bigint, legs
     [kind, other, finish, legs.map((l) => ({ amount: l.amount, who: l.who, payee: l.payee }))],
   );
 }
+
+// ----------------------------------------------------------------- the rates' cost
+
+/**
+ * What one USDT can cost a sarraf in the toman flows, in basis points (the
+ * design's table): its representative's 0.1% each way, Dovizir's fee only when
+ * hawala is redeemed (0.2%) or newly deposited (0.1%), and the banks' fees on
+ * top (about 0.02% by پل, 0.04%–0.11% by کارت به کارت).
+ */
+export const TOMAN_COST_BPS = {
+  representative: { buy: 10, sell: 10 },
+  dovizirMost: { buy: 20, sell: 10 },
+  bank: { pol: 2, cardLow: 4, cardHigh: 11 },
+} as const;
+
+/** A buy and sell rate closer than this (about 0.6%) can lose money: the desk warns before publishing. */
+export const TOMAN_SAFE_SPREAD_BPS = 60;
+
+/** (sell − buy) / buy in basis points, rounded down (any unit, rial or toman); null when a rate is missing or not positive. */
+export function rateSpreadBps(buy: bigint, sell: bigint): number | null {
+  if (buy <= 0n || sell <= 0n) return null;
+  return Number(((sell - buy) * 10_000n) / buy);
+}
+
+/** True when the sarraf should be warned: the spread is under {TOMAN_SAFE_SPREAD_BPS} (a buy above the sell too). */
+export function rateCostWarning(buy: bigint, sell: bigint): boolean {
+  const s = rateSpreadBps(buy, sell);
+  return s !== null && s < TOMAN_SAFE_SPREAD_BPS;
+}

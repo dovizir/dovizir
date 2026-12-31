@@ -72,6 +72,7 @@ export const router = createBrowserRouter([
             { path: "my-cards", element: L(() => import("./routes/consumer/toman/cards")) },
             { path: "my-name", element: L(() => import("./routes/consumer/toman/name")) },
             { path: "representative", element: L(() => import("./routes/consumer/toman/representative")) },
+            { path: "large-toman", element: L(() => import("./routes/consumer/toman/large")) },
           ]
         : []),
       { path: "orders", element: L(() => import("./routes/consumer/orders/page")) },
@@ -104,6 +105,7 @@ export const router = createBrowserRouter([
         ? [
             { path: "desk/representatives", element: L(() => import("./routes/desk/desk/representatives/page")) },
             { path: "desk/names", element: L(() => import("./routes/desk/desk/names/page")) },
+            { path: "desk/large-orders", element: L(() => import("./routes/desk/desk/large-orders/page")) },
           ]
         : []),
       { path: "desk/help", element: L(() => import("./routes/help/page")) },

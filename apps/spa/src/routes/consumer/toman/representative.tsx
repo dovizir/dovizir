@@ -33,10 +33,11 @@ import {
   type MyRep,
   type SaleView,
 } from "@/lib/toman/api";
-import { BANKS, bankOfCard, groupCard, useBankName } from "@/lib/toman/cards";
+import { BANKS, bankOfCard, groupCard, luhnOk, shebaOk, useBankName } from "@/lib/toman/cards";
 import { SignEntries } from "@/components/toman/sign-entries";
 import { PosRisks, RepPurchases } from "@/components/toman/rep-purchases";
 import { RepSettle } from "@/components/toman/rep-settle";
+import { RepOrders } from "@/components/toman/rep-orders";
 import { TOMAN_ESCROW_ADDRESS } from "@/lib/toman/flag";
 
 const CODE_LABELS = ["کد پیگیری", "شماره ارجاع", "شماره مرجع", "کد رهگیری"];
@@ -440,6 +441,15 @@ function Accounts({ rep }: { rep: MyRep }) {
   const [receives, setReceives] = useState(true);
   const [nickname, setNickname] = useState("");
   const [adding, setAdding] = useState(false);
+  // Optional: the numbers customers of a large purchase pay into (kept encrypted; shown only to that part's customer).
+  const [cardNo, setCardNo] = useState("");
+  const [shebaNo, setShebaNo] = useState("");
+  const [holder, setHolder] = useState("");
+  const cardDigits = cardNo.replace(/\D/g, "");
+  const shebaText = shebaNo.replace(/\s/g, "").toUpperCase();
+  const cardBad = cardDigits !== "" && !(cardDigits.length === 16 && luhnOk(cardDigits));
+  const shebaBad = shebaText !== "" && !shebaOk(shebaText);
+  const needHolder = (cardDigits !== "" || shebaText !== "") && holder.trim() === "";
   const f = rep.figures && "held" in rep.figures ? (rep.figures as Figures) : null;
   return (
     <Card title={t("accounts")} hint={t("accountsHint")}>
@@ -457,6 +467,7 @@ function Accounts({ rep }: { rep: MyRep }) {
                     </span>
                     <span className="block text-xs text-muted">
                       {t(`kind.${a.kind}`)} · {[a.receives ? t("receives") : null, a.pays ? t("pays") : null].filter(Boolean).join(" · ")}
+                      {a.hasNumber ? ` · ${t("numberKept")}` : ""}
                     </span>
                   </span>
                   <span className="text-end text-xs text-muted">
@@ -506,14 +517,37 @@ function Accounts({ rep }: { rep: MyRep }) {
           <Field label={t("nickname")}>
             <input className={inputCls} value={nickname} maxLength={40} onChange={(e) => setNickname(e.target.value)} />
           </Field>
+          {receives ? (
+            <div className="flex flex-col gap-sm rounded-md bg-surface-alt p-md">
+              <p className="text-xs text-muted">{t("numbersHint")}</p>
+              <Field label={t("accountCard")}>
+                <input inputMode="numeric" dir="ltr" data-testid="rep-account-card" className={inputCls} value={cardNo} maxLength={19} onChange={(e) => setCardNo(e.target.value)} />
+              </Field>
+              {cardBad ? <p className="text-xs text-danger">{t("badCard")}</p> : null}
+              <Field label={t("accountSheba")}>
+                <input dir="ltr" data-testid="rep-account-sheba" className={inputCls} value={shebaNo} maxLength={30} placeholder="IR…" onChange={(e) => setShebaNo(e.target.value)} />
+              </Field>
+              {shebaBad ? <p className="text-xs text-danger">{t("badSheba")}</p> : null}
+              <Field label={t("accountHolder")}>
+                <input dir="auto" data-testid="rep-account-holder" className={inputCls} value={holder} maxLength={100} onChange={(e) => setHolder(e.target.value)} />
+              </Field>
+            </div>
+          ) : null}
           <button
             type="button"
             className={btn2Cls}
             data-testid="rep-account-save"
-            disabled={busy || (!pays && !receives)}
+            disabled={busy || (!pays && !receives) || cardBad || shebaBad || needHolder}
             onClick={() =>
               run(async () => {
-                await tomanCall("/toman/rep/accounts", { bank, kind, pays, receives, hasCard: true, nickname: nickname.trim() });
+                const numbers =
+                  receives && (cardDigits || shebaText)
+                    ? { ...(cardDigits ? { card: cardDigits } : {}), ...(shebaText ? { sheba: shebaText } : {}), holder: holder.trim() }
+                    : {};
+                await tomanCall("/toman/rep/accounts", { bank, kind, pays, receives, hasCard: true, nickname: nickname.trim(), ...numbers });
+                setCardNo("");
+                setShebaNo("");
+                setHolder("");
                 setNickname("");
                 setAdding(false);
                 await refresh();
@@ -597,6 +631,7 @@ export default function RepresentativePage() {
       <OpenSwitch rep={rep.data} />
       <PosRisks rep={rep.data} />
       <Requests />
+      <RepOrders />
       <RepPurchases />
       <Balance rep={rep.data} me={address as Hex} />
       <RepSettle rep={rep.data} me={address as Hex} />

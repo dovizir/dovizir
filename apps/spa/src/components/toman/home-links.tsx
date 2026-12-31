@@ -18,6 +18,9 @@ export function TomanHomeLinks() {
       <Link href="/sell-toman" data-testid="home-sell-toman" className={tile}>
         {t("sell")}
       </Link>
+      <Link href="/large-toman" data-testid="home-large-toman" className={`${tile} col-span-2`}>
+        {t("large")}
+      </Link>
       <Link href="/my-name" data-testid="home-my-name" className={`${tile} col-span-2`}>
         {t("myName")}
       </Link>

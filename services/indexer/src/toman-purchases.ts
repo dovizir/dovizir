@@ -278,7 +278,7 @@ export function pickupFromScan(text: string): string | null {
 // ------------------------------------------------------------------ rules the routes share
 
 /** Toman still coming in to `rep` (open purchases): it counts against the receive room before it lands. */
-export function incomingToman(db: DB, rep: string, now: number, except?: string): bigint {
+export function incomingToman(db: DB, rep: string, now: number, except?: string, liveAt: number = now): bigint {
   const rows = db
     .prepare("SELECT id, toman, state, answer_by FROM toman_purchases WHERE rep = ? AND state IN ('requested','held','sent')")
     .all(lc(rep)) as Row[];
@@ -288,7 +288,20 @@ export function incomingToman(db: DB, rep: string, now: number, except?: string)
     if (x.state === "requested" && ((x.answer_by as number | null) ?? 0) < now) continue;
     sum += BigInt(x.toman as string);
   }
-  return sum;
+  return sum + orderIncoming(db, rep, liveAt);
+}
+
+/** Toman customers of large purchases (flow 4) are still to pay into `rep`: it counts against the receive room too. */
+export function orderIncoming(db: DB, rep: string, now: number): bigint {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'toman_order_parts'").get()) return 0n;
+  const rows = db
+    .prepare(
+      `SELECT p.toman FROM toman_order_parts p JOIN toman_orders o ON o.id = p.order_id
+       WHERE p.rep = ? AND p.direction = 'buy' AND p.booked = 0 AND p.closed = 0
+         AND (o.state = 'funded' OR (o.state = 'quoted' AND o.quote_until >= ?))`,
+    )
+    .all(lc(rep), now) as { toman: string }[];
+  return rows.reduce((s, x) => s + BigInt(x.toman), 0n);
 }
 
 /** USDT of a float promised to requests the representative has not held yet (the chain deducts held ones itself). */
@@ -345,7 +358,10 @@ export function evidenceTaken(db: DB, hash: string, purchase: string, by: Receip
   if (db.prepare("SELECT 1 FROM toman_purchase_receipts WHERE (receipt_hash = ? OR code_hash = ?) AND NOT (purchase = ? AND by = ?)").get(hash, hash, purchase, by))
     return true;
   const handovers = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'toman_handovers'").get();
-  return !!handovers && !!db.prepare("SELECT 1 FROM toman_handovers WHERE receipt_hash = ? OR code_hash = ?").get(hash, hash);
+  if (handovers && db.prepare("SELECT 1 FROM toman_handovers WHERE receipt_hash = ? OR code_hash = ?").get(hash, hash)) return true;
+  // A large order's part receipts (toman-orders.ts): every flow shares one use per receipt.
+  const orders = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'toman_order_receipts'").get();
+  return !!orders && !!db.prepare("SELECT 1 FROM toman_order_receipts WHERE receipt_hash = ? OR code_hash = ?").get(hash, hash);
 }
 
 export interface PurchaseReceipt {
