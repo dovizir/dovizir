@@ -3,7 +3,8 @@
  * branch's app. Open / closed, requests with a countdown, the payment to make
  * (copy the card, check the name, attach the receipt and کد پیگیری), the
  * toman balance with the entries to sign, the accounts, the shop's own toman,
- * and the printed QR code customers scan.
+ * and the printed QR code customers scan. Flow 2: the کارتخوان risks, buy
+ * requests to hold, "Toman received", and settling with the sarraf.
  */
 "use client";
 
@@ -34,6 +35,8 @@ import {
 } from "@/lib/toman/api";
 import { BANKS, bankOfCard, groupCard, useBankName } from "@/lib/toman/cards";
 import { SignEntries } from "@/components/toman/sign-entries";
+import { PosRisks, RepPurchases } from "@/components/toman/rep-purchases";
+import { RepSettle } from "@/components/toman/rep-settle";
 import { TOMAN_ESCROW_ADDRESS } from "@/lib/toman/flag";
 
 const CODE_LABELS = ["کد پیگیری", "شماره ارجاع", "شماره مرجع", "کد رهگیری"];
@@ -592,8 +595,11 @@ export default function RepresentativePage() {
         {t(rep.data.representative.kind === "branch" ? "branchOf" : "shopOf", { sarraf: sarraf.name ?? (sarraf.handle ? `@${sarraf.handle}` : "—") })}
       </p>
       <OpenSwitch rep={rep.data} />
+      <PosRisks rep={rep.data} />
       <Requests />
+      <RepPurchases />
       <Balance rep={rep.data} me={address as Hex} />
+      <RepSettle rep={rep.data} me={address as Hex} />
       <Accounts rep={rep.data} />
       <OwnToman rep={rep.data} />
       <MyQr rep={rep.data} />

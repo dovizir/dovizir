@@ -95,3 +95,27 @@ describe("sync error log", () => {
     expect(lines.join("\n")).not.toMatch(/SECRETAPIKEY123/);
   });
 });
+
+describe("the reorg re-scan", () => {
+  it("never leaves the tail missing between two awaits (a short chain's tail is every event)", async () => {
+    const { allEvents, upsertEvents } = await import("../src/db.js");
+    const db = openDb(":memory:");
+    upsertEvents(db, [{ contract: "sarrafRegistry", event: "Certified", blockNumber: 150, blockTime: 0, logIndex: 0, txHash: "0x1", args: { sarraf: a(9) } }]);
+    setLastBlock(db, 160n);
+    const seen: number[] = [];
+    const c = {
+      getBlockNumber: async () => 160n,
+      getBlock: async () => ({ timestamp: 0n }),
+      getLogs: async () => {
+        seen.push(allEvents(db).length);
+        await new Promise((r) => setTimeout(r, 1));
+        return [];
+      },
+    };
+    await syncOnce({ db, cfg: { ...cfg(), reorgDepth: 100n }, client: c as never, sources: buildSources(cfg()) });
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((n) => n === 1)).toBe(true);
+    // The re-scan found nothing at block 150 any more: that event was reorged out, and is dropped with the page.
+    expect(allEvents(db)).toHaveLength(0);
+  });
+});

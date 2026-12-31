@@ -4,7 +4,7 @@
  * figures, deal records with the one shared card, and the one deal check.
  *
  * Everything here is synchronous, so a check-then-write never has an await in
- * the middle (same rule as cashin.ts). Signatures are verified by the routes
+ * the middle (same rule as the ramp and shop stores). Signatures are verified by the routes
  * before they call in.
  *
  * Never stored in plain text: checked names (with the sarraf's signature over
@@ -151,6 +151,17 @@ export function initTomanSchema(db: DB): void {
       card_blob  TEXT             -- AES-GCM {card, holder, sheba}; AAD "card|<id>"
     );
     CREATE INDEX IF NOT EXISTS toman_deals_by_customer ON toman_deals (customer, created_at);
+    -- Hawala a representative sent its sarraf to buy toman (settling), as read from
+    -- the chain: the transaction is the proof, each one counted once.
+    CREATE TABLE IF NOT EXISTS toman_hawala_payments (
+      tx_hash    TEXT PRIMARY KEY,
+      rep        TEXT NOT NULL,
+      sarraf     TEXT NOT NULL,
+      usdt       TEXT NOT NULL,
+      toman      TEXT NOT NULL,
+      rate       TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
   `);
 }
 
@@ -464,6 +475,18 @@ export interface Entry {
   proposer: string;
   /** Who has co-signed it (from toman_ledger_signed). */
   signedBy: string[];
+  /**
+   * Buying toman with hawala whose transfer the server read on chain (toman_hawala_payments):
+   * the hawala arriving is the sarraf's side of it, so the representative's signature is enough.
+   */
+  onChain?: boolean;
+  /**
+   * A fact the representative already stated by acting, so it counts with no
+   * signature: a purchase the representative confirmed on chain (its receipt,
+   * commission and fee), or toman another representative sent that this one
+   * confirmed arrived. Withholding a signature cannot keep such debt off the books.
+   */
+  fact?: boolean;
 }
 
 const rowToEntry = (x: Row, signedBy: string[]): Entry => ({
@@ -638,7 +661,24 @@ export function entriesOf(db: DB, rep: string): Entry[] {
     .all(lc(rep)) as { hash: string; signer: string }[];
   const by = new Map<string, string[]>();
   for (const s of signed) by.set(s.hash, [...(by.get(s.hash) ?? []), s.signer]);
-  return rows.map((x) => rowToEntry(x, by.get(x.hash as string) ?? []));
+  const paid = new Set(
+    (db.prepare("SELECT tx_hash FROM toman_hawala_payments WHERE rep = ?").all(lc(rep)) as { tx_hash: string }[]).map((x) => `hawala:${x.tx_hash}`),
+  );
+  const has = (t: string) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t);
+  const facts = new Set<string>([
+    ...(has("toman_purchases")
+      ? (db.prepare("SELECT id FROM toman_purchases WHERE rep = ? AND ledger_done = 1").all(lc(rep)) as { id: string }[]).map((x) => `purchase:${x.id}`)
+      : []),
+    ...(has("toman_handovers")
+      ? (db.prepare("SELECT id FROM toman_handovers WHERE to_rep = ? AND state = 'confirmed'").all(lc(rep)) as { id: string }[]).map((x) => `handover:${x.id}`)
+      : []),
+  ]);
+  return rows.map((x) => {
+    const e = rowToEntry(x, by.get(x.hash as string) ?? []);
+    if (e.kind === "buy-with-hawala" && paid.has(e.ref)) e.onChain = true;
+    if (facts.has(e.ref) && (e.ref.startsWith("purchase:") || e.kind === "receive")) e.fact = true;
+    return e;
+  });
 }
 
 /**
@@ -675,8 +715,12 @@ export function recordLedgerSignature(
   })();
 }
 
-/** An entry counts once both its representative and its sarraf have signed it. */
-export const counts = (e: Entry) => e.signedBy.includes(e.rep) && e.signedBy.includes(e.sarraf);
+/**
+ * An entry counts once both its representative and its sarraf have signed it. Buying
+ * toman with hawala read on chain counts once the representative signed: the hawala
+ * reaching the sarraf is its confirmation ("the debt falls when the hawala arrives").
+ */
+export const counts = (e: Entry) => e.fact === true || (e.signedBy.includes(e.rep) && (e.signedBy.includes(e.sarraf) || e.onChain === true));
 
 export class LedgerTampered extends Error {
   constructor(public seq: number) {
@@ -717,6 +761,8 @@ export interface AccountFigures {
   sentThisMonth: bigint;
   /** Sent today by each way of paying (the per-card / per-account method limits are per day). */
   sentTodayBy: Partial<Record<Method, bigint>>;
+  /** Transfers received today by each way (five پل a day into one account), the ledger's and those still on their way in. */
+  receivedTodayBy: Partial<Record<Method, number>>;
 }
 
 export type StopReason = "paused" | "limit-used-up" | "sent-limit-reached" | "holding-a-days-sending" | "ceiling" | "settle-overdue";
@@ -824,7 +870,13 @@ export function fold(
   };
 
   for (const x of extraUsage) {
-    if (!x.account || x.amount <= 0n) continue;
+    if (!x.account) continue;
+    if (x.dir === "in") {
+      // A transfer into the account (flow 2's purchases not yet in the ledger, or sent back): the receive side's count.
+      if (localDayOf(x.at, settings).day === today) use(x.account).recv[x.method] = (use(x.account).recv[x.method] ?? 0) + 1;
+      continue;
+    }
+    if (x.amount <= 0n) continue;
     const u = use(x.account);
     if (bankMonthOf(x.at, settings) === month) u.month += x.amount;
     if (localDayOf(x.at, settings).day === today) {
@@ -946,6 +998,7 @@ export function fold(
       sentToday: u?.day ?? 0n,
       sentThisMonth: u?.month ?? 0n,
       sentTodayBy: { ...(u?.byMethod ?? {}) },
+      receivedTodayBy: { ...(u?.recv ?? {}) },
     };
   });
 
@@ -966,12 +1019,14 @@ export function fold(
     settle,
   };
 }
-/** One transfer out of an account that the ledger does not (yet) carry. */
+/** One transfer out of (or, `dir: "in"`, into) an account that the ledger does not (yet) carry. */
 export interface AccountUsage {
   account: string;
   amount: bigint;
   method: Method;
   at: number;
+  /** "in": a receipt, counted on the receive side (five پل a day into one account); default "out". */
+  dir?: "in" | "out";
 }
 
 /**
@@ -1013,11 +1068,47 @@ export function saleUsageOf(db: DB, rep: string, now: number): AccountUsage[] {
   return out;
 }
 
+/**
+ * The bank-limit usage of a representative's flow-2 purchases (toman-purchases.ts)
+ * that the ledger does not carry yet:
+ *  - a transfer still on its way in (requested, held or marked paid): one receipt
+ *    into its account today, so two open purchases cannot both take the fifth پل;
+ *  - a transfer from another name that the representative sent back: the receipt
+ *    it was, and the payment out it took (all payments out count toward the limits).
+ * A finished purchase is the ledger's "receive" entry, counted there.
+ */
+export function purchaseUsageOf(db: DB, rep: string, now: number): AccountUsage[] {
+  const has = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'toman_purchases'").get();
+  if (!has) return [];
+  const rows = db
+    .prepare(
+      `SELECT account, way, transfer_by, toman, state, answer_by, created_at, back_at, back_account, back_amount FROM toman_purchases
+       WHERE rep = ? AND (back_at >= ? OR state IN ('requested', 'held', 'sent'))`,
+    )
+    .all(lc(rep), now - 40 * DAY) as Row[];
+  const out: AccountUsage[] = [];
+  for (const x of rows) {
+    const method = (x.transfer_by as Method | null) ?? null;
+    if (x.back_at !== null && x.back_at !== undefined) {
+      if (method) out.push({ account: x.account as string, amount: 0n, method, at: x.back_at as number, dir: "in" });
+      out.push({ account: x.back_account as string, amount: BigInt(x.back_amount as string), method: method ?? "card", at: x.back_at as number });
+      continue;
+    }
+    if (x.way !== "transfer" || !method) continue;
+    const live = x.state !== "requested" || ((x.answer_by as number | null) ?? 0) >= now;
+    if (live) out.push({ account: x.account as string, amount: 0n, method, at: now, dir: "in" });
+  }
+  return out;
+}
+
 /** The figures for one representative, from the database. */
 export function figuresOf(db: DB, rep: string, settings: TomanSettings, d: Deployment, now: number): Figures | undefined {
   const r = getRep(db, rep);
   if (!r) return undefined;
-  return fold(r, entriesOf(db, rep), accountsOf(db, rep, true), reservedOf(db, rep, now), settings, d, now, saleUsageOf(db, rep, now));
+  return fold(r, entriesOf(db, rep), accountsOf(db, rep, true), reservedOf(db, rep, now), settings, d, now, [
+    ...saleUsageOf(db, rep, now),
+    ...purchaseUsageOf(db, rep, now),
+  ]);
 }
 
 // =============================================================== reservations
@@ -1261,11 +1352,11 @@ const rowToDeal = (x: Row): Deal => ({
  * Check and record a toman deal in one synchronous block. The one card the
  * customer chose travels encrypted: the server keeps only the ciphertext.
  */
-export function openDeal(db: DB, deps: DealCheckDeps, q: DealCheckInput & { card?: SharedCard }): { ok: true; deal: Deal } | Extract<DealCheck, { ok: false }> {
+export function openDeal(db: DB, deps: DealCheckDeps, q: DealCheckInput & { card?: SharedCard; id?: string }): { ok: true; deal: Deal } | Extract<DealCheck, { ok: false }> {
   return db.transaction(() => {
     const c = checkTomanDeal(db, deps, q);
     if (!c.ok) return c;
-    const id = randomUUID();
+    const id = q.id ?? randomUUID();
     const blob = q.card ? seal(deps.key, JSON.stringify(q.card), cardAad(id)) : null;
     db.prepare(
       `INSERT INTO toman_deals (id, customer, sarraf, rep, direction, usdt, status, created_at, card_blob) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?)`,

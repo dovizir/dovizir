@@ -1,7 +1,9 @@
 /**
  * /desk/representatives: the sarraf appoints its branches and trusted shops as
  * representatives (ceiling, working amount, ways of paying, commission),
- * pauses them, sees what each holds, and co-signs their toman entries.
+ * pauses them, sees what each holds, and co-signs their toman entries; sets
+ * hawala aside for customers buying there (flow 2), asks for toman back, and
+ * confirms the toman a representative sent.
  */
 "use client";
 
@@ -13,6 +15,8 @@ import type { TomanPayWay, TomanReceiveWay, TomanRepKind } from "@dovizir/sdk";
 import { Card, Field, Msg, btn2Cls, btnCls, inputCls } from "@/components/v1d-ui";
 import { Toman, useTomanErrorText } from "@/components/toman/ui";
 import { SignEntries } from "@/components/toman/sign-entries";
+import { DeskFloat } from "@/components/toman/desk-float";
+import { TOMAN } from "@/lib/toman/flag";
 import { parseTomanInput } from "@/lib/fiat-amount";
 import { useAccountInput } from "@/lib/v1d/use-account-input";
 import { useLedger, useSarrafReps, useTomanSigner, type Figures, type SarrafRep } from "@/lib/toman/api";
@@ -83,6 +87,7 @@ function RepRow({ r }: { r: SarrafRep }) {
         {r.receives.length ? ` · ${r.receives.map((p) => t(`receive.${p}`)).join(" · ")}` : ""} · {t("commissionIs", { percent: new Intl.NumberFormat([locale, "en-US"], { maximumFractionDigits: 2 }).format(r.commissionBps / 100) })}
       </p>
       {r.figures && "tampered" in r.figures ? <Msg tone="danger">{t("tampered")}</Msg> : null}
+      {TOMAN ? <DeskFloat r={r} /> : null}
       {ledger.data ? <SignEntries rep={r.representative} side="sarraf" entries={ledger.data.entries} testId="reps-entry" buttonId="reps-sign" /> : null}
       {error ? <Msg tone="danger">{error}</Msg> : null}
     </li>

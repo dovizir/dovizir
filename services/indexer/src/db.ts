@@ -83,7 +83,12 @@ export function upsertEvents(db: DB, events: IndexedEvent[]): void {
   tx(events);
 }
 
-/** Drop events at or above `fromBlock` — the reorg re-scan replaces them. */
+/** Drop events in [fromBlock, toBlock] — the reorg re-scan replaces them, page by page. */
+export function deleteEventsBetween(db: DB, fromBlock: bigint, toBlock: bigint): void {
+  db.prepare("DELETE FROM events WHERE block_number >= ? AND block_number <= ?").run(Number(fromBlock), Number(toBlock));
+}
+
+/** Drop events at or above `fromBlock`. */
 export function deleteEventsFrom(db: DB, fromBlock: bigint): void {
   db.prepare("DELETE FROM events WHERE block_number >= ?").run(Number(fromBlock));
 }

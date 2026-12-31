@@ -45,7 +45,6 @@ import { buildSources, runSyncLoop } from "./sync.js";
 import { knownSarrafs, membersOf, networkStats, sarrafPnl } from "./derive.js";
 import { initRampSchema } from "./ramp-store.js";
 import { initP2pSchema } from "./p2p-store.js";
-import { mountCashIn } from "./cashin-mount.js";
 import { registerTradeRoutes } from "./trade-routes.js";
 import { findTransfers } from "./activity.js";
 import { initMembersSchema, registerMembersRoutes } from "./members.js";
@@ -79,7 +78,6 @@ import { privateKeyToAccount } from "viem/accounts";
 const guardAbi = parseAbi(["function maintainer() view returns (address)"]);
 const memberRegistryAbi = parseAbi(["function sarrafOf(address member) view returns (address)"]);
 const ZERO = "0x0000000000000000000000000000000000000000";
-const kycTierAbi = parseAbi(["function tierOf(address member) view returns (uint8)"]);
 const iouTransferAbi = parseAbi([
   "event TransferSingle(address indexed operator, address indexed from, address indexed to, uint256 id, uint256 value)",
   "event TransferBatch(address indexed operator, address indexed from, address indexed to, uint256[] ids, uint256[] values)",
@@ -136,14 +134,11 @@ async function main() {
 
   const configured = addressesConfigured(cfg);
   const stop = { stopped: false };
-  // Shop cash-in (v1.1): settles from the indexed transfers after each pass.
-  let cashInReconcile: (() => void) | undefined;
   let afterRecovery: (() => void) | undefined;
   if (configured) {
     const client = makeClient(cfg.rpcUrl);
     const sources = buildSources(cfg);
     void runSyncLoop({ db, cfg, client, sources, notify, afterSync: () => {
-      cashInReconcile?.();
       recoveryTick?.();
       afterRecovery?.();
     }, log: (m) => console.log(`[sync] ${m}`) }, stop);
@@ -258,28 +253,6 @@ async function main() {
       functionName: "sarrafOf",
       args: [account as `0x${string}`],
     });
-  // Off unless FEATURE_SHOP_CASH_IN=1: its routes do not exist (404).
-  cashInReconcile = mountCashIn(app, process.env, {
-    db,
-    chainId: cfg.chainId,
-    guard: cfg.protocolGuard,
-    chain: chainClient,
-    reader,
-    isCertified,
-    notify,
-    sarrafOf,
-    handleOf: (account) => handleOfAccount(db, account),
-    tierOf: async (account) =>
-      Number(
-        await chainClient.readContract({
-          address: cfg.kycRegistry!,
-          abi: kycTierAbi,
-          functionName: "tierOf",
-          args: [account as `0x${string}`],
-        }),
-      ),
-    head: async () => Number(await chainClient.getBlockNumber({ cacheTime: 0 })),
-  })?.reconcile;
   registerPushRoutes(app, {
     db,
     reader,
@@ -418,7 +391,7 @@ async function main() {
   const tomanKey = loadDataKey(process.env);
   if (!tomanKey) console.warn("[indexer] TOMAN_DATA_KEY unset or not 32 bytes: checked names and shared cards are off");
   // Flow 1 sales read TomanEscrow; without its address they are refused.
-  const tomanEscrow = cfg.tomanEscrow !== ZERO ? viemEscrowChain(chainClient, cfg.tomanEscrow) : null;
+  const tomanEscrow = cfg.tomanEscrow !== ZERO ? viemEscrowChain(chainClient, cfg.tomanEscrow, cfg.addresses.iouToken) : null;
   if (!tomanEscrow) console.warn("[indexer] TOMAN_ESCROW_ADDRESS unset: toman sales are off");
   const toman = registerTomanRoutes(app, {
     db,
@@ -427,6 +400,7 @@ async function main() {
     chain: chainClient,
     key: tomanKey,
     escrow: tomanEscrow,
+    floatScanFrom: BigInt(cfg.startBlock),
     reader,
     maintainer,
     homeOf: (account) => {

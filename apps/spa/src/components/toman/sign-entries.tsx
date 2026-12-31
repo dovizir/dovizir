@@ -28,6 +28,9 @@ function useRun() {
   return { busy, error, run };
 }
 
+/** Counted once both sides signed; hawala read on chain counts on the representative's signature alone. */
+const counts = (e: LedgerEntry) => e.fact === true || (e.signedBy.representative && (e.signedBy.sarraf || e.onChain === true));
+
 function EntryRows({ entries, testId, me }: { entries: LedgerEntry[]; testId: string; me: "representative" | "sarraf" }) {
   const t = useTranslations("toman.ledger");
   const locale = useLocale();
@@ -43,6 +46,7 @@ function EntryRows({ entries, testId, me }: { entries: LedgerEntry[]; testId: st
         >
           <span>
             <span className="block text-foreground">{t(`kind.${e.kind}` as "kind.pay")}</span>
+            {e.onChain ? <span className="block text-xs text-muted">{t("onChain")}</span> : null}
             <span className="block text-xs text-muted">{new Date(e.createdAt * 1000).toLocaleString(locale)}</span>
           </span>
           <span className="text-end">
@@ -50,7 +54,7 @@ function EntryRows({ entries, testId, me }: { entries: LedgerEntry[]; testId: st
               <Toman value={e.amount} />
             </span>
             <span className="block text-xs text-muted">
-              {e.signedBy.representative && e.signedBy.sarraf ? t("counted") : (me === "representative" ? e.signedBy.representative : e.signedBy.sarraf) ? t("waitingOther") : t("waitingYou")}
+              {counts(e) ? t("counted") : (me === "representative" ? e.signedBy.representative : e.signedBy.sarraf) ? t("waitingOther") : t("waitingYou")}
             </span>
           </span>
         </li>
@@ -64,7 +68,7 @@ export function SignEntries({ rep, side, entries, testId, buttonId }: { rep: Hex
   const t = useTranslations("toman.ledger");
   const signer = useTomanSigner();
   const { busy, error, run } = useRun();
-  const open = entries.filter((e) => !(e.signedBy.representative && e.signedBy.sarraf));
+  const open = entries.filter((e) => !counts(e));
   const mine = open.filter((e) => !(side === "representative" ? e.signedBy.representative : e.signedBy.sarraf));
   if (!open.length) return <p className="text-xs text-muted">{t("allSigned")}</p>;
   return (

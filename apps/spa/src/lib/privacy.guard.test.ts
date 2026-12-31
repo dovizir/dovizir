@@ -62,7 +62,7 @@ describe("no member-facing screen renders an address or a transaction hash", () 
   const files = memberFiles().filter((f) => f.endsWith(".tsx") && !ALLOWED.includes(f));
 
   it("covers the member screens", () => {
-    for (const f of ["routes/consumer/page.tsx", "routes/welcome/page.tsx", "components/v1h-confirm-payment.tsx", "routes/consumer/shop-cash-in/order.tsx"])
+    for (const f of ["routes/consumer/page.tsx", "routes/welcome/page.tsx", "components/v1h-confirm-payment.tsx", "routes/consumer/toman/buy.tsx"])
       expect(files, f).toContain(f);
   });
 

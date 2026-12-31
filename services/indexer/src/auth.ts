@@ -44,6 +44,10 @@ export function initAuthSchema(db: DB): void {
  * Synchronous, so two concurrent requests that both passed the (async)
  * signature check still race on the PRIMARY KEY and only one wins.
  */
+/** One IOU transfer pays for one thing: a ramp order's cash-out or a representative's toman bought with hawala. */
+export const iouSentTxKey = (h: string) =>
+  ({ domain: { name: "iou-sent-tx" }, types: { Tx: [{ name: "h", type: "string" }] }, primaryType: "Tx", message: { h: h.toLowerCase() } }) as const;
+
 export function wasUsed(db: DB, typed: Record<string, unknown>): boolean {
   return !!db.prepare("SELECT 1 FROM used_authorisations WHERE digest = ?").get(hashTypedData(typed as never));
 }

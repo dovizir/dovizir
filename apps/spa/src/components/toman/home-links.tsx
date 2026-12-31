@@ -6,16 +6,19 @@ import { useRepIfSignedIn } from "@/lib/toman/api";
 
 const tile = "rounded-md bg-surface p-lg text-center text-sm font-medium text-foreground shadow-sm";
 
-/** Home: sell hawala for toman, my name; the representative section only once /toman/rep answers. */
+/** Home: buy hawala with toman, sell it for toman, my name; the representative section only once /toman/rep answers. */
 export function TomanHomeLinks() {
   const t = useTranslations("toman.home");
   const rep = useRepIfSignedIn();
   return (
     <div className="grid grid-cols-2 gap-md">
+      <Link href="/buy-toman" data-testid="home-buy-toman" className={tile}>
+        {t("buy")}
+      </Link>
       <Link href="/sell-toman" data-testid="home-sell-toman" className={tile}>
         {t("sell")}
       </Link>
-      <Link href="/my-name" data-testid="home-my-name" className={tile}>
+      <Link href="/my-name" data-testid="home-my-name" className={`${tile} col-span-2`}>
         {t("myName")}
       </Link>
       {rep.data ? (

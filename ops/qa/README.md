@@ -59,6 +59,9 @@ The qa sarraf is a plain key, so `deploy-v1.sh` exempts it from the no-words lim
 ## Toman flow 1 e2e (`e2e-toman-flow1.mjs`)
 The QR sale at another sarraf's representative, in two browser contexts (a customer of sarraf A, a shop of sarraf B), on a **fresh local anvil stack** of your own like the recovery e2e. Before `deploy-v1.sh --fresh`, add `TOMAN_KEEPER_KEY` (a public anvil dev key such as #6, never a real one) to `$QA_HOME/secrets.env` so the keeper runs too. Serve the SPA with `/_rpc`, `/_indexer` and `/_bundler` from one origin with `e2e-origin.Caddyfile` (fill its placeholders with `sed`), then `OUT=<dir> node ops/qa/e2e-toman-flow1.mjs $PUBLIC_ORIGIN`. It shoots every flow-1 screen at 360px in en and fa into `$OUT`. A short `TWAB_WINDOW` (e.g. 120) keeps the certification warp quick.
 
+
+## Toman flow 2 e2e (`e2e-toman-flow2.mjs`)
+A customer buying hawala with toman at a representative (cash, کارتخوان, transfer, and a transfer from another name sent back) and the representative settling with its sarraf (toman with a receipt, then hawala at the mid rate), on the same kind of fresh local stack as flow 1 (`TOMAN_KEEPER_KEY` in `$QA_HOME/secrets.env`, `TWAB_WINDOW=120`, `e2e-origin.Caddyfile`). `OUT=<dir> node ops/qa/e2e-toman-flow2.mjs $PUBLIC_ORIGIN` shoots every flow-2 screen at 360px in en and fa into `$OUT`.
 ## Why the RPC guard exists
 
 Anvil exposes cheat methods (`anvil_reset`, `evm_increaseTime`, `anvil_setBalance`),

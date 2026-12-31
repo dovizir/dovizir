@@ -15,6 +15,7 @@ import {
   getChainId,
   getProtocolGuard,
   tomanRepPayload,
+  TOMAN_POS_RISKS_VERSION,
   type TomanPayWay,
   type TomanReceiveWay,
   type TomanRepKind,
@@ -72,6 +73,103 @@ export interface SaleTerms {
   name: { checked: boolean; void: boolean };
 }
 
+// ------------------------------------------------------------------ flow 2: buying at a representative
+
+export type PurchaseWay = "pos" | "transfer" | "cash";
+export type TransferBy = "card" | "pol";
+export type PurchaseState = "requested" | "held" | "sent" | "done" | "declined" | "cancelled" | "expired" | "returned" | "disputed";
+export const OPEN_PURCHASE: PurchaseState[] = ["requested", "held", "sent", "disputed"];
+
+export interface PurchaseReceipt {
+  by: "customer" | "representative";
+  hasImage: boolean;
+  codeLabel: string | null;
+  code: string | null;
+}
+
+export interface PurchaseView {
+  id: string;
+  role: "customer" | "representative" | "sarraf";
+  state: PurchaseState;
+  way: PurchaseWay;
+  transferBy: TransferBy | null;
+  usdt: string;
+  toman: string;
+  rate: string;
+  createdAt: number;
+  answerBy: number | null;
+  payBy: number | null;
+  paidAt: number | null;
+  doneAt: number | null;
+  sarraf: Label | null;
+  representative: { handle: string | null; kind: TomanRepKind } | null;
+  account: { bank: string; kind: "personal" | "business" } | null;
+  receipts: PurchaseReceipt[];
+  sentBack: { at: number; codeLabel: string | null; code: string | null } | null;
+  escrow: { dealId: string; part: PartState } | null;
+  /** Customer only: the code a representative scans, while no representative has it. */
+  pickup?: string;
+  customer?: {
+    handle: string | null;
+    checkedName: { name: string; by: Label; method: string; checkedAt: number } | null;
+  };
+  /** Representative only, while requested: the openFromFloat call that holds the hawala. */
+  hold?: { escrow: Hex; data: Hex };
+  /** Held on chain by the representative without a request: the server recorded it (no name or limits were checked). */
+  unrequested?: boolean;
+}
+
+export interface PurchaseTerms {
+  sarraf: Label;
+  ownSarraf: boolean;
+  representative: { handle: string | null; kind: TomanRepKind; open: boolean } | null;
+  rate: string | null;
+  ways: PurchaseWay[];
+  maxUsdt: string;
+  floatUsdt: string | null;
+  perDealUsdt: string;
+  left7dUsdt: string;
+  posDayToman: string;
+  name: { checked: boolean; void: boolean };
+}
+
+export interface HandoverView {
+  id: string;
+  role: "sender" | "receiver" | "sarraf";
+  state: "sent" | "confirmed" | "not-arrived";
+  amount: string;
+  method: TomanPayWay;
+  createdAt: number;
+  answeredAt: number | null;
+  from: { handle: string | null; kind: TomanRepKind; bank: string | null };
+  to: { kind: "representative"; handle: string | null } | { kind: "sarraf"; sarraf: Label };
+  receipt: { codeLabel: string; code: string; hasImage: boolean };
+  /** The sarraf's desk only. */
+  fromAddress?: Hex;
+}
+
+export interface HawalaQuote {
+  /** The quote the transfer is claimed against (its rate holds for 15 minutes). */
+  quote: string;
+  validUntil: number;
+  amount: string;
+  usdt: string;
+  rate: string;
+  buyRate: string;
+  sellRate: string;
+  sarraf: Label;
+  /** abi-encoded recipient, for the app's own transfer (never shown). */
+  payTo: Hex;
+}
+
+export interface SettleView {
+  amount: string;
+  due: number;
+  progress: string;
+  confirmed: string;
+  state: "open" | "done" | "overdue";
+}
+
 export interface Figures {
   held: string;
   onItsWay: string;
@@ -86,7 +184,7 @@ export interface Figures {
   bankFeesRepaid: string;
   unsigned: number;
   accounts: { id: string; balance: string; onItsWay: string; canSendToday: string; sentToday: string; sentThisMonth: string }[];
-  settle: unknown;
+  settle: SettleView | null;
 }
 
 export interface RepAccount {
@@ -109,6 +207,9 @@ export interface RepTermsView {
   paused: boolean;
   open: boolean;
   ownOffer: string;
+  posAccepted?: boolean;
+  posUsable?: boolean;
+  settle?: { amount: string; at: number; due: number } | null;
 }
 
 export interface MyRep {
@@ -135,6 +236,10 @@ export interface LedgerEntry {
   createdAt: number;
   proposedBy: "representative" | "sarraf" | "other";
   signedBy: { representative: boolean; sarraf: boolean };
+  /** Bought with hawala: the transfer was read on chain, so it counts on the representative's signature. */
+  onChain?: boolean;
+  /** Already stated by acting (a purchase confirmed on chain, toman another representative sent and this one confirmed): counts unsigned. */
+  fact?: boolean;
 }
 
 export interface NameView {
@@ -202,6 +307,27 @@ export function useSaleTerms(code: string | null, method: SaleMethod) {
   return useSessionQuery<SaleTerms>(["terms", code, method], `/toman/sale/terms?${q}`);
 }
 
+export const usePurchases = (refetchInterval: number | false = 4_000) =>
+  useSessionQuery<{ purchases: PurchaseView[] }>(["purchases"], "/toman/purchases", { refetchInterval });
+
+export const usePurchase = (id: string | null) =>
+  useSessionQuery<PurchaseView>(["purchase", id], id ? `/toman/purchases/${encodeURIComponent(id)}` : null, { refetchInterval: 3_000 });
+
+export function usePurchaseTerms(code: string | null, way: PurchaseWay, by: TransferBy) {
+  const q = new URLSearchParams({ way, ...(way === "transfer" ? { by } : {}), ...(code ? { rep: code } : {}) });
+  return useSessionQuery<PurchaseTerms>(["pterms", code, way, by], `/toman/purchase/terms?${q}`);
+}
+
+export const useHandovers = (on = true) =>
+  useSessionQuery<{ handovers: HandoverView[] }>(["handovers"], on ? "/toman/handovers" : null, { refetchInterval: 6_000 });
+export const usePeers = (on: boolean) => useSessionQuery<{ peers: { code: string; handle: string | null; kind: TomanRepKind }[] }>(["peers"], on ? "/toman/rep/peers" : null);
+export const useFloat = (rep: string | undefined) =>
+  useSessionQuery<{ usdt: string; promised: string; tranches?: { trancheId: string; usdt: string; promised: string }[] }>(
+    ["float", rep],
+    rep ? `/toman/reps/${rep}/float` : null,
+    { refetchInterval: 8_000 },
+  );
+
 export const useMyName = () => useSessionQuery<NameView>(["name-me"], "/toman/names/me");
 export const useMyRep = () => useSessionQuery<MyRep>(["rep"], "/toman/rep", { refetchInterval: 5_000 });
 export const useRepCode = (on: boolean) => useSessionQuery<{ code: string }>(["rep-code"], on ? "/toman/rep/code" : null);
@@ -263,7 +389,20 @@ export function useTomanSigner() {
     return tomanCall(`/toman/reps/${rep}/ledger/sign`, { hashes, issuedAt, signature });
   }
 
-  return { appoint, checkName, signEntries };
+  /** The representative accepts the two کارتخوان risks (signed). */
+  async function acceptPos() {
+    const issuedAt = now();
+    const typed = buildTomanActionTypedData(
+      { party: address!, subject: address!.toLowerCase(), action: "accept-pos", payload: TOMAN_POS_RISKS_VERSION, issuedAt: BigInt(issuedAt) },
+      getChainId(),
+      getProtocolGuard(),
+    );
+    const signature = await signTypedDataAsync(typed as never);
+    await session.ensure();
+    return tomanCall("/toman/rep/accept-pos", { issuedAt, signature });
+  }
+
+  return { appoint, checkName, signEntries, acceptPos };
 }
 
 /** The QR a representative prints, and what a customer's scan or paste gives back. */
@@ -284,4 +423,14 @@ export function repCodeFrom(text: string): string | null {
 export function tomanFor(usdt: bigint, rate: string | null): bigint {
   if (!rate || !/^\d+$/.test(rate)) return 0n;
   return (usdt * BigInt(rate)) / 1_000_000n;
+}
+
+/** The link a shop's QR opens for a customer buying hawala, and the customer's own code a representative scans. */
+export const buyLink = (code: string) => `${window.location.origin}/buy-toman?rep=${encodeURIComponent(code)}`;
+export const pickupLink = (code: string) => `${window.location.origin}/buy-toman?buy=${encodeURIComponent(code)}`;
+
+/** USDT base units to pay `usdt` at `rate` toman per USDT, rounded up (what the customer pays). */
+export function tomanToPayFor(usdt: bigint, rate: string | null): bigint {
+  if (!rate || !/^\d+$/.test(rate)) return 0n;
+  return (usdt * BigInt(rate) + 999_999n) / 1_000_000n;
 }

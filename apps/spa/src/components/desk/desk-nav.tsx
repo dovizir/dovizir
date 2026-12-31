@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { SHOP_CASH_IN } from "@/lib/cashin/flag";
 import { SHOP_ESCROW } from "@/lib/shop/flag";
 import { TOMAN } from "@/lib/toman/flag";
 
@@ -18,8 +17,7 @@ const items = [
   { href: "/desk/ledger", key: "ledger", v1d: true },
   // The desk's own ways back in (not the customers' recovery above).
   { href: "/desk/account-recovery", key: "myRecovery", mine: true },
-  // v1.1, behind the flag.
-  ...(SHOP_CASH_IN ? [{ href: "/desk/shop-cash-in", key: "shopCashIn", cashin: true } as const] : []),
+  // Behind their flags.
   ...(SHOP_ESCROW ? [{ href: "/desk/shopping", key: "shopping", shopping: true } as const] : []),
   ...(TOMAN
     ? ([
@@ -35,7 +33,6 @@ export function DeskNav({ variant = "rail" }: { variant?: "rail" | "strip" } = {
   const t = useTranslations("deskRamp.nav");
   const tv = useTranslations("v1d.nav");
   const th = useTranslations("v1help.center");
-  const tc = useTranslations("cashin.desk");
   const tr = useTranslations("recovery");
   const ts = useTranslations("shopping");
   const tt = useTranslations("toman.nav");
@@ -61,7 +58,7 @@ export function DeskNav({ variant = "rail" }: { variant?: "rail" | "strip" } = {
               active ? "bg-primary/10 text-primary" : "text-muted hover:text-foreground"
             }`}
           >
-            {"toman" in item ? tt(item.key as "names") : "shopping" in item ? ts("nav") : "mine" in item ? tr("myRecovery") : "help" in item ? th("helpLink") : "cashin" in item ? tc("nav") : "v1d" in item ? tv(item.key) : t(item.key)}
+            {"toman" in item ? tt(item.key as "names") : "shopping" in item ? ts("nav") : "mine" in item ? tr("myRecovery") : "help" in item ? th("helpLink") : "v1d" in item ? tv(item.key) : t(item.key)}
           </Link>
         );
       })}

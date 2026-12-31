@@ -67,6 +67,10 @@ function setup() {
     fundedIn: async (h) => chain.funded.get(h) ?? [],
     partsOf: async (id) => chain.parts.get(id)!.map((p) => ({ ...p })),
     evidenceUsed: async (h) => chain.used.has(h),
+    floatOf: async () => 0n,
+    floatSetIn: async () => [],
+    floatDealsFrom: async (b: bigint) => ({ deals: [], next: b }),
+    hawalaSent: async () => null,
   };
   const routes = registerTomanRoutes(app, {
     db,

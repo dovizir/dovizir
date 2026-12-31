@@ -17,13 +17,15 @@
  *   POST /toman/rep/accounts               register an account (bank, type, receives|pays)
  *   DELETE /toman/rep/accounts/:id         stop using an account
  *   GET  /toman/reps/:rep/ledger           the entries (the representative or its sarraf)
- *   POST /toman/reps/:rep/ledger           propose settling entries (move, handover, buy with hawala)
+ *   POST /toman/reps/:rep/ledger           propose ledger entries (move, receive); handovers and hawala go through the settle routes
  *   POST /toman/reps/:rep/ledger/sign      co-sign entry hashes (signed batch)
  *   GET  /toman/reps/:rep/audit            re-verify the chain and every signature (sarraf / maintainer)
  *   POST /toman/reps/:rep/settle           the sarraf asks for toman back above the working amount
  *   GET  /toman/deals/:id                  a deal, to its parties (names released here)
  *   GET  /toman/deals/:id/card             the one shared card: the sarraf and the paying representative only
  *   …/toman/sales, /toman/rep/code, /toman/sale/terms   flow 1, the QR sale (toman-sale-routes.ts)
+ *   …/toman/purchases, /toman/purchase/terms           flow 2, buying at a representative (toman-purchase-routes.ts)
+ *   …/toman/handovers, /toman/reps/:rep/hawala, …/float settling with the sarraf, the float (toman-settle-routes.ts)
  *
  * The privacy rule of this product: members and shops never see a wallet
  * address or a transaction; people are shown by @handle (or checked name), a
@@ -43,10 +45,13 @@ import {
 import type { DB } from "./db.js";
 import { consumeOnce, initAuthSchema, verifierOf, verifySigned } from "./auth.js";
 import { tokenBucket } from "./rate-limit.js";
-import { getIndicativeRate, initRampSchema } from "./ramp-store.js";
+import { initRampSchema } from "./ramp-store.js";
 import type { DataKey } from "./toman-crypto.js";
 import type { EscrowChain } from "./toman-escrow-chain.js";
 import { registerTomanSaleRoutes } from "./toman-sale-routes.js";
+import { registerTomanPurchaseRoutes } from "./toman-purchase-routes.js";
+import { purgeHandoverReceipts, registerTomanSettleRoutes } from "./toman-settle-routes.js";
+import { initPurchaseSchema, purgePurchaseReceipts } from "./toman-purchases.js";
 import { initSaleSchema, purgeReceipts, saleByEscrowId } from "./toman-sales.js";
 import {
   canonicalJson,
@@ -55,8 +60,6 @@ import {
   saveTomanSettings,
   settingsWire,
   toWire,
-  usdtForTomanAtMid,
-  midRate,
 } from "./toman-settings.js";
 import {
   acceptPosRisks,
@@ -112,6 +115,8 @@ export interface TomanDeps {
   /** TomanEscrow on chain (flow 1 sales); null/absent = not deployed: sales are refused. */
   escrow?: EscrowChain | null;
   now?: () => number;
+  /** First block of the float-deal scan (the deployment's start block). */
+  floatScanFrom?: bigint;
 }
 
 const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
@@ -175,10 +180,9 @@ const proposeBody = z
     entries: z
       .array(
         z.discriminatedUnion("kind", [
+          // Settling goes through its own routes (toman-settle-routes.ts): a handover carries its
+          // receipt and is confirmed by its receiver; buying toman with hawala is read on chain.
           z.object({ kind: z.literal("move"), amount: toman, account: z.string().max(64), toAccount: z.string().max(64) }).strict(),
-          z.object({ kind: z.literal("handover-sent"), amount: toman, account: z.string().max(64), method: z.enum(["card", "pol", "paya", "satna"]), ref }).strict(),
-          z.object({ kind: z.literal("handover-confirmed"), amount: toman, ref }).strict(),
-          z.object({ kind: z.literal("buy-with-hawala"), amount: toman, ref }).strict(),
           // Toman that reached the representative outside a deal (e.g. handed over by the sarraf), into a named account.
           z.object({ kind: z.literal("receive"), amount: toman, account: z.string().min(1).max(64), method: z.enum(["transfer", "cash"]), ref }).strict(),
         ]),
@@ -203,6 +207,7 @@ export function registerTomanRoutes(app: FastifyInstance, deps: TomanDeps): { pu
   initTomanSchema(db);
   initTomanSettingsSchema(db);
   initSaleSchema(db);
+  initPurchaseSchema(db);
   initRampSchema(db); // the mid rate comes from the sarraf's published rate
   const writes = tokenBucket({ burst: 60, perSecond: 0.5, now });
   const unauth = { error: "sign in first: POST /session/challenge, then /session" };
@@ -510,16 +515,8 @@ export function registerTomanRoutes(app: FastifyInstance, deps: TomanDeps): { pu
     const items = [];
     for (const e of b.data.entries) {
       // The side the toman leaves records the send; the receiver records the arrival.
-      if ((e.kind === "move" || e.kind === "handover-sent" || e.kind === "buy-with-hawala" || e.kind === "receive") && s.as !== "representative")
-        return reply.code(403).send({ error: `${e.kind} is recorded by the representative` });
-      if (e.kind === "handover-confirmed" && s.as !== "sarraf") return reply.code(403).send({ error: "the receiver confirms a handover" });
-      if (e.kind === "buy-with-hawala") {
-        const rate = getIndicativeRate(db, s.r.sarraf, "IRR");
-        const buy = rate && BigInt(rate.buyRate.split(".")[0]) / 10n;
-        const sell = rate && BigInt(rate.sellRate.split(".")[0]) / 10n;
-        if (!buy || !sell) return reply.code(409).send({ error: "the sarraf has no published rate to take the mid rate from" });
-        items.push({ ...e, usdt: usdtForTomanAtMid(e.amount, buy, sell), rate: midRate(buy, sell).rate });
-      } else items.push(e);
+      if (s.as !== "representative") return reply.code(403).send({ error: `${e.kind} is recorded by the representative` });
+      items.push(e);
     }
     try {
       const out = appendEntries(db, d, s.r.rep, who!, items, now(), { maxPending: MAX_PENDING_PROPOSALS });
@@ -651,15 +648,51 @@ export function registerTomanRoutes(app: FastifyInstance, deps: TomanDeps): { pu
     limited,
   });
 
+  const purchases = registerTomanPurchaseRoutes(app, {
+    db,
+    d,
+    key,
+    reader: deps.reader,
+    homeOf: deps.homeOf,
+    sarrafName: deps.sarrafName,
+    handleOf: deps.handleOf,
+    escrow: deps.escrow ?? null,
+    now,
+    limited,
+    floatScanFrom: deps.floatScanFrom,
+  });
+  registerTomanSettleRoutes(app, {
+    db,
+    d,
+    key,
+    reader: deps.reader,
+    sarrafName: deps.sarrafName,
+    handleOf: deps.handleOf,
+    escrow: deps.escrow ?? null,
+    isSarraf: deps.isSarraf,
+    now,
+    limited,
+    entryView,
+  });
+
   /** Delete shared cards and receipts `receiptMonths` after their deal ended (server.ts runs it hourly). */
   return {
     purge: () => {
       const settings = loadTomanSettings(db);
       // Receipts first: they find their deal by its end, which purging the card does not change.
-      return purgeReceipts(db, settings, now(), AVG_MONTH_S) + purgeEnded(db, settings, now());
+      return (
+        purgeReceipts(db, settings, now(), AVG_MONTH_S) +
+        purgePurchaseReceipts(db, settings, now(), AVG_MONTH_S) +
+        purgeHandoverReceipts(db, settings.receiptMonths, now(), AVG_MONTH_S) +
+        purgeEnded(db, settings, now())
+      );
     },
-    syncSales: sales.syncAll,
-    knownDeal: (dealId: bigint) => !!saleByEscrowId(db, dealId),
+    /** Flow 1 sales and flow 2 purchases both follow the escrow. */
+    syncSales: async (dealId?: bigint) => {
+      if (dealId === undefined || saleByEscrowId(db, dealId)) await sales.syncAll(dealId);
+      if (dealId === undefined || purchases.known(dealId)) await purchases.syncAll(dealId);
+    },
+    knownDeal: (dealId: bigint) => !!saleByEscrowId(db, dealId) || purchases.known(dealId),
   };
 }
 
@@ -722,6 +755,9 @@ function entryView(e: Entry, sarraf: boolean) {
     createdAt: e.createdAt,
     proposedBy: sideOf(e.proposer),
     signedBy: { representative: e.signedBy.includes(e.rep), sarraf: e.signedBy.includes(e.sarraf) },
+    // Buying toman with hawala read on chain: the hawala arriving stands for the sarraf's signature.
+    onChain: e.onChain === true,
+    fact: e.fact === true,
     ...(sarraf ? { representativeAddress: e.rep, prevHash: e.prevHash } : {}),
   };
 }

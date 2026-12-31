@@ -65,7 +65,7 @@ describe("IRR is shown as toman", () => {
       /\bformatFiat\b(?!Amount)/,
     ];
     // `{ sellRate }` as an object shorthand or a prop value is not rendering.
-    const allowed = new Set(["lib/hooks/use-ramp-sign.ts", "lib/ramp.ts", "lib/ramp-auth.ts", "lib/p2p.ts", "lib/cashin/api.ts"]);
+    const allowed = new Set(["lib/hooks/use-ramp-sign.ts", "lib/ramp.ts", "lib/ramp-auth.ts", "lib/p2p.ts"]);
     const bad = sources
       .filter((s) => s.name !== HELPER && !allowed.has(s.name))
       .flatMap((s) =>
@@ -84,7 +84,7 @@ describe("IRR is shown as toman", () => {
         s.text
           .split("\n")
           // ×10 / ÷10 (not 10_000 bps, not 10n ** 18n, not Tailwind's "/10")
-          .filter((line) => /(\s[*/]\s*10n?(?![\w.]|\s*\*\*))|RIALS?_PER|TOMAN_(?!ESCROW_ADDRESS)/.test(line))
+          .filter((line) => /(\s[*/]\s*10n?(?![\w.]|\s*\*\*))|RIALS?_PER|TOMAN_(?!ESCROW_ADDRESS|KIND_|POS_RISKS_VERSION)/.test(line))
           .map((line) => `${s.name}: ${line.trim()}`),
       );
     expect(bad).toEqual([]);
