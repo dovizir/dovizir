@@ -20,6 +20,7 @@
  *   POST /pledges, GET|DELETE /admin/pledges   donor register (FEATURE_DONOR_PLEDGES)
  *   POST /members/shop           desk-signed shop mark;  GET /members/:addr/shop
  *   GET  /push/key, POST|DELETE /push/subscribe   web push (push.ts; best effort)
+ *   *    /toman/*, POST /admin/toman-settings   toman through representatives (toman-routes.ts)
  */
 import Fastify from "fastify";
 import cors from "@fastify/cors";
@@ -35,7 +36,7 @@ import { insuranceView } from "./insurance.js";
 import { registerSerialRoutes } from "./serials-routes.js";
 import { registerRecoveryHistory } from "./recovery-history.js";
 import { registerPrivateReads } from "./private-reads.js";
-import { certStatus, certifiedSarrafs } from "./derive.js";
+import { certStatus, certifiedSarrafs, sponsorOf } from "./derive.js";
 import { loadProfiles, profileFor } from "./profiles.js";
 import { handleOfAccount, initDirectorySchema } from "./directory.js";
 import { registerDirectoryRoutes } from "./directory-routes.js";
@@ -69,6 +70,8 @@ import { createCodeSender } from "./code-sender.js";
 import { registerRecoveryRoutes, type ModuleRequest } from "./recovery-routes.js";
 import { verifierOf } from "./auth.js";
 import { recoveryModuleAbi } from "@dovizir/sdk";
+import { registerTomanRoutes } from "./toman-routes.js";
+import { loadDataKey } from "./toman-crypto.js";
 
 const guardAbi = parseAbi(["function maintainer() view returns (address)"]);
 const memberRegistryAbi = parseAbi(["function sarrafOf(address member) view returns (address)"]);
@@ -404,6 +407,36 @@ async function main() {
       balance: (a) => chainClient.getBalance({ address: a as `0x${string}` }),
     },
   });
+
+  // Toman through representatives: checked names, representatives, the
+  // co-signed ledger (toman-routes.ts). Names and cards need TOMAN_DATA_KEY
+  // (32 bytes, hex or base64, from the secrets file): without it they are
+  // refused, never stored in plain text.
+  const tomanKey = loadDataKey(process.env);
+  if (!tomanKey) console.warn("[indexer] TOMAN_DATA_KEY unset or not 32 bytes: checked names and shared cards are off");
+  const toman = registerTomanRoutes(app, {
+    db,
+    chainId: cfg.chainId,
+    guard: cfg.protocolGuard,
+    chain: chainClient,
+    key: tomanKey,
+    reader,
+    maintainer,
+    homeOf: (account) => {
+      isCertified(account); // refreshes the 2-second event cache
+      return sponsorOf(certCache!.events, account);
+    },
+    isSarraf,
+    sarrafName,
+    handleOf: (account) => handleOfAccount(db, account),
+  });
+  setInterval(() => {
+    try {
+      toman.purge();
+    } catch (e) {
+      console.log(`[toman] purge: ${(e as Error).name}`);
+    }
+  }, 3_600_000).unref();
 
   // Online shopping escrow: orders and their private texts (shop.ts).
   registerShopRoutes(app, {

@@ -21,6 +21,10 @@ import {
   buildRampSessionTypedData,
   buildSarrafProfileUpdateTypedData,
   buildShopMarkTypedData,
+  buildNameCheckTypedData,
+  buildTomanActionTypedData,
+  buildTomanLedgerSignTypedData,
+  tomanRepPayload,
 } from "@dovizir/sdk";
 import { openDb, upsertEvents } from "../src/db.js";
 
@@ -148,6 +152,7 @@ describe("the paid RPC URL never leaves the process", () => {
       ENTRYPOINT_ADDRESS: A(7),
       BUNDLER_EXECUTOR_ADDRESS: A(8),
       BUNDLER_UTILITY_ADDRESS: A(9),
+      TOMAN_DATA_KEY: "cd".repeat(32),
     });
     await until(() => out.text.includes("API on"));
     // The first pass clears everything from START_BLOCK: seed only after it, or
@@ -293,6 +298,37 @@ describe("the paid RPC URL never leaves the process", () => {
       const update = { sarraf: S, name: "Desk", logo: "", listed: true, issuedAt: ts };
       await call("POST", "/admin/sarraf-profile", { update, signature: await maintainer.signTypedData(buildSarrafProfileUpdateTypedData({ ...update, issuedAt: BigInt(ts) }, CHAIN_ID, GUARD) as never) });
       await call("POST", "/members/join", { request: join, signature: sig });
+
+      // toman through representatives (signed writes verify through the failing chain)
+      const check = { sarraf: S, member: C, name: "Sara", method: "in-person" as const, issuedAt: ts };
+      await call("POST", "/toman/names", { check, signature: await sarraf.signTypedData(buildNameCheckTypedData({ ...check, issuedAt: BigInt(ts) }, CHAIN_ID, GUARD) as never) });
+      await call("GET", "/toman/names/me", undefined, C);
+      await call("GET", `/toman/names/${C}`, undefined, S);
+      await call("GET", "/toman/settings");
+      await call("POST", "/admin/toman-settings", {
+        settings: {},
+        issuedAt: ts,
+        signature: await maintainer.signTypedData(buildTomanActionTypedData({ party: maintainer.address, subject: "toman", action: "settings", payload: "{}", issuedAt: BigInt(ts) }, CHAIN_ID, GUARD) as never),
+      });
+      const terms = { kind: "shop" as const, ceiling: "1000", workingAmount: "0", pays: ["card" as const], receives: ["cash" as const], commissionBps: 10, paused: false };
+      await call("POST", "/toman/reps", {
+        appoint: { sarraf: S, representative: C, ...terms, issuedAt: ts },
+        signature: await sarraf.signTypedData(buildTomanActionTypedData({ party: S as `0x${string}`, subject: C.toLowerCase(), action: "appoint", payload: tomanRepPayload(terms), issuedAt: BigInt(ts) }, CHAIN_ID, GUARD) as never),
+      });
+      await call("GET", "/toman/reps", undefined, S);
+      await call("GET", "/toman/rep", undefined, C);
+      await call("POST", "/toman/rep/self", { open: true }, C);
+      await call("POST", "/toman/rep/accept-pos", { issuedAt: ts, signature: sig }, C);
+      await call("POST", "/toman/rep/accounts", { bank: "melli", kind: "business", receives: true, pays: true }, C);
+      await call("DELETE", "/toman/rep/accounts/nope", undefined, C);
+      await call("GET", `/toman/reps/${C}/ledger`, undefined, S);
+      await call("POST", `/toman/reps/${C}/ledger`, { entries: [{ kind: "handover-confirmed", amount: "1", ref: "x" }] }, S);
+      const lsign = { party: S as `0x${string}`, representative: C as `0x${string}`, entries: [`0x${"ab".repeat(32)}` as `0x${string}`], issuedAt: BigInt(ts) };
+      await call("POST", `/toman/reps/${C}/ledger/sign`, { hashes: lsign.entries, issuedAt: ts, signature: await sarraf.signTypedData(buildTomanLedgerSignTypedData(lsign, CHAIN_ID, GUARD) as never) }, S);
+      await call("GET", `/toman/reps/${C}/audit`, undefined, maintainer.address);
+      await call("POST", `/toman/reps/${C}/settle`, {}, S);
+      await call("GET", "/toman/deals/nope", undefined, C);
+      await call("GET", "/toman/deals/nope/card", undefined, S);
 
       const sub = { endpoint: "https://fcm.googleapis.com/fcm/send/abc", keys: { p256dh: "B".repeat(87), auth: "a".repeat(22) } };
       await call("POST", "/push/subscribe", sub, C);

@@ -64,6 +64,10 @@ if [ ! -f "$QA_HOME/secrets.env" ]; then
     echo "DIRECTORY_ADMIN_TOKEN=$(openssl rand -hex 24)"
   } > "$QA_HOME/secrets.env"
 fi
+# Added later (toman names and cards, encrypted at rest): append once to older installs.
+if ! grep -q '^TOMAN_DATA_KEY=' "$QA_HOME/secrets.env"; then
+  ( umask 077; echo "TOMAN_DATA_KEY=$(openssl rand -hex 32)" >> "$QA_HOME/secrets.env" )
+fi
 
 # qa_send <cast send args…>: cast send that retries ONLY a stale-nonce refusal.
 # Public RPCs (forno) load-balance over replicas that can lag a block, so a fresh

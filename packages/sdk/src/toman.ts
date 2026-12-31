@@ -1,0 +1,210 @@
+/**
+ * Toman through representatives (نماینده): the signed off-chain messages.
+ * Every domain is pinned to the deployment (chainId + verifyingContract =
+ * ProtocolGuard), and the indexer rebuilds every message from the request, so
+ * a signature for one purpose or deployment never verifies for another.
+ * Verification goes through the chain client: passkey smart accounts
+ * (ERC-1271 / ERC-6492) and plain EOAs both work.
+ *
+ *  - NameCheck:         the member's OWN sarraf attests the member's checked
+ *                       name (in person, or through a KYC service). The name
+ *                       never goes on chain; the indexer keeps it encrypted.
+ *  - TomanAction:       one party acts on the toman records (the sarraf
+ *                       appoints / pauses a representative, a representative
+ *                       accepts the کارتخوان risks, the maintainer sets limits).
+ *  - TomanLedgerSign:   one side co-signs a batch of ledger entry hashes. An
+ *                       entry counts toward the balance only once BOTH the
+ *                       representative and the sarraf have signed it.
+ *  - TomanLedgerEntry:  the entry itself; its EIP-712 hash is the entry hash.
+ */
+import { hashTypedData, type Address, type Hex } from "viem";
+import { deploymentDomain } from "./domain";
+
+export const TOMAN_DOMAIN_NAME = "Dovizir Toman";
+export const TOMAN_DOMAIN_VERSION = "1";
+/** Longest lifetime the indexer accepts for a signed toman message (|now − issuedAt|). */
+export const TOMAN_AUTH_TTL_SECONDS = 600;
+
+export const tomanDomain = (chainId: number, guard: Address) =>
+  deploymentDomain(TOMAN_DOMAIN_NAME, TOMAN_DOMAIN_VERSION, chainId, guard);
+
+export type NameCheckMethod = "in-person" | "service";
+
+export interface NameCheck {
+  sarraf: Address;
+  member: Address;
+  /** The name as on the ID card, trimmed, 1..100 characters. */
+  name: string;
+  method: NameCheckMethod;
+  issuedAt: bigint; // unix seconds; fresh, and newer than the stored check
+}
+
+export function buildNameCheckTypedData(c: NameCheck, chainId: number, guard: Address) {
+  return {
+    domain: tomanDomain(chainId, guard),
+    types: {
+      NameCheck: [
+        { name: "sarraf", type: "address" },
+        { name: "member", type: "address" },
+        { name: "name", type: "string" },
+        { name: "method", type: "string" },
+        { name: "issuedAt", type: "uint256" },
+      ],
+    },
+    primaryType: "NameCheck" as const,
+    message: c,
+  };
+}
+
+/**
+ *   action           signer          subject           payload
+ *   "appoint"        sarraf          representative    tomanRepPayload(...)
+ *   "accept-pos"     representative  representative    TOMAN_POS_RISKS_VERSION
+ *   "settings"       maintainer      "toman"           canonical settings JSON
+ */
+export type TomanActionName = "appoint" | "accept-pos" | "settings";
+
+export interface TomanAction {
+  party: Address;
+  subject: string;
+  action: TomanActionName;
+  payload: string;
+  issuedAt: bigint;
+}
+
+/** The two کارتخوان risks the representative accepts (reader cut-off; taxed as sales). */
+export const TOMAN_POS_RISKS_VERSION = "pos-risks-v1";
+
+export function buildTomanActionTypedData(a: TomanAction, chainId: number, guard: Address) {
+  return {
+    domain: tomanDomain(chainId, guard),
+    types: {
+      TomanAction: [
+        { name: "party", type: "address" },
+        { name: "subject", type: "string" },
+        { name: "action", type: "string" },
+        { name: "payload", type: "string" },
+        { name: "issuedAt", type: "uint256" },
+      ],
+    },
+    primaryType: "TomanAction" as const,
+    message: a,
+  };
+}
+
+export type TomanRepKind = "branch" | "shop";
+/** Ways a representative pays toman out, and receives it. */
+export type TomanPayWay = "card" | "pol" | "paya" | "satna";
+export type TomanReceiveWay = "pos" | "transfer" | "cash";
+
+export interface TomanRepTerms {
+  kind: TomanRepKind;
+  /** Toman, whole. Required: the most the sarraf can afford to lose. */
+  ceiling: string;
+  /** Toman, whole. Agreed with the representative. */
+  workingAmount: string;
+  pays: TomanPayWay[];
+  receives: TomanReceiveWay[];
+  /** What the representative earns on the sarraf's toman received and paid (starts at 10 = 0.1%). */
+  commissionBps: number;
+  paused: boolean;
+}
+
+/** Canonical payload of an "appoint" action (ways sorted, so order never matters). */
+export function tomanRepPayload(t: TomanRepTerms): string {
+  return [
+    t.kind,
+    t.ceiling,
+    t.workingAmount,
+    [...t.pays].sort().join(","),
+    [...t.receives].sort().join(","),
+    t.commissionBps,
+    t.paused ? 1 : 0,
+  ].join("|");
+}
+
+export type TomanEntryKind =
+  | "receive"
+  | "pay"
+  | "commission"
+  | "bank-fee"
+  | "move"
+  | "handover-sent"
+  | "handover-confirmed"
+  | "buy-with-hawala";
+
+export interface TomanLedgerEntry {
+  representative: Address;
+  sarraf: Address;
+  seq: bigint;
+  kind: TomanEntryKind;
+  /** Toman, whole. */
+  amount: bigint;
+  /** The representative's account it moved through ("" if none). */
+  account: string;
+  /** For "move": the receiving account ("" otherwise). */
+  toAccount: string;
+  /** card | pol | paya | satna | pos | transfer | cash | "" */
+  method: string;
+  /** The deal / receipt / handover this entry belongs to ("" if none). */
+  ref: string;
+  /** For "buy-with-hawala": USDT base units (6dp); 0 otherwise. */
+  usdt: bigint;
+  /** For "buy-with-hawala": the mid rate, toman per USDT; 0 otherwise. */
+  rate: bigint;
+  prevHash: Hex;
+  createdAt: bigint;
+}
+
+export function buildTomanLedgerEntryTypedData(e: TomanLedgerEntry, chainId: number, guard: Address) {
+  return {
+    domain: tomanDomain(chainId, guard),
+    types: {
+      TomanLedgerEntry: [
+        { name: "representative", type: "address" },
+        { name: "sarraf", type: "address" },
+        { name: "seq", type: "uint256" },
+        { name: "kind", type: "string" },
+        { name: "amount", type: "uint256" },
+        { name: "account", type: "string" },
+        { name: "toAccount", type: "string" },
+        { name: "method", type: "string" },
+        { name: "ref", type: "string" },
+        { name: "usdt", type: "uint256" },
+        { name: "rate", type: "uint256" },
+        { name: "prevHash", type: "bytes32" },
+        { name: "createdAt", type: "uint256" },
+      ],
+    },
+    primaryType: "TomanLedgerEntry" as const,
+    message: e,
+  };
+}
+
+export function tomanEntryHash(e: TomanLedgerEntry, chainId: number, guard: Address): Hex {
+  return hashTypedData(buildTomanLedgerEntryTypedData(e, chainId, guard) as never);
+}
+
+export interface TomanLedgerSign {
+  /** The signer: the representative or the sarraf. */
+  party: Address;
+  representative: Address;
+  entries: Hex[];
+  issuedAt: bigint;
+}
+
+export function buildTomanLedgerSignTypedData(s: TomanLedgerSign, chainId: number, guard: Address) {
+  return {
+    domain: tomanDomain(chainId, guard),
+    types: {
+      TomanLedgerSign: [
+        { name: "party", type: "address" },
+        { name: "representative", type: "address" },
+        { name: "entries", type: "bytes32[]" },
+        { name: "issuedAt", type: "uint256" },
+      ],
+    },
+    primaryType: "TomanLedgerSign" as const,
+    message: s,
+  };
+}
