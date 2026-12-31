@@ -48,7 +48,7 @@ import {
 } from "@dovizir/sdk";
 import type { DB } from "./db.js";
 import type { Notifier } from "./push.js";
-import { consumeOnce, wasUsed, initAuthSchema, verifierOf, verifySigned } from "./auth.js";
+import { consumeOnce, iouSentTxKey, wasUsed, initAuthSchema, verifierOf, verifySigned } from "./auth.js";
 import { tokenBucket } from "./rate-limit.js";
 import {
   ManualFiatVerifier,
@@ -709,8 +709,7 @@ export function registerRampRoutes(
     // the customer to the sarraf: a made-up hash never gets fiat paid out.
     if (!deps.verifyIouTransfer) return reply.code(503).send({ error: "IOU transfer verification unavailable" });
     const amount = BigInt(order.usdtAmount);
-    const txKeyOf = (h: string) =>
-      ({ domain: { name: "iou-sent-tx" }, types: { Tx: [{ name: "h", type: "string" }] }, primaryType: "Tx", message: { h } }) as const;
+    const txKeyOf = iouSentTxKey;
     // No hash (a member never handles one): the newest matching transfer the
     // indexer has seen that no other order claimed.
     const txHash =

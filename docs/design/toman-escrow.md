@@ -38,6 +38,35 @@ tranche is refused, and a purchase or float deal names a member as customer.
 In a sale the deal's sarraf may split an unassigned part (`splitPart`) and give
 a waiting part to another representative (`assignPayer`), e.g. after a decline.
 
+### Flow 2 in the app
+
+The indexer (`toman-purchase-routes.ts`) checks every rule before the
+representative holds anything: the customer's name checked by their own sarraf,
+the float left after other open requests, the representative's receive room
+and ceiling, its ways (کارتخوان only after it signed both risks), the
+customer's کارتخوان day limit, one transfer's bank limit, five پل a day into
+one account. The representative's app then sends `openFromFloat` (the call
+data comes from the indexer) and links the deal from its own `Funded` event.
+The customer taps "I paid" (`markSent`, with the receipt's and tracking code's
+hashes; a کارتخوان slip or transfer needs one, cash none); the representative
+ticks that the payer's name is the customer's checked name and confirms
+(`confirm`, allowed before or after "I paid"). A transfer from another name is
+sent back with its کد پیگیری recorded; the customer then lets the hawala go
+(`returnToOwner`), or the 15 minutes run out and `settle` returns it to the
+float. Every receipt into a representative's account counts toward that
+account's receive limits; every payment out (a transfer sent back, a handover)
+toward its send limits.
+
+### Settling with the sarraf
+
+The sarraf asks for the toman ready above the working amount (one working day).
+The representative either sends toman with the receipt (a `handover-sent`
+entry; the debt falls when the receiver, the sarraf or another of its
+representatives, confirms), or pays with its own hawala at the sarraf's mid
+rate: the indexer reads the IOU transfer from the representative to the sarraf
+on chain (`toman-settle-routes.ts`), records it once per transaction, and the
+`buy-with-hawala` entry counts on the representative's signature alone.
+
 ## A part's states
 
 | State | What can happen | Who | Deadline / if it passes (`settle`, anyone) |

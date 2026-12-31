@@ -50,8 +50,6 @@ export const PUSH_TYPES = [
   "recovery", // recovery STARTED on the account (on-chain RecoveryInitiated)
   "device-added", // a passkey or backup key became an owner of the account (on-chain AddOwner)
   "recovery-contacts", // the phone/email used for recovery was set, moved or removed
-  "cashin", // shop cash-in: something changed on an order (shop or customer; order id)
-  "desk-cashin", // shop cash-in: an order needs the sarraf (order id)
 ] as const;
 export type PushType = (typeof PUSH_TYPES)[number];
 

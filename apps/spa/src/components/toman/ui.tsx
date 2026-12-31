@@ -4,8 +4,9 @@ import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { formatIou } from "@dovizir/sdk";
 import { FiatAmount } from "@/components/fiat-amount";
+import { btn2Cls, inputCls } from "@/components/v1d-ui";
 import { tomanToStored } from "@/lib/fiat-amount";
-import { TomanError } from "@/lib/toman/api";
+import { TomanError, tomanImage } from "@/lib/toman/api";
 
 /** A whole-toman figure from the toman API, with its unit. */
 export function Toman({ value, testId }: { value: string | bigint; testId?: string }) {
@@ -64,6 +65,37 @@ export function useTomanErrorText() {
         "no-data-key",
         "evidence-used",
         "no-such-representative",
+        // flow 2 and settling
+        "float",
+        "cannot-receive",
+        "no-account",
+        "pos-day",
+        "transfer-limit",
+        "way-not-offered",
+        "settle-overdue",
+        "too-many",
+        "no-such-code",
+        "expired",
+        "taken",
+        "not-linked",
+        "too-late",
+        "sent-back",
+        "no-receipt",
+        "name-not-matched",
+        "not-a-transfer",
+        "above-held",
+        "not-a-paying-account",
+        "not-a-receiving-account",
+        "recorded",
+        "no-hawala",
+        "confirmed",
+        "own",
+        "too-small",
+        "not-a-member",
+        "no-escrow",
+        "no-quote",
+        "quote-ended",
+        "lapsed",
       ];
       if (e.code && known.includes(e.code)) return t(e.code as "refused");
       if (e.status === 401) return t("signIn");
@@ -71,4 +103,98 @@ export function useTomanErrorText() {
     }
     return t("generic");
   };
+}
+
+export const CODE_LABELS = ["کد پیگیری", "شماره ارجاع", "شماره مرجع", "کد رهگیری"];
+
+function readFile(f: File): Promise<string> {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result));
+    r.onerror = () => rej(r.error);
+    r.readAsDataURL(f);
+  });
+}
+
+export interface ReceiptValue {
+  image: string | null;
+  code: string;
+  label: string;
+}
+export const emptyReceipt = (): ReceiptValue => ({ image: null, code: "", label: CODE_LABELS[0]! });
+/** What the server takes: the picture and/or the typed number with its label. */
+export const receiptBody = (r: ReceiptValue) => ({
+  ...(r.image ? { image: r.image } : {}),
+  ...(r.code.trim() ? { code: r.code.trim(), codeLabel: r.label } : {}),
+});
+
+/** A receipt: a photo (a labelled button, not the browser's own control) and/or its number with the bank's label for it. */
+export function ReceiptInput({ value, onChange, testId, hint }: { value: ReceiptValue; onChange: (v: ReceiptValue) => void; testId: string; hint?: string }) {
+  const t = useTranslations("toman.rep");
+  const [tooBig, setTooBig] = useState(false);
+  return (
+    <div className="flex flex-col gap-sm">
+      <label className={`${btn2Cls} cursor-pointer text-center`}>
+        {t("chooseReceipt")}
+        <input
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          data-testid={`${testId}-file`}
+          className="sr-only"
+          onChange={async (e) => {
+            const f = e.target.files?.[0];
+            setTooBig(false);
+            if (!f) return onChange({ ...value, image: null });
+            if (f.size > 3 * 1024 * 1024) return setTooBig(true);
+            onChange({ ...value, image: await readFile(f) });
+          }}
+        />
+      </label>
+      {tooBig ? <p className="text-xs text-danger">{t("tooBig")}</p> : null}
+      {value.image ? <img src={value.image} alt={t("receipt")} className="max-h-48 rounded-md object-contain" /> : null}
+      <div className="flex gap-sm">
+        <select
+          data-testid={`${testId}-label`}
+          className={`${inputCls} w-auto`}
+          value={value.label}
+          onChange={(e) => onChange({ ...value, label: e.target.value })}
+          aria-label={t("codeLabel")}
+        >
+          {CODE_LABELS.map((l) => (
+            <option key={l} value={l}>
+              {l}
+            </option>
+          ))}
+        </select>
+        <input
+          inputMode="numeric"
+          dir="ltr"
+          data-testid={`${testId}-code`}
+          className={inputCls}
+          value={value.code}
+          maxLength={40}
+          onChange={(e) => onChange({ ...value, code: e.target.value })}
+          aria-label={t("code")}
+          placeholder={t("code")}
+        />
+      </div>
+      {hint ? <p className="text-xs text-muted">{hint}</p> : null}
+    </div>
+  );
+}
+
+/** A receipt picture behind the read session, as an image. */
+export function ReceiptImage({ path, alt }: { path: string | null; alt: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    if (!path) return;
+    let url: string | null = null;
+    void tomanImage(path)
+      .then((u) => setSrc((url = u)))
+      .catch(() => setSrc(null));
+    return () => {
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [path]);
+  return src ? <img src={src} alt={alt} className="max-h-80 w-full rounded-md object-contain" /> : null;
 }

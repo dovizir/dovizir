@@ -257,6 +257,11 @@ export default function SellTomanPage() {
             </p>
             {code && !terms.data.ownSarraf ? <Msg>{t("otherSarraf")}</Msg> : null}
             {code ? <p className="text-xs text-muted">{t("checkSticker")}</p> : null}
+            {code ? (
+              <Link to={`/buy-toman?rep=${encodeURIComponent(code)}`} className="text-sm font-medium text-primary underline" data-testid="sell-to-buy">
+                {t("buyHere")}
+              </Link>
+            ) : null}
             {terms.data.representative && !terms.data.representative.open ? <Msg tone="danger">{t("repClosed")}</Msg> : null}
             {!terms.data.methods.includes(method) ? <Msg tone="danger">{t("methodNotHere")}</Msg> : null}
             <p className="flex flex-wrap justify-between gap-sm">

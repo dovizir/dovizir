@@ -36,7 +36,6 @@ export default defineConfig(({ mode }) => {
   define: {
     // Its own entry, so a build with the flag off drops the feature's chunks.
     "process.env.NEXT_PUBLIC_FEATURE_DONOR_PLEDGES": JSON.stringify(nextEnv.NEXT_PUBLIC_FEATURE_DONOR_PLEDGES ?? ""),
-    "process.env.NEXT_PUBLIC_FEATURE_SHOP_CASH_IN": JSON.stringify(nextEnv.NEXT_PUBLIC_FEATURE_SHOP_CASH_IN ?? ""),
     "process.env": JSON.stringify(processEnv),
   },
   plugins: [

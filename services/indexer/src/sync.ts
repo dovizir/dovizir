@@ -19,6 +19,7 @@ import type { IndexerConfig } from "./config.js";
 import { makeClient } from "./config.js";
 import {
   type DB,
+  deleteEventsBetween,
   deleteEventsFrom,
   getLastBlock,
   markSerialSettled,
@@ -119,14 +120,11 @@ export async function syncOnce(deps: SyncDeps): Promise<bigint> {
   const head = await client.getBlockNumber();
   let from = getLastBlock(db, cfg.startBlock);
 
-  // Reorg safety: rewind the cursor and drop the tail before re-scanning.
-  if (from > cfg.reorgDepth) {
-    from -= cfg.reorgDepth;
-    deleteEventsFrom(db, from);
-  } else {
-    from = cfg.startBlock;
-    deleteEventsFrom(db, from);
-  }
+  // Reorg safety: rewind the cursor and re-scan the tail. Each page's old events
+  // are dropped in the same synchronous step that writes its fresh ones, so a
+  // reader between two awaits never sees the tail missing (on a short chain the
+  // tail is all of it: the certified sarrafs and every membership).
+  from = from > cfg.reorgDepth ? from - cfg.reorgDepth : cfg.startBlock;
 
   const blockTimeCache = new Map<bigint, number>();
   const resolveTime = async (bn: bigint): Promise<number> => {
@@ -148,7 +146,9 @@ export async function syncOnce(deps: SyncDeps): Promise<bigint> {
     deps.log?.(`backfilled ${fresh.map((s) => s.name).join(", ")} from block ${cfg.startBlock}`);
   }
 
-  await scanRange(deps, sources, from, head, resolveTime);
+  await scanRange(deps, sources, from, head, resolveTime, true);
+  // Anything at or above the head + 1 is gone (a chain that shrank, e.g. a dev chain reset).
+  deleteEventsFrom(db, head + 1n);
   // A RecoveryInitiated that the re-scan did not find again was reorged out.
   const pruned = pruneReorgedRecoveryAlerts(db, Number(from));
   if (pruned) deps.log?.(`dropped ${pruned} reorged-out recovery alert(s)`);
@@ -210,6 +210,7 @@ async function scanRange(
   from: bigint,
   to: bigint,
   resolveTime: (bn: bigint) => Promise<number>,
+  replace = false,
 ): Promise<void> {
   const { db, cfg, client } = deps;
   for (let start = from; start <= to; start += cfg.pageSize + 1n) {
@@ -232,6 +233,8 @@ async function scanRange(
         });
       }
     }
+    // No await from here to the end of the page: the replace and the writes are one step.
+    if (replace) deleteEventsBetween(db, start, end);
     if (batch.length) {
       upsertEvents(db, batch);
       reconcileSerials(db, batch);

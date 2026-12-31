@@ -24,7 +24,6 @@ import { V1cRecoveryPrompt } from "@/components/v1c-recovery-prompt";
 import { V1hRecoveryOnboarding } from "@/components/v1h-recovery-onboarding";
 import { MigrateBanner } from "@/components/v1ef-migrate";
 import { useIsMember, useSponsorCheck } from "@/lib/v1c/hooks";
-import { SHOP_CASH_IN } from "@/lib/cashin/flag";
 import { SHOP_ESCROW } from "@/lib/shop/flag";
 import { TOMAN } from "@/lib/toman/flag";
 import { TomanHomeLinks } from "@/components/toman/home-links";
@@ -41,7 +40,6 @@ export default function HomePage() {
   const tG = useTranslations("v1g1");
   const locale = useLocale();
   const tO = useTranslations("v1orders");
-  const tCashIn = useTranslations("cashin");
   const tShop = useTranslations("shopping");
   // Local-currency equivalent at the own sarraf's posted buy rate (what they pay per
   // unit). No posted rate, or nothing held → no figure at all, never a 0.
@@ -208,16 +206,6 @@ export default function HomePage() {
       ) : null}
 
       {TOMAN ? <TomanHomeLinks /> : null}
-
-      {SHOP_CASH_IN ? (
-        <Link
-          href="/shop-cash-in"
-          data-testid="home-shop-cash-in"
-          className="rounded-md bg-surface p-lg text-center text-sm font-medium text-foreground shadow-sm"
-        >
-          {tCashIn("title")}
-        </Link>
-      ) : null}
 
       {/* v1: every transfer is sponsored — no daily "friendly transfer" quota card. */}
 

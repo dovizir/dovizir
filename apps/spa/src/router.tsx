@@ -4,7 +4,6 @@ import ConsumerLayout from "./routes/consumer/layout";
 import DeskLayout from "./routes/desk/layout";
 import AdminLayout from "./routes/admin/layout";
 import { RouteError } from "./components/route-error";
-import { SHOP_CASH_IN } from "./lib/cashin/flag";
 import { DONOR_PLEDGES } from "./lib/support/flag";
 import { SHOP_ESCROW } from "./lib/shop/flag";
 import { TOMAN } from "./lib/toman/flag";
@@ -57,13 +56,6 @@ export const router = createBrowserRouter([
       { path: "rates", element: L(() => import("./routes/consumer/rates/page")) },
       { path: "cash-in", element: L(() => import("./routes/consumer/cash-in/page")) },
       { path: "cash-out", element: L(() => import("./routes/consumer/cash-out/page")) },
-      // v1.1 shop cash-in: no route unless the flag is on.
-      ...(SHOP_CASH_IN
-        ? [
-            { path: "shop-cash-in", element: L(() => import("./routes/consumer/shop-cash-in/page")) },
-            { path: "shop-cash-in/:id", element: L(() => import("./routes/consumer/shop-cash-in/order")) },
-          ]
-        : []),
       // Online shopping with buyer protection: only where the escrow is deployed.
       ...(SHOP_ESCROW
         ? [
@@ -76,6 +68,7 @@ export const router = createBrowserRouter([
       ...(TOMAN
         ? [
             { path: "sell-toman", element: L(() => import("./routes/consumer/toman/sell")) },
+            { path: "buy-toman", element: L(() => import("./routes/consumer/toman/buy")) },
             { path: "my-cards", element: L(() => import("./routes/consumer/toman/cards")) },
             { path: "my-name", element: L(() => import("./routes/consumer/toman/name")) },
             { path: "representative", element: L(() => import("./routes/consumer/toman/representative")) },
@@ -101,7 +94,6 @@ export const router = createBrowserRouter([
       { path: "desk/recovery", element: L(() => import("./routes/desk/desk/recovery/page")) },
       { path: "desk/account-recovery", element: L(() => import("./routes/desk/desk/account-recovery/page")) },
       { path: "desk/ledger", element: L(() => import("./routes/desk/desk/ledger/page")) },
-      ...(SHOP_CASH_IN ? [{ path: "desk/shop-cash-in", element: L(() => import("./routes/desk/desk/shop-cash-in/page")) }] : []),
       ...(SHOP_ESCROW
         ? [
             { path: "desk/shopping", element: L(() => import("./routes/desk/desk/shopping/page")) },

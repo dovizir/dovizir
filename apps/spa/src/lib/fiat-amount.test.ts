@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { recoverTypedDataAddress, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { cashInFiatAmount, buildFirmQuoteTypedData, buildIndicativeRateTypedData } from "@dovizir/sdk";
+import { buildFirmQuoteTypedData, buildIndicativeRateTypedData } from "@dovizir/sdk";
 import { fiatKeystroke, fiatUnit, formatFiatAmount, parseFiatInput, toTypedAmount } from "./fiat-amount";
 import { deskSuggestedFiat } from "./ramp";
 import { locales } from "@/i18n/config";
@@ -91,12 +91,6 @@ describe("display", () => {
     expect(formatFiatAmount("5", "IRR", "en")).toBe("0.5 Toman");
     expect(formatFiatAmount("10.5", "IRR", "en")).toBe("1.05 Toman");
     expect(formatFiatAmount("9007199254740993", "IRR", "en")).toBe("900,719,925,474,099.3 Toman");
-  });
-
-  it("shows the shop cash-in figure as one tenth of the stored rial", () => {
-    const rial = cashInFiatAmount(40_000_000n, "1020000", 50)!;
-    expect(rial).toBe(41_004_000n);
-    expect(formatFiatAmount(rial, "IRR", "en")).toBe("4,100,400 Toman");
   });
 
   it("leaves other currencies unchanged, and never invents a figure", () => {

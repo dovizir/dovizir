@@ -356,6 +356,15 @@ export interface ReceiptRow {
  * fingerprint the representative cancelled). "used" if the image or the code
  * belongs to another sale.
  */
+/** Evidence one of flow 2's receipts or a handover already uses (one use in the whole system). */
+function usedElsewhere(db: DB, hash: string): boolean {
+  for (const t of ["toman_purchase_receipts", "toman_handovers"]) {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t)) continue;
+    if (db.prepare(`SELECT 1 FROM ${t} WHERE receipt_hash = ? OR code_hash = ?`).get(hash, hash)) return true;
+  }
+  return false;
+}
+
 export function storeReceipt(
   db: DB,
   key: DataKey | null,
@@ -369,7 +378,7 @@ export function storeReceipt(
     const clash = db
       .prepare("SELECT sale FROM toman_receipts WHERE (receipt_hash = ? OR code_hash = ?) AND sale <> ?")
       .get(receiptHash, codeHash, sale) as { sale: string } | undefined;
-    if (clash) return { ok: false as const };
+    if (clash || usedElsewhere(db, receiptHash) || usedElsewhere(db, codeHash)) return { ok: false as const };
     db.prepare(
       `INSERT INTO toman_receipts (sale, mime, image_blob, receipt_hash, code_hash, code_label, code_blob, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)

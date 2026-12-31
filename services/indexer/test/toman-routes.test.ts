@@ -216,13 +216,16 @@ describe("the ledger over HTTP", () => {
     const s = setup();
     await s.appoint();
     const { account } = (await s.post("/toman/rep/accounts", shop, { bank: "melli", kind: "business", receives: true, pays: true })).json();
-    // Only the receiver confirms a handover, only the representative sends.
-    expect((await s.post(`/toman/reps/${shop.address}/ledger`, shop, { entries: [{ kind: "handover-confirmed", amount: "1000", ref: "h" }] })).statusCode).toBe(403);
-    expect((await s.post(`/toman/reps/${shop.address}/ledger`, stranger, { entries: [{ kind: "handover-sent", amount: "1000", account: account.id, method: "pol", ref: "h" }] })).statusCode).toBe(403);
-    const sent = await s.post(`/toman/reps/${shop.address}/ledger`, shop, { entries: [{ kind: "handover-sent", amount: "1000000", account: account.id, method: "pol", ref: "h1" }] });
+    // Settling has its own routes now (a handover carries its receipt; buying with hawala is read on chain).
+    expect((await s.post(`/toman/reps/${shop.address}/ledger`, sarraf, { entries: [{ kind: "handover-confirmed", amount: "1000", ref: "h" }] })).statusCode).toBe(400);
+    expect((await s.post(`/toman/reps/${shop.address}/ledger`, shop, { entries: [{ kind: "handover-sent", amount: "1000", account: account.id, method: "pol", ref: "h" }] })).statusCode).toBe(400);
+    expect((await s.post(`/toman/reps/${shop.address}/ledger`, shop, { entries: [{ kind: "buy-with-hawala", amount: "1000", ref: "h" }] })).statusCode).toBe(400);
+    expect((await s.post(`/toman/reps/${shop.address}/ledger`, stranger, { entries: [{ kind: "receive", amount: "1000", account: account.id, method: "transfer", ref: "h" }] })).statusCode).toBe(403);
+    expect((await s.post(`/toman/reps/${shop.address}/ledger`, sarraf, { entries: [{ kind: "receive", amount: "1000", account: account.id, method: "transfer", ref: "h" }] })).statusCode).toBe(403);
+    const sent = await s.post(`/toman/reps/${shop.address}/ledger`, shop, { entries: [{ kind: "receive", amount: "1000000", account: account.id, method: "transfer", ref: "h1" }] });
     expect(sent.statusCode).toBe(201);
     const [entry] = sent.json().entries;
-    expect(entry).toMatchObject({ kind: "handover-sent", proposedBy: "representative", signedBy: { representative: false, sarraf: false } });
+    expect(entry).toMatchObject({ kind: "receive", proposedBy: "representative", signedBy: { representative: false, sarraf: false } });
     expect(JSON.stringify(sent.json())).not.toMatch(ADDR);
 
     expect((await s.sign(stranger, [entry.hash])).statusCode).toBe(403);
@@ -230,7 +233,7 @@ describe("the ledger over HTTP", () => {
     expect(r.json()).toMatchObject({ ok: true, counted: [] }); // one side only
     r = await s.sign(sarraf, [entry.hash]);
     expect(r.json().counted).toEqual([entry.hash]);
-    expect(r.json().figures.handingOver).toBe("1000000");
+    expect(r.json().figures.held).toBe("1000000");
     const ledger = (await s.get(`/toman/reps/${shop.address}/ledger`, shop)).json();
     expect(ledger.verified).toBe(true);
     expect(ledger.entries[0].signedBy).toEqual({ representative: true, sarraf: true });
@@ -245,18 +248,6 @@ describe("the ledger over HTTP", () => {
     s.db.prepare("UPDATE toman_ledger SET amount = '1'").run();
     expect((await s.get(`/toman/reps/${shop.address}/ledger`, sarraf)).json()).toMatchObject({ verified: false, figures: { tampered: true } });
     expect((await s.sign(shop, [entry.hash])).statusCode).toBe(409);
-  });
-
-  it("buying toman with hawala uses the sarraf's mid rate", async () => {
-    const s = setup();
-    await s.appoint();
-    s.db.prepare(
-      `INSERT INTO indicative_rates (sarraf, fiat, buy_rate, sell_rate, min_usdt, max_usdt, effective_from, nonce, signature, updated_at)
-       VALUES (?, 'IRR', '2900000', '2920000', '1', '1000', 0, 1, '0x', 0)`,
-    ).run(lo(sarraf));
-    const r = await s.post(`/toman/reps/${shop.address}/ledger`, shop, { entries: [{ kind: "buy-with-hawala", amount: "29100000", ref: "hw" }] });
-    expect(r.statusCode).toBe(201);
-    expect(r.json().entries[0]).toMatchObject({ rate: "291000", usdt: "100000000" });
   });
 });
 
@@ -307,7 +298,7 @@ describe("review fixes over HTTP", () => {
     const s = setup();
     await s.appoint();
     const { account } = (await s.post("/toman/rep/accounts", shop, { bank: "melli", kind: "business", receives: true, pays: true })).json();
-    const ten = { entries: Array(10).fill({ kind: "handover-sent", amount: "1", account: account.id, method: "pol", ref: "x" }) };
+    const ten = { entries: Array(10).fill({ kind: "receive", amount: "1", account: account.id, method: "transfer", ref: "x" }) };
     for (let i = 0; i < 10; i++) {
       s.clock.t += 30; // stay inside the write rate limit
       expect((await s.post(`/toman/reps/${shop.address}/ledger`, shop, ten)).statusCode).toBe(201);

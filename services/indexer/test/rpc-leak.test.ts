@@ -343,6 +343,31 @@ describe("the paid RPC URL never leaves the process", () => {
       await call("GET", "/toman/sales/nope/card", undefined, S);
       await call("POST", "/toman/sales/nope/receipt", { image: "data:image/png;base64,AAAA", code: "123", codeLabel: "x" }, C);
       await call("GET", "/toman/sales/nope/receipt", undefined, C);
+      // flow 2, buying at a representative, and settling (the float and hawala reads go through the failing chain)
+      await call("GET", "/toman/purchase/terms?way=cash&rep=nope-nope-nope", undefined, C);
+      await call("GET", "/toman/purchase/terms?way=cash", undefined, C);
+      await call("POST", "/toman/purchases", { usdt: "1000000", way: "cash" }, C);
+      await call("POST", "/toman/purchases", { rep: "nope-nope-nope", usdt: "1000000", way: "cash" }, C);
+      await call("POST", "/toman/purchases/claim", { code: "nope-nope-nope" }, C);
+      await call("GET", "/toman/purchases", undefined, C);
+      await call("GET", "/toman/purchases/nope", undefined, C);
+      await call("POST", "/toman/purchases/nope/answer", { accept: false }, C);
+      await call("POST", "/toman/purchases/nope/cancel", {}, C);
+      await call("POST", "/toman/purchases/nope/sync", { txHash: `0x${"ab".repeat(32)}` }, C);
+      await call("POST", "/toman/purchases/nope/paid", {}, C);
+      await call("POST", "/toman/purchases/nope/received", {}, C);
+      await call("POST", "/toman/purchases/nope/sent-back", { code: "123", codeLabel: "x" }, C);
+      await call("GET", "/toman/purchases/nope/receipt/customer", undefined, C);
+      await call("GET", "/toman/rep/peers", undefined, C);
+      await call("POST", `/toman/reps/${C}/handovers`, { amount: "1", account: "x", method: "pol", to: "sarraf", image: "data:image/png;base64,AAAA", code: "123", codeLabel: "x" }, C);
+      await call("GET", "/toman/handovers", undefined, S);
+      await call("GET", "/toman/handovers/nope/receipt", undefined, S);
+      await call("POST", "/toman/handovers/nope/confirm", {}, S);
+      await call("POST", "/toman/handovers/nope/not-arrived", {}, S);
+      await call("POST", `/toman/reps/${C}/hawala/quote`, { amount: "1" }, C);
+      await call("POST", `/toman/reps/${C}/hawala`, { txHash: `0x${"ab".repeat(32)}` }, C);
+      await call("GET", `/toman/reps/${C}/float`, undefined, S);
+      await call("POST", `/toman/reps/${C}/float/sync`, { txHash: `0x${"ab".repeat(32)}` }, S);
 
       const sub = { endpoint: "https://fcm.googleapis.com/fcm/send/abc", keys: { p256dh: "B".repeat(87), auth: "a".repeat(22) } };
       await call("POST", "/push/subscribe", sub, C);

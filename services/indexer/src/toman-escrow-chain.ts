@@ -9,7 +9,7 @@
  * "paid to the payee" from "returned" by the events, not by the state alone.
  */
 import { decodeEventLog, parseAbiItem, type Hex, type PublicClient, type WalletClient } from "viem";
-import { tomanEscrowAbi } from "@dovizir/sdk";
+import { iouTokenAbi, tomanEscrowAbi } from "@dovizir/sdk";
 
 export type PartState = "waiting" | "sent" | "confirmed" | "disputed" | "undecided" | "closed";
 const STATES: PartState[] = ["waiting", "sent", "confirmed", "disputed", "undecided", "closed"];
@@ -50,14 +50,34 @@ export interface EscrowChain {
   fundedIn(txHash: Hex): Promise<FundedDeal[]>;
   partsOf(dealId: bigint, count: number, fromBlock: number): Promise<PartNow[]>;
   evidenceUsed(hash: Hex): Promise<boolean>;
+  /** Flow 2: the hawala a sarraf has set aside for a representative and not put in a deal. */
+  floatOf(sarraf: string, rep: string, trancheId: bigint): Promise<bigint>;
+  /** The floats a transaction set (FloatSet events): which tranches a sarraf set aside, and for whom. */
+  floatSetIn(txHash: Hex): Promise<{ sarraf: string; rep: string; trancheId: bigint; amount: bigint }[]>;
+  /**
+   * Hawala that moved from `from` to `to` in one successful transaction (IouToken
+   * TransferSingle / TransferBatch events): what "the hawala arrived" means when a
+   * representative buys toman with hawala. null = the transaction failed or is unknown.
+   */
+  hawalaSent(txHash: Hex, from: string, to: string): Promise<{ amount: bigint; trancheIds: bigint[]; byTranche: { trancheId: bigint; amount: bigint }[]; blockTime: number; headTime: number } | null>;
+  /**
+   * Flow 2 deals (DealOpened with a float representative) opened in blocks
+   * `fromBlock`..min(head, fromBlock + page − 1), and the next block to scan. A
+   * representative can hold the float for anyone on chain; the server records
+   * every such deal so none escapes the ledger.
+   */
+  floatDealsFrom(fromBlock: bigint): Promise<{ deals: Omit<FundedDeal, "parts" | "headTime">[]; next: bigint }>;
 }
 
 const ZERO = "0x0000000000000000000000000000000000000000";
 const lc = (a: string) => a.toLowerCase();
+const OPENED_EVENT = parseAbiItem(
+  "event DealOpened(uint256 indexed id, address indexed owner, address indexed sarraf, address customer, uint256 trancheId, uint256 amount, uint64 payBy, bool customerPays, address floatRep)",
+);
 const PART_CLOSED = parseAbiItem("event PartClosed(uint256 indexed id, uint256 partId, uint256 toPayee, uint256 toOwner)");
 const PART_STATUS = parseAbiItem("event PartStatus(uint256 indexed id, uint256 partId, uint8 state, address indexed by, bytes32 ref)");
 
-export function viemEscrowChain(client: PublicClient, address: `0x${string}`): EscrowChain {
+export function viemEscrowChain(client: PublicClient, address: `0x${string}`, iouToken?: `0x${string}`): EscrowChain {
   const read = <T>(functionName: string, args: readonly unknown[]) =>
     client.readContract({ address, abi: tomanEscrowAbi, functionName, args } as never) as Promise<T>;
   return {
@@ -127,6 +147,76 @@ export function viemEscrowChain(client: PublicClient, address: `0x${string}`): E
       return out;
     },
     evidenceUsed: (hash) => read<boolean>("usedEvidence", [hash]),
+    floatOf: (sarraf, rep, trancheId) => read<bigint>("floatOf", [sarraf, rep, trancheId]),
+    async floatSetIn(txHash) {
+      const r = await client.getTransactionReceipt({ hash: txHash });
+      if (r.status !== "success") return [];
+      const out: { sarraf: string; rep: string; trancheId: bigint; amount: bigint }[] = [];
+      for (const log of r.logs) {
+        if (lc(log.address) !== lc(address)) continue;
+        try {
+          const ev = decodeEventLog({ abi: tomanEscrowAbi, data: log.data, topics: log.topics }) as never as { eventName: string; args: Record<string, unknown> };
+          if (ev.eventName === "FloatSet")
+            out.push({ sarraf: lc(ev.args.sarraf as string), rep: lc(ev.args.rep as string), trancheId: ev.args.trancheId as bigint, amount: ev.args.amount as bigint });
+        } catch {
+          /* another event */
+        }
+      }
+      return out;
+    },
+    async hawalaSent(txHash, from, to) {
+      if (!iouToken) return null;
+      const r = await client.getTransactionReceipt({ hash: txHash }).catch(() => null);
+      if (!r || r.status !== "success") return null;
+      let amount = 0n;
+      const ids = new Set<bigint>();
+      const per = new Map<bigint, bigint>();
+      const add = (id: bigint, v: bigint) => (ids.add(id), per.set(id, (per.get(id) ?? 0n) + v), (amount += v));
+      for (const log of r.logs) {
+        if (lc(log.address) !== lc(iouToken)) continue;
+        let ev: { eventName: string; args: Record<string, unknown> };
+        try {
+          ev = decodeEventLog({ abi: iouTokenAbi, data: log.data, topics: log.topics }) as never;
+        } catch {
+          continue;
+        }
+        if (lc(String(ev.args.from)) !== lc(from) || lc(String(ev.args.to)) !== lc(to)) continue;
+        if (ev.eventName === "TransferSingle") add(ev.args.id as bigint, ev.args.value as bigint);
+        else if (ev.eventName === "TransferBatch") {
+          const vs = ev.args.values as bigint[];
+          (ev.args.ids as bigint[]).forEach((id, i) => add(id, vs[i] ?? 0n));
+        }
+      }
+      const [b, h] = await Promise.all([client.getBlock({ blockNumber: r.blockNumber }), client.getBlock({ blockTag: "latest" })]);
+      return { amount, trancheIds: [...ids], byTranche: [...per].map(([trancheId, a]) => ({ trancheId, amount: a })), blockTime: Number(b.timestamp), headTime: Number(h.timestamp) };
+    },
+    async floatDealsFrom(fromBlock) {
+      const head = await client.getBlockNumber({ cacheTime: 0 });
+      if (fromBlock > head) return { deals: [], next: fromBlock };
+      const to = fromBlock + 4_999n < head ? fromBlock + 4_999n : head;
+      const logs = await client.getLogs({ address, event: OPENED_EVENT, fromBlock, toBlock: to });
+      const deals = [];
+      const times = new Map<bigint, number>();
+      for (const l of logs) {
+        const a = l.args as Record<string, unknown>;
+        if (!a.floatRep || lc(a.floatRep as string) === ZERO) continue;
+        if (!times.has(l.blockNumber!)) times.set(l.blockNumber!, Number((await client.getBlock({ blockNumber: l.blockNumber! })).timestamp));
+        deals.push({
+          dealId: a.id as bigint,
+          owner: lc(a.owner as string),
+          sarraf: lc(a.sarraf as string),
+          customer: lc(a.customer as string),
+          trancheId: a.trancheId as bigint,
+          amount: a.amount as bigint,
+          payBy: Number(a.payBy),
+          customerPays: a.customerPays as boolean,
+          floatRep: lc(a.floatRep as string),
+          block: Number(l.blockNumber),
+          blockTime: times.get(l.blockNumber!)!,
+        });
+      }
+      return { deals, next: to + 1n };
+    },
   };
 }
 
