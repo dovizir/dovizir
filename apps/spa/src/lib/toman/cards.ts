@@ -10,6 +10,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { openDB } from "idb";
+import { useTranslations } from "next-intl";
 
 export interface SavedCard {
   id: string;
@@ -137,12 +138,29 @@ export const BANKS: { code: string; fa: string; en: string; bins: string[] }[] =
   { code: "ghavamin", fa: "قوامین", en: "Ghavamin", bins: ["639599"] },
 ];
 
-/** Latin-script locales read the transliteration; the others the Persian name. */
-export const bankName = (code: string, locale: string) => {
-  const b = BANKS.find((x) => x.code === code);
-  if (!b) return code;
-  return locale === "en" || locale === "tr" ? b.en : b.fa;
-};
+/**
+ * A bank's name in the app's language (messages: toman.banks.<code>), never a
+ * hard-coded script: every locale carries its own. Unknown code: "" (the
+ * caller shows nothing rather than a raw code).
+ */
+export function useBankName(): (code: string | null | undefined) => string {
+  const t = useTranslations("toman.banks");
+  return (code) => (code && BANKS.some((b) => b.code === code) ? t(code as "melli") : "");
+}
+
+/**
+ * A saved card's title: its nickname, unless the nickname is only the bank's
+ * name (in any script: "Melli", "ملی", "بانک ملی"), which the line shows
+ * anyway in the app's language; then the cardholder's name.
+ */
+export function cardTitle(c: Pick<SavedCard, "card" | "nickname" | "holder">): string {
+  const nick = c.nickname.trim();
+  if (!nick) return c.holder;
+  const b = c.card ? BANKS.find((x) => x.code === bankOfCard(c.card!)) : undefined;
+  const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").replace(/^(bank|بانک|بنك)\s+/, "").replace(/\s+(bank|بانک|bankası)$/, "").trim();
+  if (b && [b.en, b.fa, b.code].some((n) => norm(n) === norm(nick))) return c.holder;
+  return nick;
+}
 
 export const bankOfCard = (card: string) => BANKS.find((b) => b.bins.some((p) => card.startsWith(p)))?.code ?? null;
 

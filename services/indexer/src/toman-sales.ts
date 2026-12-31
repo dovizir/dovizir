@@ -431,8 +431,11 @@ export function endWithoutPayment(db: DB, s: Sale, state: "declined" | "expired"
 /**
  * The customer confirmed and the escrow paid out: the payment goes into the
  * representative's ledger (the sarraf's part only: the representative's own
- * toman is not the sarraf's), with its commission and the bank fee the sarraf
- * repays, as one batch both sides co-sign. Idempotent.
+ * toman is not the sarraf's debt and earns no commission), with its commission
+ * and the bank fee the sarraf repays, as one batch both sides co-sign.
+ * The WHOLE payment still uses the paying account's bank limits: the own part
+ * through the sale itself (toman-store.ts saleUsageOf, from sent_at), the
+ * sarraf's part through the ledger's "pay" entry. Idempotent.
  */
 export function completeSale(db: DB, d: Deployment, settings: TomanSettings, s: Sale, now: number): void {
   db.transaction(() => {
@@ -441,7 +444,7 @@ export function completeSale(db: DB, d: Deployment, settings: TomanSettings, s: 
     if (fresh.sarrafToman > 0n)
       appendPayment(db, d, settings, fresh.rep, fresh.rep, { kind: "pay", amount: fresh.sarrafToman, account: fresh.account, method: fresh.method, ref: `sale:${fresh.id}` }, now);
     if (fresh.reservation) releaseReservation(db, fresh.reservation, now);
-    db.prepare("UPDATE toman_sales SET ledger_done = 1, state = 'done', done_at = ?, updated_at = ? WHERE id = ?").run(now, now, s.id);
+    db.prepare("UPDATE toman_sales SET ledger_done = 1, state = 'done', done_at = ?, sent_at = COALESCE(sent_at, ?), updated_at = ? WHERE id = ?").run(now, now, now, s.id);
     setDealStatus(db, s.id, "ended", now);
   })();
 }

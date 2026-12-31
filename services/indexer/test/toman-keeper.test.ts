@@ -93,3 +93,21 @@ describe("toman keeper", () => {
     expect(c.sent).toEqual([]);
   });
 });
+
+describe("toman keeper, bounded", () => {
+  it("settles a Waiting part only for deals it knows, and sends at most maxSends a pass", async () => {
+    const db = openDb(":memory:");
+    const store = keeperStore(db);
+    const { c, chain } = fake();
+    // A stranger's deal of 12 one-unit parts nobody marked sent, and our sale (deal 9).
+    c.events.push({ block: 10n, dealId: 8n, partId: null, parts: 12 }, { block: 11n, dealId: 9n, partId: null, parts: 1 });
+    for (let i = 0; i < 12; i++) c.parts.set(`8/${i}`, { state: "waiting", drawBlock: 0n, due: 900 });
+    c.parts.set("9/0", { state: "waiting", drawBlock: 0n, due: 900 });
+    const k = { chain, store, startBlock: 0n, known: (d: bigint) => d === 9n, maxSends: 2 };
+    expect((await keeperTick(k)).sent).toEqual(["settle 9/0"]);
+    // A dispute or a sent part needs a representative's markSent: those are acted on for any deal, within the cap.
+    for (let i = 0; i < 3; i++) c.parts.set(`8/${i}`, { state: "sent", drawBlock: 0n, due: 900 });
+    c.head = { number: 101n, timestamp: 1_100 };
+    expect((await keeperTick(k)).sent).toEqual(["settle 8/0", "settle 8/1"]);
+  });
+});

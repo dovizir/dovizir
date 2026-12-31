@@ -2,16 +2,16 @@
 "use client";
 
 import { useState } from "react";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { Link } from "react-router-dom";
 import { useAccount } from "wagmi";
 import { Card, Field, Msg, btn2Cls, btnCls, inputCls } from "@/components/v1d-ui";
 import { toAsciiDigits } from "@/lib/ascii-digits";
-import { bankName, bankOfCard, groupCard, luhnOk, shebaOk, useSavedCards, type SavedCard } from "@/lib/toman/cards";
+import { bankOfCard, cardTitle, groupCard, luhnOk, shebaOk, useBankName, useSavedCards, type SavedCard } from "@/lib/toman/cards";
 
 export default function MyCardsPage() {
   const t = useTranslations("toman.cards");
-  const locale = useLocale();
+  const bankName = useBankName();
   const { address } = useAccount();
   const { cards, save } = useSavedCards(address);
   const [adding, setAdding] = useState(false);
@@ -65,11 +65,11 @@ export default function MyCardsPage() {
               <li key={c.id} className="flex flex-wrap items-center justify-between gap-sm py-md" data-testid="card-row">
                 <span className="min-w-0">
                   <span className="block text-sm font-medium text-foreground" dir="auto">
-                    {c.nickname || c.holder}
+                    {cardTitle(c)}
                   </span>
                   {c.card ? (
                     <span className="block text-xs text-muted">
-                      {bankName(bankOfCard(c.card) ?? "", locale)} · <bdi dir="ltr" className="font-mono">{groupCard(c.card)}</bdi>
+                      {bankName(bankOfCard(c.card)) ? `${bankName(bankOfCard(c.card))} · ` : ""}<bdi dir="ltr" className="font-mono">{groupCard(c.card)}</bdi>
                     </span>
                   ) : null}
                   {c.sheba ? (
@@ -97,7 +97,7 @@ export default function MyCardsPage() {
               <input inputMode="numeric" dir="ltr" data-testid="card-number" className={inputCls} value={card} maxLength={19} onChange={(e) => setCard(e.target.value)} placeholder="6037 99•• •••• ••••" />
             </Field>
             {cardBad ? <p className="text-xs text-danger">{t("badNumber")}</p> : null}
-            {bank ? <p className="text-xs text-muted">{t("bank", { bank: bankName(bank, locale) })}</p> : null}
+            {bank ? <p className="text-xs text-muted">{t("bank", { bank: bankName(bank) })}</p> : null}
             <Field label={t("holder")}>
               <input data-testid="card-holder" className={inputCls} value={holder} maxLength={100} onChange={(e) => setHolder(e.target.value)} />
             </Field>

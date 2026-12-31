@@ -17,7 +17,7 @@ import { CustomerSale } from "@/components/toman/customer-sale";
 import { Toman, Usdt, useTomanErrorText } from "@/components/toman/ui";
 import { useIouBalance } from "@/lib/hooks";
 import { repCodeFrom, tomanCall, tomanFor, useRepIfSignedIn, useSale, useSales, useSaleTerms, OPEN_SALE, TomanError, type SaleMethod, type SaleView } from "@/lib/toman/api";
-import { bankName, bankOfCard, groupCard, useSavedCards } from "@/lib/toman/cards";
+import { bankOfCard, cardTitle, groupCard, useBankName, useSavedCards } from "@/lib/toman/cards";
 
 function SaleList({ sales }: { sales: SaleView[] }) {
   const t = useTranslations("toman.sell");
@@ -56,8 +56,8 @@ function SaleById({ id }: { id: string }) {
 
 export default function SellTomanPage() {
   const t = useTranslations("toman.sell");
-  const locale = useLocale();
   const errorText = useTomanErrorText();
+  const bankName = useBankName();
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
   const { address } = useAccount();
@@ -191,9 +191,7 @@ export default function SellTomanPage() {
               <select data-testid="sell-card" className={inputCls} value={card?.id ?? ""} onChange={(e) => setCardId(e.target.value)}>
                 {usable.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {(c.nickname || c.holder) +
-                      " · " +
-                      (method === "card" ? `${bankName(bankOfCard(c.card!) ?? "", locale)} ${c.card!.slice(-4)}` : `${c.sheba!.slice(0, 4)}…${c.sheba!.slice(-4)}`)}
+                    {[cardTitle(c), method === "card" ? [bankName(bankOfCard(c.card!)), c.card!.slice(-4)].filter(Boolean).join(" ") : `${c.sheba!.slice(0, 4)}…${c.sheba!.slice(-4)}`].join(" · ")}
                   </option>
                 ))}
               </select>

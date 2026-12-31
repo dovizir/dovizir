@@ -32,7 +32,7 @@ import {
   type MyRep,
   type SaleView,
 } from "@/lib/toman/api";
-import { BANKS, bankName, groupCard } from "@/lib/toman/cards";
+import { BANKS, bankOfCard, groupCard, useBankName } from "@/lib/toman/cards";
 import { SignEntries } from "@/components/toman/sign-entries";
 import { TOMAN_ESCROW_ADDRESS } from "@/lib/toman/flag";
 
@@ -167,7 +167,7 @@ function ToPay({ s }: { s: SaleView }) {
     retry: false,
     queryFn: () => session.wrap(() => tomanCall<{ card: { card?: string; sheba?: string; holder: string }; bank: string | null }>(`/toman/sales/${s.id}/card`)),
   });
-  const locale = useLocale();
+  const bankName = useBankName();
   const number = card.data?.card.card ?? card.data?.card.sheba ?? "";
 
   async function markSent() {
@@ -228,7 +228,12 @@ function ToPay({ s }: { s: SaleView }) {
               {card.data.card.card ? groupCard(card.data.card.card) : card.data.card.sheba}
             </bdi>
           </p>
-          {card.data.bank ? <p className="text-xs text-muted">{bankName(card.data.bank, locale)}</p> : null}
+          {/* The app names the card's bank from its number; the representative still checks the name in their bank app. */}
+          {bankName(card.data.bank ?? (card.data.card.card ? bankOfCard(card.data.card.card) : null)) ? (
+            <p className="text-xs text-muted" data-testid="rep-card-bank">
+              {bankName(card.data.bank ?? (card.data.card.card ? bankOfCard(card.data.card.card) : null))}
+            </p>
+          ) : null}
           <button
             type="button"
             className={btn2Cls}
@@ -343,7 +348,7 @@ function Requests() {
 
 function Balance({ rep, me }: { rep: MyRep; me: Hex }) {
   const t = useTranslations("toman.rep");
-  const locale = useLocale();
+  const bankName = useBankName();
   const ledger = useLedger(me);
   const refresh = useRefresh();
   const { busy, error, run } = useRun();
@@ -395,7 +400,7 @@ function Balance({ rep, me }: { rep: MyRep; me: Hex }) {
           <select data-testid="rep-from-sarraf-account" className={inputCls} value={acct} onChange={(e) => setAccount(e.target.value)} aria-label={t("intoAccount")}>
             {rep.accounts.map((a) => (
               <option key={a.id} value={a.id}>
-                {a.nickname || bankName(a.bank, locale)}
+                {a.nickname || bankName(a.bank)}
               </option>
             ))}
           </select>
@@ -423,7 +428,7 @@ function Balance({ rep, me }: { rep: MyRep; me: Hex }) {
 
 function Accounts({ rep }: { rep: MyRep }) {
   const t = useTranslations("toman.rep");
-  const locale = useLocale();
+  const bankName = useBankName();
   const refresh = useRefresh();
   const { busy, error, run } = useRun();
   const [bank, setBank] = useState(BANKS[0]!.code);
@@ -444,7 +449,7 @@ function Accounts({ rep }: { rep: MyRep }) {
                 <li key={a.id} className="flex flex-wrap items-center justify-between gap-sm py-sm text-sm" data-testid="rep-account-row">
                   <span>
                     <span className="block font-medium text-foreground">
-                      {bankName(a.bank, locale)}
+                      {bankName(a.bank)}
                       {a.nickname ? ` · ${a.nickname}` : ""}
                     </span>
                     <span className="block text-xs text-muted">
@@ -478,7 +483,7 @@ function Accounts({ rep }: { rep: MyRep }) {
             <select data-testid="rep-account-bank" className={inputCls} value={bank} onChange={(e) => setBank(e.target.value)}>
               {BANKS.map((b) => (
                 <option key={b.code} value={b.code}>
-                  {bankName(b.code, locale)}
+                  {bankName(b.code)}
                 </option>
               ))}
             </select>

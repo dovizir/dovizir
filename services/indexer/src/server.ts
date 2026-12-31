@@ -468,6 +468,7 @@ async function main() {
       store: keeperStore(db),
       startBlock: cfg.startBlock,
       onMoved: (dealId: bigint) => void toman.syncSales(dealId),
+      known: (dealId: bigint) => toman.knownDeal(dealId),
       log: (m: string) => console.log(m),
     };
     let busy = false;

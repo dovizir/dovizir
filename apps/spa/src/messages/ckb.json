@@ -2355,6 +2355,36 @@
       "namesStep3": "واژۆ بکە. ناوەکە بە نهێنیکراوی هەڵدەگیرێت و هەرگیز ناچێتە سەر بلۆکچەین.",
       "checkSign": "واژۆی پشکنین",
       "nameSaved": "ناوەکە پشکنرا و پاشەکەوت کرا."
+    },
+    "banks": {
+      "melli": "ملی",
+      "sepah": "سپه",
+      "mellat": "ملت",
+      "saderat": "صادرات",
+      "tejarat": "تجارت",
+      "keshavarzi": "کشاورزی",
+      "maskan": "مسکن",
+      "refah": "رفاه",
+      "post": "پست بانک",
+      "parsian": "پارسیان",
+      "pasargad": "پاسارگاد",
+      "saman": "سامان",
+      "eghtesad-novin": "اقتصاد نوین",
+      "sina": "سینا",
+      "karafarin": "کارآفرین",
+      "shahr": "شهر",
+      "dey": "دی",
+      "ayandeh": "آینده",
+      "sarmayeh": "سرمایه",
+      "resalat": "رسالت",
+      "mehr-iran": "مهر ایران",
+      "tosee-saderat": "توسعه صادرات",
+      "tosee-taavon": "توسعه تعاون",
+      "sanat-madan": "صنعت و معدن",
+      "gardeshgari": "گردشگری",
+      "iran-zamin": "ایران زمین",
+      "khavarmianeh": "خاورمیانه",
+      "ghavamin": "قوامین"
     }
   }
 }

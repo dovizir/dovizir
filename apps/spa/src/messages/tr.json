@@ -2355,6 +2355,36 @@
       "namesStep3": "İmzalayın. İsim şifreli saklanır ve asla blokzincire yazılmaz.",
       "checkSign": "Kontrolü imzala",
       "nameSaved": "İsim kontrol edildi ve kaydedildi."
+    },
+    "banks": {
+      "melli": "Melli Bankası",
+      "sepah": "Sepah Bankası",
+      "mellat": "Mellat Bankası",
+      "saderat": "Saderat Bankası",
+      "tejarat": "Tejarat Bankası",
+      "keshavarzi": "Keshavarzi Bankası",
+      "maskan": "Maskan Bankası",
+      "refah": "Refah Bankası",
+      "post": "Post Bankası",
+      "parsian": "Parsian Bankası",
+      "pasargad": "Pasargad Bankası",
+      "saman": "Saman Bankası",
+      "eghtesad-novin": "Eghtesad Novin Bankası",
+      "sina": "Sina Bankası",
+      "karafarin": "Karafarin Bankası",
+      "shahr": "Shahr Bankası",
+      "dey": "Dey Bankası",
+      "ayandeh": "Ayandeh Bankası",
+      "sarmayeh": "Sarmayeh Bankası",
+      "resalat": "Resalat Bankası",
+      "mehr-iran": "Mehr Iran Bankası",
+      "tosee-saderat": "Tosee Saderat Bankası",
+      "tosee-taavon": "Tosee Taavon Bankası",
+      "sanat-madan": "Sanat va Madan Bankası",
+      "gardeshgari": "Gardeshgari Bankası",
+      "iran-zamin": "Iran Zamin Bankası",
+      "khavarmianeh": "Khavarmianeh Bankası",
+      "ghavamin": "Ghavamin Bankası"
     }
   }
 }
