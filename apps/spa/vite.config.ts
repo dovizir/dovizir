@@ -66,6 +66,10 @@ export default defineConfig(({ mode }) => {
         // Web push handlers (push, notificationclick) live in a classic script
         // the generated SW imports; generateSW keeps owning the precache.
         importScripts: ["/push-sw.js"],
+        // The main chunk carries all 8 message catalogues (~1.5 MB raw) and
+        // crossed Workbox's 2 MiB default with the toman screens. Keep it
+        // precached (offline shell) until the catalogues load per locale.
+        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
       },
     }),
   ],

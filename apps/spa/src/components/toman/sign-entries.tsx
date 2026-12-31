@@ -1,0 +1,84 @@
+"use client";
+
+import { useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { useQueryClient } from "@tanstack/react-query";
+import type { Hex } from "viem";
+import { Msg, btnCls } from "@/components/v1d-ui";
+import { Toman, useTomanErrorText } from "@/components/toman/ui";
+import { useTomanSigner, type LedgerEntry } from "@/lib/toman/api";
+
+function useRun() {
+  const errorText = useTomanErrorText();
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function run(f: () => Promise<unknown>) {
+    setBusy(true);
+    setError("");
+    try {
+      await f();
+      await qc.invalidateQueries({ queryKey: ["toman"] });
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return { busy, error, run };
+}
+
+function EntryRows({ entries, testId, me }: { entries: LedgerEntry[]; testId: string; me: "representative" | "sarraf" }) {
+  const t = useTranslations("toman.ledger");
+  const locale = useLocale();
+  return (
+    <ul className="divide-y divide-border">
+      {entries.map((e) => (
+        <li
+          key={e.hash}
+          data-testid={testId}
+          data-signed-rep={e.signedBy.representative ? "1" : "0"}
+          data-signed-sarraf={e.signedBy.sarraf ? "1" : "0"}
+          className="flex flex-wrap items-center justify-between gap-sm py-sm text-sm"
+        >
+          <span>
+            <span className="block text-foreground">{t(`kind.${e.kind}` as "kind.pay")}</span>
+            <span className="block text-xs text-muted">{new Date(e.createdAt * 1000).toLocaleString(locale)}</span>
+          </span>
+          <span className="text-end">
+            <span className="block font-medium">
+              <Toman value={e.amount} />
+            </span>
+            <span className="block text-xs text-muted">
+              {e.signedBy.representative && e.signedBy.sarraf ? t("counted") : (me === "representative" ? e.signedBy.representative : e.signedBy.sarraf) ? t("waitingOther") : t("waitingYou")}
+            </span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The entries one side still has to sign, and the button that signs them all. */
+export function SignEntries({ rep, side, entries, testId, buttonId }: { rep: Hex; side: "representative" | "sarraf"; entries: LedgerEntry[]; testId: string; buttonId: string }) {
+  const t = useTranslations("toman.ledger");
+  const signer = useTomanSigner();
+  const { busy, error, run } = useRun();
+  const open = entries.filter((e) => !(e.signedBy.representative && e.signedBy.sarraf));
+  const mine = open.filter((e) => !(side === "representative" ? e.signedBy.representative : e.signedBy.sarraf));
+  if (!open.length) return <p className="text-xs text-muted">{t("allSigned")}</p>;
+  return (
+    <div className="flex flex-col gap-sm">
+      <p className="text-sm font-medium text-foreground">{t("unsigned")}</p>
+      <EntryRows entries={open} testId={testId} me={side} />
+      {mine.length ? (
+        <button type="button" className={btnCls} data-testid={buttonId} disabled={busy} onClick={() => run(async () => (await signer.signEntries(rep, mine.slice(0, 50).map((e) => e.hash))))}>
+          {t("sign", { n: mine.length })}
+        </button>
+      ) : null}
+      <p className="text-xs text-muted">{t("whySign")}</p>
+      {error ? <Msg tone="danger">{error}</Msg> : null}
+    </div>
+  );
+}
+

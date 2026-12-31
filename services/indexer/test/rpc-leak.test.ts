@@ -153,6 +153,9 @@ describe("the paid RPC URL never leaves the process", () => {
       BUNDLER_EXECUTOR_ADDRESS: A(8),
       BUNDLER_UTILITY_ADDRESS: A(9),
       TOMAN_DATA_KEY: "cd".repeat(32),
+      TOMAN_ESCROW_ADDRESS: A(5).replace(/5/g, "e"),
+      // The keeper reads and sends through the failing chain too (an anvil dev key, PUBLIC).
+      TOMAN_KEEPER_KEY: "0x92db14e403b83dfe3df233f83dfa3a0d7096f21ca9b0d6d6b8d88b2b4ec1564e",
     });
     await until(() => out.text.includes("API on"));
     // The first pass clears everything from START_BLOCK: seed only after it, or
@@ -329,6 +332,17 @@ describe("the paid RPC URL never leaves the process", () => {
       await call("POST", `/toman/reps/${C}/settle`, {}, S);
       await call("GET", "/toman/deals/nope", undefined, C);
       await call("GET", "/toman/deals/nope/card", undefined, S);
+      // flow 1, the QR sale (its escrow reads go through the failing chain)
+      await call("GET", "/toman/rep/code", undefined, C);
+      await call("GET", "/toman/sale/terms?method=card", undefined, C);
+      await call("POST", "/toman/sales", { rep: "nope-nope-nope", usdt: "1000000", method: "card", card: { card: "6037991234567893", holder: "X" } }, C);
+      await call("GET", "/toman/sales", undefined, C);
+      await call("GET", "/toman/sales/nope", undefined, C);
+      await call("POST", "/toman/sales/nope/answer", { accept: true }, C);
+      await call("POST", "/toman/sales/nope/sync", { txHash: `0x${"ab".repeat(32)}` }, C);
+      await call("GET", "/toman/sales/nope/card", undefined, S);
+      await call("POST", "/toman/sales/nope/receipt", { image: "data:image/png;base64,AAAA", code: "123", codeLabel: "x" }, C);
+      await call("GET", "/toman/sales/nope/receipt", undefined, C);
 
       const sub = { endpoint: "https://fcm.googleapis.com/fcm/send/abc", keys: { p256dh: "B".repeat(87), auth: "a".repeat(22) } };
       await call("POST", "/push/subscribe", sub, C);

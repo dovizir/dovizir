@@ -1,0 +1,470 @@
+// Flow 1, the QR sale at another sarraf's representative, over HTTP against a
+// fake escrow: the decision table, the switch to the representative's
+// sarraf's rate, linking only from the funding transaction's own events, the
+// card released only to the paying side once the hawala is held, receipts and
+// tracking codes used once, the ledger entries on the customer's confirmation
+// (both sides then see the same balance), lapsed requests, and that members
+// and shops never see an address.
+import { describe, expect, it } from "vitest";
+import Fastify from "fastify";
+import { decodeAbiParameters, verifyTypedData } from "viem";
+import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
+import {
+  buildNameCheckTypedData,
+  buildTomanActionTypedData,
+  buildTomanLedgerSignTypedData,
+  tomanRepPayload,
+} from "@dovizir/sdk";
+import { openDb } from "../src/db.js";
+import { loadDataKey } from "../src/toman-crypto.js";
+import { registerTomanRoutes } from "../src/toman-routes.js";
+import type { EscrowChain, FundedDeal, PartNow } from "../src/toman-escrow-chain.js";
+import { codeHashOf, splitHawala } from "../src/toman-sales.js";
+
+const CHAIN = 31337;
+const GUARD = "0x3333333333333333333333333333333333333333";
+const ESCROW = "0x7777777777777777777777777777777777777777";
+const key = (n: number) => privateKeyToAccount(`0x${n.toString(16).padStart(64, "0")}`);
+const sarrafA = key(1); // the customer's own sarraf
+const sarrafB = key(2); // the representative's sarraf
+const shop = key(3); // B's shop representative
+const cust = key(4); // A's member
+const lo = (a: PrivateKeyAccount | string) => (typeof a === "string" ? a : a.address).toLowerCase();
+const T = 1_800_000_000;
+const ADDR = /0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/;
+const PNG = `data:image/png;base64,${Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("receipt-1")]).toString("base64")}`;
+const PNG2 = `data:image/png;base64,${Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("receipt-2")]).toString("base64")}`;
+
+/** A 16-digit card number with a valid Luhn check digit. */
+function card(prefix = "603799123456789"): string {
+  for (let d = 0; d < 10; d++) {
+    const c = prefix + d;
+    let sum = 0;
+    for (let i = 0; i < 16; i++) {
+      let x = Number(c[15 - i]);
+      if (i % 2 === 1) (x *= 2), x > 9 && (x -= 9);
+      sum += x;
+    }
+    if (sum % 10 === 0) return c;
+  }
+  throw new Error("no check digit");
+}
+const CARD = card();
+
+function setup() {
+  const db = openDb(":memory:");
+  const home = new Map<string, string>([
+    [lo(shop), lo(sarrafB)],
+    [lo(cust), lo(sarrafA)],
+  ]);
+  const clock = { t: T };
+  const app = Fastify({ bodyLimit: 12 * 1024 * 1024 });
+  const dataKey = loadDataKey({ TOMAN_DATA_KEY: "ab".repeat(32) });
+  // The fake escrow: deals opened by "transactions", parts moved by the test.
+  const chain = { funded: new Map<string, FundedDeal[]>(), parts: new Map<bigint, PartNow[]>(), used: new Set<string>(), next: 1n };
+  const escrow: EscrowChain = {
+    address: ESCROW,
+    fundedIn: async (h) => chain.funded.get(h) ?? [],
+    partsOf: async (id) => chain.parts.get(id)!.map((p) => ({ ...p })),
+    evidenceUsed: async (h) => chain.used.has(h),
+  };
+  const routes = registerTomanRoutes(app, {
+    db,
+    chainId: CHAIN,
+    guard: GUARD,
+    chain: { verifyTypedData: async (x: any) => verifyTypedData(x) },
+    key: dataKey,
+    reader: (req) => (typeof req.headers["x-who"] === "string" ? req.headers["x-who"] : null),
+    maintainer: async () => null,
+    homeOf: (x) => home.get(x.toLowerCase()),
+    isSarraf: (x) => [lo(sarrafA), lo(sarrafB)].includes(x.toLowerCase()),
+    sarrafName: (x) => (x === lo(sarrafA) ? "Sarafi Ferdowsi" : x === lo(sarrafB) ? "Sarafi Golestan" : null),
+    handleOf: (x) => (x === lo(shop) ? "corner-shop" : x === lo(cust) ? "sara" : null),
+    escrow,
+    now: () => clock.t,
+  });
+  const as = (who?: PrivateKeyAccount) => (who ? { "x-who": lo(who) } : {});
+  const get = (url: string, who?: PrivateKeyAccount) => app.inject({ method: "GET", url, headers: as(who) });
+  const post = (url: string, who: PrivateKeyAccount | undefined, payload: object) => app.inject({ method: "POST", url, headers: as(who), payload });
+  const rate = (sarraf: PrivateKeyAccount, buyRial: string) =>
+    db
+      .prepare(
+        `INSERT OR REPLACE INTO indicative_rates (sarraf, fiat, buy_rate, sell_rate, min_usdt, max_usdt, effective_from, nonce, signature, updated_at)
+         VALUES (?, 'IRR', ?, ?, '1', '1000', 0, 1, '0x', 0)`,
+      )
+      .run(lo(sarraf), buyRial, String(BigInt(buyRial) + 20_000n));
+
+  let n = 0;
+  const nameCheck = async () => {
+    const check = { sarraf: lo(sarrafA), member: lo(cust), name: "Sara Karimi", method: "in-person" as const, issuedAt: clock.t - n++ };
+    const signature = await sarrafA.signTypedData(
+      buildNameCheckTypedData({ ...check, sarraf: sarrafA.address, member: cust.address, issuedAt: BigInt(check.issuedAt) }, CHAIN, GUARD) as never,
+    );
+    return post("/toman/names", undefined, { check, signature });
+  };
+  const appoint = async (over: Record<string, unknown> = {}) => {
+    const t = { kind: "shop" as const, ceiling: "500000000", workingAmount: "10000000", pays: ["card", "pol"] as ("card" | "pol")[], receives: [] as never[], commissionBps: 10, paused: false, ...over };
+    const issuedAt = clock.t - n++;
+    const signature = await sarrafB.signTypedData(
+      buildTomanActionTypedData({ party: sarrafB.address, subject: lo(shop), action: "appoint", payload: tomanRepPayload(t as never), issuedAt: BigInt(issuedAt) }, CHAIN, GUARD) as never,
+    );
+    return post("/toman/reps", sarrafB, { appoint: { sarraf: sarrafB.address, representative: lo(shop), ...t, issuedAt }, signature });
+  };
+  const signAll = async (who: PrivateKeyAccount) => {
+    const l = (await get(`/toman/reps/${shop.address}/ledger`, who)).json();
+    const side = who === shop ? "representative" : "sarraf";
+    const hashes = l.entries.filter((e: any) => !e.signedBy[side]).map((e: any) => e.hash);
+    if (!hashes.length) return;
+    const issuedAt = clock.t - n++;
+    const signature = await who.signTypedData(
+      buildTomanLedgerSignTypedData({ party: who.address, representative: shop.address, entries: hashes, issuedAt: BigInt(issuedAt) }, CHAIN, GUARD) as never,
+    );
+    const r = await post(`/toman/reps/${shop.address}/ledger/sign`, who, { hashes, issuedAt, signature });
+    expect(r.statusCode).toBe(200);
+  };
+  /** B appoints the shop, which registers a paying account and records 8,700,000 toman handed over by B (both sign), and opens. */
+  const ready = async (held = "8700000", over: Record<string, unknown> = {}) => {
+    expect((await appoint(over)).statusCode).toBe(201);
+    const acc = (await post("/toman/rep/accounts", shop, { bank: "melli", kind: "personal", receives: true, pays: true, hasCard: true, nickname: "main" })).json().account;
+    if (held !== "0") {
+      expect((await post(`/toman/reps/${shop.address}/ledger`, shop, { entries: [{ kind: "receive", amount: held, account: acc.id, method: "transfer", ref: "from-sarraf" }] })).statusCode).toBe(201);
+      await signAll(shop);
+      await signAll(sarrafB);
+    }
+    expect((await post("/toman/rep/self", shop, { open: true })).statusCode).toBe(200);
+    return { account: acc.id as string, code: (await get("/toman/rep/code", shop)).json().code as string };
+  };
+  /** The customer's funding transaction, as the escrow's events would show it. */
+  const fund = (sale: any, tx = `0x${"ab".repeat(32)}`, tweak: (d: FundedDeal) => void = () => {}) => {
+    const id = chain.next++;
+    const parts = [
+      ...(BigInt(sale.toSarrafUsdt) > 0n ? [{ amount: BigInt(sale.toSarrafUsdt), toWho: false }] : []),
+      ...(BigInt(sale.toRepUsdt) > 0n ? [{ amount: BigInt(sale.toRepUsdt), toWho: true }] : []),
+    ].map((p, i) => ({ id: i, who: lo(shop), ...p }));
+    const d: FundedDeal = { dealId: id, owner: lo(cust), sarraf: lo(sarrafB), customer: lo(cust), trancheId: BigInt(sarrafA.address), amount: BigInt(sale.usdt), payBy: clock.t + 7 * 86_400 + 900, customerPays: false, floatRep: "0x0000000000000000000000000000000000000000", block: 10, blockTime: clock.t + 7 * 86_400, parts };
+    tweak(d);
+    chain.funded.set(tx, [d]);
+    chain.parts.set(id, parts.map((p) => ({ id: p.id, state: "waiting", amount: p.amount, toPayee: 0n, paid: false, drawBlock: 0n, judge1: "0x0000000000000000000000000000000000000000" })));
+    return { tx, id };
+  };
+  const setParts = (id: bigint, f: (p: PartNow) => Partial<PartNow>) => chain.parts.set(id, chain.parts.get(id)!.map((p) => ({ ...p, ...f(p) })));
+  return { db, app, home, clock, chain, get, post, rate, nameCheck, appoint, ready, fund, setParts, signAll, routes };
+}
+
+const sell = (s: ReturnType<typeof setup>, code: string, usdt: string, over: object = {}) =>
+  s.post("/toman/sales", cust, { rep: `https://app.example/sell-toman?rep=${code}`, usdt, method: "card", card: { card: CARD, holder: "Sara Karimi" }, ...over });
+
+describe("terms before the customer confirms", () => {
+  it("own sarraf's rate, then the representative's sarraf's rate and most once scanned", async () => {
+    const s = setup();
+    s.rate(sarrafA, "2850000");
+    s.rate(sarrafB, "2900000");
+    const { code } = await s.ready();
+    const own = (await s.get("/toman/sale/terms?method=card", cust)).json();
+    expect(own).toMatchObject({ sarraf: { name: "Sarafi Ferdowsi" }, ownSarraf: true, representative: null, rate: "285000", name: { checked: false } });
+    const there = (await s.get(`/toman/sale/terms?method=card&rep=${encodeURIComponent(`https://x/sell-toman?rep=${code}`)}`, cust)).json();
+    // 15,000,000 toman a day per card / 290,000 = 51.72… USDT
+    expect(there).toMatchObject({ sarraf: { name: "Sarafi Golestan" }, ownSarraf: false, representative: { handle: "corner-shop", kind: "shop", open: true }, rate: "290000", maxUsdt: "51724137", methodLimitToman: "15000000" });
+    expect((await s.get("/toman/sale/terms?method=pol&rep=" + code, cust)).json().maxUsdt).toBe("689655172");
+    expect((await s.get("/toman/sale/terms?rep=nope-nope-nope", cust)).statusCode).toBe(404);
+    expect(JSON.stringify(there)).not.toMatch(ADDR);
+  });
+});
+
+describe("the decision table", () => {
+  it("no toman deal before the customer's own sarraf checked the name", async () => {
+    const s = setup();
+    s.rate(sarrafB, "2900000");
+    const { code } = await s.ready();
+    const r = await sell(s, code, "5000000");
+    expect(r.statusCode).toBe(422);
+    expect(r.json().code).toBe("name-not-checked");
+  });
+
+  it("enough sarraf toman and the first card payment today: accepted at once; the second the same day: the representative decides", async () => {
+    const s = setup();
+    s.rate(sarrafB, "2900000");
+    await s.nameCheck();
+    const { code } = await s.ready("20000000");
+    const r = await sell(s, code, "5000000");
+    expect(r.statusCode).toBe(201);
+    const sale = r.json().sale;
+    expect(sale).toMatchObject({ state: "accepted", toman: "1450000", rate: "290000", fromOwnToman: "0", toSarrafUsdt: "5000000", toRepUsdt: "0" });
+    // The funding call: kind 1, the deal's sarraf (B), the 15-minute window, one part paid by the shop to B.
+    expect(sale.fund.escrow).toBe(ESCROW);
+    const [kind, other, finish, legs] = decodeAbiParameters(
+      [{ type: "uint8" }, { type: "address" }, { type: "uint256" }, { type: "tuple[]", components: [{ name: "amount", type: "uint256" }, { name: "who", type: "address" }, { name: "payee", type: "address" }] }],
+      sale.fund.data,
+    ) as any;
+    expect([kind, other.toLowerCase(), finish]).toEqual([1, lo(sarrafB), 0n]);
+    expect(legs.map((l: any) => [l.amount, l.who.toLowerCase(), l.payee.toLowerCase()])).toEqual([[5_000_000n, lo(shop), lo(sarrafB)]]);
+    const second = (await sell(s, code, "5000000")).json().sale;
+    expect(second).toMatchObject({ state: "asking", answerBy: T + 300 });
+    // The representative sees the customer's checked name, by whom, and never an address.
+    const repView = (await s.get(`/toman/sales/${second.id}`, shop)).json();
+    expect(repView.customer).toMatchObject({ handle: "sara", checkedName: { name: "Sara Karimi", by: { name: "Sarafi Ferdowsi" } } });
+    expect(JSON.stringify(repView)).not.toMatch(ADDR);
+    expect(repView.fund).toBeUndefined();
+    const ok = await s.post(`/toman/sales/${second.id}/answer`, shop, { accept: true });
+    expect(ok.json().sale).toMatchObject({ state: "accepted", fundBy: T + 600 });
+    // Only the representative answers.
+    expect((await s.post(`/toman/sales/${second.id}/answer`, cust, { accept: true })).statusCode).toBe(403);
+  });
+
+  it("not enough, the shop offers its own: «ask the representative», and the hawala splits by who paid (50 USDT: 30 to the sarraf, 20 to the shop)", async () => {
+    const s = setup();
+    s.rate(sarrafB, "2900000");
+    await s.nameCheck();
+    const { code } = await s.ready("8700000");
+    await s.post("/toman/rep/self", shop, { ownOffer: "10000000" });
+    // 50 USDT at 290,000 = 14,500,000 toman: more than one card a day, so پل.
+    const r = await sell(s, code, "50000000", { method: "pol", card: { sheba: "IR820540102680020817909002", holder: "Sara Karimi" } });
+    expect(r.statusCode).toBe(201);
+    const sale = r.json().sale;
+    expect(sale).toMatchObject({ state: "asking", toman: "14500000", fromOwnToman: "5800000", toSarrafUsdt: "30000000", toRepUsdt: "20000000" });
+    expect(splitHawala(50_000_000n, 14_500_000n, 8_700_000n)).toEqual({ toSarraf: 30_000_000n, toRep: 20_000_000n });
+    // Rejected: nothing locked, and it does not count toward the customer's 7 days.
+    await s.post(`/toman/sales/${sale.id}/answer`, shop, { accept: false });
+    expect((await s.get(`/toman/sales/${sale.id}`, cust)).json().state).toBe("declined");
+    expect((await s.get("/toman/rep", shop)).json().figures.reserved).toBe("0");
+  });
+
+  it("not enough and no own toman: refused with the most they could sell here; closed: refused", async () => {
+    const s = setup();
+    s.rate(sarrafB, "2900000");
+    await s.nameCheck();
+    const { code } = await s.ready("1450000");
+    const r = await sell(s, code, "10000000");
+    expect(r.statusCode).toBe(409);
+    expect(r.json()).toMatchObject({ code: "refused", mostUsdt: "5000000" });
+    await s.post("/toman/rep/self", shop, { open: false });
+    expect((await sell(s, code, "1000000")).json()).toMatchObject({ code: "closed" });
+  });
+
+  it("a request nobody answers ends after 5 minutes; an accepted one nobody funds after 10", async () => {
+    const s = setup();
+    s.rate(sarrafB, "2900000");
+    await s.nameCheck();
+    const { code } = await s.ready("20000000");
+    const first = (await sell(s, code, "1000000")).json().sale; // accepted (first card today)
+    const asked = (await sell(s, code, "1000000")).json().sale;
+    s.clock.t += 301;
+    expect((await s.get(`/toman/sales/${asked.id}`, cust)).json().state).toBe("expired");
+    expect((await s.post(`/toman/sales/${asked.id}/answer`, shop, { accept: true })).statusCode).toBe(409);
+    s.clock.t += 300;
+    const gone = (await s.get(`/toman/sales/${first.id}`, cust)).json();
+    expect(gone.state).toBe("expired");
+    expect(gone.fund).toBeUndefined();
+    expect((await s.get("/toman/rep", shop)).json().figures.reserved).toBe("0");
+  });
+});
+
+describe("escrow, card, receipt, confirmation, ledger", () => {
+  it("a full sale: both sides end with the same balance", async () => {
+    const s = setup();
+    s.rate(sarrafB, "2900000");
+    await s.nameCheck();
+    const { code } = await s.ready("20000000");
+    const sale = (await sell(s, code, "5000000")).json().sale;
+    // No card before the hawala is held.
+    expect((await s.get(`/toman/sales/${sale.id}/card`, shop)).statusCode).toBe(404);
+    expect((await s.get(`/toman/deals/${sale.id}/card`, shop)).statusCode).toBe(404);
+
+    // A transaction that opened a different deal does not link.
+    const wrong = s.fund(sale, `0x${"cd".repeat(32)}`, (d) => (d.parts[0]!.who = lo(sarrafB)));
+    expect((await s.post(`/toman/sales/${sale.id}/sync`, cust, { txHash: wrong.tx })).statusCode).toBe(409);
+    // Only the customer's funding links.
+    const { tx, id } = s.fund(sale);
+    expect((await s.post(`/toman/sales/${sale.id}/sync`, shop, { txHash: tx })).statusCode).toBe(403);
+    const funded = (await s.post(`/toman/sales/${sale.id}/sync`, cust, { txHash: tx })).json().sale;
+    expect(funded).toMatchObject({ state: "funded", payBy: T + 900, escrow: { dealId: String(id), parts: [{ id: 0, usdt: "5000000", toRep: false, state: "waiting" }] } });
+    expect(JSON.stringify(funded)).not.toMatch(ADDR);
+
+    // The card: the paying representative and the sarraf; never back to the customer.
+    expect((await s.get(`/toman/sales/${sale.id}/card`, shop)).json().card).toEqual({ card: CARD, holder: "Sara Karimi" });
+    expect((await s.get(`/toman/sales/${sale.id}/card`, sarrafB)).statusCode).toBe(200);
+    expect((await s.get(`/toman/sales/${sale.id}/card`, cust)).statusCode).toBe(404);
+    expect((await s.get(`/toman/sales/${sale.id}/card`, sarrafA)).statusCode).toBe(404);
+
+    // Receipt + tracking code (typed in Persian digits): the hashes the representative's markSent carries.
+    expect((await s.post(`/toman/sales/${sale.id}/receipt`, shop, { image: "data:image/png;base64,AAAA", code: "123456", codeLabel: "کد پیگیری" })).statusCode).toBe(400);
+    const rc = (await s.post(`/toman/sales/${sale.id}/receipt`, shop, { image: PNG, code: "۱۲۳ ۴۵۶", codeLabel: "کد پیگیری" })).json();
+    expect(rc).toMatchObject({ dealId: String(id), partIds: [0] });
+    expect(rc.codeHash).toBe(codeHashOf(loadDataKey({ TOMAN_DATA_KEY: "ab".repeat(32) }), "123456"));
+    expect(rc.codeHash).not.toBe(codeHashOf(loadDataKey({ TOMAN_DATA_KEY: "cd".repeat(32) }), "123456"));
+    s.setParts(id, () => ({ state: "sent" }));
+    const sent = (await s.post(`/toman/sales/${sale.id}/sync`, shop, {})).json().sale;
+    expect(sent).toMatchObject({ state: "sent", receipt: { codeLabel: "کد پیگیری", code: "123456", hasImage: true } });
+    const img = await s.get(`/toman/sales/${sale.id}/receipt`, cust);
+    expect(img.headers["content-type"]).toBe("image/png");
+    expect((await s.get(`/toman/sales/${sale.id}/receipt`, sarrafA)).statusCode).toBe(404);
+
+    // "I received the toman": the escrow pays B; the payment, commission and bank fee go to the ledger.
+    s.setParts(id, () => ({ state: "closed", paid: true, toPayee: 5_000_000n }));
+    const done = (await s.post(`/toman/sales/${sale.id}/sync`, cust, {})).json().sale;
+    expect(done.state).toBe("done");
+    const l = (await s.get(`/toman/reps/${shop.address}/ledger`, sarrafB)).json();
+    expect(l.entries.slice(-3).map((e: any) => [e.kind, e.amount, e.ref, e.proposedBy])).toEqual([
+      ["pay", "1450000", `sale:${sale.id}`, "representative"],
+      ["commission", "1450", `sale:${sale.id}`, "representative"],
+      ["bank-fee", "1450", `sale:${sale.id}`, "representative"],
+    ]);
+    // A second sync adds nothing.
+    await s.post(`/toman/sales/${sale.id}/sync`, cust, {});
+    expect((await s.get(`/toman/reps/${shop.address}/ledger`, sarrafB)).json().entries).toHaveLength(4);
+    await s.signAll(shop);
+    await s.signAll(sarrafB);
+    const repHeld = (await s.get("/toman/rep", shop)).json().figures;
+    const deskHeld = (await s.get("/toman/reps", sarrafB)).json().representatives[0].figures;
+    expect(repHeld.held).toBe(String(20_000_000 - 1_450_000 - 1_450 - 1_450));
+    expect(deskHeld.held).toBe(repHeld.held);
+    expect(repHeld.reserved).toBe("0");
+    // Over: no card any more.
+    expect((await s.get(`/toman/sales/${sale.id}/card`, shop)).statusCode).toBe(404);
+  });
+
+  it("the same receipt or tracking code is refused on another sale, and on chain", async () => {
+    const s = setup();
+    s.rate(sarrafB, "2900000");
+    await s.nameCheck();
+    const { code } = await s.ready("20000000");
+    const a = (await sell(s, code, "1000000")).json().sale;
+    s.fund(a, `0x${"01".repeat(32)}`);
+    await s.post(`/toman/sales/${a.id}/sync`, cust, { txHash: `0x${"01".repeat(32)}` });
+    expect((await s.post(`/toman/sales/${a.id}/receipt`, shop, { image: PNG, code: "777888", codeLabel: "شماره مرجع" })).statusCode).toBe(200);
+    // The same fingerprint retried (a cancelled markSent) may replace its own receipt.
+    expect((await s.post(`/toman/sales/${a.id}/receipt`, shop, { image: PNG, code: "777888", codeLabel: "شماره مرجع" })).statusCode).toBe(200);
+    const b = (await sell(s, code, "1000000")).json().sale;
+    await s.post(`/toman/sales/${b.id}/answer`, shop, { accept: true });
+    s.fund(b, `0x${"02".repeat(32)}`);
+    await s.post(`/toman/sales/${b.id}/sync`, cust, { txHash: `0x${"02".repeat(32)}` });
+    expect((await s.post(`/toman/sales/${b.id}/receipt`, shop, { image: PNG2, code: "777-888", codeLabel: "کد پیگیری" })).json().code).toBe("evidence-used");
+    expect((await s.post(`/toman/sales/${b.id}/receipt`, shop, { image: PNG, code: "999000", codeLabel: "کد پیگیری" })).json().code).toBe("evidence-used");
+    s.chain.used.add(codeHashOf(loadDataKey({ TOMAN_DATA_KEY: "ab".repeat(32) }), "555444"));
+    expect((await s.post(`/toman/sales/${b.id}/receipt`, shop, { image: PNG2, code: "555444", codeLabel: "کد پیگیری" })).json().code).toBe("evidence-used");
+    // After the 15 minutes no receipt is taken.
+    s.clock.t += 901;
+    expect((await s.post(`/toman/sales/${b.id}/receipt`, shop, { image: PNG2, code: "123123", codeLabel: "کد پیگیری" })).json().code).toBe("too-late");
+  });
+
+  it("not paid in 15 minutes: the hawala goes back; the toman is no longer reserved and the deal does not count", async () => {
+    const s = setup();
+    s.rate(sarrafB, "2900000");
+    await s.nameCheck();
+    const { code } = await s.ready("20000000");
+    const sale = (await sell(s, code, "5000000")).json().sale;
+    const { tx, id } = s.fund(sale);
+    await s.post(`/toman/sales/${sale.id}/sync`, cust, { txHash: tx });
+    expect((await s.get("/toman/rep", shop)).json().figures.reserved).toBe("1450000");
+    s.setParts(id, () => ({ state: "closed", paid: false, toPayee: 0n }));
+    await s.routes.syncSales();
+    expect((await s.get(`/toman/sales/${sale.id}`, cust)).json().state).toBe("returned");
+    expect((await s.get("/toman/rep", shop)).json().figures.reserved).toBe("0");
+    expect((await s.get("/toman/sale/terms?rep=" + code, cust)).json().left7dUsdt).toBe("20000000000");
+  });
+
+  it("a late confirmation after the request lapsed is still linked and reserves again", async () => {
+    const s = setup();
+    s.rate(sarrafB, "2900000");
+    await s.nameCheck();
+    const { code } = await s.ready("20000000");
+    const sale = (await sell(s, code, "5000000")).json().sale;
+    s.clock.t += 601;
+    expect((await s.get(`/toman/sales/${sale.id}`, cust)).json().state).toBe("expired");
+    const { tx } = s.fund(sale);
+    expect((await s.post(`/toman/sales/${sale.id}/sync`, cust, { txHash: tx })).json().sale.state).toBe("funded");
+    expect((await s.get("/toman/rep", shop)).json().figures.reserved).toBe("1450000");
+  });
+});
+
+describe("review fixes: bank limits, automatic acceptance, late links", () => {
+  const acct = async (s: ReturnType<typeof setup>) => (await s.get("/toman/rep", shop)).json().figures.accounts[0];
+
+  it("the shop's own toman is paid from its account too: the WHOLE payment uses the account's limits, only the sarraf's part is debt", async () => {
+    const s = setup();
+    s.rate(sarrafB, "2900000");
+    await s.nameCheck();
+    const { code } = await s.ready("8700000");
+    await s.post("/toman/rep/self", shop, { ownOffer: "10000000" });
+    const before = BigInt((await acct(s)).canSendToday);
+    const sale = (await sell(s, code, "50000000", { method: "pol", card: { sheba: "IR820540102680020817909002", holder: "Sara Karimi" } })).json().sale;
+    expect(sale).toMatchObject({ state: "asking", toman: "14500000", fromOwnToman: "5800000" });
+    // Planned already: two open sales cannot count on the same room.
+    expect(BigInt((await acct(s)).canSendToday)).toBe(before - 14_500_000n);
+    await s.post(`/toman/sales/${sale.id}/answer`, shop, { accept: true });
+    const { tx, id } = s.fund(sale);
+    await s.post(`/toman/sales/${sale.id}/sync`, cust, { txHash: tx });
+    s.setParts(id, () => ({ state: "sent" }));
+    await s.post(`/toman/sales/${sale.id}/sync`, shop, {});
+    expect(BigInt((await acct(s)).sentToday)).toBe(14_500_000n);
+    s.setParts(id, () => ({ state: "closed", paid: true, toPayee: 1n }));
+    expect((await s.post(`/toman/sales/${sale.id}/sync`, cust, {})).json().sale.state).toBe("done");
+    const a = await acct(s);
+    expect(BigInt(a.sentToday)).toBe(14_500_000n);
+    expect(BigInt(a.sentThisMonth)).toBe(14_500_000n);
+    expect(BigInt(a.canSendToday)).toBe(before - 14_500_000n);
+    // The ledger has the sarraf's part only (and its commission): the own part is no debt and earns nothing.
+    const l = (await s.get(`/toman/reps/${shop.address}/ledger`, sarrafB)).json();
+    const mine = l.entries.filter((e: any) => e.ref === `sale:${sale.id}`);
+    expect(mine.find((e: any) => e.kind === "pay").amount).toBe("8700000");
+    expect(mine.find((e: any) => e.kind === "commission").amount).toBe("8700");
+    expect(mine.some((e: any) => e.amount === "5800000")).toBe(false);
+  });
+
+  it("کارت به کارت is limited per card per day: a second card sale on the same account the same day gets only what is left", async () => {
+    const s = setup();
+    s.rate(sarrafB, "2900000");
+    await s.nameCheck();
+    const { code } = await s.ready("40000000");
+    const a = (await sell(s, code, "34482758")).json().sale; // 9,999,999 toman, accepted at once
+    expect(a.state).toBe("accepted");
+    const b = await sell(s, code, "34482758");
+    expect(b.statusCode).toBe(409);
+    expect(b.json().code).toBe("refused");
+    // 15,000,000 − 9,999,999 = 5,000,001 toman left on that card today.
+    expect(b.json().mostUsdt).toBe("17241382");
+  });
+
+  it("an automatic acceptance the customer never confirmed gives the day's turn back", async () => {
+    const s = setup();
+    s.rate(sarrafB, "2900000");
+    await s.nameCheck();
+    const { code } = await s.ready("20000000");
+    const a = (await sell(s, code, "1000000")).json().sale;
+    expect(a.state).toBe("accepted");
+    s.clock.t += 601;
+    expect((await s.get(`/toman/sales/${a.id}`, cust)).json().state).toBe("expired");
+    expect((await sell(s, code, "1000000")).json().sale.state).toBe("accepted");
+    // That one was confirmed (funded): the turn is used, the next one asks.
+    const b = (await s.get("/toman/sales", cust)).json().sales.find((x: any) => x.state === "accepted");
+    const { tx } = s.fund(b);
+    await s.post(`/toman/sales/${b.id}/sync`, cust, { txHash: tx });
+    expect((await sell(s, code, "1000000")).json().sale.state).toBe("asking");
+  });
+
+  it("a request that lapsed while the representative was still deciding cannot be linked late", async () => {
+    const s = setup();
+    s.rate(sarrafB, "2900000");
+    await s.nameCheck();
+    const { code } = await s.ready("20000000");
+    await sell(s, code, "1000000"); // uses the automatic acceptance
+    const asked = (await sell(s, code, "1000000")).json().sale;
+    expect(asked.state).toBe("asking");
+    s.clock.t += 301;
+    const { tx } = s.fund(asked);
+    const r = await s.post(`/toman/sales/${asked.id}/sync`, cust, { txHash: tx });
+    expect(r.statusCode).toBe(409);
+    expect((await s.get(`/toman/sales/${asked.id}`, shop)).json().state).toBe("expired");
+  });
+
+  it("a late link shows the representative only the time the escrow has left", async () => {
+    const s = setup();
+    s.rate(sarrafB, "2900000");
+    await s.nameCheck();
+    const { code } = await s.ready("20000000");
+    const sale = (await sell(s, code, "1000000")).json().sale;
+    // Funded on chain, but linked 5 minutes later by the chain's clock.
+    const { tx } = s.fund(sale, undefined, (d) => (d.headTime = d.blockTime + 300));
+    expect((await s.post(`/toman/sales/${sale.id}/sync`, cust, { txHash: tx })).json().sale.payBy).toBe(T + 600);
+  });
+});

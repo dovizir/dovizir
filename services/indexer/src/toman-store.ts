@@ -715,6 +715,8 @@ export interface AccountFigures {
   canSendToday: bigint;
   sentToday: bigint;
   sentThisMonth: bigint;
+  /** Sent today by each way of paying (the per-card / per-account method limits are per day). */
+  sentTodayBy: Partial<Record<Method, bigint>>;
 }
 
 export type StopReason = "paused" | "limit-used-up" | "sent-limit-reached" | "holding-a-days-sending" | "ceiling" | "settle-overdue";
@@ -796,6 +798,12 @@ export function fold(
   settings: TomanSettings,
   d: Deployment,
   now: number,
+  /**
+   * Toman that left (or is planned to leave) an account outside the ledger: a
+   * QR sale's whole payment, the representative's own part included, from the
+   * moment it is accepted. Counts against the bank limits only, never the debt.
+   */
+  extraUsage: AccountUsage[] = [],
 ): Figures {
   verifyChain(entries, d);
   const today = localDayOf(now, settings).day;
@@ -815,6 +823,15 @@ export function fold(
     return u;
   };
 
+  for (const x of extraUsage) {
+    if (!x.account || x.amount <= 0n) continue;
+    const u = use(x.account);
+    if (bankMonthOf(x.at, settings) === month) u.month += x.amount;
+    if (localDayOf(x.at, settings).day === today) {
+      u.day += x.amount;
+      u.byMethod[x.method] = (u.byMethod[x.method] ?? 0n) + x.amount;
+    }
+  }
   for (const e of entries) {
     // Usage: every recorded transfer out of an account, signed or not.
     if ((e.kind === "pay" || e.kind === "move" || e.kind === "handover-sent") && e.account) {
@@ -928,6 +945,7 @@ export function fold(
       canSendToday: a.pays && !usedUp ? max0(one.todayLeft) : 0n,
       sentToday: u?.day ?? 0n,
       sentThisMonth: u?.month ?? 0n,
+      sentTodayBy: { ...(u?.byMethod ?? {}) },
     };
   });
 
@@ -948,11 +966,58 @@ export function fold(
     settle,
   };
 }
+/** One transfer out of an account that the ledger does not (yet) carry. */
+export interface AccountUsage {
+  account: string;
+  amount: bigint;
+  method: Method;
+  at: number;
+}
+
+/**
+ * The bank-limit usage of a representative's QR sales (toman-sales.ts), which
+ * the ledger cannot carry: the shop pays the WHOLE amount from one account, so
+ * all of it uses that account's (and that person's bank's) limits —
+ *  - sent (or further): the whole toman at the time it was sent, except the
+ *    sarraf's part once the ledger has its "pay" entry (counted there);
+ *  - still to pay (asking / accepted within its time / funded): the whole
+ *    toman today, so two open sales cannot plan the same room twice.
+ * The own part never enters the ledger: it is not the sarraf's toman and
+ * earns no commission, but it is still a transfer from that account.
+ */
+export function saleUsageOf(db: DB, rep: string, now: number): AccountUsage[] {
+  const has = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'toman_sales'").get();
+  if (!has) return [];
+  const rows = db
+    .prepare(
+      `SELECT account, method, toman, own_toman, ledger_done, state, answer_by, fund_by, sent_at, created_at FROM toman_sales
+       WHERE rep = ? AND (sent_at >= ? OR state IN ('asking', 'accepted', 'funded'))`,
+    )
+    .all(lc(rep), now - 40 * DAY) as Row[];
+  const out: AccountUsage[] = [];
+  for (const x of rows) {
+    const toman = BigInt(x.toman as string);
+    const own = BigInt(x.own_toman as string);
+    const method = x.method as Method;
+    const account = x.account as string;
+    if (x.sent_at !== null && x.sent_at !== undefined) {
+      out.push({ account, method, at: x.sent_at as number, amount: x.ledger_done === 1 ? own : toman });
+      continue;
+    }
+    const live =
+      x.state === "funded" ||
+      (x.state === "asking" && (x.answer_by as number | null) !== null && (x.answer_by as number) >= now) ||
+      (x.state === "accepted" && (x.fund_by as number | null) !== null && (x.fund_by as number) >= now);
+    if (live) out.push({ account, method, at: now, amount: toman });
+  }
+  return out;
+}
+
 /** The figures for one representative, from the database. */
 export function figuresOf(db: DB, rep: string, settings: TomanSettings, d: Deployment, now: number): Figures | undefined {
   const r = getRep(db, rep);
   if (!r) return undefined;
-  return fold(r, entriesOf(db, rep), accountsOf(db, rep, true), reservedOf(db, rep, now), settings, d, now);
+  return fold(r, entriesOf(db, rep), accountsOf(db, rep, true), reservedOf(db, rep, now), settings, d, now, saleUsageOf(db, rep, now));
 }
 
 // =============================================================== reservations
@@ -981,14 +1046,26 @@ export function releaseReservation(db: DB, id: string, now: number): void {
   db.prepare("UPDATE toman_reservations SET released_at = ? WHERE id = ? AND released_at IS NULL").run(now, id);
 }
 
-/** Automatic acceptances left today for one paying account and method (one کارت به کارت and one پل by default). */
+/**
+ * Automatic acceptances left today for one paying account and method (one
+ * کارت به کارت and one پل by default). The design counts the account's first
+ * payment by that method today, so an automatic acceptance the customer never
+ * confirmed (lapsed, or ended without toman moving) gives its turn back: an
+ * abandoned request cannot use up a shop's automatic acceptance for the day.
+ */
 export function autoAcceptLeft(db: DB, rep: string, account: string, method: Method, settings: TomanSettings, now: number): number {
   const allowed = method === "card" ? settings.autoAccept.card : method === "pol" ? settings.autoAccept.pol : 0;
   const start = now - ((now + settings.bankLimits.arrival.utcOffsetMinutes * 60) % DAY + DAY) % DAY;
+  const sales = !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'toman_sales'").get();
   const used = (
     db
-      .prepare("SELECT COUNT(*) AS n FROM toman_reservations WHERE rep = ? AND account = ? AND method = ? AND auto = 1 AND created_at >= ?")
-      .get(lc(rep), account, method, start) as { n: number }
+      .prepare(
+        `SELECT COUNT(*) AS n FROM toman_reservations r
+         WHERE r.rep = ? AND r.account = ? AND r.method = ? AND r.auto = 1 AND r.created_at >= ?
+           AND NOT (r.released_at IS NULL AND r.expires_at <= ?)
+           ${sales ? "AND NOT EXISTS (SELECT 1 FROM toman_sales s WHERE s.reservation = r.id AND s.state IN ('declined', 'expired', 'returned'))" : ""}`,
+      )
+      .get(lc(rep), account, method, start, now) as { n: number }
   ).n;
   return Math.max(0, allowed - used);
 }

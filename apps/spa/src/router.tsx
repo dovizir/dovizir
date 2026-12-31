@@ -7,6 +7,7 @@ import { RouteError } from "./components/route-error";
 import { SHOP_CASH_IN } from "./lib/cashin/flag";
 import { DONOR_PLEDGES } from "./lib/support/flag";
 import { SHOP_ESCROW } from "./lib/shop/flag";
+import { TOMAN } from "./lib/toman/flag";
 
 // Lazy route element with a null fallback (pages render their own skeletons).
 function L(loader: () => Promise<{ default: ComponentType<any> }>) {
@@ -71,6 +72,15 @@ export const router = createBrowserRouter([
             { path: "shopping/:id", element: L(() => import("./routes/consumer/shopping/order")) },
           ]
         : []),
+      // Toman through representatives: only where the toman escrow is deployed.
+      ...(TOMAN
+        ? [
+            { path: "sell-toman", element: L(() => import("./routes/consumer/toman/sell")) },
+            { path: "my-cards", element: L(() => import("./routes/consumer/toman/cards")) },
+            { path: "my-name", element: L(() => import("./routes/consumer/toman/name")) },
+            { path: "representative", element: L(() => import("./routes/consumer/toman/representative")) },
+          ]
+        : []),
       { path: "orders", element: L(() => import("./routes/consumer/orders/page")) },
       { path: "orders/rfq/:id", element: L(() => import("./routes/consumer/orders/detail").then((m) => ({ default: m.RfqDetailPage }))) },
       { path: "orders/:id", element: L(() => import("./routes/consumer/orders/detail")) },
@@ -96,6 +106,12 @@ export const router = createBrowserRouter([
         ? [
             { path: "desk/shopping", element: L(() => import("./routes/desk/desk/shopping/page")) },
             { path: "desk/shopping/:id", element: L(() => import("./routes/consumer/shopping/order")) },
+          ]
+        : []),
+      ...(TOMAN
+        ? [
+            { path: "desk/representatives", element: L(() => import("./routes/desk/desk/representatives/page")) },
+            { path: "desk/names", element: L(() => import("./routes/desk/desk/names/page")) },
           ]
         : []),
       { path: "desk/help", element: L(() => import("./routes/help/page")) },

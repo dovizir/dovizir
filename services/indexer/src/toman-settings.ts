@@ -45,6 +45,8 @@ export interface TomanSettings {
   settleWorkingDays: number;
   /** Receipts (and a deal's shared card) are deleted this many months after the deal ends. */
   receiptMonths: number;
+  /** A representative's time to answer a sale request at the shop (an app setting; starts at 5 minutes). */
+  repAnswerSeconds: number;
 }
 
 export const DEFAULT_TOMAN_SETTINGS: TomanSettings = {
@@ -61,6 +63,7 @@ export const DEFAULT_TOMAN_SETTINGS: TomanSettings = {
   autoAccept: { card: 1, pol: 1 },
   settleWorkingDays: 1,
   receiptMonths: 12,
+  repAnswerSeconds: 300,
 };
 
 // ---------------------------------------------------------------- money rules
@@ -193,6 +196,8 @@ export const settingsWire = z
     autoAccept: z.object({ card: z.number().int().min(0).max(100), pol: z.number().int().min(0).max(100) }).strict(),
     settleWorkingDays: z.number().int().min(1).max(10),
     receiptMonths: z.number().int().min(1).max(120),
+    // Added after the first settings were stored: a stored row without it reads as 5 minutes.
+    repAnswerSeconds: z.number().int().min(60).max(1800).default(300),
   })
   .strict()
   .refine((w) => BigInt(w.deal.perDealUsdt) > 0n && BigInt(w.deal.perDealUsdt) <= BigInt(w.deal.perCustomer7dUsdt), {
@@ -237,6 +242,7 @@ export function fromWire(w: SettingsWire): TomanSettings {
     autoAccept: { ...w.autoAccept },
     settleWorkingDays: w.settleWorkingDays,
     receiptMonths: w.receiptMonths,
+    repAnswerSeconds: w.repAnswerSeconds,
   };
 }
 
@@ -272,6 +278,7 @@ export function toWire(s: TomanSettings): SettingsWire {
     autoAccept: { ...s.autoAccept },
     settleWorkingDays: s.settleWorkingDays,
     receiptMonths: s.receiptMonths,
+    repAnswerSeconds: s.repAnswerSeconds,
   };
 }
 

@@ -18,6 +18,7 @@ function cfg(): IndexerConfig {
       recoveryModule: a(7), costTreasury: a(12), shopEscrow: Z, protocolGuard: Z, paymaster: a(10), entryPoint: a(11),
     },
     protocolGuard: a(12),
+    tomanEscrow: Z,
     startBlock: 100n,
     pageSize: 10_000n,
     reorgDepth: 5n,

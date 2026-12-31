@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { SHOP_CASH_IN } from "@/lib/cashin/flag";
 import { SHOP_ESCROW } from "@/lib/shop/flag";
+import { TOMAN } from "@/lib/toman/flag";
 
 const items = [
   { href: "/desk", key: "book" },
@@ -20,6 +21,12 @@ const items = [
   // v1.1, behind the flag.
   ...(SHOP_CASH_IN ? [{ href: "/desk/shop-cash-in", key: "shopCashIn", cashin: true } as const] : []),
   ...(SHOP_ESCROW ? [{ href: "/desk/shopping", key: "shopping", shopping: true } as const] : []),
+  ...(TOMAN
+    ? ([
+        { href: "/desk/representatives", key: "representatives", toman: true },
+        { href: "/desk/names", key: "names", toman: true },
+      ] as const)
+    : []),
   { href: "/desk/help", key: "help", help: true },
 ] as const;
 
@@ -31,6 +38,7 @@ export function DeskNav({ variant = "rail" }: { variant?: "rail" | "strip" } = {
   const tc = useTranslations("cashin.desk");
   const tr = useTranslations("recovery");
   const ts = useTranslations("shopping");
+  const tt = useTranslations("toman.nav");
   const pathname = usePathname();
 
   return (
@@ -53,7 +61,7 @@ export function DeskNav({ variant = "rail" }: { variant?: "rail" | "strip" } = {
               active ? "bg-primary/10 text-primary" : "text-muted hover:text-foreground"
             }`}
           >
-            {"shopping" in item ? ts("nav") : "mine" in item ? tr("myRecovery") : "help" in item ? th("helpLink") : "cashin" in item ? tc("nav") : "v1d" in item ? tv(item.key) : t(item.key)}
+            {"toman" in item ? tt(item.key as "names") : "shopping" in item ? ts("nav") : "mine" in item ? tr("myRecovery") : "help" in item ? th("helpLink") : "cashin" in item ? tc("nav") : "v1d" in item ? tv(item.key) : t(item.key)}
           </Link>
         );
       })}

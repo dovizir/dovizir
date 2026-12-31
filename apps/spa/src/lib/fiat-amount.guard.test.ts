@@ -84,7 +84,7 @@ describe("IRR is shown as toman", () => {
         s.text
           .split("\n")
           // ×10 / ÷10 (not 10_000 bps, not 10n ** 18n, not Tailwind's "/10")
-          .filter((line) => /(\s[*/]\s*10n?(?![\w.]|\s*\*\*))|RIALS?_PER|TOMAN_/.test(line))
+          .filter((line) => /(\s[*/]\s*10n?(?![\w.]|\s*\*\*))|RIALS?_PER|TOMAN_(?!ESCROW_ADDRESS)/.test(line))
           .map((line) => `${s.name}: ${line.trim()}`),
       );
     expect(bad).toEqual([]);
