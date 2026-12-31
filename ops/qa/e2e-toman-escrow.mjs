@@ -2,7 +2,7 @@
 // e2e-toman-escrow.mjs: the toman escrow's SPONSORED steps through the public
 // bundler path (root caddy → /_bundler → bundler-guard → Alto), on an anvil
 // FORK of Celo mainnet. FORK ONLY: it impersonates, sets balances and warps.
-// ops/prod/dress-rehearsal.sh runs it (step 8b) against its production stack:
+// ops/prod/dress-rehearsal.sh runs it (step 8c) against its production stack:
 //
 //   E2E_RPC=http://127.0.0.1:<APORT> E2E_DEPLOYMENT=$T/prod/deployments/42220.json \
 //   E2E_BUNDLER=https://localhost:<ROOT_PORT>/_bundler/rpc NODE_EXTRA_CA_CERTS=… \

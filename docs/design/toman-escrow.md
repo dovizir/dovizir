@@ -114,7 +114,7 @@ guessed from its hash while reuse stays detectable.
 - Signatures from not-yet-deployed smart accounts (ERC-6492) are not accepted.
 - Bundler validation rules: the router reads escrow state, `block.timestamp`
   and `block.number` during validation, exactly as the shop escrow already
-  does. `ops/prod/dress-rehearsal.sh` step 8b sends markSent, dispute,
+  does. `ops/prod/dress-rehearsal.sh` step 8c sends markSent, dispute,
   drawJudges and payOut through production's guard and Alto (ordinary and
   router paths) on a Celo fork. A step sent in the last seconds before its
   deadline can still pass Alto's checks and fail at inclusion, reverting

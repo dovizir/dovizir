@@ -21,7 +21,7 @@
 #      the DEFAULT production rate limits; test USDT is real Tether taken from the
 #      Legacy Mesh pool by impersonation and the 7-day/72-hour waits are warped
 #      (ops/qa/fork/*.sh, fork-only tooling)
-#   8b. ops/qa/e2e-toman-escrow.mjs: the toman escrow's sponsored steps (member
+#   8c. ops/qa/e2e-toman-escrow.mjs: the toman escrow's sponsored steps (member
 #      and StepRouter paths) through /_bundler, also with --quick
 #   9. backup.sh, then a restore drill: the backup restored into a fresh dir, a
 #      second indexer started on it, and it must serve the same state
@@ -249,7 +249,7 @@ if [ "$QUICK" = 0 ]; then
   ! grep -q "BREAKER OPEN" "$PROD_HOME/logs/guard.log" || fail "the honest e2e opened the guard's breaker"
 fi
 
-echo "== 8b. toman escrow: sponsored steps through /_bundler (guard → Alto), ordinary and StepRouter paths"
+echo "== 8c. toman escrow: sponsored steps through /_bundler (guard → Alto), ordinary and StepRouter paths"
 # Also in --quick: the toman escrow has no browser flow yet, so this is its only
 # end-to-end check against production's bundler.
 E2E_RPC="$RPC" E2E_DEPLOYMENT="$DEP" E2E_BUNDLER="$ROOT/_bundler/rpc" \
