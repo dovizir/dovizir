@@ -153,6 +153,14 @@ export function methodLimit(settings: TomanSettings, method: SaleMethod, r?: Rep
   return lim;
 }
 
+/** The per-day limit of one account for `method` (the setting, lowered by the representative's own); null = none. */
+export function methodDayLimit(settings: TomanSettings, method: SaleMethod, r?: Rep): bigint | null {
+  let lim = settings.bankLimits.methods[method].perDay;
+  const o = r?.limits.methods?.[method]?.perDay;
+  if (o !== undefined && (lim === null || o < lim)) lim = o;
+  return lim;
+}
+
 export function registerTomanSaleRoutes(app: FastifyInstance, deps: TomanSaleDeps) {
   const { db, d, key, now } = deps;
   const unauth = { error: "sign in first: POST /session/challenge, then /session" };
@@ -264,6 +272,10 @@ export function registerTomanSaleRoutes(app: FastifyInstance, deps: TomanSaleDep
     // Re-read after the await: the sale may have moved meanwhile.
     const fresh = getSale(db, s.id)!;
     if (fresh.escrowId !== null) return fresh.escrowId === hit.dealId ? null : "this sale is already linked";
+    // Late confirmation is for a sale the representative did accept: one that lapsed while still
+    // asking (answerBy kept) was never agreed to, and must not land on the shop as a payment to make.
+    if (fresh.state === "expired" && fresh.answerBy !== null) return "the representative never accepted this sale";
+    if (fresh.state !== "accepted" && fresh.state !== "expired") return "this sale is not waiting for the hawala";
     if (saleByEscrowId(db, hit.dealId)) return "that escrow deal belongs to another sale";
     const t = now();
     db.transaction(() => {
@@ -279,8 +291,9 @@ export function registerTomanSaleRoutes(app: FastifyInstance, deps: TomanSaleDep
           escrowId: hit.dealId,
           escrowBlock: hit.block,
           parts: hit.parts.map((p) => ({ id: p.id, usdt: p.amount, toRep: p.toWho, state: "waiting" as const })),
-          // In the server's clock (a dev chain's clock may run ahead): the escrow still enforces its own.
-          payBy: t + Math.max(0, hit.payBy - hit.blockTime),
+          // In the server's clock (a dev chain's clock may run ahead): the time the escrow has LEFT now,
+          // by the chain's own head, so a late link never shows the representative more time than it has.
+          payBy: t + Math.max(0, hit.payBy - Math.max(hit.blockTime, hit.headTime ?? hit.blockTime)),
           state: "funded",
           reservation,
           fundBy: null,
@@ -307,7 +320,7 @@ export function registerTomanSaleRoutes(app: FastifyInstance, deps: TomanSaleDep
     if (has("waiting")) updateSale(db, s.id, { state: "funded", parts: next }, t);
     else if (has("sent")) updateSale(db, s.id, { state: "sent", parts: next, sentAt: fresh.sentAt ?? t }, t);
     else if (has("disputed") || has("undecided") || has("confirmed")) {
-      updateSale(db, s.id, { state: "disputed", parts: next }, t);
+      updateSale(db, s.id, { state: "disputed", parts: next, sentAt: fresh.sentAt ?? t }, t);
       setDealStatus(db, s.id, "disputed", t);
     } else {
       // Every part closed: paid in full, given back, or (stage 5) divided by a judge or by both sides.
@@ -320,7 +333,7 @@ export function registerTomanSaleRoutes(app: FastifyInstance, deps: TomanSaleDep
       else {
         // A divided part: the toman that really moved is for the dispute screens (stage 5) to record.
         console.warn(`[toman] sale ${s.id}: closed divided; ledger left for the dispute record`);
-        updateSale(db, s.id, { state: "done", doneAt: t }, t);
+        updateSale(db, s.id, { state: "done", doneAt: t, sentAt: fresh.sentAt ?? t }, t);
         setDealStatus(db, s.id, "ended", t);
       }
     }
@@ -427,8 +440,14 @@ export function registerTomanSaleRoutes(app: FastifyInstance, deps: TomanSaleDep
     // The paying account: one that pays (and has a card, for کارت به کارت) with the most it can still send today.
     const accounts = accountsOf(db, r.rep).filter((a) => a.pays && (q.method !== "card" || a.hasCard));
     let best: { id: string; can: bigint } | null = null;
+    const dayLim = methodDayLimit(settings, q.method, r);
     for (const a of accounts) {
-      const can = min(f.accounts.find((x) => x.id === a.id)?.canSendToday ?? 0n, lim);
+      const fa = f.accounts.find((x) => x.id === a.id);
+      // One payment: the method's limit, the account's (and its bank pool's) room today, and what
+      // this account may still send TODAY by this method (کارت به کارت is 15 million a day per card).
+      let can = min(fa?.canSendToday ?? 0n, lim);
+      if (dayLim !== null) can = min(can, dayLim - (fa?.sentTodayBy[q.method] ?? 0n));
+      if (can < 0n) can = 0n;
       if (!best || can > best.can) best = { id: a.id, can };
     }
     const refused = (mostToman: bigint) =>

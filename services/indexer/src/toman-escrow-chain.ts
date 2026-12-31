@@ -27,6 +27,8 @@ export interface FundedDeal {
   block: number;
   /** The funding block's timestamp: payBy − blockTime is the time left, whatever the chain's clock says. */
   blockTime: number;
+  /** The chain head's timestamp when this was read (a link made late has less of payBy left). */
+  headTime?: number;
   parts: { id: number; amount: bigint; who: string; toWho: boolean }[];
 }
 
@@ -63,7 +65,9 @@ export function viemEscrowChain(client: PublicClient, address: `0x${string}`): E
     async fundedIn(txHash) {
       const r = await client.getTransactionReceipt({ hash: txHash });
       if (r.status !== "success") return [];
-      const blockTime = Number((await client.getBlock({ blockNumber: r.blockNumber })).timestamp);
+      const [fb, head] = await Promise.all([client.getBlock({ blockNumber: r.blockNumber }), client.getBlock({ blockTag: "latest" })]);
+      const blockTime = Number(fb.timestamp);
+      const headTime = Number(head.timestamp);
       const opened = new Map<string, FundedDeal>();
       for (const log of r.logs) {
         if (lc(log.address) !== lc(address)) continue;
@@ -87,6 +91,7 @@ export function viemEscrowChain(client: PublicClient, address: `0x${string}`): E
             floatRep: lc(a.floatRep as string),
             block: Number(r.blockNumber),
             blockTime,
+            headTime,
             parts: [],
           });
         } else if (ev.eventName === "PartAdded") {
@@ -157,7 +162,8 @@ export interface KeeperChain {
 export interface KeeperStore {
   cursor(): bigint | null;
   setCursor(b: bigint): void;
-  watch(dealId: bigint, partId: number): void;
+  /** `now`: look at it on the next pass even if it was backed off (a dispute or a refusal just happened). */
+  watch(dealId: bigint, partId: number, now?: boolean): void;
   unwatch(dealId: bigint, partId: number): void;
   watched(): { dealId: bigint; partId: number; retryAt: number }[];
   backoff(dealId: bigint, partId: number, until: number): void;
@@ -179,7 +185,10 @@ export function keeperStore(db: import("./db.js").DB): KeeperStore {
       return x ? BigInt(x.block) : null;
     },
     setCursor: (b) => void db.prepare("INSERT INTO toman_keeper_cursor (id, block) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET block = excluded.block").run(b.toString()),
-    watch: (d, p) => void db.prepare("INSERT OR IGNORE INTO toman_keeper_watch (deal, part) VALUES (?, ?)").run(d.toString(), p),
+    watch: (d, p, now) =>
+      void db
+        .prepare(`INSERT INTO toman_keeper_watch (deal, part) VALUES (?, ?) ON CONFLICT(deal, part) DO ${now ? "UPDATE SET retry_at = 0" : "NOTHING"}`)
+        .run(d.toString(), p),
     unwatch: (d, p) => void db.prepare("DELETE FROM toman_keeper_watch WHERE deal = ? AND part = ?").run(d.toString(), p),
     watched: () =>
       (db.prepare("SELECT deal, part, retry_at FROM toman_keeper_watch ORDER BY CAST(deal AS INTEGER), part LIMIT 500").all() as { deal: string; part: number; retry_at: number }[]).map(
@@ -199,6 +208,21 @@ export interface KeeperDeps {
   /** Told after the keeper moved a deal (the sale routes re-read it). */
   onMoved?: (dealId: bigint) => void;
   log?: (m: string) => void;
+  /**
+   * Whether a deal is one of ours (a linked sale). Anyone holding hawala can open
+   * escrow deals of up to 12 one-unit parts naming any sarraf's representative,
+   * so settling every Waiting part the escrow ever saw would let one cheap
+   * transaction make the keeper pay for twelve. A Waiting part past its time goes
+   * back to its owner, who can settle it from their own app; the keeper does
+   * that only for deals it knows. Disputes, refusals and payOut need a
+   * representative's markSent first, so they are not cheap to fake. Absent:
+   * every deal (tests).
+   */
+  known?: (dealId: bigint) => boolean;
+  /** Most transactions one pass sends (a burst waits for the next pass). Default 10. */
+  maxSends?: number;
+  /** Seconds between looks at a part with nothing to do (sooner when its due time comes first). Default 30. */
+  idleSeconds?: number;
 }
 
 /** One pass: scan new events, then act on every watched part that is due. Returns what it sent. */
@@ -211,7 +235,7 @@ export async function keeperTick(k: KeeperDeps): Promise<{ sent: string[] }> {
   while (from <= head.number) {
     const to = from + page - 1n < head.number ? from + page - 1n : head.number;
     for (const t of await k.chain.touched(from, to)) {
-      if (t.partId !== null) k.store.watch(t.dealId, t.partId);
+      if (t.partId !== null) k.store.watch(t.dealId, t.partId, true);
       else {
         const n = t.parts ?? (await k.chain.partCount(t.dealId));
         for (let i = 0; i < n; i++) k.store.watch(t.dealId, i);
@@ -221,14 +245,18 @@ export async function keeperTick(k: KeeperDeps): Promise<{ sent: string[] }> {
     k.store.setCursor(from);
   }
   const paidOut = new Set<string>();
+  const maxSends = k.maxSends ?? 10;
+  const idle = k.idleSeconds ?? 30;
   for (const w of k.store.watched()) {
     if (w.retryAt > head.timestamp) continue;
+    if (sent.length >= maxSends) break;
     const tag = `${w.dealId}/${w.partId}`;
     try {
       const p = await k.chain.part(w.dealId, w.partId);
       let act: { fn: "drawJudges" | "settle" | "payOut"; args: bigint[] } | null = null;
       if (p.state === "disputed" && p.drawBlock !== 0n && head.number > p.drawBlock) act = { fn: "drawJudges", args: [w.dealId, BigInt(w.partId)] };
-      else if (p.due !== 0 && head.timestamp >= p.due) act = { fn: "settle", args: [w.dealId, BigInt(w.partId)] };
+      else if (p.due !== 0 && head.timestamp >= p.due && (p.state !== "waiting" || !k.known || k.known(w.dealId)))
+        act = { fn: "settle", args: [w.dealId, BigInt(w.partId)] };
       else if ((p.state === "confirmed" || p.state === "disputed" || p.state === "undecided") && !paidOut.has(String(w.dealId))) {
         const d = await k.chain.deal(w.dealId);
         if (d.open === 0 && d.confirmed > 0) act = { fn: "payOut", args: [w.dealId] };
@@ -237,7 +265,13 @@ export async function keeperTick(k: KeeperDeps): Promise<{ sent: string[] }> {
         if (p.state === "closed") k.store.unwatch(w.dealId, w.partId);
         continue;
       }
-      if (!act) continue;
+      if (!act) {
+        // A draw waiting for its committed block is looked at every pass (its hash is readable only so long).
+        if (p.state === "disputed" && p.drawBlock !== 0n) continue;
+        // Nothing yet: look again after a while, or when its time comes (a dispute resets this).
+        k.store.backoff(w.dealId, w.partId, p.due > head.timestamp ? Math.min(p.due, head.timestamp + idle) : head.timestamp + idle);
+        continue;
+      }
       await k.chain.send(act.fn, act.args);
       if (act.fn === "payOut") paidOut.add(String(w.dealId));
       sent.push(`${act.fn} ${tag}`);

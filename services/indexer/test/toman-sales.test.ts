@@ -376,3 +376,95 @@ describe("escrow, card, receipt, confirmation, ledger", () => {
     expect((await s.get("/toman/rep", shop)).json().figures.reserved).toBe("1450000");
   });
 });
+
+describe("review fixes: bank limits, automatic acceptance, late links", () => {
+  const acct = async (s: ReturnType<typeof setup>) => (await s.get("/toman/rep", shop)).json().figures.accounts[0];
+
+  it("the shop's own toman is paid from its account too: the WHOLE payment uses the account's limits, only the sarraf's part is debt", async () => {
+    const s = setup();
+    s.rate(sarrafB, "2900000");
+    await s.nameCheck();
+    const { code } = await s.ready("8700000");
+    await s.post("/toman/rep/self", shop, { ownOffer: "10000000" });
+    const before = BigInt((await acct(s)).canSendToday);
+    const sale = (await sell(s, code, "50000000", { method: "pol", card: { sheba: "IR820540102680020817909002", holder: "Sara Karimi" } })).json().sale;
+    expect(sale).toMatchObject({ state: "asking", toman: "14500000", fromOwnToman: "5800000" });
+    // Planned already: two open sales cannot count on the same room.
+    expect(BigInt((await acct(s)).canSendToday)).toBe(before - 14_500_000n);
+    await s.post(`/toman/sales/${sale.id}/answer`, shop, { accept: true });
+    const { tx, id } = s.fund(sale);
+    await s.post(`/toman/sales/${sale.id}/sync`, cust, { txHash: tx });
+    s.setParts(id, () => ({ state: "sent" }));
+    await s.post(`/toman/sales/${sale.id}/sync`, shop, {});
+    expect(BigInt((await acct(s)).sentToday)).toBe(14_500_000n);
+    s.setParts(id, () => ({ state: "closed", paid: true, toPayee: 1n }));
+    expect((await s.post(`/toman/sales/${sale.id}/sync`, cust, {})).json().sale.state).toBe("done");
+    const a = await acct(s);
+    expect(BigInt(a.sentToday)).toBe(14_500_000n);
+    expect(BigInt(a.sentThisMonth)).toBe(14_500_000n);
+    expect(BigInt(a.canSendToday)).toBe(before - 14_500_000n);
+    // The ledger has the sarraf's part only (and its commission): the own part is no debt and earns nothing.
+    const l = (await s.get(`/toman/reps/${shop.address}/ledger`, sarrafB)).json();
+    const mine = l.entries.filter((e: any) => e.ref === `sale:${sale.id}`);
+    expect(mine.find((e: any) => e.kind === "pay").amount).toBe("8700000");
+    expect(mine.find((e: any) => e.kind === "commission").amount).toBe("8700");
+    expect(mine.some((e: any) => e.amount === "5800000")).toBe(false);
+  });
+
+  it("کارت به کارت is limited per card per day: a second card sale on the same account the same day gets only what is left", async () => {
+    const s = setup();
+    s.rate(sarrafB, "2900000");
+    await s.nameCheck();
+    const { code } = await s.ready("40000000");
+    const a = (await sell(s, code, "34482758")).json().sale; // 9,999,999 toman, accepted at once
+    expect(a.state).toBe("accepted");
+    const b = await sell(s, code, "34482758");
+    expect(b.statusCode).toBe(409);
+    expect(b.json().code).toBe("refused");
+    // 15,000,000 − 9,999,999 = 5,000,001 toman left on that card today.
+    expect(b.json().mostUsdt).toBe("17241382");
+  });
+
+  it("an automatic acceptance the customer never confirmed gives the day's turn back", async () => {
+    const s = setup();
+    s.rate(sarrafB, "2900000");
+    await s.nameCheck();
+    const { code } = await s.ready("20000000");
+    const a = (await sell(s, code, "1000000")).json().sale;
+    expect(a.state).toBe("accepted");
+    s.clock.t += 601;
+    expect((await s.get(`/toman/sales/${a.id}`, cust)).json().state).toBe("expired");
+    expect((await sell(s, code, "1000000")).json().sale.state).toBe("accepted");
+    // That one was confirmed (funded): the turn is used, the next one asks.
+    const b = (await s.get("/toman/sales", cust)).json().sales.find((x: any) => x.state === "accepted");
+    const { tx } = s.fund(b);
+    await s.post(`/toman/sales/${b.id}/sync`, cust, { txHash: tx });
+    expect((await sell(s, code, "1000000")).json().sale.state).toBe("asking");
+  });
+
+  it("a request that lapsed while the representative was still deciding cannot be linked late", async () => {
+    const s = setup();
+    s.rate(sarrafB, "2900000");
+    await s.nameCheck();
+    const { code } = await s.ready("20000000");
+    await sell(s, code, "1000000"); // uses the automatic acceptance
+    const asked = (await sell(s, code, "1000000")).json().sale;
+    expect(asked.state).toBe("asking");
+    s.clock.t += 301;
+    const { tx } = s.fund(asked);
+    const r = await s.post(`/toman/sales/${asked.id}/sync`, cust, { txHash: tx });
+    expect(r.statusCode).toBe(409);
+    expect((await s.get(`/toman/sales/${asked.id}`, shop)).json().state).toBe("expired");
+  });
+
+  it("a late link shows the representative only the time the escrow has left", async () => {
+    const s = setup();
+    s.rate(sarrafB, "2900000");
+    await s.nameCheck();
+    const { code } = await s.ready("20000000");
+    const sale = (await sell(s, code, "1000000")).json().sale;
+    // Funded on chain, but linked 5 minutes later by the chain's clock.
+    const { tx } = s.fund(sale, undefined, (d) => (d.headTime = d.blockTime + 300));
+    expect((await s.post(`/toman/sales/${sale.id}/sync`, cust, { txHash: tx })).json().sale.payBy).toBe(T + 600);
+  });
+});

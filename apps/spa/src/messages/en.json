@@ -2355,6 +2355,36 @@
       "namesStep3": "Sign. The name is kept encrypted and never goes on the blockchain.",
       "checkSign": "Sign the check",
       "nameSaved": "Name checked and saved."
+    },
+    "banks": {
+      "melli": "Bank Melli",
+      "sepah": "Bank Sepah",
+      "mellat": "Bank Mellat",
+      "saderat": "Bank Saderat",
+      "tejarat": "Bank Tejarat",
+      "keshavarzi": "Bank Keshavarzi",
+      "maskan": "Bank Maskan",
+      "refah": "Bank Refah",
+      "post": "Post Bank",
+      "parsian": "Bank Parsian",
+      "pasargad": "Bank Pasargad",
+      "saman": "Bank Saman",
+      "eghtesad-novin": "Bank Eghtesad Novin",
+      "sina": "Bank Sina",
+      "karafarin": "Bank Karafarin",
+      "shahr": "Bank Shahr",
+      "dey": "Bank Dey",
+      "ayandeh": "Bank Ayandeh",
+      "sarmayeh": "Bank Sarmayeh",
+      "resalat": "Bank Resalat",
+      "mehr-iran": "Bank Mehr Iran",
+      "tosee-saderat": "Bank Tosee Saderat",
+      "tosee-taavon": "Bank Tosee Taavon",
+      "sanat-madan": "Bank Sanat va Madan",
+      "gardeshgari": "Bank Gardeshgari",
+      "iran-zamin": "Bank Iran Zamin",
+      "khavarmianeh": "Bank Khavarmianeh",
+      "ghavamin": "Bank Ghavamin"
     }
   }
 }

@@ -47,7 +47,7 @@ import { getIndicativeRate, initRampSchema } from "./ramp-store.js";
 import type { DataKey } from "./toman-crypto.js";
 import type { EscrowChain } from "./toman-escrow-chain.js";
 import { registerTomanSaleRoutes } from "./toman-sale-routes.js";
-import { initSaleSchema, purgeReceipts } from "./toman-sales.js";
+import { initSaleSchema, purgeReceipts, saleByEscrowId } from "./toman-sales.js";
 import {
   canonicalJson,
   initTomanSettingsSchema,
@@ -193,7 +193,7 @@ const settingsBody = z.object({ settings: z.unknown(), issuedAt, signature }).st
 
 const str = (x: bigint) => x.toString();
 
-export function registerTomanRoutes(app: FastifyInstance, deps: TomanDeps): { purge: () => number; syncSales: (dealId?: bigint) => Promise<void> } {
+export function registerTomanRoutes(app: FastifyInstance, deps: TomanDeps): { purge: () => number; syncSales: (dealId?: bigint) => Promise<void>; knownDeal: (dealId: bigint) => boolean } {
   const { db, chainId, key } = deps;
   const guard = deps.guard as `0x${string}`;
   const d: Deployment = { chainId, guard };
@@ -659,6 +659,7 @@ export function registerTomanRoutes(app: FastifyInstance, deps: TomanDeps): { pu
       return purgeReceipts(db, settings, now(), AVG_MONTH_S) + purgeEnded(db, settings, now());
     },
     syncSales: sales.syncAll,
+    knownDeal: (dealId: bigint) => !!saleByEscrowId(db, dealId),
   };
 }
 
