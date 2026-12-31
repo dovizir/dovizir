@@ -56,6 +56,8 @@ import { initPurchaseSchema, purgePurchaseReceipts } from "./toman-purchases.js"
 import { initSaleSchema, purgeReceipts, saleByEscrowId } from "./toman-sales.js";
 import { initOrderSchema, purgeOrders } from "./toman-orders.js";
 import { registerTomanOrderRoutes } from "./toman-order-routes.js";
+import { registerTomanDisputeRoutes } from "./toman-dispute-routes.js";
+import { purgeEvidence, type DisputeChain } from "./toman-disputes.js";
 import {
   canonicalJson,
   initTomanSettingsSchema,
@@ -122,6 +124,8 @@ export interface TomanDeps {
   now?: () => number;
   /** First block of the float-deal scan (the deployment's start block). */
   floatScanFrom?: bigint;
+  /** TomanEscrow's dispute reads (stage 5); null/absent = disputes are off. */
+  disputes?: DisputeChain | null;
 }
 
 const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
@@ -212,7 +216,10 @@ const settingsBody = z.object({ settings: z.unknown(), issuedAt, signature }).st
 
 const str = (x: bigint) => x.toString();
 
-export function registerTomanRoutes(app: FastifyInstance, deps: TomanDeps): { purge: () => number; syncSales: (dealId?: bigint) => Promise<void>; knownDeal: (dealId: bigint) => boolean } {
+export function registerTomanRoutes(
+  app: FastifyInstance,
+  deps: TomanDeps,
+): { purge: () => number; syncSales: (dealId?: bigint) => Promise<void>; syncDisputes: (dealId?: bigint) => Promise<void>; knownDeal: (dealId: bigint) => boolean } {
   const { db, chainId, key } = deps;
   const guard = deps.guard as `0x${string}`;
   const d: Deployment = { chainId, guard };
@@ -709,6 +716,30 @@ export function registerTomanRoutes(app: FastifyInstance, deps: TomanDeps): { pu
     entryView,
   });
 
+  const knownDeal = (dealId: bigint) => !!saleByEscrowId(db, dealId) || purchases.known(dealId) || orders.known(dealId);
+  const syncDeal = async (dealId?: bigint) => {
+    if (dealId === undefined || saleByEscrowId(db, dealId)) await sales.syncAll(dealId);
+    if (dealId === undefined || purchases.known(dealId)) await purchases.syncAll(dealId);
+    if (dealId === undefined || orders.known(dealId)) await orders.syncAll(dealId);
+  };
+  const disputes = registerTomanDisputeRoutes(app, {
+    db,
+    d,
+    key,
+    reader: deps.reader,
+    homeOf: deps.homeOf,
+    isSarraf: deps.isSarraf,
+    sarrafName: deps.sarrafName,
+    handleOf: deps.handleOf,
+    chain: deps.disputes ?? null,
+    verifier,
+    known: knownDeal,
+    syncDeal,
+    scanFrom: deps.floatScanFrom ?? 0n,
+    now,
+    limited,
+  });
+
   /** Delete shared cards and receipts `receiptMonths` after their deal ended (server.ts runs it hourly). */
   return {
     purge: () => {
@@ -719,16 +750,15 @@ export function registerTomanRoutes(app: FastifyInstance, deps: TomanDeps): { pu
         purgePurchaseReceipts(db, settings, now(), AVG_MONTH_S) +
         purgeHandoverReceipts(db, settings.receiptMonths, now(), AVG_MONTH_S) +
         purgeOrders(db, settings, now(), AVG_MONTH_S) +
+        purgeEvidence(db, now() - settings.receiptMonths * AVG_MONTH_S) +
         purgeEnded(db, settings, now())
       );
     },
-    /** Flow 1 sales and flow 2 purchases both follow the escrow. */
-    syncSales: async (dealId?: bigint) => {
-      if (dealId === undefined || saleByEscrowId(db, dealId)) await sales.syncAll(dealId);
-      if (dealId === undefined || purchases.known(dealId)) await purchases.syncAll(dealId);
-      if (dealId === undefined || orders.known(dealId)) await orders.syncAll(dealId);
-    },
-    knownDeal: (dealId: bigint) => !!saleByEscrowId(db, dealId) || purchases.known(dealId) || orders.known(dealId),
+    /** Flow 1 sales, flow 2 purchases and large orders all follow the escrow. */
+    syncSales: syncDeal,
+    /** Disputes follow it too (new ones from the escrow's events, open ones re-read). */
+    syncDisputes: (dealId?: bigint) => disputes.syncAll(dealId),
+    knownDeal,
   };
 }
 

@@ -11,6 +11,7 @@ import { useAddresses, useIouBalance } from "@/lib/hooks";
 import { useTx } from "@/lib/v1d/use-v1d";
 import { tomanCall, tomanImage, type SaleView } from "@/lib/toman/api";
 import { TOMAN_ESCROW_ADDRESS } from "@/lib/toman/flag";
+import { ProblemLink } from "@/components/toman/problem-link";
 
 /** The receipt the representative attached: its tracking code and picture. */
 export function ReceiptView({ sale }: { sale: SaleView }) {
@@ -36,6 +37,19 @@ export function ReceiptView({ sale }: { sale: SaleView }) {
       {src ? <img src={src} alt={t("receiptAlt")} className="max-h-80 w-full rounded-md object-contain" /> : null}
       <p className="text-xs text-muted">{t("receiptIsEvidence")}</p>
     </div>
+  );
+}
+
+/** A dispute link for each part marked sent or in dispute (both sides of a sale). */
+export function SaleProblems({ sale }: { sale: SaleView }) {
+  if (!sale.escrow) return null;
+  const parts = sale.escrow.parts;
+  return (
+    <>
+      {parts.map((p) => (
+        <ProblemLink key={p.id} dealId={sale.escrow!.dealId} partId={p.id} state={p.state} of={parts.length} />
+      ))}
+    </>
   );
 }
 
@@ -200,6 +214,7 @@ export function CustomerSale({ sale }: { sale: SaleView }) {
               {t("received")}
             </button>
             <p className="text-xs text-muted">{t("notYet")}</p>
+            <SaleProblems sale={sale} />
           </>
         ) : null}
 
@@ -213,7 +228,12 @@ export function CustomerSale({ sale }: { sale: SaleView }) {
         {sale.state === "declined" ? <Msg tone="danger">{t("declined")}</Msg> : null}
         {sale.state === "expired" ? <Msg tone="danger">{t("expired")}</Msg> : null}
         {sale.state === "returned" ? <Msg>{t("returned")}</Msg> : null}
-        {sale.state === "disputed" ? <Msg tone="danger">{t("disputed")}</Msg> : null}
+        {sale.state === "disputed" ? (
+          <>
+            <Msg tone="danger">{t("disputed")}</Msg>
+            <SaleProblems sale={sale} />
+          </>
+        ) : null}
 
         {/* The sale's own state says what happened; only a transaction still on its way or failed needs a line. */}
         {tx.state.status === "error" || (tx.state.status === "pending" && ["accepted", "funded", "sent"].includes(sale.state)) ? <TxStatus state={tx.state} /> : null}

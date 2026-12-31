@@ -19,6 +19,7 @@ import { useRampSession } from "@/lib/ramp-auth";
 import { tomanCall, type OrderPartView, type OrderView } from "@/lib/toman/api";
 import { groupCard, useBankName } from "@/lib/toman/cards";
 import { TOMAN_ESCROW_ADDRESS } from "@/lib/toman/flag";
+import { ProblemLink } from "@/components/toman/problem-link";
 
 export function useOrderRun() {
   const errorText = useTomanErrorText();
@@ -105,6 +106,7 @@ export function PartLine({ o, p, children }: { o: OrderView; p: OrderPartView; c
         </div>
       ) : null}
       {children}
+      {o.escrow && (o.role === "customer" || o.role === "representative") ? <ProblemLink dealId={o.escrow.dealId} partId={p.idx} state={p.state} of={o.parts.length} /> : null}
     </li>
   );
 }

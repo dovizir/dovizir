@@ -333,10 +333,11 @@ export function registerTomanSaleRoutes(app: FastifyInstance, deps: TomanSaleDep
       else if (parts.every((p) => !p.paid && p.toPayee === 0n)) endWithoutPayment(db, getSale(db, s.id)!, "returned", t);
       else if (sarrafPart.length > 0 && sarrafPart.every((p) => p.paid)) completeSale(db, d, settings, getSale(db, s.id)!, t);
       else {
-        // A divided part: the toman that really moved is for the dispute screens (stage 5) to record.
-        console.warn(`[toman] sale ${s.id}: closed divided; ledger left for the dispute record`);
-        updateSale(db, s.id, { state: "done", doneAt: t, sentAt: fresh.sentAt ?? t }, t);
-        setDealStatus(db, s.id, "ended", t);
+        // Divided by a judge or by both sides: the representative paid the share of the sarraf's
+        // toman the division gives the sarraf's parts (the hawala it got for them, by amount).
+        const held = sarrafPart.reduce((a, p) => a + p.amount, 0n);
+        const got = sarrafPart.reduce((a, p) => a + (p.paid ? p.amount : p.toPayee), 0n);
+        completeSale(db, d, settings, getSale(db, s.id)!, t, held > 0n ? (fresh.sarrafToman * got) / held : 0n);
       }
     }
     return getSale(db, s.id)!;

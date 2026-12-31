@@ -165,6 +165,11 @@ describe("the paid RPC URL never leaves the process", () => {
     upsertEvents(db, [
       { contract: "sarrafRegistry", event: "Certified", blockNumber: 1, blockTime: 1, logIndex: 0, txHash: "0x01", args: { sarraf: sarraf.address.toLowerCase() } },
     ]);
+    // A sale linked to escrow deal 1, so the dispute routes read the (failing) chain too.
+    db.prepare(
+      `INSERT INTO toman_sales (id, customer, rep, sarraf, method, usdt, toman, rate, sarraf_toman, own_toman, to_sarraf_usdt, to_rep_usdt, account, auto, state, escrow_id, escrow_block, parts, created_at, updated_at)
+       VALUES ('leak-sale', ?, ?, ?, 'card', '1000000', '290000', '290000', '290000', '0', '1000000', '0', 'a1', 0, 'disputed', '1', 1, '[{"id":0,"usdt":"1000000","toRep":false}]', 1, 1)`,
+    ).run(customer.address.toLowerCase(), sarraf.address.toLowerCase(), sarraf.address.toLowerCase());
     db.close();
 
     const leaks: string[] = [];
@@ -384,6 +389,18 @@ describe("the paid RPC URL never leaves the process", () => {
       await call("POST", `/toman/reps/${C}/hawala`, { txHash: `0x${"ab".repeat(32)}` }, C);
       await call("GET", `/toman/reps/${C}/float`, undefined, S);
       await call("POST", `/toman/reps/${C}/float/sync`, { txHash: `0x${"ab".repeat(32)}` }, S);
+      // Stage 5: disputes, evidence, the judge's decision, the signed split, the evidence file.
+      await call("GET", "/toman/disputes", undefined, C);
+      await call("GET", "/toman/disputes", undefined, S);
+      await call("GET", "/toman/judging", undefined, S);
+      await call("GET", "/toman/disputes/1/0", undefined, C);
+      await call("POST", "/toman/disputes/1/0/sync", {}, C);
+      await call("POST", "/toman/disputes/1/0/evidence", { text: "the toman never arrived" }, C);
+      await call("GET", "/toman/disputes/1/0/evidence/nope", undefined, C);
+      await call("GET", "/toman/disputes/1/0/receipt/0", undefined, S);
+      await call("POST", "/toman/disputes/1/0/decision", { toPayee: "1", text: "the statement line shows it arrived" }, S);
+      await call("POST", "/toman/disputes/1/0/split", { toPayee: "1", signature: `0x${"ab".repeat(65)}` }, C);
+      await call("GET", "/toman/disputes/1/0/pdf", undefined, C);
 
       const sub = { endpoint: "https://fcm.googleapis.com/fcm/send/abc", keys: { p256dh: "B".repeat(87), auth: "a".repeat(22) } };
       await call("POST", "/push/subscribe", sub, C);

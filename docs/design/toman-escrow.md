@@ -148,6 +148,41 @@ comes when its 3 days start. Judges are not paid.
 The maintainer has no power over a deal. The protocol pause only delays
 payouts: they are booked in `owed`.
 
+### Disputes in the app
+
+`/toman-dispute` (both sides) and `/desk/judge` (a sarraf's desk: opting in to
+judging, the cases it was drawn for, and disputes in its own deals) read one
+part through `GET /toman/disputes/:deal/:part`, which re-reads the escrow on
+every call; only the two sides, the judges drawn now and the deal's sarraf
+see it (a refused judge loses access). Members and shops get no address or
+transaction hash, except the encoded `refuseJudge` calls their app sends.
+
+- Before the first step both sides read what happens if nobody decides: the
+  case goes to the legal authorities, and the hawala stays until both sign
+  the same split or one side gives way.
+- Evidence is one image (3 MB, its declared size capped) or one note per
+  `addEvidence` step, 10 per side. The file is stored sealed with
+  `TOMAN_DATA_KEY`; the chain gets its fingerprint (an image's keccak256, a
+  note's keccak of `dovizir-note|deal|part|text`). The other side sees it only
+  once the escrow recorded it for this part.
+- The judge whose turn it is writes a reason; `decide` carries
+  keccak(`dovizir-reason|deal|part|toPayee|text`), so the text is bound to the
+  division.
+- A split: one side signs `Split(dealId, partId, toPayee)` (EIP-712, domain
+  "Dovizir TomanEscrow" v1) and the server checks and keeps it; the other
+  accepts with `splitBySignatures`, passing `0x` for its own signature.
+  "How much toman arrived" becomes `toPayee` proportionally, rounded down.
+- The evidence file (`GET …/pdf`, both sides, the judges and the deal's
+  sarraf; a few per person per 10 minutes) is built on demand, so it is
+  current after every step: a Persian PDF (Vazirmatn, SIL OFL 1.1; Solar
+  Hijri dates) with the timeline, the parties by checked name, the amounts,
+  and every image with its fingerprint checked against the escrow. A receipt
+  is "ok" only as this part's Sent ref or Evidence, a tracking code only
+  inside the transaction that marked this part sent. `records.json` and the
+  original images are attached to the PDF for anyone to re-check. The only
+  address in it is the escrow's.
+- A divided flow-1 sale books the sarraf's toman in proportion to what it got.
+
 ## The parties can always act
 
 `markSent`, `dispute`, `addEvidence`, `refuseJudge`, `drawJudges` and (for

@@ -28,7 +28,7 @@ import { open, seal, type DataKey } from "./toman-crypto.js";
 import type { TomanSettings } from "./toman-settings.js";
 import { localDayOf } from "./toman-settings.js";
 import type { Method } from "./toman-split.js";
-import { appendPayment, setDealStatus, type Deployment } from "./toman-store.js";
+import { appendPayment, heldAsEvidence, setDealStatus, type Deployment } from "./toman-store.js";
 import type { PartState } from "./toman-escrow-chain.js";
 import { codeHashOf, normalizeCode, receiptHashOf } from "./toman-sales.js";
 
@@ -354,6 +354,7 @@ const codeAad = (p: string, by: ReceiptBy) => `pcode|${p}|${by}`;
 
 /** A hash already serves another payment: a flow-1 receipt, another purchase's, or a handover's. */
 export function evidenceTaken(db: DB, hash: string, purchase: string, by: ReceiptBy): boolean {
+  if (heldAsEvidence(db, hash)) return true;
   if (db.prepare("SELECT 1 FROM toman_receipts WHERE receipt_hash = ? OR code_hash = ?").get(hash, hash)) return true;
   if (db.prepare("SELECT 1 FROM toman_purchase_receipts WHERE (receipt_hash = ? OR code_hash = ?) AND NOT (purchase = ? AND by = ?)").get(hash, hash, purchase, by))
     return true;

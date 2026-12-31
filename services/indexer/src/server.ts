@@ -72,6 +72,7 @@ import { recoveryModuleAbi } from "@dovizir/sdk";
 import { registerTomanRoutes } from "./toman-routes.js";
 import { loadDataKey } from "./toman-crypto.js";
 import { keeperStore, keeperTick, viemEscrowChain, viemKeeperChain } from "./toman-escrow-chain.js";
+import { viemDisputeChain } from "./toman-disputes.js";
 import { createWalletClient, defineChain, http } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
@@ -400,6 +401,7 @@ async function main() {
     chain: chainClient,
     key: tomanKey,
     escrow: tomanEscrow,
+    disputes: tomanEscrow ? viemDisputeChain(chainClient, cfg.tomanEscrow, cfg.chainId) : null,
     floatScanFrom: BigInt(cfg.startBlock),
     reader,
     maintainer,
@@ -424,7 +426,10 @@ async function main() {
     setInterval(() => {
       if (syncing) return;
       syncing = true;
-      void toman.syncSales().finally(() => (syncing = false));
+      void toman
+        .syncSales()
+        .then(() => toman.syncDisputes())
+        .finally(() => (syncing = false));
     }, 10_000).unref();
   }
   // The toman keeper (toman-escrow-chain.ts): draws judges, settles timeouts, pays out. Its OWN key,
@@ -441,7 +446,7 @@ async function main() {
       chain: viemKeeperChain(chainClient, wallet, cfg.tomanEscrow),
       store: keeperStore(db),
       startBlock: cfg.startBlock,
-      onMoved: (dealId: bigint) => void toman.syncSales(dealId),
+      onMoved: (dealId: bigint) => void toman.syncSales(dealId).then(() => toman.syncDisputes(dealId)),
       known: (dealId: bigint) => toman.knownDeal(dealId),
       log: (m: string) => console.log(m),
     };

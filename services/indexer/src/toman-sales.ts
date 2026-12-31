@@ -24,7 +24,7 @@ import { keccak256, toHex } from "viem";
 import type { DB } from "./db.js";
 import { NoDataKey, open, seal, type DataKey } from "./toman-crypto.js";
 import type { TomanSettings } from "./toman-settings.js";
-import { appendPayment, releaseReservation, setDealStatus, type Deployment } from "./toman-store.js";
+import { appendPayment, heldAsEvidence, releaseReservation, setDealStatus, type Deployment } from "./toman-store.js";
 import type { PartState } from "./toman-escrow-chain.js";
 
 export type SaleState = "asking" | "accepted" | "funded" | "sent" | "done" | "declined" | "expired" | "returned" | "disputed";
@@ -339,7 +339,44 @@ export function parseImage(dataUrl: string): { mime: string; bytes: Buffer } | n
   if (!m) return null;
   const bytes = Buffer.from(m[2]!, "base64");
   if (bytes.length === 0 || bytes.length > MAX_RECEIPT_BYTES || !MAGIC[m[1]!]!(bytes)) return null;
+  // A small file can declare a huge picture (a decompression bomb for whoever
+  // draws it: the evidence PDF does). Unknown or oversized dimensions: refused.
+  const size = imageSize(m[1]!, bytes);
+  if (!size || size.w < 1 || size.h < 1 || size.w > MAX_IMAGE_SIDE || size.h > MAX_IMAGE_SIDE || size.w * size.h > MAX_IMAGE_PIXELS) return null;
   return { mime: m[1]!, bytes };
+}
+
+export const MAX_IMAGE_SIDE = 8000;
+export const MAX_IMAGE_PIXELS = 40_000_000;
+
+/** The pixel size a PNG, JPEG or WebP declares (its header), or null if it cannot be read. */
+export function imageSize(mime: string, b: Buffer): { w: number; h: number } | null {
+  try {
+    if (mime === "image/png") return b.length >= 24 && b.toString("latin1", 12, 16) === "IHDR" ? { w: b.readUInt32BE(16), h: b.readUInt32BE(20) } : null;
+    if (mime === "image/jpeg") {
+      for (let i = 2; i + 9 < b.length; ) {
+        if (b[i] !== 0xff) return null;
+        const marker = b[i + 1]!;
+        if (marker === 0xff) { i++; continue; }
+        if (marker === 0xd8 || (marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) { i += 2; continue; }
+        const len = b.readUInt16BE(i + 2);
+        if ((marker >= 0xc0 && marker <= 0xcf) && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return { h: b.readUInt16BE(i + 5), w: b.readUInt16BE(i + 7) };
+        if (marker === 0xda || len < 2) return null;
+        i += 2 + len;
+      }
+      return null;
+    }
+    if (mime === "image/webp") {
+      const kind = b.toString("latin1", 12, 16);
+      if (kind === "VP8 " && b.length >= 30) return { w: b.readUInt16LE(26) & 0x3fff, h: b.readUInt16LE(28) & 0x3fff };
+      if (kind === "VP8L" && b.length >= 25) { const v = b.readUInt32LE(21); return { w: (v & 0x3fff) + 1, h: ((v >> 14) & 0x3fff) + 1 }; }
+      if (kind === "VP8X" && b.length >= 30) return { w: b.readUIntLE(24, 3) + 1, h: b.readUIntLE(27, 3) + 1 };
+      return null;
+    }
+  } catch {
+    return null;
+  }
+  return null;
 }
 
 export const receiptHashOf = (bytes: Buffer) => keccak256(toHex(bytes));
@@ -358,6 +395,7 @@ export interface ReceiptRow {
  */
 /** Evidence one of flow 2's receipts or a handover already uses (one use in the whole system). */
 function usedElsewhere(db: DB, hash: string): boolean {
+  if (heldAsEvidence(db, hash)) return true;
   for (const t of ["toman_purchase_receipts", "toman_handovers", "toman_order_receipts"]) {
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t)) continue;
     if (db.prepare(`SELECT 1 FROM ${t} WHERE receipt_hash = ? OR code_hash = ?`).get(hash, hash)) return true;
@@ -446,12 +484,18 @@ export function endWithoutPayment(db: DB, s: Sale, state: "declined" | "expired"
  * through the sale itself (toman-store.ts saleUsageOf, from sent_at), the
  * sarraf's part through the ledger's "pay" entry. Idempotent.
  */
-export function completeSale(db: DB, d: Deployment, settings: TomanSettings, s: Sale, now: number): void {
+/**
+ * Book the representative's payment of the sarraf's toman and end the sale.
+ * `paidToman`: a divided sale books only the share of the sarraf's toman the
+ * division (a judge's, or both sides') says arrived; default all of it.
+ */
+export function completeSale(db: DB, d: Deployment, settings: TomanSettings, s: Sale, now: number, paidToman?: bigint): void {
   db.transaction(() => {
     const fresh = getSale(db, s.id)!;
     if (fresh.ledgerDone) return;
-    if (fresh.sarrafToman > 0n)
-      appendPayment(db, d, settings, fresh.rep, fresh.rep, { kind: "pay", amount: fresh.sarrafToman, account: fresh.account, method: fresh.method, ref: `sale:${fresh.id}` }, now);
+    const amount = paidToman ?? fresh.sarrafToman;
+    if (amount > 0n)
+      appendPayment(db, d, settings, fresh.rep, fresh.rep, { kind: "pay", amount, account: fresh.account, method: fresh.method, ref: `sale:${fresh.id}` }, now);
     if (fresh.reservation) releaseReservation(db, fresh.reservation, now);
     db.prepare("UPDATE toman_sales SET ledger_done = 1, state = 'done', done_at = ?, sent_at = COALESCE(sent_at, ?), updated_at = ? WHERE id = ?").run(now, now, now, s.id);
     setDealStatus(db, s.id, "ended", now);

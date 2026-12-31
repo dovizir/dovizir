@@ -6,6 +6,7 @@
  * "Toman received" (the checked name ticked, the slip or number) or a
  * transfer from another name sent back.
  */
+import { ProblemLink } from "@/components/toman/problem-link";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useQueryClient } from "@tanstack/react-query";
@@ -189,6 +190,7 @@ function ReceiveRow({ p }: { p: PurchaseView }) {
       <button type="button" className={btnCls} data-testid="rep-received" disabled={busy || !ready || tx.state.status === "pending"} onClick={() => run(received)}>
         {t("received")}
       </button>
+      {p.state === "sent" && p.escrow ? <ProblemLink dealId={p.escrow.dealId} partId={0} state={p.escrow.part} /> : null}
       {p.way === "transfer" ? (
         backing ? (
           <div className="flex flex-col gap-sm rounded-md border border-border p-md">
@@ -294,6 +296,11 @@ export function RepPurchases() {
                 <span>
                   <Toman value={p.toman} /> · {ts(p.state)}
                 </span>
+                {p.state === "disputed" && p.escrow ? (
+                  <span className="flex w-full flex-col">
+                    <ProblemLink dealId={p.escrow.dealId} partId={0} state={p.escrow.part} />
+                  </span>
+                ) : null}
               </li>
             ))}
           </ul>
