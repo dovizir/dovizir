@@ -39,7 +39,7 @@ const shop2 = key(6); // a second representative of the sarraf
 const lo = (a: PrivateKeyAccount | string) => (typeof a === "string" ? a : a.address).toLowerCase();
 const T = 1_800_000_000;
 const ADDR = /0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/;
-const png = (tag: string) => `data:image/png;base64,${Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(tag)]).toString("base64")}`;
+const png = (tag: string) => `data:image/png;base64,${Buffer.concat([Buffer.from("89504e470d0a1a0a0000000d494844520000006400000050", "hex"), Buffer.from(tag)]).toString("base64")}`;
 const M = 1_000_000n;
 
 function setup() {

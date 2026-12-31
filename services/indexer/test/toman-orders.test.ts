@@ -44,7 +44,7 @@ const T = 1_799_913_600;
 const ADDR = /0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/;
 const M = 1_000_000n;
 const USDT = 1_000_000n;
-const png = (tag: string) => `data:image/png;base64,${Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(tag)]).toString("base64")}`;
+const png = (tag: string) => `data:image/png;base64,${Buffer.concat([Buffer.from("89504e470d0a1a0a0000000d494844520000006400000050", "hex"), Buffer.from(tag)]).toString("base64")}`;
 const SHEBA = "IR820540102680020817909002"; // Parsian (054)
 
 /** A 16-digit card number with a valid Luhn check digit. */

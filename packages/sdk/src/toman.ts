@@ -275,3 +275,45 @@ export function rateCostWarning(buy: bigint, sell: bigint): boolean {
   const s = rateSpreadBps(buy, sell);
   return s !== null && s < TOMAN_SAFE_SPREAD_BPS;
 }
+
+// ----------------------------------------------------------------- disputes
+
+/** "There is a problem": the escrow's reasons (0 is the escrow's own, after 48 hours with no answer). */
+export const TOMAN_DISPUTE_REASONS = { notReceived: 1, wrongAmount: 2, wrongCard: 3, fakeReceipt: 4 } as const;
+export type TomanDisputeReason = 0 | 1 | 2 | 3 | 4;
+
+/** TomanEscrow's own EIP-712 domain (its `splitDigest`): not the toman records' domain. */
+export const TOMAN_ESCROW_DOMAIN_NAME = "Dovizir TomanEscrow";
+export const TOMAN_ESCROW_DOMAIN_VERSION = "1";
+
+/**
+ * The split both sides of a disputed (or undecided) part sign: `toPayee` of
+ * the part's hawala to its payee, the rest back to its owner. One side signs
+ * and shares the signature; the other submits `splitBySignatures` itself,
+ * leaving its own signature empty.
+ */
+export function buildTomanSplitTypedData(dealId: bigint, partId: bigint, toPayee: bigint, chainId: number, escrow: Address) {
+  return {
+    domain: { name: TOMAN_ESCROW_DOMAIN_NAME, version: TOMAN_ESCROW_DOMAIN_VERSION, chainId, verifyingContract: escrow },
+    types: {
+      Split: [
+        { name: "dealId", type: "uint256" },
+        { name: "partId", type: "uint256" },
+        { name: "toPayee", type: "uint256" },
+      ],
+    },
+    primaryType: "Split" as const,
+    message: { dealId, partId, toPayee },
+  };
+}
+
+/** What the escrow's splitDigest returns for the same split. */
+export const tomanSplitDigest = (dealId: bigint, partId: bigint, toPayee: bigint, chainId: number, escrow: Address): Hex =>
+  hashTypedData(buildTomanSplitTypedData(dealId, partId, toPayee, chainId, escrow));
+
+/** The hawala to the payee when `arrived` of the part's `toman` arrived: proportional, rounded down. */
+export function toPayeeFor(amount: bigint, toman: bigint, arrived: bigint): bigint {
+  if (toman <= 0n || arrived <= 0n) return 0n;
+  if (arrived >= toman) return amount;
+  return (amount * arrived) / toman;
+}

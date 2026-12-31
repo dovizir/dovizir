@@ -27,7 +27,7 @@ import { open, seal, type DataKey } from "./toman-crypto.js";
 import type { TomanSettings } from "./toman-settings.js";
 import type { Method, Role } from "./toman-split.js";
 import type { PartState } from "./toman-escrow-chain.js";
-import { appendPayment, setDealStatus, type Deployment } from "./toman-store.js";
+import { appendPayment, heldAsEvidence, setDealStatus, type Deployment } from "./toman-store.js";
 import { codeHashOf, normalizeCode, receiptHashOf } from "./toman-sales.js";
 
 export type OrderDirection = "sell" | "buy";
@@ -530,6 +530,7 @@ function takenByOtherPart(db: DB, hash: string, order: string, idx: number): boo
 }
 
 function otherTables(db: DB, hash: string): boolean {
+  if (heldAsEvidence(db, hash)) return true;
   if (db.prepare("SELECT 1 FROM toman_receipts WHERE receipt_hash = ? OR code_hash = ?").get(hash, hash)) return true;
   if (db.prepare("SELECT 1 FROM toman_purchase_receipts WHERE receipt_hash = ? OR code_hash = ?").get(hash, hash)) return true;
   const h = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'toman_handovers'").get();

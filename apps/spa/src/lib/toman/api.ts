@@ -12,6 +12,7 @@ import {
   buildNameCheckTypedData,
   buildTomanActionTypedData,
   buildTomanLedgerSignTypedData,
+  buildTomanSplitTypedData,
   getChainId,
   getProtocolGuard,
   tomanRepPayload,
@@ -559,3 +560,120 @@ export const useOrderTerms = (direction: OrderDirection) =>
   useSessionQuery<OrderTerms>(["order-terms", direction], `/toman/order/terms?direction=${direction}`, { refetchInterval: 20_000 });
 export const useOrderPlan = (id: string | null, rate: string, days: number) =>
   useSessionQuery<OrderPlan>(["order-plan", id, rate, days], id ? `/toman/orders/${encodeURIComponent(id)}/plan?${rate ? `rate=${rate}&` : ""}days=${days}` : null);
+
+// ------------------------------------------------------------------ disputes (stage 5)
+
+export type DisputeRole = "payer" | "confirmer" | "judge" | "sarraf";
+export type DisputeSide = "payer" | "confirmer";
+export type DisputeWho = "customer" | "representative" | "sarraf";
+export type DisputeOutcome = "judge1" | "judge2" | "split" | "payer-gave-way" | "confirmer-gave-way" | "paid" | "returned";
+
+export interface DisputeJudge {
+  slot: 1 | 2;
+  name: string | null;
+  isMe: boolean;
+  turn: "now" | "later" | "over";
+  from: number;
+  until: number;
+  /** Desks only. */
+  address?: string;
+}
+
+export interface DisputeEvidence {
+  id: string;
+  side: DisputeSide | null;
+  mine: boolean;
+  kind: "image" | "note";
+  text?: string;
+  at: number;
+  onChain: boolean;
+  hasImage: boolean;
+}
+
+export interface DisputeView {
+  dealId: string;
+  partId: number;
+  parts: number;
+  flow: 1 | 2 | 3 | 4;
+  ref: string;
+  role: DisputeRole;
+  side: DisputeSide | null;
+  state: PartState;
+  /** 0: opened by itself after 48 hours. */
+  reason: 0 | 1 | 2 | 3 | 4 | null;
+  openedBy: "me" | "other" | "auto" | null;
+  usdt: string;
+  toman: string | null;
+  rate: string;
+  sides: { payer: DisputeWho; confirmer: DisputeWho; payee: DisputeWho; owner: DisputeWho };
+  customer: { name: string | null; handle: string | null; checked: { by: string | null; method: string; at: number } | null };
+  representative: { name: string | null; handle: string | null; isSarraf: boolean };
+  sarraf: Label;
+  /** The escrow's clock: deadlines below are in it. */
+  chainNow: number;
+  sentAt: number | null;
+  confirmBy: number | null;
+  disputedAt: number | null;
+  evidenceUntil: number | null;
+  judges: DisputeJudge[];
+  refused: { byMe: string | null; byOther: string | null };
+  drawPending: boolean;
+  evidence: DisputeEvidence[];
+  foreignEvidence: number;
+  receipts: { n: number; by: "customer" | "representative"; codeLabel: string | null; code: string | null; hasImage: boolean; at: number }[];
+  offers: { mine: { toPayee: string } | null; theirs: { toPayee: string; signature: Hex } | null };
+  result: { toPayee: string; toOwner: string; by: DisputeOutcome; reason: string | null } | null;
+  steps: { kind: string; at: number; by: string; slot: number | null; reason: number | null; amounts: { toPayee: string; toOwner: string } | null }[];
+  can: { dispute: boolean; addEvidence: boolean; giveWay: "return" | "confirm" | null; refuse: boolean; split: boolean; decide: boolean; draw: boolean; pdf: boolean };
+  refuseCalls?: { slot: 1 | 2; to: Hex; data: Hex }[];
+  desk?: { escrow: string; payer: string; confirmer: string; payee: string; owner: string };
+}
+
+export interface DisputeListItem {
+  dealId: string;
+  partId: number;
+  flow: 1 | 2 | 3 | 4;
+  state: PartState;
+  role: DisputeRole;
+  judgeSlot: 1 | 2 | null;
+  disputedAt: number;
+  toman: string | null;
+}
+
+export const useDisputes = (refetchInterval: number | false = 8_000) =>
+  useSessionQuery<{ disputes: DisputeListItem[]; judging?: { on: boolean; pool: number } | null }>(["disputes"], "/toman/disputes", { refetchInterval });
+
+export const useDispute = (dealId: string | null, partId: number | null) =>
+  useSessionQuery<DisputeView>(["dispute", dealId, partId], dealId !== null && partId !== null ? `/toman/disputes/${dealId}/${partId}` : null, { refetchInterval: 5_000 });
+
+/** The dispute page of one part. */
+export const disputeLink = (dealId: string | bigint, partId: number, desk = false) => `${desk ? "/desk/judge" : "/toman-dispute"}?deal=${String(dealId)}&part=${partId}`;
+
+/** The evidence file (a PDF) behind the read session, saved under its own name. */
+export async function downloadEvidenceFile(dealId: string, partId: number): Promise<void> {
+  const res = await fetch(`${INDEXER_URL}/toman/disputes/${dealId}/${partId}/pdf`, { headers: rampSessionHeaders() });
+  if (!res.ok) {
+    const b = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    throw new TomanError(res.status, typeof b.code === "string" ? b.code : undefined, b);
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `dovizir-evidence-${dealId}-${partId + 1}.pdf`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+/** One side signs the split it agrees to (TomanEscrow's own EIP-712 domain) and shares it. */
+export function useSplitSigner() {
+  const { signTypedDataAsync } = useSignTypedData();
+  const session = useRampSession();
+  return async function signSplit(dealId: string, partId: number, toPayee: bigint, escrow: Hex) {
+    const typed = buildTomanSplitTypedData(BigInt(dealId), BigInt(partId), toPayee, getChainId(), escrow);
+    const signature = await signTypedDataAsync(typed as never);
+    await session.ensure();
+    return tomanCall<DisputeView>(`/toman/disputes/${dealId}/${partId}/split`, { toPayee: toPayee.toString(), signature });
+  };
+}

@@ -1,5 +1,6 @@
 "use client";
 
+import { ProblemLink } from "@/components/toman/problem-link";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useQueryClient } from "@tanstack/react-query";
@@ -179,6 +180,7 @@ export function CustomerPurchase({ p }: { p: PurchaseView }) {
           <>
             <Msg>{t("sent")}</Msg>
             <p className="text-xs text-muted">{t("sentHint")}</p>
+            {p.escrow ? <ProblemLink dealId={p.escrow.dealId} partId={0} state={p.escrow.part} /> : null}
           </>
         ) : null}
         {mine && (mine.code || mine.hasImage) ? (
@@ -201,7 +203,12 @@ export function CustomerPurchase({ p }: { p: PurchaseView }) {
         {p.state === "cancelled" ? <Msg>{t("cancelled")}</Msg> : null}
         {p.state === "expired" ? <Msg tone="danger">{t("expired")}</Msg> : null}
         {p.state === "returned" ? <Msg>{t("returned")}</Msg> : null}
-        {p.state === "disputed" ? <Msg tone="danger">{t("disputed")}</Msg> : null}
+        {p.state === "disputed" ? (
+          <>
+            <Msg tone="danger">{t("disputed")}</Msg>
+            {p.escrow ? <ProblemLink dealId={p.escrow.dealId} partId={0} state={p.escrow.part} /> : null}
+          </>
+        ) : null}
 
         {tx.state.status === "error" || (pending && ["held", "sent"].includes(p.state)) ? <TxStatus state={tx.state} /> : null}
         {error ? <Msg tone="danger">{error}</Msg> : null}

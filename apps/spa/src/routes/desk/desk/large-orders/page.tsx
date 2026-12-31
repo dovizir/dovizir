@@ -25,6 +25,7 @@ import { useTx } from "@/lib/v1d/use-v1d";
 import { tomanCall, useOrder, useOrderPlan, useOrders, TomanError, type EscrowCall, type OrderMethod, type OrderPlan, type OrderView, type PlanPart } from "@/lib/toman/api";
 import { useBankName } from "@/lib/toman/cards";
 import { TOMAN_ESCROW_ADDRESS } from "@/lib/toman/flag";
+import { ProblemLink } from "@/components/toman/problem-link";
 
 const METHODS: OrderMethod[] = ["card", "pol", "paya", "satna"];
 
@@ -444,6 +445,7 @@ function DeskOrder({ o }: { o: OrderView }) {
                   </p>
                 ) : null}
                 {o.needsReassign?.includes(p.idx) ? <Reassign o={o} idx={p.idx} /> : mineIdx(p) ? <MyPartActions o={o} p={p} /> : null}
+                {o.escrow ? <ProblemLink dealId={o.escrow.dealId} partId={p.idx} state={p.state} of={o.parts.length} desk /> : null}
               </PartLine>
             ))}
           </ul>

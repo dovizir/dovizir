@@ -1490,3 +1490,9 @@ export function purgeEnded(db: DB, settings: TomanSettings, now: number): number
     .prepare("UPDATE toman_deals SET card_blob = NULL WHERE card_blob IS NOT NULL AND status IN ('ended','cancelled') AND ended_at <= ?")
     .run(before).changes;
 }
+
+/** A fingerprint already given as dispute evidence (toman-disputes.ts): a receipt is one use across every flow. */
+export function heldAsEvidence(db: DB, hash: string): boolean {
+  const t = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'toman_evidence'").get();
+  return !!t && !!db.prepare("SELECT 1 FROM toman_evidence WHERE hash = ?").get(hash);
+}

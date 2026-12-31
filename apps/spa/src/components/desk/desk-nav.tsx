@@ -24,6 +24,7 @@ const items = [
         { href: "/desk/representatives", key: "representatives", toman: true },
         { href: "/desk/large-orders", key: "largeOrders", toman: true },
         { href: "/desk/names", key: "names", toman: true },
+        { href: "/desk/judge", key: "judge", toman: true },
       ] as const)
     : []),
   { href: "/desk/help", key: "help", help: true },

@@ -38,6 +38,7 @@ import { SignEntries } from "@/components/toman/sign-entries";
 import { PosRisks, RepPurchases } from "@/components/toman/rep-purchases";
 import { RepSettle } from "@/components/toman/rep-settle";
 import { RepOrders } from "@/components/toman/rep-orders";
+import { SaleProblems } from "@/components/toman/customer-sale";
 import { TOMAN_ESCROW_ADDRESS } from "@/lib/toman/flag";
 
 const CODE_LABELS = ["کد پیگیری", "شماره ارجاع", "شماره مرجع", "کد رهگیری"];
@@ -341,6 +342,11 @@ function Requests() {
                   {who(s, t)} · <Toman value={s.toman} />
                 </span>
                 <span className="rounded-full bg-surface-alt px-sm py-xs text-xs">{ts(s.state)}</span>
+                {s.state === "sent" || s.state === "disputed" ? (
+                  <span className="flex w-full flex-col gap-xs">
+                    <SaleProblems sale={s} />
+                  </span>
+                ) : null}
               </li>
             ))}
           </ul>

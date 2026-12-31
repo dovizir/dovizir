@@ -32,8 +32,8 @@ const cust = key(4); // A's member
 const lo = (a: PrivateKeyAccount | string) => (typeof a === "string" ? a : a.address).toLowerCase();
 const T = 1_800_000_000;
 const ADDR = /0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/;
-const PNG = `data:image/png;base64,${Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("receipt-1")]).toString("base64")}`;
-const PNG2 = `data:image/png;base64,${Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("receipt-2")]).toString("base64")}`;
+const PNG = `data:image/png;base64,${Buffer.concat([Buffer.from("89504e470d0a1a0a0000000d494844520000006400000050", "hex"), Buffer.from("receipt-1")]).toString("base64")}`;
+const PNG2 = `data:image/png;base64,${Buffer.concat([Buffer.from("89504e470d0a1a0a0000000d494844520000006400000050", "hex"), Buffer.from("receipt-2")]).toString("base64")}`;
 
 /** A 16-digit card number with a valid Luhn check digit. */
 function card(prefix = "603799123456789"): string {
@@ -472,3 +472,24 @@ describe("review fixes: bank limits, automatic acceptance, late links", () => {
     expect((await s.post(`/toman/sales/${sale.id}/sync`, cust, { txHash: tx })).json().sale.payBy).toBe(T + 600);
   });
 });
+
+describe("receipt images", () => {
+  it("a small file declaring a huge picture is refused (a decompression bomb for the evidence PDF)", async () => {
+    const { parseImage, imageSize } = await import("../src/toman-sales.js");
+    const head = (w: number, h: number) => {
+      const b = Buffer.from("89504e470d0a1a0a0000000d49484452000000000000000008020000", "hex");
+      b.writeUInt32BE(w, 16);
+      b.writeUInt32BE(h, 20);
+      return b;
+    };
+    const url = (b: Buffer) => `data:image/png;base64,${b.toString("base64")}`;
+    expect(imageSize("image/png", head(1200, 900))).toEqual({ w: 1200, h: 900 });
+    expect(parseImage(url(head(1200, 900)))).not.toBeNull();
+    expect(parseImage(url(head(30_000, 30_000)))).toBeNull();
+    expect(parseImage(url(head(8000, 8000)))).toBeNull(); // 64 Mpx
+    // A JPEG: SOI, an APP0 segment, then SOF0 with 600×400.
+    const jpeg = Buffer.from("ffd8ffe000104a46494600010100000100010000ffc0001108019002580301220002110103110100", "hex");
+    expect(imageSize("image/jpeg", jpeg)).toEqual({ w: 600, h: 400 });
+  });
+});
+
