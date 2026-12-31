@@ -162,6 +162,19 @@ export const reservePoolAbi = [
   },
   {
     "type": "function",
+    "name": "handOutEscrow",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "initFeeTreasury",
     "inputs": [
       {
@@ -179,6 +192,19 @@ export const reservePoolAbi = [
     "inputs": [
       {
         "name": "guard_",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "initHandOutEscrow",
+    "inputs": [
+      {
+        "name": "escrow_",
         "type": "address",
         "internalType": "address"
       }

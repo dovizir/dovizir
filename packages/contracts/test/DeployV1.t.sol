@@ -4,6 +4,7 @@ pragma solidity ^0.8.24;
 import {Test} from "forge-std/Test.sol";
 import {DeployV1} from "../script/DeployV1.s.sol";
 import {MockUsdt} from "../src/MockUsdt.sol";
+import {TomanEscrow} from "../src/TomanEscrow.sol";
 
 contract DeployV1Test is Test {
     address internal constant DEAD = 0x000000000000000000000000000000000000dEaD;
@@ -256,5 +257,48 @@ contract DeployV1Test is Test {
         v.guard.setSarrafCap(sarraf, 0);
         assertEq(v.guard.sarrafCapOf(sarraf), 10_000e6, "back to default");
         assertEq(v.pool.outstandingOf(sarraf), 50_000e6);
+    }
+
+    // ------------------------------------------------------------ toman escrow
+
+    function test_tomanEscrow_wired() public view {
+        assertTrue(v.paymaster.isTarget(address(v.tomanEscrow)), "toman target");
+        assertTrue(v.paymaster.isTarget(address(v.shopEscrow)), "shop target");
+        assertTrue(v.iou.holdingExempt(address(v.tomanEscrow)), "toman holds others' hawala");
+        assertTrue(v.iou.holdingExempt(address(v.shopEscrow)), "shop holds others' hawala");
+        assertEq(v.paymaster.shopEscrow(), address(v.stepRouter), "the paymaster asks the router");
+        assertEq(v.shopEscrow.paymaster(), address(v.stepRouter), "shop answers the router");
+        assertEq(v.stepRouter.paymaster(), address(v.paymaster), "router answers the paymaster");
+        assertEq(v.stepRouter.shopEscrow(), address(v.shopEscrow));
+        assertEq(v.stepRouter.tomanEscrow(), address(v.tomanEscrow));
+        assertEq(v.pool.handOutEscrow(), address(v.tomanEscrow), "own hawala may go to the toman escrow");
+        assertEq(address(v.tomanEscrow.iou()), address(v.iou));
+        assertEq(address(v.tomanEscrow.members()), address(v.memberRegistry));
+        assertEq(address(v.tomanEscrow.sarrafs()), address(v.sarrafRegistry));
+    }
+
+    /// Flow 4 on the deployed system: a sarraf's own hawala to its member,
+    /// above the old limits, confirmed by the sarraf's own account.
+    function test_tomanEscrow_purchase_ownHawala() public {
+        address sarraf = _certifiedSarraf();
+        address member = makeAddr("member");
+        vm.prank(sarraf);
+        v.memberRegistry.addMember(member);
+        uint256 id = v.pool.trancheId(sarraf);
+        TomanEscrow.Leg[] memory l = new TomanEscrow.Leg[](1);
+        l[0] = TomanEscrow.Leg(50_000e6, sarraf, address(0));
+        vm.prank(sarraf);
+        v.iou.safeTransferFrom(sarraf, address(v.tomanEscrow), id, 50_000e6, abi.encode(uint8(2), member, uint256(1 days), l));
+        uint256 deal = v.tomanEscrow.dealCount();
+        vm.prank(member);
+        v.tomanEscrow.markSent(deal, 0, keccak256("receipt"), keccak256("code"));
+        vm.prank(sarraf);
+        v.tomanEscrow.confirm(deal, 0);
+        assertEq(v.iou.balanceOf(member, id), 50_000e6);
+        // A stranger is not its member: refused.
+        l[0].amount = 1e6;
+        vm.prank(sarraf);
+        vm.expectRevert("Toman: not your member");
+        v.iou.safeTransferFrom(sarraf, address(v.tomanEscrow), id, 1e6, abi.encode(uint8(2), makeAddr("x"), uint256(0), l));
     }
 }

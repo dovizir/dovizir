@@ -1,0 +1,964 @@
+// SPDX-License-Identifier: BUSL-1.1
+pragma solidity ^0.8.24;
+
+interface ITomanIou {
+    function safeTransferFrom(address from, address to, uint256 id, uint256 amount, bytes calldata data) external;
+}
+
+interface ITomanMembers {
+    function sarrafOf(address member) external view returns (address);
+}
+
+interface ITomanSarrafs {
+    function isCertified(address sarraf) external view returns (bool);
+    function isSuspended(address sarraf) external view returns (bool);
+    function isLive(address sarraf) external view returns (bool);
+}
+
+interface IERC1271 {
+    function isValidSignature(bytes32 hash, bytes calldata signature) external view returns (bytes4);
+}
+
+/// @title TomanEscrow — hawala held while toman is on its way
+/// @notice One contract for the four toman flows. A DEAL has an owner of the
+/// hawala, a tranche and one or more PARTS; each part has an amount, a payer
+/// (who sends the toman), a confirmer (who receives the toman and says so) and
+/// a payee (who gets the hawala when the toman is confirmed).
+///
+///   flow                     hawala from          confirms toman   hawala to
+///   1 sale at a rep          customer             customer         sarraf / the rep (own toman)
+///   2 purchase at a rep      the rep's float      the rep          customer
+///   3 large sale             customer             customer         sarraf
+///   4 large purchase         sarraf               rep or sarraf    customer
+///
+/// Funding is by SENDING hawala here with the deal in `data` (one call, no
+/// approval), as in {ShopEscrow}. Flow 2 draws on a FLOAT: hawala the sarraf
+/// set aside for one representative, which the sarraf may take back whenever
+/// it is not in a deal. Representatives (payers of a sale, confirmers of a
+/// purchase, float holders) must be the sarraf itself or its members.
+///
+/// A part is Waiting → Sent → Confirmed, or Disputed (by either side, or by
+/// itself 48 hours after Sent: silence NEVER releases hawala) → divided by a
+/// second sarraf; after two silent judges it is Undecided and moves only when
+/// both sides sign the same split. Either side may give way alone at any time
+/// before the part closes: the payer returns the hawala to its owner, the
+/// confirmer confirms. Nobody takes hawala back while a part is Sent.
+///
+/// Confirmed parts are paid out together once no part of the deal is still
+/// Waiting or Sent; a disputed part does not hold the others back ({payOut}).
+///
+/// The maintainer has NO power over a deal. The protocol pause only delays
+/// payouts: a payout the recipient cannot take (paused, recovery words needed,
+/// a wallet cap) is booked in {owed} and claimed later; it never reverts the
+/// step and never goes to the other side.
+///
+/// Stored: amounts, times, parties and hashes of evidence. Never names, card
+/// numbers or toman balances. An evidence hash (receipt image, tracking code)
+/// is accepted once in this whole contract ({usedEvidence}).
+///
+/// Storage is kept small so a 20-part deal can be funded by a sponsored call:
+/// a part stores one account (`who`: the representative's side) and the rest
+/// comes from the deal.
+///
+/// This contract must be on the IouToken's holding-gate exempt list, on the
+/// paymaster's target list and be the ReservePool's `handOutEscrow`.
+contract TomanEscrow {
+    // ------------------------------------------------------- fixed by design
+
+    /// A shop sale's time to mark the toman sent; also a float reservation.
+    uint256 public constant PAY_WINDOW = 15 minutes;
+    /// The longest finish time a deal may carry (5 working days, as calendar days).
+    uint256 public constant MAX_FINISH = 7 days;
+    /// After Sent: the confirmer's time; then the part is disputed by itself.
+    uint256 public constant CONFIRM_WINDOW = 48 hours;
+    /// After a dispute opens: both sides add evidence and may refuse a judge.
+    uint256 public constant EVIDENCE_WINDOW = 24 hours;
+    /// Each judge's time to decide (at most two judges).
+    uint256 public constant JUDGE_WINDOW = 3 days;
+    uint256 public constant MAX_PARTS = 12;
+    /// Sarrafs who agreed to judge, at most (bounds the draw's gas).
+    uint256 public constant MAX_JUDGE_POOL = 24;
+    /// Gas for one payout, and what must be left over to book it if it fails.
+    uint256 internal constant PAY_GAS = 150_000;
+    uint256 internal constant PAY_RESERVE = 60_000;
+    /// EIP-2935 block-hash history (on Celo): a committed block's hash stays
+    /// readable for 8191 blocks, not 256, so a party that lets it lapse to
+    /// reroll the judges must wait that long each time.
+    address internal constant HASH_HISTORY = 0x0000F90827F1C53a10cb7A02335B175320002935;
+    uint256 internal constant HISTORY_BLOCKS = 8191;
+
+    uint8 internal constant KIND_SALE = 1; // flows 1, 3: the customer funds
+    uint8 internal constant KIND_PURCHASE = 2; // flow 4: the sarraf funds
+    uint8 internal constant KIND_FLOAT = 3; // flow 2: the sarraf sets hawala aside
+
+    bytes32 public constant SPLIT_TYPEHASH = keccak256("Split(uint256 dealId,uint256 partId,uint256 toPayee)");
+
+    enum State {
+        Waiting, //   toman not yet marked sent
+        Sent, //      marked sent; the confirmer's turn
+        Confirmed, // waiting for the deal's other parts, then paid
+        Disputed, //  evidence, then a second sarraf divides it
+        Undecided, // two judges failed: only both sides' signatures move it
+        Closed
+    }
+
+    /// A deal as {dealOf} shows it.
+    struct Deal {
+        address owner; //    whose hawala: gets back what is not paid
+        address sarraf; //   the deal's sarraf (its representatives pay or receive)
+        address customer;
+        address floatRep; // flow 2: returns go back to this rep's float
+        address custSarraf; // the customer's own sarraf when the deal opened: never a judge
+        uint256 trancheId;
+        uint64 payBy; //     Waiting parts may be returned from then on
+        bool customerPays; // flows 2, 4
+        bool fromFloat;
+        uint256 open; //     parts Waiting or Sent
+        uint256 confirmed; // parts Confirmed and not yet paid
+    }
+
+    /// A part as {partOf} shows it.
+    struct Part {
+        uint256 amount;
+        uint256 toPayee; // a divided part's share to the payee (a confirmed one pays all)
+        address payer;
+        address confirmer;
+        address payee;
+        State state;
+        uint64 since; // when `state` began (0 while Waiting)
+        uint64 disputedAt;
+        uint8 reason;
+        uint64 drawBlock; // judges to draw from this block's hash (0: none pending)
+        address judge1;
+        address judge2;
+        address refusedByPayer;
+        address refusedByConfirmer;
+    }
+
+    struct D {
+        address sarraf;
+        address customer;
+        uint64 payBy;
+        bool customerPays;
+        bool fromFloat;
+        uint8 open;
+        uint8 confirmed;
+        address floatRep;
+        uint8 count; // parts
+        address custSarraf;
+        uint256 trancheId;
+    }
+
+    /// `who` is the representative's side: the payer of a sale, the confirmer
+    /// of a purchase. `toWho`: a sale part paid to `who` (its own toman).
+    struct P {
+        address who;
+        uint88 amount;
+        bool toWho;
+        State state;
+        uint64 since;
+        uint64 disputedAt;
+        uint8 reason;
+        uint64 drawBlock;
+        uint128 toPayee;
+        address judge1;
+        address judge2;
+        address refusedByPayer;
+        address refusedByConfirmer;
+    }
+
+    /// What a funder sends in `data`: `who` is the payer (sale) or the
+    /// confirmer (purchase); `payee` only for a sale.
+    struct Leg {
+        uint256 amount;
+        address who;
+        address payee;
+    }
+
+    ITomanIou public immutable iou;
+    ITomanMembers public immutable members;
+    ITomanSarrafs public immutable sarrafs;
+
+    mapping(uint256 => D) internal _deals;
+    mapping(uint256 => mapping(uint256 => P)) internal _parts;
+    uint256 public dealCount;
+
+    /// sarraf => representative => tranche => hawala set aside, not in a deal.
+    mapping(address => mapping(address => mapping(uint256 => uint256))) public floatOf;
+    /// account => tranche => hawala waiting to be claimed.
+    mapping(address => mapping(uint256 => uint256)) public owed;
+    /// Evidence hashes already used, anywhere in this contract.
+    mapping(bytes32 => bool) public usedEvidence;
+
+    /// Sarrafs who agreed to judge.
+    address[] internal _judgePool;
+    mapping(address => uint256) internal _poolIndex; // index + 1
+
+    bool private _busy;
+
+    event DealOpened(
+        uint256 indexed id,
+        address indexed owner,
+        address indexed sarraf,
+        address customer,
+        uint256 trancheId,
+        uint256 amount,
+        uint64 payBy,
+        bool customerPays,
+        address floatRep
+    );
+    event PartAdded(uint256 indexed id, uint256 partId, uint256 amount, address who, bool toWho);
+    /// Every change of a part. `ref` is an evidence or reason hash, if any.
+    event PartStatus(uint256 indexed id, uint256 partId, State state, address indexed by, bytes32 ref);
+    event Evidence(uint256 indexed id, uint256 partId, address indexed by, bytes32 hash);
+    event Disputed(uint256 indexed id, uint256 partId, address indexed by, uint8 reason, uint64 drawBlock);
+    event JudgesDrawn(uint256 indexed id, uint256 partId, address judge1, address judge2);
+    event JudgeRefused(uint256 indexed id, uint256 partId, address indexed by, address refused, uint64 drawBlock);
+    event DealPaid(uint256 indexed id);
+    event PartClosed(uint256 indexed id, uint256 partId, uint256 toPayee, uint256 toOwner);
+    event PayerAssigned(uint256 indexed id, uint256 partId, address payer);
+    event FloatSet(address indexed sarraf, address indexed rep, uint256 indexed trancheId, uint256 amount);
+    event JudgingSet(address indexed sarraf, bool on);
+    event Owed(address indexed account, uint256 indexed trancheId, uint256 amount);
+    event Claimed(address indexed account, uint256 indexed trancheId, uint256 amount);
+
+    modifier nonReentrant() {
+        require(!_busy, "Toman: reentrancy");
+        _busy = true;
+        _;
+        _busy = false;
+    }
+
+    constructor(ITomanIou iou_, ITomanMembers members_, ITomanSarrafs sarrafs_) {
+        require(
+            address(iou_) != address(0) && address(members_) != address(0) && address(sarrafs_) != address(0),
+            "Toman: zero address"
+        );
+        iou = iou_;
+        members = members_;
+        sarrafs = sarrafs_;
+    }
+
+    // ------------------------------------------------------------------- fund
+
+    /// @dev The only way in. `data` = abi.encode(uint8 kind, address other, uint256 finish, Leg[] legs):
+    ///  KIND_SALE      from = the customer; other = the deal's sarraf; legs: payer (zero: to be
+    ///                 assigned by the sarraf) and payee (the sarraf, or the payer for its own toman).
+    ///  KIND_PURCHASE  from = the sarraf; other = the customer; legs: confirmer, payee zero.
+    ///  KIND_FLOAT     from = the sarraf; other = the representative; no legs, finish zero.
+    /// `finish` = 0 is a shop sale ({PAY_WINDOW}); else seconds, {PAY_WINDOW}..{MAX_FINISH}.
+    function onERC1155Received(address, address from, uint256 id, uint256 amount, bytes calldata data)
+        external
+        nonReentrant
+        returns (bytes4)
+    {
+        require(msg.sender == address(iou), "Toman: not hawala");
+        require(from != address(0) && amount > 0 && data.length >= 128, "Toman: not a deal");
+        (uint8 kind, address other, uint256 finish, Leg[] memory legs) =
+            abi.decode(data, (uint8, address, uint256, Leg[]));
+        if (kind == KIND_FLOAT) {
+            require(legs.length == 0 && finish == 0, "Toman: not a float");
+            require(other != from && members.sarrafOf(other) == from, "Toman: bad representative");
+            _requireActive(from);
+            floatOf[from][other][id] += amount;
+            emit FloatSet(from, other, id, floatOf[from][other][id]);
+        } else {
+            require(kind == KIND_SALE || kind == KIND_PURCHASE, "Toman: unknown kind");
+            _open(kind == KIND_SALE, from, other, id, amount, finish, legs);
+        }
+        return this.onERC1155Received.selector;
+    }
+
+    function onERC1155BatchReceived(address, address, uint256[] calldata, uint256[] calldata, bytes calldata)
+        external
+        pure
+        returns (bytes4)
+    {
+        revert("Toman: one tranche per deal");
+    }
+
+    function _open(
+        bool sale,
+        address from,
+        address other,
+        uint256 tid,
+        uint256 amount,
+        uint256 finish,
+        Leg[] memory legs
+    ) internal {
+        require(legs.length > 0 && legs.length <= MAX_PARTS, "Toman: parts");
+        if (finish == 0) finish = PAY_WINDOW;
+        require(finish >= PAY_WINDOW && finish <= MAX_FINISH, "Toman: finish time");
+        address sarraf = sale ? other : from;
+        address customer = sale ? from : other;
+        require(customer != address(0) && customer != sarraf, "Toman: bad customer");
+        _requireActive(sarraf);
+        // A sarraf's own hawala reaches only its own members (the hand-out rule):
+        // never sold here, bought only by its members.
+        if (tid == uint256(uint160(from))) {
+            require(!sale && members.sarrafOf(customer) == from, "Toman: not your member");
+        }
+        (uint256 id, D storage d) = _newDeal(sarraf, customer, address(0), !sale, tid, amount, finish);
+        uint256 sum;
+        for (uint256 i; i < legs.length; ++i) {
+            Leg memory l = legs[i];
+            sum += l.amount;
+            if (sale) {
+                require(l.who != customer && (l.who == address(0) || _ofSarraf(l.who, sarraf)), "Toman: bad payer");
+                require(l.payee == sarraf || (l.payee == l.who && l.who != address(0)), "Toman: bad payee");
+                _addPart(id, l.amount, l.who, l.payee != sarraf);
+            } else {
+                require(
+                    l.who != customer && _ofSarraf(l.who, sarraf) && l.payee == address(0), "Toman: bad confirmer"
+                );
+                _addPart(id, l.amount, l.who, false);
+            }
+        }
+        require(sum == amount, "Toman: parts do not add up");
+        d.open = uint8(legs.length);
+    }
+
+    function _newDeal(
+        address sarraf,
+        address customer,
+        address rep,
+        bool customerPays,
+        uint256 tid,
+        uint256 amount,
+        uint256 finish
+    ) internal returns (uint256 id, D storage d) {
+        id = ++dealCount;
+        d = _deals[id];
+        d.sarraf = sarraf;
+        d.customer = customer;
+        d.payBy = uint64(block.timestamp + finish);
+        d.customerPays = customerPays;
+        if (rep != address(0)) {
+            d.fromFloat = true;
+            d.floatRep = rep;
+        }
+        address cs = members.sarrafOf(customer);
+        if (cs != address(0)) d.custSarraf = cs;
+        d.trancheId = tid;
+        _opened(id, d, amount);
+    }
+
+    function _opened(uint256 id, D storage d, uint256 amount) internal {
+        emit DealOpened(id, _owner(d), d.sarraf, d.customer, d.trancheId, amount, d.payBy, d.customerPays, d.floatRep);
+    }
+
+    function _addPart(uint256 id, uint256 amount, address who, bool toWho) internal {
+        require(amount > 0 && amount <= type(uint88).max, "Toman: zero part");
+        // Only the first word is written: a 20-part deal must fit a sponsored call.
+        D storage d = _deals[id];
+        uint256 partId = d.count;
+        d.count = uint8(partId + 1);
+        P storage p = _parts[id][partId];
+        p.who = who;
+        p.amount = uint88(amount);
+        if (toWho) p.toWho = true;
+        emit PartAdded(id, partId, amount, who, toWho);
+    }
+
+    // ------------------------------------------------------------------ float
+
+    /// @notice Flow 2: the representative reserves `amount` of its float for
+    /// `customer`, who then has {PAY_WINDOW} to pay (or mark the toman sent).
+    function openFromFloat(address sarraf, uint256 trancheId, uint256 amount, address customer)
+        external
+        nonReentrant
+        returns (uint256 id)
+    {
+        address rep = msg.sender;
+        require(customer != address(0) && customer != rep && customer != sarraf, "Toman: bad customer");
+        uint256 left = floatOf[sarraf][rep][trancheId];
+        require(amount > 0 && left >= amount, "Toman: float too small");
+        _requireActive(sarraf);
+        if (trancheId == uint256(uint160(sarraf))) {
+            require(sarrafs.isLive(sarraf), "Toman: backing too low");
+            require(members.sarrafOf(customer) == sarraf, "Toman: not your member");
+        }
+        floatOf[sarraf][rep][trancheId] = left - amount;
+        emit FloatSet(sarraf, rep, trancheId, left - amount);
+        D storage d;
+        (id, d) = _newDeal(sarraf, customer, rep, true, trancheId, amount, PAY_WINDOW);
+        d.open = 1;
+        _addPart(id, amount, rep, false);
+    }
+
+    /// @notice The sarraf takes back float that is not in a deal.
+    function withdrawFloat(address rep, uint256 trancheId, uint256 amount) external nonReentrant {
+        uint256 left = floatOf[msg.sender][rep][trancheId];
+        require(amount > 0 && amount <= left, "Toman: not in the float");
+        floatOf[msg.sender][rep][trancheId] = left - amount;
+        emit FloatSet(msg.sender, rep, trancheId, left - amount);
+        iou.safeTransferFrom(address(this), msg.sender, trancheId, amount, "");
+    }
+
+    // ------------------------------------------------------------- the sarraf
+
+    /// @notice A sale's sarraf gives a Waiting part to another representative
+    /// (zero: unassigned), e.g. when one declined. Only parts paid to the sarraf.
+    function assignPayer(uint256 id, uint256 partId, address payer) external nonReentrant {
+        D storage d = _deals[id];
+        P storage p = _waiting(id, partId);
+        require(msg.sender == d.sarraf, "Toman: not the sarraf");
+        require(!d.customerPays && !p.toWho, "Toman: cannot reassign");
+        require(payer != d.customer && (payer == address(0) || _ofSarraf(payer, d.sarraf)), "Toman: bad payer");
+        p.who = payer;
+        emit PayerAssigned(id, partId, payer);
+    }
+
+    /// @notice A sale's sarraf splits `amount` off an unassigned Waiting part
+    /// paid to it; the new part is unassigned too.
+    function splitPart(uint256 id, uint256 partId, uint256 amount) external nonReentrant {
+        D storage d = _deals[id];
+        P storage p = _waiting(id, partId);
+        require(msg.sender == d.sarraf, "Toman: not the sarraf");
+        require(!d.customerPays && !p.toWho && p.who == address(0), "Toman: cannot split");
+        require(amount > 0 && amount < p.amount, "Toman: bad amount");
+        require(d.count < MAX_PARTS, "Toman: parts");
+        p.amount -= uint88(amount);
+        d.open += 1;
+        _addPart(id, amount, address(0), false);
+    }
+
+    // ---------------------------------------------------------------- parties
+
+    /// @notice The payer says the toman went, with hashes of the receipt image
+    /// and the tracking code (zero: none, e.g. cash).
+    function markSent(uint256 id, uint256 partId, bytes32 receiptHash, bytes32 codeHash) external nonReentrant {
+        uint256[] memory one = new uint256[](1);
+        one[0] = partId;
+        _markSent(id, one, receiptHash, codeHash);
+    }
+
+    /// @notice One payment that covers several parts of a deal (flow 1: the
+    /// sarraf's part and the shop's own), with one receipt.
+    function markSentMany(uint256 id, uint256[] calldata partIds, bytes32 receiptHash, bytes32 codeHash)
+        external
+        nonReentrant
+    {
+        require(partIds.length > 0, "Toman: no parts");
+        _markSent(id, partIds, receiptHash, codeHash);
+    }
+
+    function _markSent(uint256 id, uint256[] memory partIds, bytes32 receiptHash, bytes32 codeHash) internal {
+        D storage d = _deals[id];
+        require(block.timestamp < d.payBy, "Toman: too late");
+        _useEvidence(receiptHash);
+        _useEvidence(codeHash);
+        for (uint256 i; i < partIds.length; ++i) {
+            P storage p = _waiting(id, partIds[i]);
+            require(msg.sender == _payer(d, p), "Toman: not the payer");
+            _move(id, partIds[i], p, State.Sent, receiptHash != 0 ? receiptHash : codeHash);
+        }
+    }
+
+    /// @notice The receiver says the toman is in its account. Always open
+    /// before Closed: it is also how the receiving side gives way.
+    function confirm(uint256 id, uint256 partId) external nonReentrant {
+        D storage d = _deals[id];
+        P storage p = _part(id, partId);
+        require(msg.sender == _confirmer(d, p), "Toman: not the confirmer");
+        State st = p.state;
+        require(st != State.Confirmed && st != State.Closed, "Toman: wrong state");
+        if (st <= State.Sent) d.open -= 1;
+        d.confirmed += 1;
+        _move(id, partId, p, State.Confirmed, 0);
+        _release(id, d);
+    }
+
+    /// @notice The paying side gives way: the hawala goes back to its owner.
+    /// Always open before the part is Confirmed or Closed, even in a dispute.
+    /// An unassigned part may be returned by the deal's sarraf.
+    function returnToOwner(uint256 id, uint256 partId) external nonReentrant {
+        D storage d = _deals[id];
+        P storage p = _part(id, partId);
+        address payer = _payer(d, p);
+        require(msg.sender == payer || (payer == address(0) && msg.sender == d.sarraf), "Toman: not the payer");
+        _giveBack(id, partId, d, p);
+    }
+
+    /// @notice "There is a problem": either side of a Sent part.
+    /// `reason`: 1 not received, 2 wrong amount, 3 wrong card, 4 receipt looks fake.
+    function dispute(uint256 id, uint256 partId, uint8 reason, bytes32 evidenceHash) external nonReentrant {
+        P storage p = _part(id, partId);
+        _requireParty(_deals[id], p);
+        require(p.state == State.Sent, "Toman: wrong state");
+        require(reason >= 1 && reason <= 4, "Toman: reason");
+        _useEvidence(evidenceHash);
+        if (evidenceHash != 0) emit Evidence(id, partId, msg.sender, evidenceHash);
+        _openDispute(id, partId, p, reason);
+    }
+
+    /// @notice Either side adds evidence in the first {EVIDENCE_WINDOW} of a
+    /// dispute (also when it went straight to Undecided).
+    function addEvidence(uint256 id, uint256 partId, bytes32 evidenceHash) external nonReentrant {
+        P storage p = _part(id, partId);
+        _requireParty(_deals[id], p);
+        require(
+            (p.state == State.Disputed || p.state == State.Undecided)
+                && block.timestamp < p.disputedAt + EVIDENCE_WINDOW,
+            "Toman: too late"
+        );
+        require(evidenceHash != 0, "Toman: no evidence");
+        _useEvidence(evidenceHash);
+        emit Evidence(id, partId, msg.sender, evidenceHash);
+    }
+
+    /// @notice Each side may refuse one of the drawn judges, once, in the
+    /// {EVIDENCE_WINDOW}. The other judge moves to the first turn and a new
+    /// second one is drawn ({drawJudges}) from a block not yet made.
+    function refuseJudge(uint256 id, uint256 partId, address name) external nonReentrant {
+        D storage d = _deals[id];
+        P storage p = _part(id, partId);
+        require(p.state == State.Disputed && block.timestamp < p.disputedAt + EVIDENCE_WINDOW, "Toman: too late");
+        require(name != address(0) && (name == p.judge1 || name == p.judge2), "Toman: not a judge");
+        if (msg.sender == _payer(d, p)) {
+            require(p.refusedByPayer == address(0), "Toman: already refused");
+            p.refusedByPayer = name;
+        } else {
+            require(msg.sender == _confirmer(d, p), "Toman: not a party");
+            require(p.refusedByConfirmer == address(0), "Toman: already refused");
+            p.refusedByConfirmer = name;
+        }
+        if (name == p.judge1) p.judge1 = p.judge2;
+        p.judge2 = address(0);
+        p.drawBlock = uint64(block.number + 1);
+        emit JudgeRefused(id, partId, msg.sender, name, p.drawBlock);
+    }
+
+    /// @notice Anyone draws the judges a dispute (or a refusal) is waiting
+    /// for, once the committed block exists. Its hash is the seed: unknown to
+    /// whoever opened the dispute, and fixed, so the caller cannot choose
+    /// (a sequencer still has some influence on Celo). Once the hash is gone
+    /// (256 blocks, or 8191 where EIP-2935 keeps them, as on Celo) a new block
+    /// is committed instead: a reroll, so the parties' apps (or a keeper)
+    /// should draw as soon as they can. With nobody left to
+    /// judge the part is Undecided.
+    function drawJudges(uint256 id, uint256 partId) external nonReentrant {
+        P storage p = _part(id, partId);
+        uint256 at = p.drawBlock;
+        require(p.state == State.Disputed && at != 0 && block.number > at, "Toman: nothing to draw");
+        bytes32 h = _hashOf(at);
+        if (h == 0) {
+            p.drawBlock = uint64(block.number + 1);
+            return;
+        }
+        p.drawBlock = 0;
+        _draw(id, p, keccak256(abi.encode(h, id, partId)));
+        emit JudgesDrawn(id, partId, p.judge1, p.judge2);
+        if (p.judge1 == address(0)) _move(id, partId, p, State.Undecided, 0);
+    }
+
+    /// @notice The judge whose turn it is divides the part: `toPayee` to the
+    /// payee, the rest to the owner. Final, and carried out at once.
+    function decide(uint256 id, uint256 partId, uint256 toPayee, bytes32 reasonHash) external nonReentrant {
+        P storage p = _part(id, partId);
+        require(p.state == State.Disputed, "Toman: wrong state");
+        require(toPayee <= p.amount, "Toman: more than the part");
+        require(msg.sender == judgeNow(id, partId), "Toman: not the judge");
+        D storage d = _deals[id];
+        require(_mayJudge(msg.sender, d, p), "Toman: judge not eligible");
+        emit PartStatus(id, partId, State.Disputed, msg.sender, reasonHash);
+        _close(id, partId, d, p, toPayee);
+    }
+
+    /// @notice A split both sides signed (EIP-712 `Split`; ERC-1271 for
+    /// contract accounts). A side calling this itself may leave its own
+    /// signature empty. Open in a dispute and after two judges failed.
+    function splitBySignatures(
+        uint256 id,
+        uint256 partId,
+        uint256 toPayee,
+        bytes calldata payerSig,
+        bytes calldata confirmerSig
+    ) external nonReentrant {
+        D storage d = _deals[id];
+        P storage p = _part(id, partId);
+        require(p.state == State.Disputed || p.state == State.Undecided, "Toman: wrong state");
+        require(toPayee <= p.amount, "Toman: more than the part");
+        bytes32 digest = splitDigest(id, partId, toPayee);
+        require(
+            _signed(_payer(d, p), digest, payerSig) && _signed(_confirmer(d, p), digest, confirmerSig),
+            "Toman: not signed by both"
+        );
+        _close(id, partId, d, p, toPayee);
+    }
+
+    // --------------------------------------------------------------- timeouts
+
+    /// @notice When {settle} may next act on a part (0 = never).
+    function dueAt(uint256 id, uint256 partId) public view returns (uint256) {
+        if (partId >= _deals[id].count) return 0;
+        P storage p = _parts[id][partId];
+        State st = p.state;
+        if (st == State.Waiting) return _deals[id].payBy;
+        if (st == State.Sent) return p.since + CONFIRM_WINDOW;
+        if (st == State.Disputed) return p.disputedAt + EVIDENCE_WINDOW + JUDGE_WINDOW * (p.judge2 != address(0) ? 2 : 1);
+        return 0;
+    }
+
+    /// @notice Apply what time means. Anyone, once {dueAt} has passed:
+    ///   Waiting past the deal's time  -> back to the owner
+    ///   Sent 48 hours, unconfirmed     -> disputed (never released)
+    ///   Disputed, judges silent        -> Undecided
+    function settle(uint256 id, uint256 partId) external nonReentrant {
+        uint256 due = dueAt(id, partId);
+        require(due != 0 && block.timestamp >= due, "Toman: not due");
+        P storage p = _parts[id][partId];
+        State st = p.state;
+        if (st == State.Waiting) _giveBack(id, partId, _deals[id], p);
+        else if (st == State.Sent) _openDispute(id, partId, p, 0);
+        else _move(id, partId, p, State.Undecided, 0);
+    }
+
+    /// @notice Anyone pays out the deal's Confirmed parts once none is
+    /// Waiting or Sent (a dispute opening does not do it, to stay cheap).
+    function payOut(uint256 id) external nonReentrant {
+        D storage d = _deals[id];
+        require(d.open == 0 && d.confirmed != 0, "Toman: nothing to pay");
+        _release(id, d);
+    }
+
+    // ----------------------------------------------------------------- judges
+
+    /// @notice A certified sarraf agrees (or stops agreeing) to judge.
+    /// Stopping does not take it off disputes it was already drawn for.
+    function setJudging(bool on) external nonReentrant {
+        uint256 idx = _poolIndex[msg.sender];
+        if (on) {
+            require(idx == 0, "Toman: already judging");
+            require(_active(msg.sender), "Toman: not certified");
+            require(_judgePool.length < MAX_JUDGE_POOL, "Toman: judge pool full");
+            _judgePool.push(msg.sender);
+            _poolIndex[msg.sender] = _judgePool.length;
+        } else {
+            require(idx != 0, "Toman: not judging");
+            _removeJudge(msg.sender, idx);
+        }
+        emit JudgingSet(msg.sender, on);
+    }
+
+    /// @notice Anyone takes a sarraf that is no longer certified, or is
+    /// suspended, out of the pool.
+    function pruneJudge(address sarraf) external {
+        uint256 idx = _poolIndex[sarraf];
+        require(idx != 0 && !_active(sarraf), "Toman: still eligible");
+        _removeJudge(sarraf, idx);
+        emit JudgingSet(sarraf, false);
+    }
+
+    function judgePoolSize() external view returns (uint256) {
+        return _judgePool.length;
+    }
+
+    function judgeAt(uint256 i) external view returns (address) {
+        return _judgePool[i];
+    }
+
+    function isJudging(address sarraf) external view returns (bool) {
+        return _poolIndex[sarraf] != 0;
+    }
+
+    /// @notice Who may decide the part now (zero: nobody).
+    function judgeNow(uint256 id, uint256 partId) public view returns (address) {
+        if (partId >= _deals[id].count) return address(0);
+        P storage p = _parts[id][partId];
+        if (p.state != State.Disputed) return address(0);
+        uint256 start = p.disputedAt + EVIDENCE_WINDOW;
+        if (block.timestamp < start) return address(0);
+        if (block.timestamp < start + JUDGE_WINDOW) return p.judge1;
+        if (block.timestamp < start + 2 * JUDGE_WINDOW) return p.judge2;
+        return address(0);
+    }
+
+    // ----------------------------------------------------------------- claims
+
+    /// @notice Take hawala that could not be delivered, in parts if a limit
+    /// allows only that much at a time.
+    function claim(uint256 trancheId, uint256 amount) external nonReentrant {
+        require(amount > 0 && amount <= owed[msg.sender][trancheId], "Toman: nothing to claim");
+        owed[msg.sender][trancheId] -= amount;
+        iou.safeTransferFrom(address(this), msg.sender, trancheId, amount, "");
+        emit Claimed(msg.sender, trancheId, amount);
+    }
+
+    // ------------------------------------------------------------------ views
+
+    function dealOf(uint256 id) external view returns (Deal memory v) {
+        D storage d = _deals[id];
+        v.owner = _owner(d);
+        v.sarraf = d.sarraf;
+        v.customer = d.customer;
+        v.floatRep = d.floatRep;
+        v.custSarraf = d.custSarraf;
+        v.trancheId = d.trancheId;
+        v.payBy = d.payBy;
+        v.customerPays = d.customerPays;
+        v.fromFloat = d.fromFloat;
+        v.open = d.open;
+        v.confirmed = d.confirmed;
+    }
+
+    function partOf(uint256 id, uint256 partId) external view returns (Part memory v) {
+        D storage d = _deals[id];
+        P storage p = _part(id, partId);
+        v.amount = p.amount;
+        v.toPayee = p.toPayee;
+        v.payer = _payer(d, p);
+        v.confirmer = _confirmer(d, p);
+        v.payee = _payee(d, p);
+        v.state = p.state;
+        v.since = p.since;
+        v.disputedAt = p.disputedAt;
+        v.reason = p.reason;
+        v.drawBlock = p.drawBlock;
+        v.judge1 = p.judge1;
+        v.judge2 = p.judge2;
+        v.refusedByPayer = p.refusedByPayer;
+        v.refusedByConfirmer = p.refusedByConfirmer;
+    }
+
+    function partCount(uint256 id) external view returns (uint256) {
+        return _deals[id].count;
+    }
+
+    function splitDigest(uint256 id, uint256 partId, uint256 toPayee) public view returns (bytes32) {
+        bytes32 domain = keccak256(
+            abi.encode(
+                keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"),
+                keccak256("Dovizir TomanEscrow"),
+                keccak256("1"),
+                block.chainid,
+                address(this)
+            )
+        );
+        return keccak256(abi.encodePacked("\x19\x01", domain, keccak256(abi.encode(SPLIT_TYPEHASH, id, partId, toPayee))));
+    }
+
+    // -------------------------------------------------------------- internals
+
+    function _owner(D storage d) internal view returns (address) {
+        return d.customerPays ? d.sarraf : d.customer;
+    }
+
+    function _payer(D storage d, P storage p) internal view returns (address) {
+        return d.customerPays ? d.customer : p.who;
+    }
+
+    function _confirmer(D storage d, P storage p) internal view returns (address) {
+        return d.customerPays ? p.who : d.customer;
+    }
+
+    function _payee(D storage d, P storage p) internal view returns (address) {
+        if (d.customerPays) return d.customer;
+        return p.toWho ? p.who : d.sarraf;
+    }
+
+    function _requireParty(D storage d, P storage p) internal view {
+        require(msg.sender == _payer(d, p) || msg.sender == _confirmer(d, p), "Toman: not a party");
+    }
+
+    function _part(uint256 id, uint256 partId) internal view returns (P storage) {
+        require(partId < _deals[id].count, "Toman: no such part");
+        return _parts[id][partId];
+    }
+
+    function _waiting(uint256 id, uint256 partId) internal view returns (P storage p) {
+        p = _part(id, partId);
+        require(p.state == State.Waiting, "Toman: wrong state");
+    }
+
+    function _move(uint256 id, uint256 partId, P storage p, State st, bytes32 ref) internal {
+        p.state = st;
+        p.since = uint64(block.timestamp);
+        emit PartStatus(id, partId, st, msg.sender, ref);
+    }
+
+    function _useEvidence(bytes32 h) internal {
+        if (h == 0) return;
+        require(!usedEvidence[h], "Toman: evidence already used");
+        usedEvidence[h] = true;
+    }
+
+    function _giveBack(uint256 id, uint256 partId, D storage d, P storage p) internal {
+        State st = p.state;
+        require(st != State.Confirmed && st != State.Closed, "Toman: wrong state");
+        _close(id, partId, d, p, 0);
+    }
+
+    function _openDispute(uint256 id, uint256 partId, P storage p, uint8 reason) internal {
+        _deals[id].open -= 1;
+        p.disputedAt = uint64(block.timestamp);
+        p.reason = reason;
+        // Judges come from the hash of a block not yet made ({drawJudges}).
+        p.drawBlock = uint64(block.number + 1);
+        _move(id, partId, p, State.Disputed, 0);
+        emit Disputed(id, partId, msg.sender, reason, p.drawBlock);
+    }
+
+    /// Block `at`'s hash: the opcode for the last 256 blocks, then EIP-2935's
+    /// history where the chain has it (zero where it has none, or past it).
+    function _hashOf(uint256 at) internal view returns (bytes32 h) {
+        h = blockhash(at);
+        if (h != 0 || block.number - at > HISTORY_BLOCKS) return h;
+        (bool ok, bytes memory r) = HASH_HISTORY.staticcall(abi.encode(at));
+        if (ok && r.length == 32) h = abi.decode(r, (bytes32));
+    }
+
+    /// Fill the empty judge slots from the pool: certified, not suspended, not
+    /// the deal's sarraf, not the customer's own sarraf (then or now), not a
+    /// party, not already drawn or refused for this part. Uniform over those
+    /// that pass; a slot stays empty when nobody is left.
+    function _draw(uint256 id, P storage p, bytes32 seed) internal {
+        D storage d = _deals[id];
+        address[9] memory skip = [
+            d.sarraf,
+            d.custSarraf,
+            members.sarrafOf(d.customer),
+            d.customer,
+            p.who,
+            p.judge1,
+            p.judge2,
+            p.refusedByPayer,
+            p.refusedByConfirmer
+        ];
+        uint256 n = _judgePool.length;
+        address[] memory cand = new address[](n);
+        uint256 m;
+        for (uint256 i; i < n; ++i) {
+            address c = _judgePool[i];
+            bool skipped;
+            for (uint256 k; k < 9; ++k) {
+                if (c == skip[k]) {
+                    skipped = true;
+                    break;
+                }
+            }
+            if (!skipped) cand[m++] = c;
+        }
+        // Certification is asked only of the one picked; a failing one is
+        // dropped and another picked, so the result is uniform over those that pass.
+        while (m > 0 && p.judge2 == address(0)) {
+            uint256 k = uint256(seed) % m;
+            address c = cand[k];
+            cand[k] = cand[--m];
+            seed = keccak256(abi.encode(seed));
+            if (!_active(c)) continue;
+            if (p.judge1 == address(0)) p.judge1 = c;
+            else p.judge2 = c;
+        }
+    }
+
+    /// The parties (customer, `who`, the sarraf) and both sarrafs of the
+    /// customer are never judges.
+    function _mayJudge(address j, D storage d, P storage p) internal view returns (bool) {
+        return _active(j) && j != d.sarraf && j != d.custSarraf && j != members.sarrafOf(d.customer)
+            && j != d.customer && j != p.who;
+    }
+
+    function _removeJudge(address sarraf, uint256 idx) internal {
+        uint256 last = _judgePool.length;
+        if (idx != last) {
+            address moved = _judgePool[last - 1];
+            _judgePool[idx - 1] = moved;
+            _poolIndex[moved] = idx;
+        }
+        _judgePool.pop();
+        delete _poolIndex[sarraf];
+    }
+
+    /// Pay `toPayee` to the payee and the rest to the owner, now.
+    function _close(uint256 id, uint256 partId, D storage d, P storage p, uint256 toPayee) internal {
+        if (p.state <= State.Sent) d.open -= 1;
+        uint256 amount = p.amount;
+        if (toPayee != 0) p.toPayee = uint128(toPayee);
+        _move(id, partId, p, State.Closed, 0);
+        emit PartClosed(id, partId, toPayee, amount - toPayee);
+        _pay(_payee(d, p), d.trancheId, toPayee);
+        _toOwner(d, amount - toPayee);
+        _release(id, d);
+    }
+
+    function _toOwner(D storage d, uint256 amount) internal {
+        if (amount == 0) return;
+        if (d.fromFloat) {
+            uint256 f = floatOf[d.sarraf][d.floatRep][d.trancheId] + amount;
+            floatOf[d.sarraf][d.floatRep][d.trancheId] = f;
+            emit FloatSet(d.sarraf, d.floatRep, d.trancheId, f);
+        } else {
+            _pay(_owner(d), d.trancheId, amount);
+        }
+    }
+
+    /// Once nothing is Waiting or Sent, pay every Confirmed part (one transfer per payee).
+    function _release(uint256 id, D storage d) internal {
+        if (d.open != 0 || d.confirmed == 0) return;
+        d.confirmed = 0;
+        mapping(uint256 => P) storage ps = _parts[id];
+        uint256 n = d.count;
+        address[] memory to = new address[](n);
+        uint256[] memory sum = new uint256[](n);
+        uint256 m;
+        for (uint256 i; i < n; ++i) {
+            P storage p = ps[i];
+            if (p.state != State.Confirmed) continue;
+            p.state = State.Closed; // a confirmed part pays its whole amount
+            address payee = _payee(d, p);
+            uint256 k;
+            while (k < m && to[k] != payee) ++k;
+            if (k == m) to[m++] = payee;
+            sum[k] += p.amount;
+        }
+        emit DealPaid(id);
+        for (uint256 k; k < m; ++k) {
+            _pay(to[k], d.trancheId, sum[k]);
+        }
+    }
+
+    function _pay(address to, uint256 trancheId, uint256 amount) internal {
+        if (amount == 0) return;
+        // As in ShopEscrow: a capped allowance so a recipient cannot take the
+        // gas booking needs; nothing demanded up front.
+        uint256 gasBefore = gasleft();
+        try iou.safeTransferFrom{gas: PAY_GAS}(address(this), to, trancheId, amount, "") {}
+        catch (bytes memory reason) {
+            // Silence is what running out of gas looks like: book it only if the
+            // full allowance was given, so a caller cannot starve a payout into `owed`.
+            require(reason.length != 0 || gasBefore >= PAY_GAS + PAY_RESERVE, "Toman: more gas");
+            owed[to][trancheId] += amount;
+            emit Owed(to, trancheId, amount);
+        }
+    }
+
+    function _signed(address signer, bytes32 digest, bytes calldata sig) internal view returns (bool) {
+        if (signer == address(0)) return false;
+        if (sig.length == 0) return msg.sender == signer;
+        if (signer.code.length > 0) {
+            (bool ok, bytes memory ret) =
+                signer.staticcall(abi.encodeCall(IERC1271.isValidSignature, (digest, sig)));
+            return ok && ret.length >= 32 && abi.decode(ret, (bytes4)) == IERC1271.isValidSignature.selector;
+        }
+        if (sig.length != 65) return false;
+        bytes32 r = bytes32(sig[0:32]);
+        bytes32 s = bytes32(sig[32:64]);
+        uint8 v = uint8(sig[64]);
+        if (uint256(s) > 0x7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF5D576E7357A4501DDFE92F46681B20A0) return false;
+        address got = ecrecover(digest, v, r, s);
+        return got != address(0) && got == signer;
+    }
+
+    function _ofSarraf(address a, address sarraf) internal view returns (bool) {
+        return a == sarraf || members.sarrafOf(a) == sarraf;
+    }
+
+    function _active(address sarraf) internal view returns (bool) {
+        return sarrafs.isCertified(sarraf) && !sarrafs.isSuspended(sarraf);
+    }
+
+    function _requireActive(address sarraf) internal view {
+        require(_active(sarraf), "Toman: sarraf not certified");
+    }
+}
