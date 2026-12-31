@@ -5,6 +5,13 @@ interface IRoutedBuyerSteps {
     function takeBuyerStep(address who, bytes calldata callData) external returns (address judge);
 }
 
+/// What the router reads back from the paymaster: whether a sarraf's tank
+/// surely covers a step, or the maintainer may end up paying it.
+interface IStepTanks {
+    function tankOf(address sarraf) external view returns (uint256);
+    function maxCostPerOp() external view returns (uint256);
+}
+
 import {TomanEscrow} from "./TomanEscrow.sol";
 
 /// @title StepRouter — one address for the paymaster's sponsored escrow steps
@@ -14,7 +21,10 @@ import {TomanEscrow} from "./TomanEscrow.sol";
 ///  - {ShopEscrow}: forwarded unchanged; the shop escrow keeps its own budget.
 ///  - {TomanEscrow}: a party's step that is due now (read from the escrow),
 ///    paid by the deal's sarraf (the paymaster falls back to the maintainer);
-///    the budget is kept here, per account, so no one can spend another's.
+///    the budget is kept here, per account, so no one can spend another's;
+///    while the sarraf's tank might not cover a step (the maintainer pays
+///    then), those steps also share a daily budget per paying sarraf, so
+///    the maintainer's balance cannot be drained through one sarraf's deals.
 ///  - anything else: zero (not a protected step).
 /// It holds no money and makes no other calls.
 contract StepRouter {
@@ -22,6 +32,10 @@ contract StepRouter {
     /// and step, and per account and paying sarraf per day.
     uint256 public constant STEP_TRIES = 2;
     uint256 public constant STEPS_PER_DAY = 10;
+    /// Toman steps a day, per paying sarraf, whose tank may not cover them
+    /// (the maintainer pays): as {DovizirPaymaster.SECURITY_OPS_PER_DAY} and
+    /// {ShopEscrow.BUYER_STEPS_PER_DAY}.
+    uint256 public constant MAINTAINER_STEPS_PER_DAY = 20;
 
     bytes4 internal constant EXECUTE = 0xb61d27f6;
     bytes4 internal constant EXECUTE_BATCH = 0x34fcd5be;
@@ -48,6 +62,8 @@ contract StepRouter {
     mapping(bytes32 => uint256) public stepTries;
     /// paying sarraf => account => day => steps.
     mapping(address => mapping(address => mapping(uint256 => uint256))) public stepsOn;
+    /// paying sarraf => day => steps taken while its tank might not cover one.
+    mapping(address => mapping(uint256 => uint256)) public maintainerStepsOn;
 
     constructor(address shopEscrow_, address tomanEscrow_) {
         require(shopEscrow_ != address(0) && tomanEscrow_ != address(0), "Router: zero address");
@@ -78,6 +94,14 @@ contract StepRouter {
         require(stepTries[key] < STEP_TRIES && stepsOn[payer][who][day] < STEPS_PER_DAY, "Toman: step budget");
         stepTries[key] += 1;
         stepsOn[payer][who][day] += 1;
+        // Below the largest op's cost the paymaster may fall back to the
+        // maintainer's balance: per account alone, sybil parties of one
+        // sarraf's deals could drain it.
+        IStepTanks pm = IStepTanks(paymaster);
+        if (pm.tankOf(payer) < pm.maxCostPerOp()) {
+            require(maintainerStepsOn[payer][day] < MAINTAINER_STEPS_PER_DAY, "Toman: maintainer budget");
+            maintainerStepsOn[payer][day] += 1;
+        }
     }
 
     /// The one call of an account's `execute`, or of a one-call `executeBatch`.

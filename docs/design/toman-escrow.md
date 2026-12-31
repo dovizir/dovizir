@@ -65,9 +65,13 @@ part, picks two judges uniformly from the pool members that are certified, not
 suspended, and not the deal's sarraf, the customer's sarraf (then or now), the
 customer or the part's representative. Neither side knows the hash when it
 opens the dispute and the caller cannot pick it; a Celo sequencer still has
-some influence. If nobody draws within 256 blocks the hash is gone and a new
-block is committed (a reroll, possible only if every party waits about four
-minutes). Each side may refuse one judge in the 24 h evidence window: the other
+some influence. If nobody draws while the hash is readable it is gone and a new
+block is committed: a reroll. The escrow reads a hash for 256 blocks through
+the opcode and, where the chain keeps EIP-2935's history (Celo does), for
+8191 blocks (about 2 h 15 min on Celo). A party who dislikes the judges the
+committed hash gives can still refuse to draw and wait for a reroll, as often
+as it likes, for as long as the other side never draws; so the other side's
+app (or a keeper) must draw as soon as the block exists. Each side may refuse one judge in the 24 h evidence window: the other
 judge takes the first turn and a new second one is drawn from a new committed
 block. With one eligible sarraf there is one judge; with none the part is
 Undecided once drawn. A judge who has since lost certification, been
@@ -85,7 +89,12 @@ sarraf removed it, emptied its tank or used its quota: the paymaster's one
 escrow slot holds the `StepRouter`, which asks the escrow being called. The
 deal's sarraf pays, else the maintainer. The router allows 2 tries per account,
 part and step, and 10 sponsored steps a day per account and paying sarraf, so
-neither side can use up the other's tries. `settle` is not sponsored (waiting
+neither side can use up the other's tries. While the paying sarraf's tank
+holds less than the largest op can cost (`maxCostPerOp`), the maintainer may
+pay, so those steps also share 20 a day per paying sarraf (as the
+paymaster's security calls and the shop escrow's buyer steps do): parties
+cannot drain the maintainer's balance through one sarraf's deals. A sarraf
+that keeps its tank filled is never under that shared limit. `settle` is not sponsored (waiting
 loses nothing; any keeper or party can pay for it). Shop-escrow steps pass
 through unchanged and keep their own budget.
 
@@ -99,8 +108,14 @@ guessed from its hash while reuse stays detectable.
 
 ## Not there yet
 
-- No keeper for `settle` or `drawJudges`.
+- No keeper for `settle` or `drawJudges` (see the reroll above: the app of
+  the side that did not open the dispute should call `drawJudges` as soon as
+  the committed block exists).
 - Signatures from not-yet-deployed smart accounts (ERC-6492) are not accepted.
-- Bundler validation rules: the router reads escrow state and `block.timestamp`
-  during validation, exactly as the shop escrow already does; re-run the dress
-  rehearsal with the production bundler flags.
+- Bundler validation rules: the router reads escrow state, `block.timestamp`
+  and `block.number` during validation, exactly as the shop escrow already
+  does. `ops/prod/dress-rehearsal.sh` step 8c sends markSent, dispute,
+  drawJudges and payOut through production's guard and Alto (ordinary and
+  router paths) on a Celo fork. A step sent in the last seconds before its
+  deadline can still pass Alto's checks and fail at inclusion, reverting
+  that bundle (as for the shop escrow's steps).
