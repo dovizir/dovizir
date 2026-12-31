@@ -324,7 +324,7 @@ function Judges({ v, refresh }: { v: DisputeView; refresh: () => Promise<unknown
                 {j.isMe ? t("you") : (j.name ?? "—")}
               </bdi>
               {j.address ? (
-                <bdi dir="ltr" className="ms-xs break-all font-mono text-xs text-muted">
+                <bdi dir="ltr" className="block break-all font-mono text-xs text-muted">
                   {j.address}
                 </bdi>
               ) : null}
@@ -737,7 +737,7 @@ export function DisputeScreen({ dealId, partId }: { dealId: string; partId: numb
       {inDispute || v.disputedAt || desk ? <Evidence v={v} refresh={refresh} /> : null}
       {v.can.split ? <Split v={v} refresh={refresh} /> : null}
       {v.can.giveWay ? <GiveWay v={v} refresh={refresh} /> : null}
-      {inDispute && v.side ? <LegalNote /> : null}
+      {v.state === "disputed" && v.side ? <LegalNote /> : null}
       {v.can.pdf ? <PdfButton v={v} /> : null}
     </div>
   );
