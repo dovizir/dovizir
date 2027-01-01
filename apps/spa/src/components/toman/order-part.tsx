@@ -1,6 +1,6 @@
 /**
  * One part of a large order (flows 3 and 4), for each side of it:
- *   PartLine       what every side sees: toman and rial, the way, the day, its state, the receipt
+ *   PartLine       what every side sees: toman, the way, the day, its state, the receipt
  *   AnswerPart     flow 3, the representative: accept or decline in 30 minutes
  *   PayPart        the payer: the account to pay (only to it), the receipt + tracking number, markSent
  *   ConfirmPart    the confirmer: the customer (flow 3) or the representative (flow 4, name checked)
@@ -45,17 +45,11 @@ export async function syncOrder(id: string, txHash?: string) {
   return tomanCall<{ order: OrderView }>(`/toman/orders/${encodeURIComponent(id)}/sync`, txHash ? { txHash } : {});
 }
 
-/** Rial beside toman, as the bank app shows it. */
-export function TomanAndRial({ toman }: { toman: string }) {
-  const t = useTranslations("toman.large");
-  const locale = useLocale();
-  const nf = new Intl.NumberFormat([locale, "en-US"]);
+/** A part's toman. Never rial beside it: people read one unit (lib/fiat-amount.ts). */
+function PartToman({ toman }: { toman: string }) {
   return (
-    <span className="inline-flex flex-col items-end">
-      <span className="font-bold text-foreground">
-        <Toman value={toman} />
-      </span>
-      <span className="text-xs text-muted">{t("rial", { n: nf.format(BigInt(toman) * 10n) })}</span>
+    <span className="font-bold text-foreground">
+      <Toman value={toman} />
     </span>
   );
 }
@@ -90,7 +84,7 @@ export function PartLine({ o, p, children }: { o: OrderView; p: OrderPartView; c
             {p.account ? ` · ${bankName(p.account.bank)}` : ""} · {new Date(p.payOn * 1000).toLocaleDateString(locale, { weekday: "short", day: "numeric", month: "short" })}
           </span>
         </span>
-        <TomanAndRial toman={p.toman} />
+        <PartToman toman={p.toman} />
       </div>
       <span className={`self-start rounded-full px-sm py-xs text-xs ${tone}`}>{t(`partState.${st}`)}</span>
       {p.method === "paya" && (st === "sent" || st === "waiting") ? <p className="text-xs text-muted">{t("payaNote")}</p> : null}
@@ -217,7 +211,7 @@ export function PayPart({ o, p }: { o: OrderView; p: OrderPartView }) {
           </p>
           <p className="flex flex-wrap justify-between gap-sm text-sm">
             <span className="text-muted">{t("exactly")}</span>
-            <TomanAndRial toman={to.data.toman} />
+            <PartToman toman={to.data.toman} />
           </p>
           <Msg tone="danger">{t("checkName")}</Msg>
         </div>

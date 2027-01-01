@@ -86,6 +86,11 @@ describe("no member-facing screen renders an address or a transaction hash", () 
   it("the member header never turns the address on", () => {
     expect(readFileSync(join(SRC, "routes/consumer/layout.tsx"), "utf8")).not.toContain("showAddress");
   });
+
+  it("the member's dispute screen never draws a judge's address", () => {
+    const passers = memberFiles().filter((f) => f !== "components/toman/dispute.tsx" && readFileSync(join(SRC, f), "utf8").includes("judgeAddress"));
+    expect(passers).toEqual([]);
+  });
 });
 
 describe("links never carry an address", () => {
