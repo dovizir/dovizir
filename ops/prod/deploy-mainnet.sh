@@ -5,11 +5,11 @@
 # Required env:
 #   RPC_URL      a reliable RPC for the target chain (paid provider for mainnet)
 #   MAINTAINER   the maintainer address (hardware wallet / Safe) — NOT the deployer
+#   BUSINESS_APPROVER  the wallet that approves checked businesses, which certification
+#                needs: its own wallet too. Set in the deployment itself; the maintainer
+#                can name another later with SarrafRegistry.setBusinessApprover.
 #   DEPLOYER     how forge signs: e.g. "--ledger" or "--account deployer" (a cast
 #                keystore). Raw private keys are refused for mainnet.
-# Optional: BUSINESS_APPROVER (the wallet that approves checked businesses, which certification
-# needs; its own wallet too, and the maintainer can name or replace it later with
-# SarrafRegistry.setBusinessApprover).
 # Optional: RECOVERY_SIGNER (the dedicated wallet that signs Dovizir's phone + email
 #           recoveries; NOT the maintainer or deployer. Unset = that recovery is off
 #           until the maintainer calls RecoveryModule.setDovizirRecoverer),
@@ -27,6 +27,7 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 C="$REPO/packages/contracts"
 : "${RPC_URL:?set RPC_URL}" "${MAINTAINER:?set MAINTAINER}" "${DEPLOYER:?set DEPLOYER (e.g. --ledger or --account <name>)}"
+: "${BUSINESS_APPROVER:?set BUSINESS_APPROVER (the wallet that approves checked businesses)}"
 case "$DEPLOYER" in *--private-key*|0x*) echo "refusing a raw private key for a public chain; use --ledger or a keystore (--account)"; exit 1;; esac
 # DeployV1 reads these from the environment and would silently deploy with them
 # (a shell that once sourced ops/qa/env.sh for Celo Sepolia exports TWAB_WINDOW=900,
@@ -70,15 +71,11 @@ if [ -n "${RECOVERY_SIGNER:-}" ]; then
 else
   echo "  ! RECOVERY_SIGNER unset: phone + email recovery is off until the maintainer sets a key"
 fi
-if [ -n "${BUSINESS_APPROVER:-}" ]; then
-  for other in "$MAINTAINER" "$DEPLOYER_ADDR" "${RECOVERY_SIGNER:-}"; do
-    [ "${BUSINESS_APPROVER,,}" != "${other,,}" ] || fail "BUSINESS_APPROVER must be its own wallet (not the maintainer, deployer or recovery signer)"
-  done
-  export BUSINESS_APPROVER
-  echo "  ✓ business approver $BUSINESS_APPROVER"
-else
-  echo "  ! BUSINESS_APPROVER unset: no sarraf can be certified until the maintainer names one"
-fi
+for other in "$MAINTAINER" "$DEPLOYER_ADDR" "${RECOVERY_SIGNER:-}"; do
+  [ "${BUSINESS_APPROVER,,}" != "${other,,}" ] || fail "BUSINESS_APPROVER must be its own wallet (not the maintainer, deployer or recovery signer)"
+done
+export BUSINESS_APPROVER
+echo "  ✓ business approver $BUSINESS_APPROVER"
 BAL=$(cast balance "$DEPLOYER_ADDR" --rpc-url "$RPC_URL")
 echo "  ✓ deployer $DEPLOYER_ADDR balance $(cast from-wei "$BAL") $SYM; maintainer $MAINTAINER"
 # Wei amounts overflow bash integers above ~9.2 CELO: compare them as decimal strings.

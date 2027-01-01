@@ -233,6 +233,7 @@ function OrderById({ id }: { id: string }) {
 
 export default function LargeTomanPage() {
   const t = useTranslations("toman.large");
+  const tn = useTranslations("toman.name");
   const errorText = useTomanErrorText();
   const nav = useNavigate();
   const [params] = useSearchParams();
@@ -265,7 +266,7 @@ export default function LargeTomanPage() {
   const over = value > maxUsdt;
   const rate = terms.data?.rate ?? null;
   const toman = direction === "sell" ? tomanFor(value, rate) : tomanToPayFor(value, rate);
-  const named = !!terms.data?.name.checked;
+  const named = !!terms.data?.name.checked && !terms.data.name.sarrafNotCertified;
   const open = (orders.data?.orders ?? []).find((o) => o.role === "customer" && OPEN_ORDER.includes(o.state));
   const ready = !busy && named && !open && value > 0n && !over && chosen.length > 0;
 
@@ -313,7 +314,7 @@ export default function LargeTomanPage() {
       ) : null}
       {terms.data && !named ? (
         <Msg tone="danger">
-          {terms.data.name.void ? t("nameVoid") : t("nameFirst")}{" "}
+          {terms.data.name.sarrafNotCertified ? tn("notCertified") : terms.data.name.void ? t("nameVoid") : t("nameFirst")}{" "}
           <Link className="font-semibold underline" to="/my-name">
             {t("myName")}
           </Link>

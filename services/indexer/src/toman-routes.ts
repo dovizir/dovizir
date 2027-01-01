@@ -305,6 +305,8 @@ export function registerTomanRoutes(
     );
     if (!(await verifySigned(verifier, sarraf, typed, b.data.signature)))
       return reply.code(401).send({ error: "signature does not match the sarraf" });
+    if (!deps.isCertified(sarraf))
+      return reply.code(403).send({ error: "only a certified sarraf checks names for toman deals", code: "sarraf-not-certified" });
     // Re-read after the await: a member who moved meanwhile is not this sarraf's.
     if (deps.homeOf(member) !== sarraf) return reply.code(403).send({ error: "a sarraf checks only its own members' names" });
     if (!consumeOnce(db, typed, c.issuedAt + TOMAN_AUTH_TTL_SECONDS, now())) return reply.code(409).send({ error: "check already used; sign again" });
@@ -323,6 +325,7 @@ export function registerTomanRoutes(
       by: s.sarraf ? sarrafLabel(s.sarraf) : null,
       method: s.method,
       checkedAt: s.checkedAt,
+      sarrafNotCertified: !!home && !deps.isCertified(home),
       ...(withName ? { name: n?.name ?? null } : {}),
     };
   };
@@ -372,7 +375,7 @@ export function registerTomanRoutes(
     );
     if (!(await verifySigned(verifier, sarraf, typed, b.data.signature)))
       return reply.code(401).send({ error: "signature does not match the sarraf" });
-    if (!deps.isCertified(sarraf)) return reply.code(403).send({ error: "only a certified sarraf appoints representatives" });
+    if (!deps.isCertified(sarraf)) return reply.code(403).send({ error: "only a certified sarraf appoints representatives", code: "sarraf-not-certified" });
     const home = deps.homeOf(rep);
     if (a.kind === "shop" && home !== sarraf) return reply.code(403).send({ error: "a shop representative must be this sarraf's sponsored member" });
     // A branch is the sarraf's own: never another sarraf (who would then be locked out of
@@ -670,6 +673,7 @@ export function registerTomanRoutes(
     key,
     reader: deps.reader,
     homeOf: deps.homeOf,
+    isCertified: deps.isCertified,
     isSarraf: deps.isSarraf,
     sarrafName: deps.sarrafName,
     handleOf: deps.handleOf,
@@ -684,6 +688,7 @@ export function registerTomanRoutes(
     key,
     reader: deps.reader,
     homeOf: deps.homeOf,
+    isCertified: deps.isCertified,
     sarrafName: deps.sarrafName,
     handleOf: deps.handleOf,
     escrow: deps.escrow ?? null,
@@ -697,6 +702,7 @@ export function registerTomanRoutes(
     key,
     reader: deps.reader,
     homeOf: deps.homeOf,
+    isCertified: deps.isCertified,
     isSarraf: deps.isSarraf,
     sarrafName: deps.sarrafName,
     handleOf: deps.handleOf,

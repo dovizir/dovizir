@@ -43,8 +43,9 @@ import {IIouToken} from "dovizir-acceptance/interfaces/IDovizir.sol";
 ///   Local simulation (chain 31337, no broadcast):
 ///     PRIVATE_KEY=<key> forge script script/DeployV1.s.sol:DeployV1
 ///
-///   Live broadcast (public chains require MAINTAINER; production = Celo 42220):
-///     PRIVATE_KEY=$PK MAINTAINER=$MAINT \
+///   Live broadcast (public chains require MAINTAINER and BUSINESS_APPROVER,
+///   two wallets that are not the deployer's; production = Celo 42220):
+///     PRIVATE_KEY=$PK MAINTAINER=$MAINT BUSINESS_APPROVER=$APPROVER \
 ///       forge script script/DeployV1.s.sol:DeployV1 --rpc-url $RPC --broadcast
 contract DeployV1 is Script {
     address internal constant DEAD = 0x000000000000000000000000000000000000dEaD;
@@ -73,8 +74,9 @@ contract DeployV1 is Script {
     // Dovizir recovery's dedicated signing key (RECOVERY_SIGNER). Zero = the
     // feature is off on chain until the maintainer sets one.
     address public recoverySigner;
-    // The address that approves checked businesses (BUSINESS_APPROVER). Zero =
-    // nobody can be certified until the maintainer names one.
+    // The address that approves checked businesses (BUSINESS_APPROVER). Required
+    // on a public chain: its first value is the deployer's to set, so it is set
+    // here, in the deployment itself. Zero = nobody can be certified.
     address public businessApprover;
     // TOOLING ONLY, test chains (DEV_WORDS_EXEMPT): the qa sarraf is a plain
     // key with no smart account, so it can never register words.
@@ -342,9 +344,9 @@ contract DeployV1 is Script {
         businessApprover = vm.envOr("BUSINESS_APPROVER", businessApprover);
         if (_isPublic(block.chainid)) {
             require(
-                businessApprover == address(0)
-                    || (businessApprover != maintainer && businessApprover != deployer && businessApprover != recoverySigner),
-                "DeployV1: BUSINESS_APPROVER must be its own wallet"
+                businessApprover != address(0) && businessApprover != maintainer && businessApprover != deployer
+                    && businessApprover != recoverySigner,
+                "DeployV1: BUSINESS_APPROVER must be set and be its own wallet"
             );
         } else if (businessApprover == address(0)) {
             businessApprover = maintainer; // dev chain only
@@ -414,9 +416,6 @@ contract DeployV1 is Script {
         console2.log("maintainer     ", v.maintainer);
         console2.log("recoverySigner ", recoverySigner);
         console2.log("businessApprover", businessApprover);
-        if (businessApprover == address(0)) {
-            console2.log("  ! nobody can be certified until the maintainer calls SarrafRegistry.setBusinessApprover");
-        }
     }
 
     function _write(V1 memory v) internal {

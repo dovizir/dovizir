@@ -150,10 +150,11 @@ maintainer do. The chain stays public; this governs what the service hands out. 
 | GET    | `/member/:addr[/activity]` | session: balances, history. A member reads the other side by name only; its sarraf and the maintainer get addresses and hashes |
 | GET    | `/members/:addr/shop` | session: the member, its sarraf or the maintainer         |
 | GET    | `/directory/me`      | session: own @handle                                       |
-| POST   | `/directory/handle`  | claim / release / revoke, signed by the wallet (`HandleAction`) |
+| POST   | `/directory/handle`  | claim / release / revoke, signed by the wallet (`HandleAction`). Revoke: the account's sarraf, or the maintainer. 409 `reserved` for names that read as Dovizir or its staff; 429 `too-many` (3 in a year), `too-many-today` |
+| GET    | `/directory/handle/:handle` | the maintainer's session: whose it is, for a revoke  |
 | POST   | `/directory/token`   | session: a 15-minute opaque pay target                     |
 | POST   | `/directory/resolve` | session of a member or sarraf, rate-limited per account and IP: `{q}` = @handle, ~token, sarraf slug, phone or email |
-| POST   | `/directory/register` | phone/email of a member, by its sarraf (session) or the operator token |
+| POST   | `/directory/register` | phone/email of a member, by its certified sarraf (session); an entry of another sarraf or its member is refused. The operator token may correct any entry |
 | GET    | `/admin/sarrafs`     | certified sarrafs; with the maintainer's session all of them (`all: true`) and their business approvals |
 | POST   | `/business-details`  | a sarraf sets or deletes the details of its business, signed (`BusinessDetails`); 10 changes a day |
 | POST   | `/business-details/request` | what has to change, signed by the business approver, or by the maintainer while nobody is named (`BusinessChangeRequest`) |
@@ -166,6 +167,12 @@ maintainer do. The chain stays public; this governs what the service hands out. 
 | POST   | `/serials`           | submit a spend transcript                                  |
 
 **Handles are only in this database** (they are not on chain): back it up, and never delete it to resync.
+
+**Never-certified sarrafs.** Anybody can become a sarraf, so until one has been certified once, it and its members
+share small limits of their own: lookups by handle, phone or email and new handles (`NEWCOMER_LOOKUPS`,
+`HANDLE_CLAIMS` in `src/directory.ts`), recovery messages and open recovery requests (`NEWCOMER_SHARE` in
+`src/recovery-routes.ts`). What others rely on takes a sarraf that is certified now: registering a phone or email,
+checking a name (`POST /toman/names`), and any new toman deal of its members (`sarraf-not-certified`).
 
 All amounts are 6-decimal integer strings (mock USDT / IOU), matching the SDK.
 

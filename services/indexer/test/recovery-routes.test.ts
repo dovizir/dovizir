@@ -9,7 +9,15 @@ import { privateKeyToAccount } from "viem/accounts";
 import { buildRecoveryContactsTypedData, contactsDigest } from "@dovizir/sdk";
 import { openDb, setLastBlock, upsertEvents } from "../src/db.js";
 import { createCodeSender, type OutgoingMessage } from "../src/code-sender.js";
-import { CODE_ATTEMPTS, registerRecoveryRoutes, REQUEST_TTL_S, STARTED_TTL_S, type ModuleRequest } from "../src/recovery-routes.js";
+import {
+  CODE_ATTEMPTS,
+  MAX_OPEN_REQUESTS,
+  NEWCOMER_SHARE,
+  registerRecoveryRoutes,
+  REQUEST_TTL_S,
+  STARTED_TTL_S,
+  type ModuleRequest,
+} from "../src/recovery-routes.js";
 import { verifierOf } from "../src/auth.js";
 
 const GUARD = "0x3333333333333333333333333333333333333333" as const;
@@ -25,12 +33,14 @@ const X = `0x${"a1".repeat(32)}` as const;
 const Y = `0x${"b2".repeat(32)}` as const;
 const NONE: ModuleRequest = { x: "0x", y: "0x", readyAt: 0, started: false };
 
-async function world(opts: { sender?: boolean } = {}) {
+async function world(opts: { sender?: boolean; sendsPerDay?: number } = {}) {
   const db = openDb(":memory:");
   const app = Fastify();
   const sent: OutgoingMessage[] = [];
   const pushed: [string, string][] = [];
   const state = { t: 1_800_000_000, optedIn: true, eligible: true, request: NONE, done: false, doneKey: "" };
+  /** account → its sarraf, for the members of a never-certified one. */
+  const newSarrafs = new Map<string, string>();
   let session: string | null = null;
   const routes = registerRecoveryRoutes(app, {
     db,
@@ -49,6 +59,8 @@ async function world(opts: { sender?: boolean } = {}) {
       isOwnerKey: async (_a, _x, y) => state.done || y === state.doneKey,
     },
     eligible: async () => state.eligible,
+    newSarrafOf: (a) => newSarrafs.get(a) ?? null,
+    sendsPerDay: opts.sendsPerDay,
     maintainer: async () => MAINT,
     sarrafOf: async () => "0x0000000000000000000000000000000000000000",
     notify: (a, type) => void pushed.push([a, type]),
@@ -75,7 +87,26 @@ async function world(opts: { sender?: boolean } = {}) {
     });
     expect(done.status).toBe(200);
   };
-  return { db, app, routes, sent, pushed, state, post, signed, codeFor, setUp, as: (a: string | null) => (session = a) };
+  /** Another account asks for its set-up codes, from its own phone. */
+  const askAs = async (n: number, sarraf?: string) => {
+    const who = privateKeyToAccount(`0x${(5000 + n).toString(16).padStart(64, "0")}`);
+    if (sarraf) newSarrafs.set(who.address.toLowerCase(), sarraf);
+    const phone = `+98912${1_000_000 + n}`;
+    const email = `p${n}@example.com`;
+    const issuedAt = state.t;
+    const signature = await who.signTypedData(
+      buildRecoveryContactsTypedData({ account: who.address, action: "set", contacts: contactsDigest(phone, email), issuedAt: BigInt(issuedAt) }, 31337, GUARD) as never,
+    );
+    const r = await app.inject({
+      method: "POST",
+      url: "/recovery/dovizir/contacts/start",
+      remoteAddress: `10.0.${n >> 8}.${n & 255}`,
+      payload: { account: who.address, issuedAt, signature, phone, email },
+    });
+    await new Promise((res) => setTimeout(res, 2)); // background sends
+    return r.statusCode;
+  };
+  return { db, app, routes, sent, pushed, state, newSarrafs, post, signed, askAs, codeFor, setUp, as: (a: string | null) => (session = a) };
 }
 
 describe("setting up contacts", () => {
@@ -283,6 +314,62 @@ describe("recovering", () => {
     const w = await world({ sender: false });
     expect((await w.post("/recovery/dovizir/start", { phone: PHONE, email: EMAIL })).status).toBe(503);
     expect((await w.app.inject({ method: "GET", url: "/recovery/dovizir/config" })).json()).toEqual({ available: false });
+  });
+});
+
+describe("the limits of never-certified sarrafs", () => {
+  it("their members' messages have a small budget, each sarraf and all together, and never spend the daily one", async () => {
+    const w = await world({ sendsPerDay: 50 }); // 10 for new sarrafs together, 2 for each
+    expect(await w.askAs(0, "0xs0")).toBe(200);
+    expect(await w.askAs(1, "0xs0")).toBe(429); // told, not left waiting for a code
+    for (let i = 1; i < 5; i++) expect(await w.askAs(10 + i, `0xs${i}`)).toBe(200);
+    expect(await w.askAs(15, "0xs5")).toBe(429);
+    expect(w.sent).toHaveLength(50 / NEWCOMER_SHARE.all);
+    // Everybody else has the whole daily budget.
+    for (let i = 0; i < 25; i++) expect(await w.askAs(100 + i), `${i}`).toBe(200);
+    expect(await w.askAs(125)).toBe(429);
+    expect(w.sent).toHaveLength(50 / NEWCOMER_SHARE.all + 50);
+    w.state.t += 86_401;
+    expect(await w.askAs(1, "0xs0")).toBe(200);
+  });
+
+  it("recovery codes and notices count there too", async () => {
+    const w = await world({ sendsPerDay: 50 * NEWCOMER_SHARE.sarraf }); // 50 for each new sarraf
+    w.newSarrafs.set(ME, "0xs0");
+    await w.setUp();
+    await w.post("/recovery/dovizir/start", { phone: PHONE, email: EMAIL });
+    const spent = () =>
+      w.db.prepare("SELECT bucket, COUNT(*) AS n FROM recovery_limits WHERE bucket LIKE 'sends%' GROUP BY bucket ORDER BY bucket").all();
+    expect(spent()).toEqual([{ bucket: "sends:0xs0", n: 4 }, { bucket: "sends:new", n: 4 }]);
+    // Once its sarraf is certified, from the daily one.
+    w.newSarrafs.clear();
+    w.state.t += 1;
+    await w.post("/recovery/dovizir/start", { phone: PHONE, email: EMAIL });
+    expect(spent()).toContainEqual({ bucket: "sends", n: 2 });
+  });
+
+  it("their open requests leave room for everybody else's", async () => {
+    const w = await world();
+    await w.setUp();
+    const fill = (n: number, prefix: string, sarraf?: string) => {
+      const add = w.db.prepare("INSERT INTO recovery_requests (id, ticket_hash, account, x, y, created_at) VALUES (?, 't', ?, ?, ?, ?)");
+      for (let i = 0; i < n; i++) {
+        add.run(`${prefix}${i}`, `0x${prefix}${i}`, X, Y, w.state.t);
+        if (sarraf) w.newSarrafs.set(`0x${prefix}${i}`, sarraf);
+      }
+    };
+    const file = async () => {
+      w.state.t += 1;
+      const c = (await w.post("/recovery/dovizir/start", { phone: PHONE, email: EMAIL })).body.challenge;
+      return (await w.post("/recovery/dovizir/request", { challenge: c, phone: PHONE, email: EMAIL, phoneCode: w.codeFor("sms"), emailCode: w.codeFor("email"), x: X, y: Y })).status;
+    };
+    fill(MAX_OPEN_REQUESTS / NEWCOMER_SHARE.all, "new", "0xs0");
+    expect(await file()).toBe(200);
+    w.newSarrafs.set(ME, "0xs1");
+    expect(await file()).toBe(429);
+    w.newSarrafs.delete(ME);
+    fill(MAX_OPEN_REQUESTS, "old");
+    expect(await file()).toBe(429);
   });
 });
 

@@ -1,4 +1,5 @@
 import { useTranslations } from "next-intl";
+import { HandleAdmin } from "@/components/admin-handle";
 import { BusinessAdmin, NewSarrafGasAdmin } from "./business";
 import { EvaluateCard, FloorCard, SuspendCard } from "./desks";
 import { LimitsCard } from "./limits";
@@ -19,6 +20,7 @@ export function ControlGroups({ open = false }: { open?: boolean }) {
         <SuspendCard />
         <EvaluateCard />
         <SarrafCards />
+        <HandleAdmin />
       </Group>
       <Group title={t("certification")} open={open}>
         <BusinessAdmin maintainer />

@@ -1,4 +1,7 @@
-/** /my-name: is my name checked, by which sarraf, when — and how to get it checked. */
+/**
+ * /my-name: is my name checked, by which sarraf, when — and how to get it
+ * checked. Only a certified sarraf's check counts: told first when mine is not.
+ */
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
@@ -24,6 +27,12 @@ export default function MyNamePage() {
           <p className="text-sm text-muted">…</p>
         ) : (
           <div className="flex flex-col gap-md" data-testid="toman-name" data-checked={n.checked ? "1" : "0"}>
+            {n.sarrafNotCertified ? (
+              <div className="flex flex-col gap-md" data-testid="toman-name-not-certified">
+                <Msg tone="danger">{t("notCertified")}</Msg>
+                <p className="text-sm text-foreground">{t("notCertifiedWhy")}</p>
+              </div>
+            ) : null}
             {n.checked ? (
               <>
                 <Msg tone="success">{t("checked")}</Msg>
@@ -38,7 +47,7 @@ export default function MyNamePage() {
                 {n.checkedAt ? <p className="text-xs text-muted">{t("when", { date: new Date(n.checkedAt * 1000).toLocaleDateString(locale) })}</p> : null}
                 <p className="text-sm text-muted">{t("whoSees")}</p>
               </>
-            ) : (
+            ) : n.sarrafNotCertified ? null : (
               <>
                 <Msg tone="danger">{n.void ? t("void") : t("notChecked")}</Msg>
                 <p className="text-sm text-foreground">{t("why")}</p>

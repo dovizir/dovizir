@@ -37,7 +37,7 @@ import { insuranceView } from "./insurance.js";
 import { registerSerialRoutes } from "./serials-routes.js";
 import { registerRecoveryHistory } from "./recovery-history.js";
 import { registerPrivateReads } from "./private-reads.js";
-import { certStatus, certifiedSarrafs, sponsorOf } from "./derive.js";
+import { certStatus, certifiedSarrafs, everCertified, newSarrafOf, sponsorOf } from "./derive.js";
 import { loadProfiles, profileFor } from "./profiles.js";
 import { handleOfAccount, initDirectorySchema } from "./directory.js";
 import { registerDirectoryRoutes } from "./directory-routes.js";
@@ -219,11 +219,12 @@ async function main() {
   // Certification comes from the synced SarrafRegistry events (same source
   // as /sarraf/:addr). One event scan serves a burst of checks (GET /rates).
   let certCache: { at: number; events: ReturnType<typeof allEvents> } | null = null;
-  const isCertified = (sarraf: string) => {
+  const recentEvents = () => {
     const t = Date.now();
     if (!certCache || t - certCache.at > 2000) certCache = { at: t, events: allEvents(db) };
-    return certStatus(certCache.events, sarraf);
+    return certCache.events;
   };
+  const isCertified = (sarraf: string) => certStatus(recentEvents(), sarraf);
   // Off-ramp IOU reports: the receipt must show a successful IOU transfer of
   // the order amount from the customer to the sarraf (TransferSingle/Batch
   // logs of OUR IouToken; the tx sender may be a bundler for smart accounts).
@@ -314,7 +315,7 @@ async function main() {
 
   // Per-person history and member lists (private-reads.ts).
   const isSarraf = (account: string) =>
-    isCertified(account) || membersOf(certCache!.events, account).length > 0;
+    isCertified(account) || membersOf(recentEvents(), account).length > 0;
   const sarrafName = (sarraf: string) =>
     profileFor(loadProfiles(profilesPath), sarraf, isCertified(sarraf))?.name ?? null;
   initDirectorySchema(db);
@@ -333,6 +334,8 @@ async function main() {
     reader,
     sarrafOf,
     isSarraf,
+    isCertified,
+    everCertified: (sarraf) => everCertified(recentEvents(), sarraf),
     maintainer,
     sarrafName,
     sarrafs: () => [...knownSarrafs(allEvents(db)), ...Object.keys(loadProfiles(profilesPath))],
@@ -418,10 +421,7 @@ async function main() {
     floatScanFrom: BigInt(cfg.startBlock),
     reader,
     maintainer,
-    homeOf: (account) => {
-      isCertified(account); // refreshes the 2-second event cache
-      return sponsorOf(certCache!.events, account);
-    },
+    homeOf: (account) => sponsorOf(recentEvents(), account),
     isSarraf,
     isCertified,
     sarrafName,
@@ -516,6 +516,7 @@ async function main() {
     sendsPerDay: Number(process.env.RECOVERY_SENDS_PER_DAY) || undefined,
     log: (m) => console.log(m),
     eligible: async (account) => isCertified(account) || (await sarrafOf(account)) !== ZERO,
+    newSarrafOf: (account) => newSarrafOf(recentEvents(), account),
     chain: {
       optedIn: (a) => moduleRead<boolean>("dovizirRecoveryOf", [a]),
       signer: async () => {
