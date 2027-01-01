@@ -13,7 +13,7 @@ import type { PartState } from "./toman-escrow-chain.js";
 
 export type EvidenceRole = "customer" | "representative" | "sarraf";
 export type EvidenceSide = "payer" | "confirmer";
-/** 1 not received, 2 wrong amount, 3 wrong card, 4 receipt looks fake; 0 opened by itself after 48 hours. */
+/** 1 not received, 2 wrong amount, 3 wrong card, 4 receipt looks fake; 0 opened by itself: no answer in time. */
 export type DisputeReason = 0 | 1 | 2 | 3 | 4;
 
 export interface EvidenceParty {
@@ -41,7 +41,8 @@ export type StepKind =
   | "sent" //          marked as sent (receipt + tracking code)
   | "confirmed" //     the receiver said the toman arrived
   | "disputed" //      "there is a problem" (reason)
-  | "auto-disputed" // 48 hours passed with no answer
+  | "received-by-silence" // the receiver did not answer in time: it counts as received
+  | "auto-disputed" // no answer in time, and no receipt with its code to rely on
   | "evidence" //      evidence added (its fingerprint is in `ref`)
   | "judges-drawn"
   | "judge-refused"

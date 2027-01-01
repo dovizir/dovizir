@@ -73,7 +73,7 @@ function sample(): EvidenceFileInput {
     steps: Array.from({ length: 14 }, (_, i) => ({
       at: T + i * 600,
       block: 1200 + i,
-      kind: (["opened", "sent", "disputed", "judges-drawn", "evidence", "evidence", "decided", "closed"] as const)[i % 8]!,
+      kind: (["opened", "sent", "disputed", "judges-drawn", "evidence", "received-by-silence", "decided", "closed"] as const)[i % 8]!,
       by: i % 2 ? shop : cust,
       ...(i % 3 === 0 ? { ref: h(Buffer.from([i])) } : {}),
       reason: 1 as const,

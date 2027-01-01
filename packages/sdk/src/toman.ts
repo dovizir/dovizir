@@ -278,7 +278,10 @@ export function rateCostWarning(buy: bigint, sell: bigint): boolean {
 
 // ----------------------------------------------------------------- disputes
 
-/** "There is a problem": the escrow's reasons (0 is the escrow's own, after 48 hours with no answer). */
+/** TomanEscrow's CONFIRM_WINDOW: how long the receiver of a sent part has to answer (not counting pauses). */
+export const TOMAN_CONFIRM_WINDOW_S = 3 * 86_400;
+
+/** "There is a problem": the escrow's reasons (0 is the escrow's own: no answer in {TOMAN_CONFIRM_WINDOW_S}, and no receipt with a code to rely on). */
 export const TOMAN_DISPUTE_REASONS = { notReceived: 1, wrongAmount: 2, wrongCard: 3, fakeReceipt: 4 } as const;
 export type TomanDisputeReason = 0 | 1 | 2 | 3 | 4;
 
@@ -310,6 +313,30 @@ export function buildTomanSplitTypedData(dealId: bigint, partId: bigint, toPayee
 /** What the escrow's splitDigest returns for the same split. */
 export const tomanSplitDigest = (dealId: bigint, partId: bigint, toPayee: bigint, chainId: number, escrow: Address): Hex =>
   hashTypedData(buildTomanSplitTypedData(dealId, partId, toPayee, chainId, escrow));
+
+/**
+ * "Not received", signed by the part's confirmer and sent to the escrow
+ * (`disputeBySignature`) by anyone: for a receiver whose own step nobody pays
+ * for (an empty tank, no sarraf). It only ever stops a release.
+ */
+export function buildTomanNotReceivedTypedData(dealId: bigint, partId: bigint, reason: Exclude<TomanDisputeReason, 0>, chainId: number, escrow: Address) {
+  return {
+    domain: { name: TOMAN_ESCROW_DOMAIN_NAME, version: TOMAN_ESCROW_DOMAIN_VERSION, chainId, verifyingContract: escrow },
+    types: {
+      NotReceived: [
+        { name: "dealId", type: "uint256" },
+        { name: "partId", type: "uint256" },
+        { name: "reason", type: "uint8" },
+      ],
+    },
+    primaryType: "NotReceived" as const,
+    message: { dealId, partId, reason },
+  };
+}
+
+/** What the escrow's notReceivedDigest returns for the same answer. */
+export const tomanNotReceivedDigest = (dealId: bigint, partId: bigint, reason: Exclude<TomanDisputeReason, 0>, chainId: number, escrow: Address): Hex =>
+  hashTypedData(buildTomanNotReceivedTypedData(dealId, partId, reason, chainId, escrow));
 
 /** The hawala to the payee when `arrived` of the part's `toman` arrived: proportional, rounded down. */
 export function toPayeeFor(amount: bigint, toman: bigint, arrived: bigint): bigint {

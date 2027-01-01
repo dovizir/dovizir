@@ -102,6 +102,19 @@ export const tomanEscrowAbi = [
   },
   {
     "type": "function",
+    "name": "NOT_RECEIVED_TYPEHASH",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "PAY_WINDOW",
     "inputs": [],
     "outputs": [
@@ -283,6 +296,11 @@ export const tomanEscrowAbi = [
             "internalType": "bool"
           },
           {
+            "name": "cash",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
             "name": "open",
             "type": "uint256",
             "internalType": "uint256"
@@ -348,6 +366,34 @@ export const tomanEscrowAbi = [
         "name": "evidenceHash",
         "type": "bytes32",
         "internalType": "bytes32"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "disputeBySignature",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "partId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "reason",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "confirmerSig",
+        "type": "bytes",
+        "internalType": "bytes"
       }
     ],
     "outputs": [],
@@ -583,6 +629,35 @@ export const tomanEscrowAbi = [
   },
   {
     "type": "function",
+    "name": "notReceivedDigest",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "partId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "reason",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "onERC1155BatchReceived",
     "inputs": [
       {
@@ -682,6 +757,11 @@ export const tomanEscrowAbi = [
         "name": "customer",
         "type": "address",
         "internalType": "address"
+      },
+      {
+        "name": "cash",
+        "type": "bool",
+        "internalType": "bool"
       }
     ],
     "outputs": [
@@ -826,6 +906,11 @@ export const tomanEscrowAbi = [
             "name": "refusedByConfirmer",
             "type": "address",
             "internalType": "address"
+          },
+          {
+            "name": "silenceReleases",
+            "type": "bool",
+            "internalType": "bool"
           }
         ]
       }
@@ -1506,6 +1591,25 @@ export const tomanEscrowAbi = [
         "type": "address",
         "indexed": false,
         "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "ReceivedBySilence",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "partId",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
       }
     ],
     "anonymous": false

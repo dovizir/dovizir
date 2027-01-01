@@ -48,16 +48,18 @@ import { consumeOnce, initAuthSchema, verifierOf, verifySigned } from "./auth.js
 import { tokenBucket } from "./rate-limit.js";
 import { initRampSchema } from "./ramp-store.js";
 import type { DataKey } from "./toman-crypto.js";
-import type { EscrowChain } from "./toman-escrow-chain.js";
+import type { EscrowChain, NotReceivedRelay } from "./toman-escrow-chain.js";
 import { registerTomanSaleRoutes } from "./toman-sale-routes.js";
 import { registerTomanPurchaseRoutes } from "./toman-purchase-routes.js";
 import { purgeHandoverReceipts, registerTomanSettleRoutes } from "./toman-settle-routes.js";
-import { initPurchaseSchema, purgePurchaseReceipts } from "./toman-purchases.js";
+import { initPurchaseSchema, purchaseByEscrowId, purgePurchaseReceipts } from "./toman-purchases.js";
 import { initSaleSchema, purgeReceipts, saleByEscrowId } from "./toman-sales.js";
-import { initOrderSchema, purgeOrders } from "./toman-orders.js";
+import { initOrderSchema, orderByEscrowId, purgeOrders } from "./toman-orders.js";
 import { registerTomanOrderRoutes } from "./toman-order-routes.js";
 import { registerTomanDisputeRoutes } from "./toman-dispute-routes.js";
-import { purgeEvidence, type DisputeChain } from "./toman-disputes.js";
+import { dealContext, purgeEvidence, type DisputeChain } from "./toman-disputes.js";
+import { registerTomanAnswers, type AnswerChain } from "./toman-answers.js";
+import type { Notifier } from "./push.js";
 import {
   canonicalJson,
   initTomanSettingsSchema,
@@ -126,6 +128,12 @@ export interface TomanDeps {
   floatScanFrom?: bigint;
   /** TomanEscrow's dispute reads (stage 5); null/absent = disputes are off. */
   disputes?: DisputeChain | null;
+  /** TomanEscrow's part events and deadlines (toman-answers.ts); null/absent = no reminders. */
+  answers?: AnswerChain | null;
+  /** Web push; absent = the app's own screens only. */
+  notify?: Notifier;
+  /** Sends a receiver's signed "not received" (the keeper's key); absent = off. */
+  relay?: NotReceivedRelay | null;
 }
 
 const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
@@ -219,7 +227,7 @@ const str = (x: bigint) => x.toString();
 export function registerTomanRoutes(
   app: FastifyInstance,
   deps: TomanDeps,
-): { purge: () => number; syncSales: (dealId?: bigint) => Promise<void>; syncDisputes: (dealId?: bigint) => Promise<void>; knownDeal: (dealId: bigint) => boolean } {
+): { purge: () => number; syncSales: (dealId?: bigint) => Promise<void>; syncDisputes: (dealId?: bigint) => Promise<void>; syncAnswers: () => Promise<void>; knownDeal: (dealId: bigint) => boolean } {
   const { db, chainId, key } = deps;
   const guard = deps.guard as `0x${string}`;
   const d: Deployment = { chainId, guard };
@@ -662,6 +670,39 @@ export function registerTomanRoutes(
     return { card };
   });
 
+  const knownDeal = (dealId: bigint) => !!saleByEscrowId(db, dealId) || !!purchaseByEscrowId(db, dealId) || !!orderByEscrowId(db, dealId);
+  const hasReceipt = (flow: number, ref: string, part: number) =>
+    !!(flow === 1
+      ? db.prepare("SELECT 1 FROM toman_receipts WHERE sale = ?").get(ref)
+      : flow === 2
+        ? db.prepare("SELECT 1 FROM toman_purchase_receipts WHERE purchase = ? AND by = 'customer'").get(ref)
+        : db.prepare("SELECT 1 FROM toman_order_receipts WHERE order_id = ? AND idx = ?").get(ref, part));
+  // Who must say whether toman arrived, by when, and their reminders (toman-answers.ts).
+  const answers = registerTomanAnswers(app, {
+    db,
+    chain: deps.answers ?? null,
+    reader: deps.reader,
+    notify: deps.notify,
+    now,
+    scanFrom: deps.floatScanFrom ?? 0n,
+    known: knownDeal,
+    sarrafOfRep: (account) => getRep(db, account)?.sarraf,
+    describe: (r) => {
+      const ctx = dealContext(db, key, r.dealId);
+      if (!ctx) return null;
+      return {
+        flow: ctx.flow,
+        ref: ctx.ref,
+        as: r.confirmer === ctx.customer ? "customer" : r.confirmer === ctx.sarraf ? "sarraf" : "representative",
+        toman: ctx.partToman(r.partId, r.amount)?.toString() ?? null,
+        // Marked sent from outside the app: there is nothing to look at but the bank.
+        hasReceipt: hasReceipt(ctx.flow, ctx.ref, r.partId),
+        // A transfer this representative already sent back: silence would still release the hawala.
+        sentBack: ctx.flow === 2 && !!purchaseByEscrowId(db, r.dealId)?.back,
+      };
+    },
+  });
+
   const sales = registerTomanSaleRoutes(app, {
     db,
     d,
@@ -674,6 +715,7 @@ export function registerTomanRoutes(
     escrow: deps.escrow ?? null,
     now,
     limited,
+    answers,
   });
 
   const purchases = registerTomanPurchaseRoutes(app, {
@@ -687,6 +729,7 @@ export function registerTomanRoutes(
     escrow: deps.escrow ?? null,
     now,
     limited,
+    answers,
     floatScanFrom: deps.floatScanFrom,
   });
   const orders = registerTomanOrderRoutes(app, {
@@ -701,6 +744,7 @@ export function registerTomanRoutes(
     escrow: deps.escrow ?? null,
     now,
     limited,
+    answers,
   });
   registerTomanSettleRoutes(app, {
     db,
@@ -716,7 +760,6 @@ export function registerTomanRoutes(
     entryView,
   });
 
-  const knownDeal = (dealId: bigint) => !!saleByEscrowId(db, dealId) || purchases.known(dealId) || orders.known(dealId);
   const syncDeal = async (dealId?: bigint) => {
     if (dealId === undefined || saleByEscrowId(db, dealId)) await sales.syncAll(dealId);
     if (dealId === undefined || purchases.known(dealId)) await purchases.syncAll(dealId);
@@ -738,6 +781,8 @@ export function registerTomanRoutes(
     scanFrom: deps.floatScanFrom ?? 0n,
     now,
     limited,
+    answers,
+    relay: deps.relay,
   });
 
   /** Delete shared cards and receipts `receiptMonths` after their deal ended (server.ts runs it hourly). */
@@ -758,6 +803,8 @@ export function registerTomanRoutes(
     syncSales: syncDeal,
     /** Disputes follow it too (new ones from the escrow's events, open ones re-read). */
     syncDisputes: (dealId?: bigint) => disputes.syncAll(dealId),
+    /** Who must answer by when, and their reminders. */
+    syncAnswers: () => answers.sync(),
     knownDeal,
   };
 }

@@ -73,6 +73,7 @@ import { registerTomanRoutes } from "./toman-routes.js";
 import { loadDataKey } from "./toman-crypto.js";
 import { keeperStore, keeperTick, viemEscrowChain, viemKeeperChain } from "./toman-escrow-chain.js";
 import { viemDisputeChain } from "./toman-disputes.js";
+import { viemAnswerChain } from "./toman-answers.js";
 import { createWalletClient, defineChain, http } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
@@ -394,6 +395,22 @@ async function main() {
   // Flow 1 sales read TomanEscrow; without its address they are refused.
   const tomanEscrow = cfg.tomanEscrow !== ZERO ? viemEscrowChain(chainClient, cfg.tomanEscrow, cfg.addresses.iouToken) : null;
   if (!tomanEscrow) console.warn("[indexer] TOMAN_ESCROW_ADDRESS unset: toman sales are off");
+  // The toman keeper (toman-escrow-chain.ts): draws judges, settles timeouts, pays out, and sends a
+  // receiver's signed "not received". Its OWN key, TOMAN_KEEPER_KEY (an EOA holding a little gas coin);
+  // unset or malformed = off, never another key.
+  const keeperKey = process.env.TOMAN_KEEPER_KEY?.trim();
+  const keeperAccount = tomanEscrow && keeperKey && /^0x[0-9a-fA-F]{64}$/.test(keeperKey) ? privateKeyToAccount(keeperKey as `0x${string}`) : null;
+  const keeperChain = keeperAccount
+    ? viemKeeperChain(
+        chainClient,
+        createWalletClient({
+          account: keeperAccount,
+          chain: defineChain({ id: cfg.chainId, name: `chain-${cfg.chainId}`, nativeCurrency: { name: "gas", symbol: "GAS", decimals: 18 }, rpcUrls: { default: { http: [cfg.rpcUrl] } } }),
+          transport: http(cfg.rpcUrl),
+        }),
+        cfg.tomanEscrow,
+      )
+    : null;
   const toman = registerTomanRoutes(app, {
     db,
     chainId: cfg.chainId,
@@ -402,6 +419,9 @@ async function main() {
     key: tomanKey,
     escrow: tomanEscrow,
     disputes: tomanEscrow ? viemDisputeChain(chainClient, cfg.tomanEscrow, cfg.chainId) : null,
+    answers: tomanEscrow ? viemAnswerChain(chainClient, cfg.tomanEscrow, cfg.addresses.iouToken) : null,
+    notify,
+    relay: keeperChain?.relayNotReceived ?? null,
     floatScanFrom: BigInt(cfg.startBlock),
     reader,
     maintainer,
@@ -429,21 +449,13 @@ async function main() {
       void toman
         .syncSales()
         .then(() => toman.syncDisputes())
+        .then(() => toman.syncAnswers())
         .finally(() => (syncing = false));
     }, 10_000).unref();
   }
-  // The toman keeper (toman-escrow-chain.ts): draws judges, settles timeouts, pays out. Its OWN key,
-  // TOMAN_KEEPER_KEY (an EOA holding a little gas coin); unset or malformed = off, never another key.
-  const keeperKey = process.env.TOMAN_KEEPER_KEY?.trim();
-  if (tomanEscrow && keeperKey && /^0x[0-9a-fA-F]{64}$/.test(keeperKey)) {
-    const account = privateKeyToAccount(keeperKey as `0x${string}`);
-    const wallet = createWalletClient({
-      account,
-      chain: defineChain({ id: cfg.chainId, name: `chain-${cfg.chainId}`, nativeCurrency: { name: "gas", symbol: "GAS", decimals: 18 }, rpcUrls: { default: { http: [cfg.rpcUrl] } } }),
-      transport: http(cfg.rpcUrl),
-    });
+  if (keeperChain && keeperAccount) {
     const kdeps = {
-      chain: viemKeeperChain(chainClient, wallet, cfg.tomanEscrow),
+      chain: keeperChain,
       store: keeperStore(db),
       startBlock: cfg.startBlock,
       onMoved: (dealId: bigint) => void toman.syncSales(dealId).then(() => toman.syncDisputes(dealId)),
@@ -458,9 +470,9 @@ async function main() {
         .catch((e) => console.log(`[toman-keeper] ${(e as Error).message.split("\n")[0]?.slice(0, 160)}`))
         .finally(() => (busy = false));
     }, 5_000).unref();
-    console.log(`[toman-keeper] on, sending from ${account.address}`);
+    console.log(`[toman-keeper] on, sending from ${keeperAccount.address}`);
   } else if (tomanEscrow) {
-    console.warn("[toman-keeper] off: TOMAN_KEEPER_KEY unset or malformed (disputes then wait for a party's app to draw the judges)");
+    console.warn("[toman-keeper] off: TOMAN_KEEPER_KEY unset or malformed (nobody then releases after the receiver's 3 silent days, draws the judges or relays a signed \"not received\" unless a party does)");
   }
 
   // Online shopping escrow: orders and their private texts (shop.ts).

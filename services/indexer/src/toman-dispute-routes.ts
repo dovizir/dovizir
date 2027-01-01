@@ -11,6 +11,7 @@
  *   GET  /toman/disputes/:deal/:part/receipt/:n       the part's receipt image (the same)
  *   POST /toman/disputes/:deal/:part/decision         the judge whose turn it is: the division + written reason → its fingerprint
  *   POST /toman/disputes/:deal/:part/split            a side shares its signed split (EIP-712, checked here first)
+ *   POST /toman/disputes/:deal/:part/not-received     the receiver's signed "not received", sent by the keeper's key
  *   POST /toman/disputes/:deal/:part/sync             re-read the escrow (after a step)
  *   GET  /toman/disputes/:deal/:part/pdf              the Persian evidence file, built now (so after every step)
  *
@@ -22,11 +23,13 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { encodeFunctionData, type Hex } from "viem";
-import { buildTomanSplitTypedData, tomanEscrowAbi } from "@dovizir/sdk";
+import { buildTomanNotReceivedTypedData, buildTomanSplitTypedData, tomanEscrowAbi } from "@dovizir/sdk";
 import type { DB } from "./db.js";
 import type { TypedDataVerifier } from "@dovizir/sdk";
 import { verifySigned } from "./auth.js";
 import type { DataKey } from "./toman-crypto.js";
+import type { TomanAnswers } from "./toman-answers.js";
+import type { NotReceivedRelay } from "./toman-escrow-chain.js";
 import { parseImage, receiptHashOf } from "./toman-sales.js";
 import {
   dealContext,
@@ -80,6 +83,10 @@ export interface TomanDisputeDeps extends Naming {
   scanFrom: bigint;
   now: () => number;
   limited: (who: string, reply: FastifyReply) => boolean;
+  /** Deadlines and answer speed (toman-answers.ts). */
+  answers?: TomanAnswers;
+  /** Sends a signed "not received" from the keeper's own key; absent = only the receiver's own app can send it. */
+  relay?: NotReceivedRelay | null;
 }
 
 type Role = "payer" | "confirmer" | "judge" | "sarraf";
@@ -99,6 +106,12 @@ const evidenceBody = z
 const amount = z.string().regex(/^\d{1,30}$/, "USDT base units, digits only").transform(BigInt);
 const decisionBody = z.object({ toPayee: amount, text: z.string().min(MIN_REASON).max(MAX_NOTE) }).strict();
 const splitBody = z.object({ toPayee: amount, signature: z.string().regex(/^0x(?:[0-9a-fA-F]{2}){65,4096}$/) }).strict();
+const notReceivedBody = z
+  .object({
+    reason: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
+    signature: z.string().regex(/^0x(?:[0-9a-fA-F]{2}){65,4096}$/),
+  })
+  .strict();
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 
 const PDF_WINDOW_S = 600;
@@ -248,7 +261,12 @@ export function registerTomanDisputeRoutes(app: FastifyInstance, deps: TomanDisp
       sarraf: { name: deps.sarrafName(deal.sarraf), handle: deps.handleOf(deal.sarraf) },
       chainNow: t,
       sentAt: h.sentAt?.at ?? (part.state === "sent" ? part.since : null),
-      confirmBy: part.state === "sent" ? part.since + 48 * 3600 : null,
+      // What the receiver's silence does, and exactly when (the escrow's own answer: paused time is in it).
+      confirmBy: part.state === "sent" ? part.due : null,
+      onSilence: part.state === "sent" ? (part.silenceReleases ? "release" : "dispute") : null,
+      paused: part.state === "sent" && (deps.answers?.open(dealId, partId)?.paused ?? false),
+      // The payer, waiting for a representative or sarraf: how fast they usually answer (never a customer's).
+      usuallyAnswers: part.state === "sent" && role === "payer" && part.confirmer !== deal.customer ? (deps.answers?.speed(part.confirmer) ?? null) : null,
       disputedAt,
       evidenceUntil,
       judges: turns,
@@ -516,6 +534,53 @@ export function registerTomanDisputeRoutes(app: FastifyInstance, deps: TomanDisp
     if (!(await verifySigned(deps.verifier, w, typed as never, b.data.signature))) return reply.code(401).send({ error: "the signature is not yours" });
     putSplitOffer(db, x.dealId, x.partId, { by: w, toPayee: b.data.toPayee, signature: b.data.signature, createdAt: now() });
     return shown(reply.code(201), w, x);
+  });
+
+  /**
+   * "Not received" for a receiver whose own step cannot be paid for: their
+   * sarraf's tank is empty, or the sarraf removed them. They sign it, the
+   * keeper's key sends it. It can only stop a release, and a part is sent once,
+   * so one signature costs the keeper one transaction at most.
+   */
+  const relaying = new Set<string>();
+  app.post("/toman/disputes/:deal/:part/not-received", async (req, reply) => {
+    const who = deps.reader(req);
+    if (!who) return reply.code(401).send(unauth);
+    const w = lc(who);
+    if (deps.limited(w, reply)) return reply;
+    const ids_ = ids.safeParse(req.params);
+    if (!ids_.success) return reply.code(404).send({ error: "no such part" });
+    const { deal: dealId, part: partId } = ids_.data;
+    if (!deps.chain) return reply.code(503).send({ error: "toman disputes are off here" });
+    const b = notReceivedBody.safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: b.error.issues[0]?.message ?? "bad request" });
+    if (!deps.known(dealId) && !deps.answers?.waitsFor(dealId, partId, w)) return reply.code(404).send({ error: "no such part" });
+    let part: ChainPart;
+    try {
+      if (partId >= (await deps.chain.deal(dealId)).parts) return reply.code(404).send({ error: "no such part" });
+      part = await deps.chain.part(dealId, partId);
+    } catch {
+      return reply.code(503).send({ error: "the chain could not be read; try again" });
+    }
+    if (part.confirmer !== w) return reply.code(404).send({ error: "no such part" });
+    if (part.state !== "sent") return reply.code(409).send({ error: "this part is not waiting for an answer", code: part.state });
+    const typed = buildTomanNotReceivedTypedData(dealId, BigInt(partId), b.data.reason, deps.d.chainId, deps.chain.address as Hex);
+    if (!(await verifySigned(deps.verifier, w, typed as never, b.data.signature))) return reply.code(401).send({ error: "the signature is not yours" });
+    if (!deps.relay) return reply.code(503).send({ error: "this server cannot send it for you; send it from your own account", code: "no-relay" });
+    const tag = `${dealId}/${partId}`;
+    if (relaying.has(tag)) return reply.code(409).send({ error: "it is being sent already", code: "sending" });
+    relaying.add(tag);
+    try {
+      await deps.relay(dealId, partId, b.data.reason, b.data.signature as Hex);
+    } catch (e) {
+      console.log(`[toman] not-received ${tag}: ${(e as Error).message.split("\n")[0]?.slice(0, 160)}`);
+      return reply.code(502).send({ error: "the escrow did not take it; try again", code: "not-sent" });
+    } finally {
+      relaying.delete(tag);
+    }
+    await tryRecord(dealId, partId).catch(() => {});
+    await deps.syncDeal(dealId).catch(() => {});
+    return reply.code(201).send({ ok: true });
   });
 
   // The file is built on demand (always current) and is heavy: a few per person

@@ -158,7 +158,7 @@ function setup() {
   const hold = (p: any, tx = `0x${(chain.next + 100n).toString(16).padStart(64, "0")}`, tweak: (d: FundedDeal) => void = () => {}) => {
     const id = chain.next++;
     const view = (p.hold ? p : null) as any;
-    const args = view ? (decodeFunctionData({ abi: tomanEscrowAbi, data: view.hold.data }).args as unknown as any[]) : [sarraf.address, BigInt(sarraf.address), BigInt(p.usdt), cust.address];
+    const args = view ? (decodeFunctionData({ abi: tomanEscrowAbi, data: view.hold.data }).args as unknown as any[]) : [sarraf.address, BigInt(sarraf.address), BigInt(p.usdt), cust.address, p.way === "cash"];
     const d: FundedDeal = {
       dealId: id,
       owner: lo(args[0]),
@@ -169,6 +169,7 @@ function setup() {
       payBy: clock.t + 900,
       customerPays: true,
       floatRep: lo(shop),
+      cash: args[4],
       block: 10,
       blockTime: clock.t,
       parts: [{ id: 0, amount: args[2], who: lo(shop), toWho: false }],
@@ -295,12 +296,14 @@ describe("cash, کارتخوان and transfer", () => {
     expect(atShop.customer).toMatchObject({ handle: "sara", checkedName: { name: "Sara Karimi", by: { name: "Sarafi Golestan" } } });
     const call = decodeFunctionData({ abi: tomanEscrowAbi, data: atShop.hold.data });
     expect(call.functionName).toBe("openFromFloat");
-    expect((call.args as unknown as any[]).map((x) => (typeof x === "string" ? x.toLowerCase() : x))).toEqual([lo(sarraf), BigInt(sarraf.address), 10_000_000n, lo(cust)]);
+    expect((call.args as unknown as any[]).map((x) => (typeof x === "string" ? x.toLowerCase() : x))).toEqual([lo(sarraf), BigInt(sarraf.address), 10_000_000n, lo(cust), true]); // held as cash: silence never releases it
     const { hold, ...shown } = atShop;
     expect(JSON.stringify(shown)).not.toMatch(ADDR);
     // Only the representative links its hold, and only a transaction that held exactly this.
     const wrong = s.hold(atShop, `0x${"01".repeat(32)}`, (d) => (d.amount = 9n));
     expect((await s.post(`/toman/purchases/${p.id}/sync`, shop, { txHash: wrong.tx })).json().code).toBe("not-linked");
+    const notCash = s.hold(atShop, `0x${"02".repeat(32)}`, (d) => (d.cash = false));
+    expect((await s.post(`/toman/purchases/${p.id}/sync`, shop, { txHash: notCash.tx })).json().code).toBe("not-linked");
     const h = s.hold(atShop);
     expect((await s.post(`/toman/purchases/${p.id}/sync`, cust, { txHash: h.tx })).statusCode).toBe(403);
     const linked = (await s.post(`/toman/purchases/${p.id}/sync`, shop, { txHash: h.tx })).json().purchase;

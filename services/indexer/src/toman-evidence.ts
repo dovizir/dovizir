@@ -98,6 +98,7 @@ export function historyOf(logs: EscrowLog[], partId: number, deal: ChainDeal, pa
   let state = 0;
   let closer: { by: string; tx: string } | null = null;
   let decidedTx: string | null = null;
+  let silentTx: string | null = null;
   let confirmedInDispute = false;
   for (const l of logs) {
     if (!mine(l)) continue;
@@ -121,7 +122,9 @@ export function historyOf(logs: EscrowLog[], partId: number, deal: ChainDeal, pa
           steps.push({ ...base, kind: "sent", by: who(by), ...(sentRef ? { ref: sentRef } : {}) });
         } else if (st === 2) {
           if (state === 3 || state === 4) confirmedInDispute = true;
-          steps.push({ ...base, kind: "confirmed", by: who(by) });
+          // By silence: the one who settled it did not confirm anything.
+          if (silentTx === l.tx) steps.push({ ...base, kind: "received-by-silence", by: { role: "anyone", name: null } });
+          else steps.push({ ...base, kind: "confirmed", by: who(by) });
         } else if (st === 3 && ref !== ZERO32) {
           decidedTx = l.tx;
           decision = { judge: lc(by), ref, block: l.block, at: l.time };
@@ -140,6 +143,9 @@ export function historyOf(logs: EscrowLog[], partId: number, deal: ChainDeal, pa
         steps.push({ ...base, kind: reason === 0 ? "auto-disputed" : "disputed", by: reason === 0 ? { role: "anyone", name: null } : who(a.by as string), reason });
         break;
       }
+      case "ReceivedBySilence":
+        silentTx = l.tx; // its PartStatus Confirmed follows in the same transaction
+        break;
       case "Evidence":
         evidence.push({ hash: lc(a.hash as string), by: lc(a.by as string), block: l.block, at: l.time });
         steps.push({ ...base, kind: "evidence", by: who(a.by as string), ref: lc(a.hash as string) });

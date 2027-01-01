@@ -29,6 +29,8 @@ export interface FundedDeal {
   blockTime: number;
   /** The chain head's timestamp when this was read (a link made late has less of payBy left). */
   headTime?: number;
+  /** Flow 2: opened as paid in cash (silence then never releases it). */
+  cash?: boolean;
   parts: { id: number; amount: bigint; who: string; toWho: boolean }[];
 }
 
@@ -122,6 +124,8 @@ export function viemEscrowChain(client: PublicClient, address: `0x${string}`, io
           opened.get(String(a.id))?.parts.push({ id: Number(a.partId), amount: a.amount as bigint, who: lc(a.who as string), toWho: a.toWho as boolean });
         }
       }
+      // The event does not say how the customer pays; the deal does.
+      for (const x of opened.values()) if (x.floatRep !== ZERO) x.cash = (await read<{ cash: boolean }>("dealOf", [x.dealId])).cash;
       return [...opened.values()];
     },
     async partsOf(dealId, count, fromBlock) {
@@ -237,12 +241,15 @@ export function viemEscrowChain(client: PublicClient, address: `0x${string}`, io
  *    and a party who dislikes the judges could wait for that; the other side's
  *    app should draw, and the keeper makes sure someone does.
  *  - settle once dueAt has passed (Waiting past the deal's time → back to the
- *    owner; Sent 48 hours → disputed; judges silent → Undecided).
+ *    owner; Sent and unanswered for 3 days → received and paid out if it was
+ *    marked with a receipt and its code, else disputed; judges silent →
+ *    Undecided). The escrow decides which, and adds any paused time to dueAt.
  *  - payOut when the deal's confirmed parts wait only for a disputed one.
  *
  * It sends from its own key (TOMAN_KEEPER_KEY, an EOA paying its own gas): no
  * server job sent transactions before, and none of these calls needs a party's
- * key or the paymaster. No key: the keeper is OFF (fail closed: never another
+ * key or the paymaster. The same key relays a receiver's signed "not received"
+ * (disputeBySignature) when their own step cannot be paid for. No key: the keeper is OFF (fail closed: never another
  * key), and the parties' apps remain the only ones who draw or settle.
  */
 export interface KeeperChain {
@@ -254,6 +261,9 @@ export interface KeeperChain {
   deal(dealId: bigint): Promise<{ open: number; confirmed: number }>;
   send(functionName: "drawJudges" | "settle" | "payOut", args: bigint[]): Promise<void>;
 }
+
+/** Sends the confirmer's signed "not received" (disputeBySignature). Throws when the escrow refuses it. */
+export type NotReceivedRelay = (dealId: bigint, partId: number, reason: number, signature: Hex) => Promise<void>;
 
 export interface KeeperStore {
   cursor(): bigint | null;
@@ -383,9 +393,22 @@ export async function keeperTick(k: KeeperDeps): Promise<{ sent: string[] }> {
 }
 
 /** The real chain for the keeper: reads through `client`, sends from `wallet` (the keeper's own key). */
-export function viemKeeperChain(client: PublicClient, wallet: WalletClient, address: `0x${string}`): KeeperChain {
+export function viemKeeperChain(client: PublicClient, wallet: WalletClient, address: `0x${string}`): KeeperChain & { relayNotReceived: NotReceivedRelay } {
   const read = <T>(functionName: string, args: readonly unknown[]) =>
     client.readContract({ address, abi: tomanEscrowAbi, functionName, args } as never) as Promise<T>;
+  // One transaction at a time: the keeper's pass and a relayed answer share the key's nonce.
+  let last: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(f: () => Promise<T>): Promise<T> => {
+    const r = last.then(f, f);
+    last = r.catch(() => {});
+    return r;
+  };
+  const write = (functionName: string, args: readonly unknown[]) =>
+    inTurn(async () => {
+      const hash = await wallet.writeContract({ address, abi: tomanEscrowAbi, functionName, args, chain: wallet.chain, account: wallet.account! } as never);
+      const r = await client.waitForTransactionReceipt({ hash, timeout: 60_000 });
+      if (r.status !== "success") throw new Error(`${functionName} reverted`);
+    });
   const OPENED = parseAbiItem(
     "event DealOpened(uint256 indexed id, address indexed owner, address indexed sarraf, address customer, uint256 trancheId, uint256 amount, uint64 payBy, bool customerPays, address floatRep)",
   );
@@ -420,10 +443,8 @@ export function viemKeeperChain(client: PublicClient, wallet: WalletClient, addr
       const d = await read<{ open: bigint; confirmed: bigint }>("dealOf", [id]);
       return { open: Number(d.open), confirmed: Number(d.confirmed) };
     },
-    async send(functionName, args) {
-      const hash = await wallet.writeContract({ address, abi: tomanEscrowAbi, functionName, args, chain: wallet.chain, account: wallet.account! } as never);
-      const r = await client.waitForTransactionReceipt({ hash, timeout: 60_000 });
-      if (r.status !== "success") throw new Error(`${functionName} reverted`);
-    },
+    send: write,
+    // writeContract estimates first: a signature the escrow refuses costs the keeper nothing.
+    relayNotReceived: (dealId, partId, reason, signature) => write("disputeBySignature", [dealId, BigInt(partId), reason, signature]),
   };
 }

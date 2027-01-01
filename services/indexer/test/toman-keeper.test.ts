@@ -87,10 +87,20 @@ describe("toman keeper", () => {
     const db = openDb(":memory:");
     const { c, chain } = fake();
     c.events.push({ block: 10n, dealId: 5n, partId: null, parts: 1 });
-    c.parts.set("5/0", { state: "sent", drawBlock: 0n, due: 1_000 + 48 * 3600 });
-    const r = await keeperTick({ chain, store: keeperStore(db), startBlock: 0n });
+    c.parts.set("5/0", { state: "sent", drawBlock: 0n, due: 1_000 + 3 * 86_400 });
+    const k = { chain, store: keeperStore(db), startBlock: 0n };
+    const r = await keeperTick(k);
     expect(r.sent).toEqual([]);
     expect(c.sent).toEqual([]);
+    // A second before the 3 days end: still nothing. A pause moves the escrow's own time, and the keeper follows it.
+    c.head = { number: 101n, timestamp: 1_000 + 3 * 86_400 - 1 };
+    expect((await keeperTick(k)).sent).toEqual([]);
+    c.parts.set("5/0", { state: "sent", drawBlock: 0n, due: 1_000 + 3 * 86_400 + 7_200 });
+    c.head = { number: 102n, timestamp: 1_000 + 3 * 86_400 + 60 };
+    expect((await keeperTick(k)).sent).toEqual([]);
+    // The time is over: settle, and the escrow releases (or opens a dispute).
+    c.head = { number: 103n, timestamp: 1_000 + 3 * 86_400 + 7_200 };
+    expect((await keeperTick(k)).sent).toEqual(["settle 5/0"]);
   });
 });
 

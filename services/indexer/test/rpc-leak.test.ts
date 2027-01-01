@@ -400,7 +400,9 @@ describe("the paid RPC URL never leaves the process", () => {
       await call("GET", "/toman/disputes/1/0/receipt/0", undefined, S);
       await call("POST", "/toman/disputes/1/0/decision", { toPayee: "1", text: "the statement line shows it arrived" }, S);
       await call("POST", "/toman/disputes/1/0/split", { toPayee: "1", signature: `0x${"ab".repeat(65)}` }, C);
+      await call("POST", "/toman/disputes/1/0/not-received", { reason: 1, signature: `0x${"ab".repeat(65)}` }, C);
       await call("GET", "/toman/disputes/1/0/pdf", undefined, C);
+      await call("GET", "/toman/answers", undefined, C);
 
       const sub = { endpoint: "https://fcm.googleapis.com/fcm/send/abc", keys: { p256dh: "B".repeat(87), auth: "a".repeat(22) } };
       await call("POST", "/push/subscribe", sub, C);

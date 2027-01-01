@@ -55,6 +55,7 @@ import {
   type Rep,
 } from "./toman-store.js";
 import type { EscrowChain } from "./toman-escrow-chain.js";
+import type { TomanAnswers } from "./toman-answers.js";
 import { codeFromScan, normalizeCode, parseImage, repOfCode, usdtForToman } from "./toman-sales.js";
 import {
   adoptFloatDeal,
@@ -97,6 +98,7 @@ export interface TomanPurchaseDeps {
   escrow: EscrowChain | null;
   now: () => number;
   limited: (who: string, reply: FastifyReply) => boolean;
+  answers?: TomanAnswers;
   /** First block to look for float deals in when nothing was scanned yet (the deployment's start block). */
   floatScanFrom?: bigint;
 }
@@ -246,7 +248,7 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
     encodeFunctionData({
       abi: tomanEscrowAbi,
       functionName: "openFromFloat",
-      args: [p.sarraf as Hex, p.trancheId!, p.usdt, p.customer as Hex],
+      args: [p.sarraf as Hex, p.trancheId!, p.usdt, p.customer as Hex, p.way === "cash"],
     });
 
   const view = (p: Purchase, role: Role) => {
@@ -276,9 +278,10 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
       receipts,
       sentBack: back,
       escrow: p.escrowId === null ? null : { dealId: str(p.escrowId), part: p.partState ?? "waiting" },
+      silence: p.state === "sent" && p.escrowId !== null ? (deps.answers?.open(p.escrowId, 0) ?? null) : null,
       ...(p.adopted && role !== "customer" ? { unrequested: true } : {}),
     };
-    if (role === "customer") return { ...base, ...(p.state === "requested" && !p.rep && p.pickup ? { pickup: p.pickup } : {}) };
+    if (role === "customer") return { ...base, usuallyAnswers: p.rep && (p.state === "held" || p.state === "sent") ? (deps.answers?.speed(p.rep) ?? null) : null, ...(p.state === "requested" && !p.rep && p.pickup ? { pickup: p.pickup } : {}) };
     const n = checkedName(db, key, p.customer, deps.homeOf(p.customer));
     const hold = role === "representative" && p.state === "requested" && deps.escrow && p.trancheId !== null && (p.answerBy ?? 0) >= now();
     return {
@@ -314,6 +317,8 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
     const hit = deals.find(
       (x) =>
         x.customerPays &&
+        // Held as cash, silence never releases: only for a purchase the customer asked to pay in cash.
+        (x.cash === undefined || x.cash === (p.way === "cash")) &&
         x.owner === p.sarraf &&
         x.sarraf === p.sarraf &&
         x.customer === p.customer &&

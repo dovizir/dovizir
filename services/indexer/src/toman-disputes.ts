@@ -49,6 +49,10 @@ export interface ChainPart {
   payee: string;
   state: PartState;
   since: number;
+  /** When `settle` may next act on it (0: never); paused time is in it. */
+  due: number;
+  /** While sent: silence until `due` releases the hawala (else it opens a dispute). */
+  silenceReleases: boolean;
   disputedAt: number;
   reason: number;
   drawBlock: bigint;
@@ -120,9 +124,10 @@ export function viemDisputeChain(client: PublicClient, address: `0x${string}`, c
       return { number: b.number, timestamp: Number(b.timestamp) };
     },
     async part(dealId, partId) {
-      const [p, now] = await Promise.all([
+      const [p, now, due] = await Promise.all([
         read<Record<string, unknown>>("partOf", [dealId, BigInt(partId)]),
         read<string>("judgeNow", [dealId, BigInt(partId)]),
+        read<bigint>("dueAt", [dealId, BigInt(partId)]),
       ]);
       return {
         amount: p.amount as bigint,
@@ -132,6 +137,8 @@ export function viemDisputeChain(client: PublicClient, address: `0x${string}`, c
         payee: lc(p.payee as string),
         state: STATES[Number(p.state)] ?? "closed",
         since: Number(p.since),
+        due: Number(due),
+        silenceReleases: p.silenceReleases as boolean,
         disputedAt: Number(p.disputedAt),
         reason: Number(p.reason),
         drawBlock: p.drawBlock as bigint,
@@ -176,7 +183,7 @@ export function viemDisputeChain(client: PublicClient, address: `0x${string}`, c
           } catch {
             continue;
           }
-          if (!["DealOpened", "PartAdded", "PartStatus", "Evidence", "Disputed", "JudgesDrawn", "JudgeRefused", "DealPaid", "PartClosed", "PayerAssigned"].includes(ev.eventName)) continue;
+          if (!["DealOpened", "PartAdded", "PartStatus", "Evidence", "Disputed", "JudgesDrawn", "JudgeRefused", "DealPaid", "ReceivedBySilence", "PartClosed", "PayerAssigned"].includes(ev.eventName)) continue;
           if (ev.args.id !== dealId) continue;
           const block = Number(BigInt(l.blockNumber));
           fresh.push({ name: ev.eventName, args: ev.args, block, logIndex: Number(BigInt(l.logIndex)), time: await timeOf(block), tx: l.transactionHash });

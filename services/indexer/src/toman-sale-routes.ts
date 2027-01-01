@@ -53,6 +53,7 @@ import {
   type Rep,
 } from "./toman-store.js";
 import type { EscrowChain, PartNow } from "./toman-escrow-chain.js";
+import { soonest, type TomanAnswers } from "./toman-answers.js";
 import {
   codeFromScan,
   completeSale,
@@ -96,6 +97,7 @@ export interface TomanSaleDeps {
   escrow: EscrowChain | null;
   now: () => number;
   limited: (who: string, reply: FastifyReply) => boolean;
+  answers?: TomanAnswers;
 }
 
 const ZERO = "0x0000000000000000000000000000000000000000";
@@ -219,6 +221,7 @@ export function registerTomanSaleRoutes(app: FastifyInstance, deps: TomanSaleDep
         s.escrowId === null
           ? null
           : { dealId: str(s.escrowId), parts: s.parts.map((p) => ({ id: p.id, usdt: str(p.usdt), toRep: p.toRep, state: p.state ?? "waiting" })) },
+      silence: s.escrowId === null ? null : soonest(s.parts.filter((p) => p.state === "sent").map((p) => deps.answers?.open(s.escrowId!, p.id) ?? null)),
     };
     if (role === "customer") {
       const fund =

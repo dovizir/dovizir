@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import Fastify from "fastify";
 import { keccak256, toHex, verifyTypedData, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { buildTomanSplitTypedData, tomanSplitDigest, toPayeeFor } from "@dovizir/sdk";
+import { buildTomanNotReceivedTypedData, buildTomanSplitTypedData, tomanSplitDigest, toPayeeFor } from "@dovizir/sdk";
 import { openDb } from "../src/db.js";
 import { loadDataKey, seal } from "../src/toman-crypto.js";
 import { initTomanSchema, storeNameCheck } from "../src/toman-store.js";
@@ -44,7 +44,7 @@ const DAY = 86_400;
 const png = (tag: string) => Buffer.concat([Buffer.from("89504e470d0a1a0a0000000d494844520000006400000050", "hex"), Buffer.from(tag)]);
 const dataUrl = (b: Buffer) => `data:image/png;base64,${b.toString("base64")}`;
 
-function setup() {
+function setup(over: Partial<Parameters<typeof registerTomanDisputeRoutes>[1]> = {}) {
   const db = openDb(":memory:");
   const key = loadDataKey({ TOMAN_DATA_KEY: "ab".repeat(32) })!;
   initTomanSchema(db);
@@ -79,6 +79,8 @@ function setup() {
     payee: lo(sarraf),
     state: "sent",
     since: T0 + 60,
+    due: T0 + 60 + 3 * DAY,
+    silenceReleases: true,
     disputedAt: 0,
     reason: 0,
     drawBlock: 0n,
@@ -139,10 +141,11 @@ function setup() {
     scanFrom: 0n,
     now: () => t,
     limited: () => false,
+    ...over,
   });
   const as = (who: { address: string } | null, method: "GET" | "POST", url: string, body?: unknown) =>
     app.inject({ method, url, headers: { ...(who ? { "x-who": who.address } : {}), ...(body ? { "content-type": "application/json" } : {}) }, payload: body ? JSON.stringify(body) : undefined });
-  /** The escrow opens a dispute (a side's call, or settle after 48 hours with reason 0). */
+  /** The escrow opens a dispute (a side's call, or settle after 3 silent days without a receipt and its code, reason 0). */
   const disputeOnChain = (by: string, reason: number, hash?: string) => {
     block += 1;
     if (hash) {
@@ -273,9 +276,70 @@ describe("toman disputes", () => {
     expect((await x.as(judgeB, "GET", "/toman/disputes/7/0")).statusCode).toBe(200);
   });
 
+  it("while sent, both sides see what silence does and the escrow's exact time", async () => {
+    const x = setup();
+    const v = (await x.as(cust, "GET", "/toman/disputes/7/0")).json();
+    expect(v).toMatchObject({ confirmBy: T0 + 60 + 3 * DAY, onSilence: "release", paused: false });
+    // A pause moved it: the escrow's time, not one computed here.
+    x.part.due += 7_200;
+    x.part.silenceReleases = false;
+    expect((await x.as(shop, "GET", "/toman/disputes/7/0")).json()).toMatchObject({ confirmBy: T0 + 60 + 3 * DAY + 7_200, onSilence: "dispute", usuallyAnswers: null });
+    x.disputeOnChain(lo(cust), 1);
+    expect((await x.as(cust, "GET", "/toman/disputes/7/0")).json()).toMatchObject({ confirmBy: null, onSilence: null });
+  });
+
+  it("released by silence: the history says so, and never that the receiver confirmed", async () => {
+    const x = setup();
+    x.warp(3 * DAY);
+    const tx = `0x${"5".repeat(64)}`;
+    const e = (name: string, args: Record<string, unknown>) => x.logs.push({ name, args: { id: 7n, partId: 0n, ...args }, block: 50, logIndex: x.logs.length, time: x.at(), tx });
+    e("ReceivedBySilence", {});
+    e("PartStatus", { state: 2, by: lo(stranger), ref: `0x${"0".repeat(64)}` });
+    e("DealPaid", {});
+    x.part.state = "closed";
+    const v = (await x.as(cust, "GET", "/toman/disputes/7/0")).json();
+    expect(v.steps.map((s: { kind: string }) => s.kind)).toEqual(["opened", "sent", "received-by-silence", "paid"]);
+    expect(v.result).toMatchObject({ by: "paid", toPayee: "5000000" });
+  });
+
+  it("a signed \"not received\" is sent for the receiver, only theirs, only while the part is sent, once at a time", async () => {
+    const sent: unknown[][] = [];
+    let fail = false;
+    const x = setup({
+      relay: async (...a) => {
+        if (fail) throw new Error("reverted");
+        sent.push(a);
+        x.disputeOnChain(lo(cust), a[2]);
+      },
+    });
+    const url = "/toman/disputes/7/0/not-received";
+    const sign = (who: typeof cust, reason: 1 | 2 | 3 | 4, part = 0n) => who.signTypedData(buildTomanNotReceivedTypedData(7n, part, reason, CHAIN, ESCROW));
+    const good = await sign(cust, 1);
+    expect((await x.as(null, "POST", url, { reason: 1, signature: good })).statusCode).toBe(401);
+    // The payer, a stranger, another reason, another part, the escrow's own reason.
+    expect((await x.as(shop, "POST", url, { reason: 1, signature: await sign(shop, 1) })).statusCode).toBe(404);
+    expect((await x.as(stranger, "POST", url, { reason: 1, signature: await sign(stranger, 1) })).statusCode).toBe(404);
+    expect((await x.as(cust, "POST", url, { reason: 2, signature: good })).statusCode).toBe(401);
+    expect((await x.as(cust, "POST", url, { reason: 1, signature: await sign(cust, 1, 1n) })).statusCode).toBe(401);
+    expect((await x.as(cust, "POST", url, { reason: 0, signature: good })).statusCode).toBe(400);
+    expect((await x.as(cust, "POST", "/toman/disputes/8/0/not-received", { reason: 1, signature: good })).statusCode).toBe(404);
+    expect(sent).toEqual([]);
+    fail = true;
+    expect((await x.as(cust, "POST", url, { reason: 1, signature: good })).json().code).toBe("not-sent");
+    fail = false;
+    expect((await x.as(cust, "POST", url, { reason: 1, signature: good })).statusCode).toBe(201);
+    expect(sent).toEqual([[7n, 0, 1, good]]);
+    expect((await x.as(cust, "GET", "/toman/disputes")).json().disputes).toHaveLength(1);
+    // Answered: nothing is sent twice.
+    expect((await x.as(cust, "POST", url, { reason: 1, signature: good })).json().code).toBe("disputed");
+    // A server without the keeper's key says so.
+    const y = setup();
+    expect((await y.as(cust, "POST", url, { reason: 1, signature: good })).json().code).toBe("no-relay");
+  });
+
   it("a split one side signed is checked before the other side may use it; the escrow's digest matches", async () => {
     const x = setup();
-    x.disputeOnChain(lo(cust), 0); // after 48 hours, by itself
+    x.disputeOnChain(lo(cust), 0); // after 3 days, by itself (no receipt with its code)
     x.draw();
     const toPayee = toPayeeFor(5_000_000n, 1_450_000n, 725_000n);
     expect(toPayee).toBe(2_500_000n);

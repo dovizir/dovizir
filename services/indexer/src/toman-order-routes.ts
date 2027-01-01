@@ -55,6 +55,7 @@ import { codeHashOf, normalizeCode, parseImage, receiptHashOf, saleByEscrowId, t
 import { buyRateToman } from "./toman-sale-routes.js";
 import { sellRateToman } from "./toman-purchase-routes.js";
 import type { EscrowChain, PartNow } from "./toman-escrow-chain.js";
+import type { TomanAnswers } from "./toman-answers.js";
 import {
   arrivalTime,
   CUSTOMER,
@@ -118,6 +119,7 @@ export interface TomanOrderDeps {
   escrow: EscrowChain | null;
   now: () => number;
   limited: (who: string, reply: FastifyReply) => boolean;
+  answers?: TomanAnswers;
 }
 
 type Who = "customer" | "sarraf" | "representative";
@@ -372,9 +374,11 @@ export function registerTomanOrderRoutes(app: FastifyInstance, deps: TomanOrderD
       representative: { handle: deps.handleOf(p.rep), kind: r?.kind ?? "shop", isSarraf: p.rep === o.sarraf },
       account: repAcct ? { bank: repAcct.bank, kind: repAcct.kind } : null,
       receipt: rc,
+      silence: p.chain === "sent" && o.escrowId !== null ? (deps.answers?.open(o.escrowId, p.idx) ?? null) : null,
       ...(fromCustomer ? { from: { holder: fromCustomer.holder, ends: tail(fromCustomer) } } : {}),
     };
-    if (role === "customer") return base;
+    if (role === "customer")
+      return { ...base, usuallyAnswers: o.direction === "buy" && o.escrowId !== null && (p.chain === "waiting" || p.chain === "sent") ? (deps.answers?.speed(p.rep) ?? null) : null };
     const ext = { ...base, offer: p.offer, answerBy: p.offer === "offered" ? p.answerBy : null };
     if (role === "sarraf") return { ...ext, representativeAddress: p.rep, declined: p.declinedBy.length };
     return ext;
