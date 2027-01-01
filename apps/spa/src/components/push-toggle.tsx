@@ -9,6 +9,7 @@ import { useRampSession } from "@/lib/ramp-auth";
 import {
   disablePush,
   enablePush,
+  MAINTAINER_PUSH_KEYS,
   PUSH_STRING_KEYS,
   pushState,
   syncPushStrings,
@@ -19,10 +20,12 @@ import {
 /** The locale's notification strings for the service worker. */
 function usePushStrings(): PushStrings {
   const t = useTranslations("v1push");
+  const tm = useTranslations("maintainer.push");
   const { locale } = useLocaleSwitch();
-  const n = Object.fromEntries(
-    PUSH_STRING_KEYS.map((k) => [k, { title: t(`n.${k}.title`), body: t(`n.${k}.body`) }]),
-  ) as PushStrings["n"];
+  const n = Object.fromEntries([
+    ...PUSH_STRING_KEYS.map((k) => [k, { title: t(`n.${k}.title`), body: t(`n.${k}.body`) }]),
+    ...MAINTAINER_PUSH_KEYS.map((k) => [k, { title: tm(`${k}.title`), body: tm(`${k}.body`) }]),
+  ]) as PushStrings["n"];
   return { locale, dir: dirOf(locale), n };
 }
 
@@ -31,8 +34,9 @@ function usePushStrings(): PushStrings {
  * for permission only on the click. Unsupported, denied, unreachable: a
  * quiet line of text, and the app works exactly the same.
  */
-export function PushToggle({ variant = "customer", onState }: { variant?: "customer" | "desk"; onState?: (s: PushState) => void }) {
+export function PushToggle({ variant = "customer", onState }: { variant?: "customer" | "desk" | "maintainer"; onState?: (s: PushState) => void }) {
   const t = useTranslations("v1push");
+  const tm = useTranslations("maintainer.push");
   const { address } = useAccount();
   const session = useRampSession();
   const strings = usePushStrings();
@@ -80,9 +84,9 @@ export function PushToggle({ variant = "customer", onState }: { variant?: "custo
   const shown = state === "on" || state === "off";
 
   return (
-    <section className={`flex flex-col gap-md rounded-lg bg-surface shadow-card ${variant === "desk" ? "p-lg" : "p-xl"}`} data-testid="push-toggle">
+    <section className={`flex flex-col gap-md rounded-lg bg-surface shadow-card ${variant === "customer" ? "p-xl" : "p-lg"}`} data-testid="push-toggle">
       <h2 className="text-base font-semibold text-foreground">{t("title")}</h2>
-      <p className="text-sm text-muted">{variant === "desk" ? t("deskBody") : t("body")}</p>
+      <p className="text-sm text-muted">{variant === "maintainer" ? tm("about") : variant === "desk" ? t("deskBody") : t("body")}</p>
 
       {shown && (
         <label className="flex items-center justify-between gap-md rounded-md bg-surface-alt px-lg py-md">

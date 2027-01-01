@@ -80,7 +80,7 @@ export function useCostTreasury(desk?: Hex) {
     refetchInterval: 10_000,
     queryFn: async () => {
       const c = { address: a.costTreasury, abi: costTreasuryAbi } as const;
-      const [held, reserve, due, lastYear, paidOut, donated, charity, sacrificed, redeemFees, credit] = await Promise.all([
+      const [held, reserve, due, lastYear, paidOut, donated, charity, sacrificed, redeemFees, credit, allCredit, refused] = await Promise.all([
         pc!.readContract({ ...c, functionName: "funds" }),
         pc!.readContract({ ...c, functionName: "reserve" }),
         pc!.readContract({ ...c, functionName: "claimsDue" }),
@@ -91,8 +91,10 @@ export function useCostTreasury(desk?: Hex) {
         pc!.readContract({ ...c, functionName: "totalSacrificed" }),
         pc!.readContract({ ...c, functionName: "totalRedeemFees" }),
         desk ? pc!.readContract({ ...c, functionName: "gasCredit", args: [desk] }) : Promise.resolve(0n),
+        pc!.readContract({ ...c, functionName: "totalGasCredit" }),
+        pc!.readContract({ ...c, functionName: "totalOwed" }),
       ]);
-      return { held, reserve, due, lastYear, paidOut, donated, charity, sacrificed, redeemFees, credit };
+      return { held, reserve, due, lastYear, paidOut, donated, charity, sacrificed, redeemFees, credit, allCredit, refused };
     },
   });
 }

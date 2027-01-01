@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import vm from "node:vm";
 import { describe, expect, it, vi } from "vitest";
-import { PUSH_STRING_KEYS, b64urlToBytes } from "./push";
+import { MAINTAINER_PUSH_KEYS, PUSH_STRING_KEYS, b64urlToBytes } from "./push";
 
 const SRC = readFileSync(join(__dirname, "../../public/push-sw.js"), "utf8");
 const en = JSON.parse(readFileSync(join(__dirname, "../messages/en.json"), "utf8"));
@@ -47,6 +47,16 @@ describe("push routing map", () => {
     [null, "/"],
   ])("%j → %s", (data, route) => {
     expect(api.routeFor(data)).toBe(route);
+  });
+
+  it("sends the maintainer's alerts to the maintainer app, in its own words", () => {
+    const stored = { locale: "en", dir: "ltr", n: { ...en.v1push.n, maintainerUrgent: en.maintainer.push.maintainerUrgent, maintainerDaily: en.maintainer.push.maintainerDaily } };
+    for (const [t, key, urgent] of [["maintainer-urgent", "maintainerUrgent", true], ["maintainer-daily", "maintainerDaily", false]] as const) {
+      expect(api.routeFor({ t })).toBe("/maintainer");
+      expect(MAINTAINER_PUSH_KEYS).toContain(key);
+      expect(api.render({ t }, stored)).toMatchObject({ title: en.maintainer.push[key].title, urgent, tag: key });
+    }
+    expect(api.render({ t: "maintainer-urgent" }, null).title).toBe(fa.maintainer.push.maintainerUrgent.title);
   });
 
   it("never lets an id escape the route", () => {

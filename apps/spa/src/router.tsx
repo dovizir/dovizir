@@ -3,6 +3,7 @@ import { lazy, Suspense, type ComponentType } from "react";
 import ConsumerLayout from "./routes/consumer/layout";
 import DeskLayout from "./routes/desk/layout";
 import AdminLayout from "./routes/admin/layout";
+import MaintainerLayout from "./routes/maintainer/layout";
 import { RouteError } from "./components/route-error";
 import { DONOR_PLEDGES } from "./lib/support/flag";
 import { SHOP_ESCROW } from "./lib/shop/flag";
@@ -118,6 +119,18 @@ export const router = createBrowserRouter([
     element: <AdminLayout />,
     errorElement: <RouteError />,
     children: [{ path: "admin", element: L(() => import("./routes/admin/page")) }],
+  },
+  {
+    path: "maintainer",
+    element: <MaintainerLayout />,
+    errorElement: <RouteError />,
+    children: [
+      { index: true, element: L(() => import("./components/maintainer/inbox").then((m) => ({ default: m.MaintainerInbox }))) },
+      { path: "decision/:id", element: L(() => import("./components/maintainer/inbox/decision").then((m) => ({ default: m.DecisionPage }))) },
+      { path: "controls", element: L(() => import("./components/maintainer/controls").then((m) => ({ default: m.MaintainerControls }))) },
+      { path: "money", element: L(() => import("./components/maintainer/money").then((m) => ({ default: m.MaintainerMoney }))) },
+      { path: "health", element: L(() => import("./components/maintainer/health").then((m) => ({ default: m.MaintainerHealth }))) },
+    ],
   },
   // Public donor page, outside both shells (no wallet). Off unless the flag is on.
   ...(DONOR_PLEDGES ? [{ path: "support", element: L(() => import("./routes/support/page")), errorElement: <RouteError /> }] : []),

@@ -103,7 +103,30 @@ export const erc20Abi = parseAbi([
 ]);
 export const paymasterAbi = parseAbi([
   "function maintainerFund() view returns (uint256)",
+  // The maintainer's own balance and the EntryPoint stake
+  "function maintainerUsdt() view returns (uint256)",
+  "function getDeposit() view returns (uint256)",
+  "function entryPoint() view returns (address)",
+  "function topUpSwap() view returns (address)",
+  "function setTopUpSwap(address swap)",
+  "function deposit() payable",
+  "function withdrawTo(address to, uint256 amount)",
+  "function withdrawUsdt(address to)",
+  "function addStake(uint32 unstakeDelaySec) payable",
+  "function unlockStake()",
+  "function withdrawStake(address to)",
   "function maxCostPerOp() view returns (uint256)",
+]);
+
+/** ERC-4337 v0.6 EntryPoint: what the paymaster holds and has staked. */
+export const entryPointAbi = parseAbi([
+  "function getDepositInfo(address account) view returns ((uint112 deposit, bool staked, uint112 stake, uint32 unstakeDelaySec, uint48 withdrawTime))",
+]);
+
+/** The swap a provider must offer (DovizirTankSwap), as far as the app can check it. */
+export const swapAbi = parseAbi([
+  "function usdt() view returns (address)",
+  "function quoteUsdtToCelo(uint256 usdtIn) view returns (uint256)",
 ]);
 
 /** CostTreasury: deposit charges and donations, run at cost. */
@@ -129,4 +152,25 @@ export const costTreasuryAbi = parseAbi([
   "function totalRedeemFees() view returns (uint256)",
   "function gasCredit(address) view returns (uint256)",
   "function refill(address sarraf)",
+  "function totalGasCredit() view returns (uint256)",
+  "function totalOwed() view returns (uint256)",
+  // The provider that buys CELO for the sarrafs' fee balances
+  "function usdt() view returns (address)",
+  "function swap() view returns (address)",
+  "function currentSwap() view returns (address)",
+  "function pendingSwap() view returns (address)",
+  "function pendingSwapAt() view returns (uint64)",
+  "function proposeSwap(address swap)",
+  // Charity
+  "function governor() view returns (address)",
+  "function governorReplaced() view returns (bool)",
+  "function charities() view returns ((address wallet, uint16 shareBps, string name)[])",
+  "function pendingCharities() view returns ((address wallet, uint16 shareBps, string name)[])",
+  "function pendingListAt() view returns (uint64)",
+  "function proposeCharities(address[] wallets, uint16[] shareBps, string[] names)",
+  "function replaceGovernor(address next)",
+  "function distribute()",
+  "function owed(address wallet) view returns (uint256)",
+  "function claim(address wallet)",
+  "function recordSacrifice(uint256 amount, string note)",
 ]);

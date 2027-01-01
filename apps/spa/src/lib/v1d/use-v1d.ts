@@ -36,12 +36,13 @@ export function useTx() {
   const { writeContractAsync } = useWriteContract();
   const [state, setState] = useState<TxState>({ status: "idle" });
 
-  async function send(req: { address: Hex; abi: Abi; functionName: string; args?: readonly unknown[] }) {
+  async function send(req: { address: Hex; abi: Abi; functionName: string; args?: readonly unknown[]; value?: bigint; chainId?: number }) {
     setState({ status: "pending" });
     try {
       const hash = await writeContractAsync(req as never);
       setState({ status: "pending", hash });
-      await publicClient!.waitForTransactionReceipt({ hash });
+      const receipt = await publicClient!.waitForTransactionReceipt({ hash });
+      if (receipt.status === "reverted") throw new Error("The contract refused the transaction.");
       setState({ status: "done", hash });
       return hash;
     } catch (e) {
