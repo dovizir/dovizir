@@ -9,9 +9,12 @@
 // A new desk sees what it still needs, deposits USDT and fills its
 // network-fee balance. A customer opens its invitation, reads that the sarraf
 // is new, and signs twice (request + consent). The desk approves, hands out
-// hawala, and is still not certified. The maintainer names an approver in
-// /admin; the approver's wallet opens only the business check, approves the
-// business, and withdraws it again. Screens are shot at 360px in en and fa.
+// hawala, and is still not certified: the customer and the desk read why there
+// are no toman deals yet. The customer cannot take a handle that reads as
+// Dovizir's; it takes another, and the maintainer removes that one in /admin.
+// The maintainer names an approver there; the approver's wallet opens only the
+// business check, approves the business, and withdraws it again. Screens are
+// shot at 360px in en and fa.
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -183,6 +186,34 @@ try {
   const snapshot = await (await fetch(`${BASE}/_indexer/snapshot`)).text();
   ok(!snapshot.toLowerCase().includes(D.toLowerCase()), "the public list does not name it");
 
+  step("its member reads why there are no toman deals yet, and so does the desk");
+  const synced = async () => BigInt((await (await fetch(`${BASE}/_indexer/health`)).json()).lastSyncedBlock) >= (await pub.getBlockNumber());
+  await until(synced, "the indexer knows the member");
+  await new Promise((r) => setTimeout(r, 2_500)); // and its 2-second event cache
+  await customer.goto(`${BASE}/sell-toman`);
+  await customer.getByText(/^Your sarraf is not certified now/).waitFor();
+  await shot(customer, "customer-sell-toman", '[data-testid="sell-method"]');
+  await customer.goto(`${BASE}/my-name`);
+  await shot(customer, "customer-my-name", '[data-testid="toman-name-not-certified"]');
+  await desk.goto(`${BASE}/desk/names`);
+  await shot(desk, "desk-names", '[data-testid="names-not-certified"]');
+
+  step("a handle: not one that reads as Dovizir's");
+  await customer.goto(`${BASE}/`);
+  await customer.getByRole("button", { name: "Keep it off" }).click(); // the home first asks about recovery by the sarraf
+  const handle = customer.getByLabel("Handle", { exact: true });
+  const hers = `sara-${Date.now().toString(36)}`; // a handle is used once, on this chain's database too
+  await customer.getByTestId("move-sarraf").waitFor();
+  ok((await customer.getByText("no longer certified").count()) === 0, "the home does not say that a new sarraf lost its certification");
+  await handle.fill("dovizir-support");
+  await customer.getByText("This name is kept for Dovizir. Choose another.").waitFor();
+  ok(await customer.getByRole("button", { name: "Claim handle" }).isDisabled(), "it cannot be claimed");
+  await shot(customer, "customer-handle", 'input[maxlength="32"]');
+  await handle.fill(hers);
+  await customer.getByRole("button", { name: "Claim handle" }).click();
+  await customer.getByTestId("my-handle").getByText(`@${hers}`).waitFor();
+  console.log("  ✓ another one is hers");
+
   step("the maintainer names an approver");
   await wallet(DEPLOYER).sendTransaction({ to: APPROVER.address, value: parseEther("1") });
   const admin = await persona(browser, "admin", MAINTAINER);
@@ -202,6 +233,22 @@ try {
   await admin.getByTestId("admin-new-gas-set").click();
   await admin.getByText(/^50 /).first().waitFor();
   await shot(admin, "admin-maintainer", '[data-testid="admin-business"]');
+
+  step("the maintainer takes a handle away");
+  const handles = admin.getByTestId("admin-handle");
+  await handles.getByRole("textbox").fill("@nobody-here");
+  await handles.getByRole("button").click();
+  await admin.getByText("No account has this @handle.").waitFor();
+  await handles.getByRole("textbox").fill(`@${hers}`);
+  await handles.getByRole("button").click();
+  await admin.getByText("Handle removed.").waitFor();
+  await customer.goto(`${BASE}/my-name`); // signs in, so the home asks the server for her handle
+  await customer.getByTestId("toman-name-not-certified").waitFor();
+  await customer.getByRole("link", { name: "Home" }).click();
+  await handle.fill(hers);
+  await customer.getByRole("button", { name: "Claim handle" }).click();
+  await customer.getByText("This handle is taken. Try another.").waitFor();
+  console.log("  ✓ it is gone for good");
 
   step("the approver approves, then withdraws");
   const approver = await persona(browser, "approver", APPROVER);

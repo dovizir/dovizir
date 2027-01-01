@@ -18,7 +18,7 @@ export const HANDLE_ACTION_TTL_SECONDS = 600;
 export type HandleActionName = "claim" | "release" | "revoke";
 
 export interface HandleAction {
-  /** Who signs: the account itself, or its sarraf for "revoke". */
+  /** Who signs: the account itself; for "revoke" its sarraf or the maintainer. */
   signer: Address;
   /** Whose handle. */
   account: Address;
@@ -51,6 +51,56 @@ export function isValidHandle(h: string): boolean {
   return (
     /^[a-z0-9-]{3,32}$/.test(h) && !h.startsWith("-") && !h.endsWith("-") && !h.includes("--") && !SARRAF_SLUG_RE.test(h)
   );
+}
+
+// Names that read as Dovizir or its staff: in English, and the Persian, Arabic
+// and Turkish words as people write them in Latin letters (a handle has no others).
+
+const LOOKALIKE: Record<string, string> = { "0": "o", "1": "i", l: "i", "2": "z", "3": "e", "4": "a", "5": "s", "7": "t" };
+/** One spelling for look-alikes: a digit or "l" for the letter it resembles, "rn" for "m", a doubled consonant for one. */
+const fold = (s: string) =>
+  s.replace(/rn/g, "m").replace(/[0-57l]/g, (c) => LOOKALIKE[c]!).replace(/([^aeiou])\1+/g, "$1");
+
+const BRAND = /(?:d|ci)[aeiou]+[vwf][eiy]+[sz][eiy]+r/; // "ci": what "cl" folds to, and "cl" looks like "d"
+const ADMIN = /^a(?:d|ci)min|a(?:d|ci)min$/; // not in the middle: badminton
+/** Reserved wherever they appear. */
+const STAFF = [
+  ..."support helpdesk maintain moderator administrat official".split(" "),
+  // fa: support, management, maintainer
+  ..."poshtib pushtib modiriat modiriyat negahdarand gardanand".split(" "),
+  // ar: the supervisor, the manager, the support
+  ..."almushrif almoshrif almudir almodir elmudir elmodir aldaam aldaem eldaam".split(" "),
+  // tr: support, administrator, management, maintainer
+  ..."destek yonetici yonetim bakimci".split(" "),
+].map(fold);
+/** Reserved as a whole word only: short, or part of ordinary names (Modiri). */
+const STAFF_WORDS = new Set(
+  [
+    ..."help security staff".split(" "),
+    // fa: administrator, official
+    ..."modir rasmi".split(" "),
+    // ar: manager, supervisor, support, help, management
+    ..."mudir mushrif moshrif daam daem musaada mosaada idara edara".split(" "),
+    // tr: authorised, official
+    ..."yetkili resmi".split(" "),
+  ].map(fold),
+);
+
+/**
+ * A name nobody may claim, because it reads as Dovizir, its support or its
+ * administrators. No list catches every variant: the maintainer can also take a
+ * handle away. "doviz" stays free (Turkish for foreign currency).
+ */
+export function isReservedHandle(h: string): boolean {
+  const words = h.split("-");
+  const joined = words.join("");
+  if (words.some((w) => BRAND.test(fold(w))) || fold(joined).replace(BRAND, "") === "") return true;
+  return [...words, joined].some((w) => {
+    if (STAFF.some((x) => fold(w).includes(x))) return true;
+    // Digits around a word may be just digits: "modir24".
+    const spellings = [w, w.replace(/\d+$/, "")].flatMap((x) => [x, x.replace(/^\d+/, "")]).map(fold);
+    return spellings.some((x) => STAFF_WORDS.has(x) || ADMIN.test(x));
+  });
 }
 
 /** A short-lived opaque pay target ("~…") for an account without a handle. */

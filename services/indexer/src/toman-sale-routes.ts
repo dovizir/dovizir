@@ -43,7 +43,7 @@ import {
   LedgerTampered,
   luhnOk,
   NAME_RE_BAD,
-  nameStatus,
+  nameTerms,
   openDeal,
   reserve,
   saleDecision,
@@ -90,6 +90,7 @@ export interface TomanSaleDeps {
   reader: (req: { headers: Record<string, unknown> }) => string | null;
   homeOf: (account: string) => string | undefined;
   isSarraf: (account: string) => boolean;
+  isCertified: (sarraf: string) => boolean;
   sarrafName: (sarraf: string) => string | null;
   handleOf: (account: string) => string | null;
   /** The escrow on chain; null = not deployed here (sales are refused, fail closed). */
@@ -389,7 +390,6 @@ export function registerTomanSaleRoutes(app: FastifyInstance, deps: TomanSaleDep
     if (rate) max = min(max, usdtForToman(lim, rate));
     else max = 0n;
     const home = deps.homeOf(who);
-    const ns = nameStatus(db, who, home);
     return {
       sarraf: sarrafLabel(sarraf),
       ownSarraf: home === sarraf,
@@ -400,7 +400,7 @@ export function registerTomanSaleRoutes(app: FastifyInstance, deps: TomanSaleDep
       maxUsdt: str(max),
       perDealUsdt: str(settings.deal.perDeal),
       left7dUsdt: str(left7d > 0n ? left7d : 0n),
-      name: { checked: ns.checked, void: ns.void },
+      name: nameTerms(db, deps, who),
     };
   });
 
@@ -427,7 +427,7 @@ export function registerTomanSaleRoutes(app: FastifyInstance, deps: TomanSaleDep
     const toman = tomanForUsdt(q.usdt, rate);
     if (toman <= 0n) return reply.code(400).send({ error: "amount too small" });
     const t = now();
-    const deps2 = { key, settings, homeOf: deps.homeOf, now: t };
+    const deps2 = { key, settings, homeOf: deps.homeOf, isCertified: deps.isCertified, now: t };
     // Everything below is synchronous: no await between the checks and the writes.
     const check = checkTomanDeal(db, deps2, { customer: who, sarraf: r.sarraf, rep: r.rep, usdt: q.usdt, direction: "customer-sells" });
     if (!check.ok) return reply.code(422).send({ error: check.message, code: check.code, ...(check.most !== undefined ? { most: str(check.most) } : {}) });

@@ -52,6 +52,7 @@ export function useTomanErrorText() {
     if (e instanceof TomanError) {
       const known = [
         "refused",
+        "sarraf-not-certified",
         "name-not-checked",
         "name-void",
         "per-deal",

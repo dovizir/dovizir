@@ -127,10 +127,15 @@ ok(!eq(d.maintainer, await r(d.iouToken, "deployer() view returns (address)")), 
 // Unset, no sarraf without a certification could ever add a member.
 ok(eq(await r(d.memberRegistry, "paymaster() view returns (address)"), d.paymaster), "MemberRegistry.paymaster = paymaster");
 console.log(`  · a new sarraf needs ${Number(await r(d.memberRegistry, "newSarrafGas() view returns (uint256)")) / 1e18} ${SYM} in its tank to add a member`);
+// With the 7-day average, this wallet decides who is certified: named by the
+// deployment itself, and neither the deployer nor the maintainer (dev chain: the maintainer).
 const approver = await r(d.sarrafRegistry, "businessApprover() view returns (address)");
-if (BigInt(approver) === 0n) console.log("  · business approver unset: no sarraf can be certified until the maintainer names one");
-else if (TETHER[chainId]) ok(!eq(approver, d.maintainer), `business approver ${approver} is not the maintainer`);
-else console.log(`  · business approver ${approver}`);
+if (chainId === 31337) console.log(`  · business approver ${approver} (dev chain)`);
+else {
+  ok(BigInt(approver) !== 0n, `business approver set: ${approver}`);
+  ok(!eq(approver, d.maintainer), "business approver is not the maintainer");
+  ok(!eq(approver, await r(d.sarrafRegistry, "deployer() view returns (address)")), "business approver is not the deployer");
+}
 
 console.log("recovery");
 // Unwired, an account without recovery words could hold any amount.

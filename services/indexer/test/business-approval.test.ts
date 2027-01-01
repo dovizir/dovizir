@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { approvalOf, certifiedSarrafs, certStatus, everCertified } from "../src/derive.js";
+import { approvalOf, certifiedSarrafs, certStatus, everCertified, newSarrafOf } from "../src/derive.js";
 import { openDb, upsertEvents } from "../src/db.js";
 import { snapshot } from "../src/store.js";
 import type { IndexedEvent } from "../src/types.js";
@@ -50,5 +50,21 @@ describe("business approval", () => {
     expect(s.find((x) => x.sarraf === A)).toMatchObject({ everCertified: true, business: { approvedAt: 100 } });
     expect(s.find((x) => x.sarraf === B)).toMatchObject({ everCertified: false, certifiedOnChain: false });
     expect(s.find((x) => x.sarraf === B)).not.toHaveProperty("business");
+  });
+
+  it("an account shares the small limits of a sarraf that was never certified, also after leaving it", () => {
+    const M = "0x00000000000000000000000000000000000000c1";
+    const member = (event: string, args: Record<string, string>, t: number) => ev(event, { member: M, ...args }, t, "memberRegistry");
+    const joinedB = member("MemberAdded", { sarraf: B }, 120);
+    expect(newSarrafOf([certified, joinedB], M)).toBe(B);
+    expect(newSarrafOf([certified, joinedB, member("MemberRemoved", { sarraf: B }, 130)], M)).toBe(B);
+    expect(newSarrafOf([certified, joinedB, member("MemberLeft", { sarraf: B }, 130), member("MemberAdded", { sarraf: A }, 140)], M)).toBeNull();
+    // Certified once is enough, for the sarraf and for its members.
+    const lost = [certified, member("MemberAdded", { sarraf: A }, 120), ev("Decertified", { sarraf: A }, 130), member("MemberLeft", { sarraf: A }, 140)];
+    expect(newSarrafOf(lost, M)).toBeNull();
+    expect(newSarrafOf(lost, A)).toBeNull();
+    // A sarraf without a certification, and an account nobody added, answer for themselves.
+    expect(newSarrafOf([certified, joinedB], B.toUpperCase().replace("0X", "0x"))).toBe(B);
+    expect(newSarrafOf([certified], M)).toBe(M);
   });
 });

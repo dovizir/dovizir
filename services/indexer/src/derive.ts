@@ -358,6 +358,22 @@ export function everCertified(events: IndexedEvent[], sarraf: string): boolean {
   return events.some((e) => e.contract === "sarrafRegistry" && e.event === "Certified" && lc(e.args.sarraf) === s);
 }
 
+/**
+ * Whose small limits `account` shares: its sarraf (the last one, if it left;
+ * itself, if it never had one) when that has never been certified. Null = the
+ * normal limits. Anybody can become a sarraf and add members.
+ */
+export function newSarrafOf(events: IndexedEvent[], account: string): string | null {
+  const m = lc(account);
+  let sarraf = m;
+  for (const e of events) {
+    if (e.contract !== "memberRegistry") continue;
+    if (e.event === "MemberAdded" && lc(e.args.member) === m) sarraf = lc(e.args.sarraf);
+    else if (e.event === "MemberRehomed" && lc(e.args.member) === m) sarraf = lc(e.args.toSarraf);
+  }
+  return everCertified(events, m) || everCertified(events, sarraf) ? null : sarraf;
+}
+
 /** A suspension that is announced or in force; `from` in unix seconds. */
 export interface Suspension {
   from: number;

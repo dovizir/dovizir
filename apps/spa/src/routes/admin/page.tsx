@@ -22,6 +22,7 @@ import { SHOP_ESCROW } from "@/lib/shop/flag";
 import { ShopAdminSection } from "@/components/shop/admin-section";
 import { TreasuryFigures, useChargeRate, useFeeDate, useRedeemRate } from "@/components/desk/issuance-fee";
 import { BusinessAdmin, NewSarrafGasAdmin, useBusinessApprover } from "@/components/admin-business";
+import { HandleAdmin } from "@/components/admin-handle";
 import { CostClaimsAdmin } from "@/components/desk/cost-claims";
 import { MAX_FEE_BPS, MAX_REDEEM_BPS, bpsPercent } from "@/lib/v1d/issuance-fee";
 
@@ -605,6 +606,8 @@ export default function AdminPage() {
       <BusinessAdmin maintainer />
 
       <NewSarrafGasAdmin />
+
+      <HandleAdmin />
 
       <Card title={tf("title")} hint={tf("adminHint")}>
         <RateAdmin testid="admin-issuance-fee" useRate={useChargeRate} queryKey="charge-rate" max={MAX_FEE_BPS} raise="raiseIssuanceFee" lower="lowerIssuanceFee" />

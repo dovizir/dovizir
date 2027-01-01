@@ -68,6 +68,7 @@ function PurchaseById({ id }: { id: string }) {
 export default function BuyTomanPage() {
   const t = useTranslations("toman.buy");
   const tw = useTranslations("toman.buy.ways");
+  const tn = useTranslations("toman.name");
   const errorText = useTomanErrorText();
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -100,7 +101,7 @@ export default function BuyTomanPage() {
   const maxUsdt = terms.data ? BigInt(terms.data.maxUsdt) : 0n;
   const toman = tomanToPayFor(value, terms.data?.rate ?? null);
   const over = !!terms.data && value > maxUsdt;
-  const named = !!terms.data?.name.checked;
+  const named = !!terms.data?.name.checked && !terms.data.name.sarrafNotCertified;
   const base = !busy && !!terms.data?.rate && named && value > 0n && terms.data.ways.includes(way);
   const canRequest = base && !!code && !!terms.data?.representative?.open && !over;
   // Without a representative, the limits are checked when one scans the code.
@@ -160,9 +161,9 @@ export default function BuyTomanPage() {
           </Link>
         </Msg>
       ) : null}
-      {terms.data && !terms.data.name.checked ? (
+      {terms.data && !named ? (
         <Msg tone="danger">
-          {terms.data.name.void ? t("nameVoid") : t("nameFirst")}{" "}
+          {terms.data.name.sarrafNotCertified ? tn("notCertified") : terms.data.name.void ? t("nameVoid") : t("nameFirst")}{" "}
           <Link className="font-semibold underline" to="/my-name">
             {t("myName")}
           </Link>

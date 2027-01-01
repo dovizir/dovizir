@@ -20,6 +20,7 @@ access are not available to automation.
 |---|---|
 | Deployer wallet (Ledger or `cast wallet import deployer`) | hold about 10 CELO (the script refuses under 5); used once: about 14M gas, about 2.8 CELO at 200 gwei; forge's own estimate, with its gas and fee headroom, is about 7.2 CELO |
 | Maintainer wallet (Ledger / Safe) | owns caps, pause, its own paymaster balance, the top-up swap, treasury payouts; ≠ deployer |
+| Business approver wallet | approves checked businesses, which certification needs; ≠ maintainer, deployer and recovery signer ("Account recovery" below) |
 | Paid Celo RPC | for Alto + the indexer (forno.celo.org works for reads; Alto runs unsafe mode, so `debug_traceCall` is not needed) |
 | Bundler executor key (hot, on the server) | about 50 CELO; refilled when monitoring alerts |
 | CELO for the paymaster | 100 stake + about 100 as the maintainer's own balance (`deposit()`). Sarrafs pay their members' gas from their own tanks ("Network fees" below) |
@@ -35,10 +36,10 @@ ops/prod/dress-rehearsal.sh          # on this exact commit: must print DRESS RE
 Then deploy:
 ```bash
 # a FRESH shell: never one that sourced ops/qa/env.sh (it exports TWAB_WINDOW for Celo Sepolia)
-RPC_URL=https://<celo-rpc> MAINTAINER=0x<maintainer> DEPLOYER="--ledger" \
+RPC_URL=https://<celo-rpc> MAINTAINER=0x<maintainer> BUSINESS_APPROVER=0x<approver> DEPLOYER="--ledger" \
 ETHERSCAN_API_KEY=<celoscan> ops/prod/deploy-mainnet.sh
 ```
-The script runs preflight checks (EntryPoint, factory, Tether: 6 decimals; maintainer ≠ deployer; balance), a simulation against live state and a typed confirmation (`DEPLOY 42220`). On mainnet it **refuses** to run while `PRIVATE_KEY` or any `DeployV1` parameter override (`TWAB_WINDOW`, `WALLET_CAP`, `SARRAF_CAP`, `MAX_FEE_PER_GAS`, …) is set in the environment: those are immutable once deployed. It then broadcasts, writes `deployments/42220.startblock` (the deploy block, where the indexer starts) and runs `verify-deployment.mjs` with the paymaster still unfunded.
+The script runs preflight checks (EntryPoint, factory, Tether: 6 decimals; maintainer ≠ deployer; the business approver is a wallet of its own; balance), a simulation against live state and a typed confirmation (`DEPLOY 42220`). On mainnet it **refuses** to run while `PRIVATE_KEY` or any `DeployV1` parameter override (`TWAB_WINDOW`, `WALLET_CAP`, `SARRAF_CAP`, `MAX_FEE_PER_GAS`, …) is set in the environment: those are immutable once deployed. It then broadcasts, writes `deployments/42220.startblock` (the deploy block, where the indexer starts) and runs `verify-deployment.mjs` with the paymaster still unfunded.
 
 Then, with the **maintainer** wallet, run the two commands it prints, verbatim (stake 100 CELO with a 1-day unstake delay, deposit 100 CELO), re-run
 `RPC_URL=… node ops/prod/verify-deployment.mjs packages/contracts/deployments/42220.json` until it prints **ALL CHECKS PASSED**
@@ -81,10 +82,10 @@ the USDT, less 0.50 if the tank cannot pay the gas; `withdrawUsdt(to)` collects 
   `https://api.trongrid.io` for it. **Before announcing it, send a small real amount once** and see it arrive.
 
 ### Account recovery
-- **Business approver.** `BUSINESS_APPROVER=0x… ops/prod/deploy-mainnet.sh` names the wallet that approves checked businesses (`SarrafRegistry.approveBusiness`): never the maintainer's, the deployer's or the recovery signer's. Without it nobody can be certified until the maintainer calls `setBusinessApprover(address)`, which also replaces a lost or stolen key. It can approve and withdraw approvals, nothing else.
+- **Business approver.** `BUSINESS_APPROVER=0x… ops/prod/deploy-mainnet.sh` names the wallet that approves checked businesses (`SarrafRegistry.approveBusiness`): never the maintainer's, the deployer's or the recovery signer's. The deployment does not start without it on any public chain, and `verify-deployment.mjs` fails if it is unset, the maintainer or the deployer. The maintainer replaces a lost or stolen key with `setBusinessApprover(address)`. It can approve and withdraw approvals, nothing else.
 - **Recovery signer.** `RECOVERY_SIGNER=0x… ops/prod/deploy-mainnet.sh` names the wallet that signs Dovizir's phone + email recoveries: a hardware wallet of its own, never the maintainer's or the deployer's, holding a little CELO. Unset, that recovery is off until the maintainer calls `RecoveryModule.setDovizirRecoverer(address)`; the same call replaces a lost or stolen key (its pending requests stop being executable).
 - **Reviewing.** Open `/admin?tab=recovery` with that wallet. Check the person by some way other than the two codes (call them and have them read the 12-digit code on the new phone, and compare it with the queue), then sign; 7 days later press "Complete the recovery". `health.mjs` alerts on every `DovizirRecoveryInitiated`: one you did not sign means the key is stolen.
-- **SMS and email.** There is no provider yet, so phone + email recovery is **not offered** in production (`/recovery/dovizir/config` says so). To add one, implement `CodeSender` in `services/indexer/src/code-sender.ts`, select it with `RECOVERY_CODE_SENDER`, and put its credentials in the secrets env. `RECOVERY_SENDS_PER_DAY` (default 500) caps the bill. `RECOVERY_CODE_SENDER=dev` writes codes to a file and stops the indexer at startup on any chain but 31337 and Celo Sepolia.
+- **SMS and email.** There is no provider yet, so phone + email recovery is **not offered** in production (`/recovery/dovizir/config` says so). To add one, implement `CodeSender` in `services/indexer/src/code-sender.ts`, select it with `RECOVERY_CODE_SENDER`, and put its credentials in the secrets env. `RECOVERY_SENDS_PER_DAY` (default 500) caps the bill. The members of sarrafs that have never been certified have a budget of their own on top: a fifth of it for all of them together, a 25th per sarraf (so at most 600 messages a day by default). `RECOVERY_CODE_SENDER=dev` writes codes to a file and stops the indexer at startup on any chain but 31337 and Celo Sepolia.
 - **Recovery words** need nothing from the server except the lookup of an account by its key (`/recovery/by-key`).
 
 ## 2. Go live: the hosting stack (after `deploy-mainnet.sh`)

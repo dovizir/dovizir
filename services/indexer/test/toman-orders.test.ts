@@ -82,6 +82,7 @@ function setup() {
     [lo(other), lo(sarraf)],
   ]);
   const clock = { t: T };
+  const certified = new Set([lo(sarraf)]);
   const app = Fastify({ bodyLimit: 12 * 1024 * 1024 });
   const dataKey = loadDataKey({ TOMAN_DATA_KEY: "cd".repeat(32) });
   const chain = { funded: new Map<string, FundedDeal[]>(), parts: new Map<bigint, ChainPart[]>(), used: new Set<string>(), next: 1n };
@@ -105,8 +106,8 @@ function setup() {
     reader: (req) => (typeof req.headers["x-who"] === "string" ? req.headers["x-who"] : null),
     maintainer: async () => null,
     homeOf: (x) => home.get(x.toLowerCase()),
-    isSarraf: (x) => x.toLowerCase() === lo(sarraf),
-    isCertified: (x) => x.toLowerCase() === lo(sarraf),
+    isSarraf: (x) => certified.has(x.toLowerCase()) || [...home.values()].includes(x.toLowerCase()),
+    isCertified: (x) => certified.has(x.toLowerCase()),
     sarrafName: (x) => (x === lo(sarraf) ? "Sarafi Golestan" : null),
     handleOf: (x) => ({ [lo(shop1)]: "shop-one", [lo(shop2)]: "shop-two", [lo(shop3)]: "shop-three", [lo(branch)]: "branch-north", [lo(cust)]: "sara" })[x] ?? null,
     escrow,
@@ -199,7 +200,7 @@ function setup() {
     if (ps.some((p) => p.state === "waiting" || p.state === "sent")) return;
     for (const p of ps) if (p.state === "confirmed") Object.assign(p, { state: "closed", paid: true, toPayee: p.amount });
   };
-  return { db, app, home, clock, chain, get, post, nameCheck, appoint, account, signAll, fund, setPart, release };
+  return { db, app, home, certified, clock, chain, get, post, nameCheck, appoint, account, signAll, fund, setPart, release };
 }
 
 /** The sarraf (its own branch), a branch, three shops, each with toman and accounts that can send it. */
@@ -479,6 +480,19 @@ describe("flow 3: a customer sells 10,000 USDT", () => {
     const after = (await s.post(`/toman/orders/${o2.id}/sync`, sarraf, {})).json().order;
     expect(after.parts.find((p: any) => p.idx === big.idx).outcome).toBe("returned");
   }, 30_000);
+
+  it("no large order while the customer's sarraf is not certified", async () => {
+    const s = setup();
+    await s.nameCheck();
+    const ask = () => s.post("/toman/orders", cust, { direction: "sell", usdt: "1000000000", accounts: [{ sheba: SHEBA, holder: "Sara Karimi" }] });
+    s.certified.clear();
+    const r = await ask();
+    expect(r.statusCode).toBe(422);
+    expect(r.json().code).toBe("sarraf-not-certified");
+    expect((await s.get("/toman/order/terms", cust)).json().name).toEqual({ checked: true, void: false, sarrafNotCertified: true });
+    s.certified.add(lo(sarraf));
+    expect((await ask()).statusCode).toBe(201);
+  });
 });
 
 describe("flow 4: a customer buys a large amount", () => {
