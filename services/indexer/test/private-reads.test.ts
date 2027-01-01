@@ -139,11 +139,24 @@ describe("addresses and transactions are for the sarraf and the maintainer only"
     expect(JSON.stringify(view.history)).not.toMatch(ADDRESS_OR_HASH);
   });
 
-  it("the member's sarraf still sees both", async () => {
+  it("a sarraf does not get the address of the stranger its customer paid; the maintainer does", async () => {
     const app = setup();
-    const h = await login(app, sarraf);
-    const activity = (await app.inject({ url: `/member/${member.address}/activity`, headers: h })).json();
-    expect(activity.transfers[0]).toMatchObject({ counterparty: lc(otherSarraf.address), txHash: expect.stringMatching(/^0x/) });
+    const url = `/member/${member.address}/activity`;
+    const stranger = lc(otherSarraf.address); // in this setup: neither a customer nor a sarraf
+    const mine = (await app.inject({ url, headers: await login(app, sarraf) })).json();
+    expect(JSON.stringify(mine)).not.toContain(stranger);
+    expect(mine.transfers[0]).not.toHaveProperty("txHash");
+    expect(mine.transfers[0].party).toEqual({ kind: "member", handle: null });
+    expect(mine.transfers[1]).toMatchObject({ counterparty: ZERO, txHash: expect.stringMatching(/^0x/) });
+    const ledger = await app.inject({ url: `/sarraf/${sarraf.address}/activity`, headers: await login(app, sarraf) });
+    expect(ledger.body).not.toContain(stranger);
+    // Its own customer is named; the stranger's share is a row without a name.
+    expect(ledger.json().circulation).toEqual([
+      { holder: lc(member.address), balance: "4000000", member: true },
+      { balance: "1000000", member: false },
+    ]);
+    const all = (await app.inject({ url, headers: await login(app, maintainer) })).json();
+    expect(all.transfers[0]).toMatchObject({ counterparty: stranger, txHash: expect.stringMatching(/^0x/) });
   });
 
   it("the other side's @handle is shown", async () => {

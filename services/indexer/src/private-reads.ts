@@ -2,7 +2,8 @@
  * Who may read addresses and transactions. The privacy rule: only the person's
  * sarraf (and the maintainer) see those; a member or shop reading their own
  * history gets the other side by name (labels.ts), with no address and no
- * transaction hash.
+ * transaction hash. A sarraf gets them for its own customers and for other
+ * sarrafs (public), not for the strangers its customers trade with.
  *
  *   GET /member/:addr            balance, sponsor, tx history
  *   GET /member/:addr/activity   recent IOU transfers (consumer home)
@@ -23,10 +24,12 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { allEvents, type DB } from "./db.js";
 import { holderActivity, sarrafActivity } from "./activity.js";
-import { sponsorOf } from "./derive.js";
+import { membersOf, sponsorOf } from "./derive.js";
 import type { Party } from "./labels.js";
+import { foldSealed } from "./sealed-activity.js";
 import { memberView, sarrafView, snapshot, type SarrafView } from "./store.js";
 
+const ZERO = "0x0000000000000000000000000000000000000000";
 const addr = z.string().regex(/^0x[0-9a-fA-F]{40}$/, "expected a 20-byte hex address");
 
 export interface PrivateReadsDeps {
@@ -73,14 +76,25 @@ export function registerPrivateReads(app: FastifyInstance, deps: PrivateReadsDep
     const maintainer = await isMaintainer(who);
     if (who !== target && !home && !maintainer)
       return { done: reply.code(403).send({ error: "you can only read your own activity (or your members')" }) };
-    return { target: parsed.data, events, full: home || maintainer || deps.isSarraf(who) };
+    const desk = home || deps.isSarraf(who);
+    const customers = desk && !maintainer ? new Set(membersOf(events, who)) : null;
+    /** May this reader have the other side's address (and with it the transaction)? */
+    const shows = (other: string) => {
+      const o = other.toLowerCase();
+      return maintainer || (desk && (o === ZERO || o === who || customers!.has(o) || deps.isSarraf(o)));
+    };
+    return { target: parsed.data, events, shows };
   }
+
+  const partyIn = (contracts: Set<string>) => (other: string): Party =>
+    contracts.has(other.toLowerCase()) ? { kind: "waiting" } : deps.partyOf(other);
 
   app.get("/member/:addr", async (req, reply) => {
     const g = await gate(req, reply, true);
     if ("done" in g) return g.done;
-    const view = memberView(g.events, g.target);
-    if (g.full) return view;
+    const sealed = foldSealed(g.events);
+    const party = partyIn(sealed.contracts);
+    const view = memberView(g.events, g.target, sealed.events);
     return {
       ...view,
       history: view.history.map((h, i) => ({
@@ -89,7 +103,8 @@ export function registerPrivateReads(app: FastifyInstance, deps: PrivateReadsDep
         amount: h.amount,
         blockNumber: h.blockNumber,
         blockTime: h.blockTime,
-        party: deps.partyOf(h.counterparty),
+        party: party(h.counterparty),
+        ...(g.shows(h.counterparty) ? { counterparty: h.counterparty, txHash: h.txHash, trancheId: h.trancheId } : {}),
       })),
     };
   });
@@ -98,7 +113,9 @@ export function registerPrivateReads(app: FastifyInstance, deps: PrivateReadsDep
     const g = await gate(req, reply, true);
     if ("done" in g) return g.done;
     const limit = Number((req.query as { limit?: string }).limit ?? 20) || 20;
-    const rows = holderActivity(g.events, g.target, limit);
+    const sealed = foldSealed(g.events);
+    const party = partyIn(sealed.contracts);
+    const rows = holderActivity(sealed.events, g.target, limit);
     return {
       holder: g.target,
       transfers: rows.map((t, i) => ({
@@ -106,8 +123,8 @@ export function registerPrivateReads(app: FastifyInstance, deps: PrivateReadsDep
         direction: t.direction,
         amount: t.amount,
         blockNumber: t.blockNumber,
-        party: deps.partyOf(t.counterparty),
-        ...(g.full ? { counterparty: t.counterparty, txHash: t.txHash, id: t.id, blockTime: t.blockTime } : {}),
+        party: party(t.counterparty),
+        ...(g.shows(t.counterparty) ? { counterparty: t.counterparty, txHash: t.txHash, id: t.id, blockTime: t.blockTime } : {}),
       })),
     };
   });
@@ -115,7 +132,21 @@ export function registerPrivateReads(app: FastifyInstance, deps: PrivateReadsDep
   app.get("/sarraf/:addr/activity", async (req, reply) => {
     const g = await gate(req, reply, false);
     if ("done" in g) return g.done;
-    return sarrafActivity(g.events, g.target);
+    const sealed = foldSealed(g.events);
+    const party = partyIn(sealed.contracts);
+    const a = sarrafActivity(g.events, g.target, 200, sealed.events);
+    return {
+      ...a,
+      history: a.history.map(({ counterparty, txHash, ...row }, i) => ({
+        ref: ref(txHash, i),
+        ...row,
+        ...(counterparty === undefined
+          ? { txHash }
+          : { party: party(counterparty), ...(g.shows(counterparty) ? { counterparty, txHash } : {}) }),
+      })),
+      // No handle either: a handle next to a balance finds the account on chain.
+      circulation: a.circulation.map(({ holder, ...row }) => (g.shows(holder) ? { holder, ...row } : row)),
+    };
   });
 
   // ------------------------------------------- books: public figures only

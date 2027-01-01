@@ -14,6 +14,7 @@ import {
   noteVaultAbi,
   escrowAbi,
   shopEscrowAbi,
+  sealedPayAbi,
 } from "@dovizir/sdk";
 import type { IndexerConfig } from "./config.js";
 import { makeClient } from "./config.js";
@@ -77,6 +78,7 @@ export function buildSources(cfg: IndexerConfig): Source[] {
     ["protocolGuard", live(a.protocolGuard) ? a.protocolGuard : cfg.protocolGuard, protocolGuardEvents],
     ["paymaster", a.paymaster, paymasterEvents],
     ["shopEscrow", a.shopEscrow, shopEscrowAbi],
+    ["sealedPay", a.sealedPay, sealedPayAbi],
   ];
   const out: Source[] = [...specs, ...ops]
     .filter((x): x is [ContractName, `0x${string}`, readonly unknown[]] => live(x[1]))

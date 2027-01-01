@@ -8,6 +8,7 @@
  *   GET  /snapshot               stats + every sarraf book (member lists: own / maintainer)
  *   GET  /sarraf/:addr           coverage + cert + computed credit + pnl (members: own / maintainer)
  *   *    /directory/*            handles, pay tokens, phone/email (directory-routes.ts)
+ *   POST /pay/seal               a sealed payment; the keeper opens it once paid (sealed-pay.ts)
  *   GET  /sarraf/:addr/pnl       act-2 yardstick P&L only
  *   GET  /sarraf/:addr/activity  desk ledger (read session: the sarraf / maintainer)
  *   GET  /member/:addr           balance, sponsor, tx history (read session: self / home sarraf / maintainer)
@@ -52,6 +53,8 @@ import { registerAdminRoutes } from "./admin-routes.js";
 import { registerShopRoutes } from "./shop.js";
 import { mountPledges } from "./pledges.js";
 import { registerOpsRoutes } from "./ops.js";
+import { initSealedPaySchema, SealKeeper } from "./sealed-pay.js";
+import { viemSealChain } from "./sealed-pay-chain.js";
 import { redactErrorReplies, redactProcessOutput } from "./redact.js";
 import { paymasterViews, entryPointViews, issuanceViews } from "./ops-abi.js";
 import { parseAbi, parseEventLogs } from "viem";
@@ -68,7 +71,7 @@ import { createRecoveryAlerter, initRecoveryAlertSchema } from "./recovery-alert
 import { createCodeSender } from "./code-sender.js";
 import { registerRecoveryRoutes, type ModuleRequest } from "./recovery-routes.js";
 import { verifierOf } from "./auth.js";
-import { recoveryModuleAbi } from "@dovizir/sdk";
+import { recoveryModuleAbi, shopEscrowAbi } from "@dovizir/sdk";
 import { registerTomanRoutes } from "./toman-routes.js";
 import { loadDataKey } from "./toman-crypto.js";
 import { keeperStore, keeperTick, viemEscrowChain, viemKeeperChain } from "./toman-escrow-chain.js";
@@ -308,6 +311,32 @@ async function main() {
   const labels = { db, isSarraf, sarrafName };
   registerPrivateReads(app, { db, reader, maintainer, isSarraf, partyOf: (a) => partyOf(labels, a) });
 
+  // Sealed payments (sealed-pay.ts). SEAL_OPENER_KEY owns the account that
+  // opens them, through BUNDLER_URL; the payer's sarraf pays its gas. Without
+  // all three no seal is handed out: a payment nobody opens only comes back.
+  const openerKey = process.env.SEAL_OPENER_KEY?.trim();
+  const bundlerUrl = process.env.BUNDLER_URL?.trim();
+  let sealKeeper: SealKeeper | null = null;
+  if (cfg.addresses.sealedPay !== ZERO && bundlerUrl && openerKey && /^0x[0-9a-fA-F]{64}$/.test(openerKey)) {
+    const sealChain = viemSealChain({
+      client: chainClient,
+      chainId: cfg.chainId,
+      sealedPay: cfg.addresses.sealedPay,
+      iou: cfg.addresses.iouToken,
+      paymaster: cfg.addresses.paymaster,
+      bundlerUrl,
+      key: openerKey as `0x${string}`,
+      onReady: (opener) => console.log(`[sealed-pay] opening from ${opener}`),
+    });
+    initSealedPaySchema(db);
+    const keeper = new SealKeeper({ db, chain: sealChain, log: (m) => console.log(m) });
+    sealKeeper = keeper;
+    setInterval(() => void keeper.tick(), 1_000).unref();
+    console.log("[sealed-pay] on");
+  } else {
+    console.warn("[sealed-pay] off: needs SEALED_PAY_ADDRESS, BUNDLER_URL and SEAL_OPENER_KEY (members then cannot pay each other)");
+  }
+
   // Handles, pay tokens and phone/email, all off chain (directory-routes.ts).
   // No DIRECTORY_PEPPER: no contacts (never a hardcoded
   // default, which would make hashes crackable).
@@ -325,6 +354,16 @@ async function main() {
     sarrafs: () => [...knownSarrafs(allEvents(db)), ...Object.keys(loadProfiles(profilesPath))],
     pepper,
     adminToken: process.env.DIRECTORY_ADMIN_TOKEN,
+    sealed: sealKeeper ? { contract: cfg.addresses.sealedPay } : null,
+    shopInfo: async (account) => {
+      if (cfg.addresses.shopEscrow === ZERO) return null;
+      const shop = { address: cfg.addresses.shopEscrow, abi: shopEscrowAbi, args: [account as `0x${string}`] } as const;
+      const [open, record] = await Promise.all([
+        chainClient.readContract({ ...shop, functionName: "isOpen" }),
+        chainClient.readContract({ ...shop, functionName: "shops" }),
+      ]);
+      return { open, shipDays: Number(record[1]) };
+    },
   });
 
   // Operations dashboard: maintainer read session only (ops.ts).

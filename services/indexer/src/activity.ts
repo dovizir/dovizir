@@ -58,7 +58,8 @@ export interface SarrafActivity {
 const lc = (a: string | undefined) => (a ?? "").toLowerCase();
 const ZERO = "0x0000000000000000000000000000000000000000";
 
-export function sarrafActivity(events: IndexedEvent[], sarraf: string, limit = 200): SarrafActivity {
+/** `told`: the events as the history should tell them (sealed-activity.ts); balances always use `events`. */
+export function sarrafActivity(events: IndexedEvent[], sarraf: string, limit = 200, told = events): SarrafActivity {
   const s = lc(sarraf);
   const tranche = d.trancheIdOf(s);
   const history: ActivityRow[] = [];
@@ -68,6 +69,16 @@ export function sarrafActivity(events: IndexedEvent[], sarraf: string, limit = 2
   let issuanceFees = 0n;
 
   for (const e of events) {
+    if (e.contract === "iouToken" && e.event === "TransferSingle" && e.args.id === tranche) {
+      const v = BigInt(e.args.value);
+      const from = lc(e.args.from);
+      const to = lc(e.args.to);
+      if (from !== ZERO) bal.set(from, (bal.get(from) ?? 0n) - v);
+      if (to !== ZERO) bal.set(to, (bal.get(to) ?? 0n) + v);
+    }
+  }
+
+  for (const e of told) {
     if (e.contract === "reservePool") {
       const base = { txHash: e.txHash, blockNumber: e.blockNumber, blockTime: e.blockTime, amount: e.args.amount };
       if (e.event === "Deposited" && lc(e.args.sarraf) === s) {
@@ -83,12 +94,7 @@ export function sarrafActivity(events: IndexedEvent[], sarraf: string, limit = 2
         history.push({ kind: "migrate-in", ...base, counterparty: lc(e.args.holder) });
       else if (e.event === "Migrated" && lc(e.args.fromSarraf) === s)
         history.push({ kind: "migrate-out", ...base, counterparty: lc(e.args.holder) });
-    } else if (e.contract === "iouToken" && e.event === "TransferSingle" && e.args.id === tranche) {
-      const v = BigInt(e.args.value);
-      const from = lc(e.args.from);
-      const to = lc(e.args.to);
-      if (from !== ZERO) bal.set(from, (bal.get(from) ?? 0n) - v);
-      if (to !== ZERO) bal.set(to, (bal.get(to) ?? 0n) + v);
+    } else {
       const own = d.ownTransfer(e, s);
       if (own)
         history.push({

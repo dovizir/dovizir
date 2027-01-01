@@ -259,6 +259,8 @@ describe("the paid RPC URL never leaves the process", () => {
       await call("GET", "/directory/me", undefined, C);
       await call("POST", "/directory/token", {}, C);
       await call("POST", "/directory/resolve", { q: "+989120000000" }, C);
+      await call("POST", "/pay/seal", { q: "+989120000000", ref: "0".repeat(32), id: "1", amount: "1000000" }, C);
+      await call("POST", "/shop/target", { q: "+989120000000" }, C);
       await call("GET", "/sarraf-slug/s-000000000000");
       {
         const msg = { signer: C as `0x${string}`, account: C as `0x${string}`, handle: "leak-test", action: "claim" as const, issuedAt: BigInt(now()) };

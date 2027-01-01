@@ -6,12 +6,19 @@
  *   POST /directory/token     15-minute opaque pay target       (session)
  *   POST /directory/resolve   { q: @handle | ~token | phone | email }
  *                             (session of a member or sarraf; rate-limited)
+ *   POST /pay/seal            { q, ref, id, amount } → a sealed payment (sealed-pay.ts)
+ *   POST /shop/target         { q } → an open shop, to order from it (same session and limits)
  *   POST /directory/register  phone/email → account             (member's sarraf, or operator token)
  *   GET  /sarraf-slug/:slug   the sarraf behind an invite link  (public: sarraf addresses are)
  *
- * Resolve returns only what is needed to pay. The payer's app needs the
- * account address to build the transfer, so a technical payer can read it; the
- * app never shows it, and nothing maps a handle to an address for outsiders.
+ * Resolve says who somebody is, not which account: the handle, the sarraf, a
+ * ref that means something to this payer only, and a check code. The account
+ * comes with it only for somebody whose address the asker has anyway: a sarraf
+ * looking up its own customer, or a newcomer showing it a token; a sarraf's own
+ * account (public); yourself. Everybody else is paid through a seal.
+ *
+ * /shop/target is the exception that remains: the order itself carries the
+ * shop's account, so whoever may order can read it.
  */
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -19,6 +26,7 @@ import {
   buildHandleActionTypedData,
   HANDLE_ACTION_TTL_SECONDS,
   isValidHandle,
+  MIN_SEALED_AMOUNT,
   PAY_TOKEN_RE,
   SARRAF_SLUG_RE,
   sarrafSlug,
@@ -38,6 +46,7 @@ import {
   retireHandle,
   spendLookup,
 } from "./directory.js";
+import { createSeal, initSealedPaySchema, recipientCode, recipientRef, SEAL_PAY_WITHIN_S } from "./sealed-pay.js";
 
 const ZERO = "0x0000000000000000000000000000000000000000";
 const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
@@ -72,12 +81,26 @@ export interface DirectoryDeps {
   /** DIRECTORY_PEPPER: keys contact hashes. "" = contacts off. */
   pepper: string;
   adminToken?: string;
+  /** SealedPay, and whether somebody will open what is paid; null = sealed payments are off. */
+  sealed?: { contract: `0x${string}` } | null;
+  /** ShopEscrow's word on a shop, or null without the contract. Throw = unknown. */
+  shopInfo?: (account: string) => Promise<{ open: boolean; shipDays: number } | null>;
 }
+
+const sealBody = z.object({
+  q: z.string().trim().min(1).max(200),
+  ref: z.string().regex(/^[0-9a-f]{32}$/),
+  id: z.string().regex(/^\d{1,78}$/),
+  amount: z.string().regex(/^\d{1,30}$/),
+});
+const MAX_UINT = 2n ** 256n;
+type Reply = { code: (n: number) => { send: (b: unknown) => unknown } };
 
 export function registerDirectoryRoutes(app: FastifyInstance, deps: DirectoryDeps): void {
   const { db } = deps;
   const now = deps.now ?? (() => Math.floor(Date.now() / 1000));
   initAuthSchema(db);
+  initSealedPaySchema(db);
 
   const signIn = { error: "sign in first" };
   const sponsor = async (account: string): Promise<string | null> => {
@@ -90,7 +113,8 @@ export function registerDirectoryRoutes(app: FastifyInstance, deps: DirectoryDep
   app.get("/directory/me", async (req, reply) => {
     const who = deps.reader(req);
     if (!who) return reply.code(401).send(signIn);
-    return { handle: handleOfAccount(db, who) };
+    // The code this account's payers are shown. A sarraf's phone works its own out (its address is public).
+    return { handle: handleOfAccount(db, who), code: deps.isSarraf(who) ? null : recipientCode(db, who) };
   });
 
   app.post("/directory/handle", async (req, reply) => {
@@ -139,22 +163,25 @@ export function registerDirectoryRoutes(app: FastifyInstance, deps: DirectoryDep
     return createPayToken(db, who, now());
   });
 
-  app.post("/directory/resolve", async (req, reply) => {
+  /** Who `q` names, for a signed-in member or sarraf; or the refusal already sent. */
+  async function lookup(
+    req: { headers: Record<string, unknown>; ip: string },
+    reply: Reply,
+    q: string,
+  ): Promise<{ done: unknown } | { who: string; account: string; home: string | null; isToken: boolean }> {
+    const no = (code: number, error: string) => ({ done: reply.code(code).send({ error }) });
     const who = deps.reader(req);
-    if (!who) return reply.code(401).send(signIn);
-    const b = z.object({ q: z.string().trim().min(1).max(200) }).safeParse(req.body);
-    if (!b.success) return reply.code(400).send({ error: "bad request" });
+    if (!who) return { done: reply.code(401).send(signIn) };
     let allowed: boolean;
     try {
       allowed = !!(await sponsor(who)) || deps.isSarraf(who) || (await deps.maintainer())?.toLowerCase() === who;
     } catch {
-      return reply.code(503).send({ error: "chain unavailable" });
+      return no(503, "chain unavailable");
     }
-    if (!allowed) return reply.code(403).send({ error: "members and sarrafs only" });
+    if (!allowed) return no(403, "members and sarrafs only");
     // Counted BEFORE looking up, so misses spend budget too (anti-enumeration).
-    if (!spendLookup(db, who, req.ip, now())) return reply.code(429).send({ error: "rate limited" });
+    if (!spendLookup(db, who, req.ip, now())) return no(429, "rate limited");
 
-    const q = b.data.q;
     const isToken = PAY_TOKEN_RE.test(q);
     let account: string | null = null;
     if (isToken) account = accountOfToken(db, q, now());
@@ -162,22 +189,74 @@ export function registerDirectoryRoutes(app: FastifyInstance, deps: DirectoryDep
     else if (SARRAF_SLUG_RE.test(q)) account = deps.sarrafs().find((s) => sarrafSlug(s) === q)?.toLowerCase() ?? null;
     else if (looksLikeContact(q)) account = deps.pepper ? accountOfContact(db, deps.pepper, q) : null;
     else account = accountOfHandle(db, q.replace(/^@/, "").toLowerCase());
-    if (!account) return reply.code(404).send({ error: "not found" });
+    if (!account) return no(404, "not found");
     let home: string | null;
     try {
       home = await sponsor(account);
     } catch {
-      return reply.code(503).send({ error: "chain unavailable" });
+      return no(503, "chain unavailable");
     }
     // A handle or contact of someone who left stops taking payments until a
     // sarraf adds them again. A token is the person showing it right now (a
     // new customer asking their sarraf to approve them), so it still resolves.
-    if (!home && !isToken && !deps.isSarraf(account)) return reply.code(404).send({ error: "not found" });
+    if (!home && !isToken && !deps.isSarraf(account)) return no(404, "not found");
+    return { who, account, home, isToken };
+  }
+
+  app.post("/directory/resolve", async (req, reply) => {
+    if (!deps.reader(req)) return reply.code(401).send(signIn);
+    const b = z.object({ q: z.string().trim().min(1).max(200) }).safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: "bad request" });
+    const r = await lookup(req, reply, b.data.q);
+    if ("done" in r) return r.done;
+    const { who, account, home, isToken } = r;
+    const sarrafItself = deps.isSarraf(account);
+    const known = sarrafItself || home === who || account === who || (isToken && !home && deps.isSarraf(who));
     return {
-      account,
+      ref: recipientRef(db, who, account),
+      // null: compare the code each phone works out from the sarraf's public address.
+      code: sarrafItself ? null : recipientCode(db, account),
       handle: handleOfAccount(db, account),
-      sarraf: view(home ?? (deps.isSarraf(account) ? account : null)),
+      sarraf: view(home ?? (sarrafItself ? account : null)),
+      ...(known ? { account } : {}),
     };
+  });
+
+  app.post("/pay/seal", async (req, reply) => {
+    if (!deps.reader(req)) return reply.code(401).send(signIn);
+    if (!deps.sealed) return reply.code(503).send({ error: "sealed payments are off" });
+    const b = sealBody.safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: "bad request" });
+    const id = BigInt(b.data.id);
+    const amount = BigInt(b.data.amount);
+    if (id >= MAX_UINT) return reply.code(400).send({ error: "bad request" });
+    if (amount < MIN_SEALED_AMOUNT) return reply.code(400).send({ error: "amount too small" });
+    const r = await lookup(req, reply, b.data.q);
+    if ("done" in r) return r.done;
+    if (r.account === r.who) return reply.code(400).send({ error: "that is you" });
+    // What the payer confirmed must still be who the name points to.
+    if (recipientRef(db, r.who, r.account) !== b.data.ref) return reply.code(409).send({ error: "recipient changed" });
+    const t = now();
+    const seal = createSeal(db, { chainId: deps.chainId, contract: deps.sealed.contract }, { payer: r.who, recipient: r.account, id, amount }, t);
+    if (!seal) return reply.code(429).send({ error: "too many payments today" });
+    return reply.code(201).send({ seal, payBy: t + SEAL_PAY_WITHIN_S });
+  });
+
+  app.post("/shop/target", async (req, reply) => {
+    if (!deps.reader(req)) return reply.code(401).send(signIn);
+    const b = z.object({ q: z.string().trim().min(1).max(200) }).safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: "bad request" });
+    const r = await lookup(req, reply, b.data.q);
+    if ("done" in r) return r.done;
+    let shop: { open: boolean; shipDays: number } | null;
+    try {
+      shop = (await deps.shopInfo?.(r.account)) ?? null;
+    } catch {
+      return reply.code(503).send({ error: "chain unavailable" });
+    }
+    const self = r.account === r.who;
+    if (!shop?.open || self) return { open: false, self };
+    return { open: true, self, shipDays: shop.shipDays, account: r.account };
   });
 
   app.post("/directory/register", async (req, reply) => {
