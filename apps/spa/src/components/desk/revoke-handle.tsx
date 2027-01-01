@@ -47,6 +47,7 @@ export function RevokeHandle() {
           {t("revokeButton")}
         </button>
       </div>
+      {target.state === "notYours" && <Msg tone="danger">{t("notYourMember")}</Msg>}
       {state === "done" && <Msg tone="success">{t("revoked")}</Msg>}
       {state === "error" && <Msg tone="danger">{t("revokeFailed")}</Msg>}
     </Card>

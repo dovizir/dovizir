@@ -122,6 +122,7 @@ export function MemberKycPanel() {
       </div>
       {target.state === "invalid" ? <p className="mt-sm text-xs text-danger">{tv("badAddress")}</p> : null}
       {target.state === "notFound" ? <p className="mt-sm text-xs text-danger">{t("handleNotFound")}</p> : null}
+      {target.state === "notYours" ? <p className="mt-sm text-xs text-danger">{tv("notYourMember")}</p> : null}
       {target.address && target.handle ? (
         <p className="mt-sm text-xs text-muted">{t("resolvesTo")}: <span dir="ltr" className="font-mono">{short(target.address)}</span></p>
       ) : null}

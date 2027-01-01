@@ -3,8 +3,9 @@
 /**
  * Client for the indexer's /directory: who people are, without addresses on
  * screen. Members and shops name each other by @handle, phone, email or a
- * short-lived "~token"; the account behind it is used to build the transfer
- * and is never rendered.
+ * short-lived "~token". The server does not say which account that is, except
+ * where the asker knows it anyway (a sarraf, or a sarraf's own customer);
+ * everybody else is paid through a seal (lib/sealed). Never rendered.
  */
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -24,12 +25,17 @@ import { useRampSession } from "@/lib/ramp-auth";
 import { clearRampSession, rampSessionFor, rampSessionHeaders } from "@/lib/ramp-session";
 
 export interface Recipient {
-  account: `0x${string}`;
+  /** Names the recipient to this payer only (lib/v1h/recipient.ts). */
+  ref: string;
+  /** What the recipient's Receive screen shows; null for a sarraf, whose code each phone works out. */
+  code: string | null;
+  /** Only for a sarraf, or a sarraf's own customer. */
+  account?: `0x${string}`;
   handle: string | null;
   sarraf: { slug: string; name: string | null } | null;
 }
 
-export type DirectoryProblem = "notFound" | "limited" | "forbidden" | "taken" | "unavailable";
+export type DirectoryProblem = "changed" | "dayLimit" | "notFound" | "limited" | "forbidden" | "taken" | "unavailable";
 
 export class DirectoryError extends Error {
   constructor(
@@ -86,10 +92,39 @@ export function useResolve() {
   return (q: string) => session.wrap(() => call<Recipient>("/directory/resolve", { q }));
 }
 
+/** A seal for one payment to the recipient `ref` stood for when it was confirmed. */
+export function useSeal() {
+  const session = useRampSession();
+  return async (p: { q: string; ref: string; id: bigint; amount: bigint }) => {
+    try {
+      const body = { q: p.q, ref: p.ref, id: p.id.toString(), amount: p.amount.toString() };
+      return (await session.wrap(() => call<{ seal: `0x${string}` }>("/pay/seal", body))).seal;
+    } catch (e) {
+      if (e instanceof DirectoryError && e.problem === "taken") throw new DirectoryError("changed");
+      if (e instanceof DirectoryError && e.detail === "too many payments today") throw new DirectoryError("dayLimit");
+      throw e;
+    }
+  };
+}
+
+/** A shop to order from. Its account comes with the answer: the order has to name it. */
+export interface ShopTarget {
+  open: boolean;
+  self: boolean;
+  shipDays?: number;
+  account?: `0x${string}`;
+}
+export function useShopTargetCall() {
+  const session = useRampSession();
+  return (q: string) => session.wrap(() => call<ShopTarget>("/shop/target", { q }));
+}
+
 // ------------------------------------------------------------------ own name
 
 interface Me {
   handle: string | null;
+  /** The code this account's payers see; null = a sarraf; undefined = not asked yet. */
+  code?: string | null;
 }
 
 const cacheKey = (a: string) => `dovizir.me.${a.toLowerCase()}`;
@@ -147,6 +182,7 @@ export function useMe() {
   const me = q.data ?? cachedMe(address);
   return {
     handle: me?.handle ?? null,
+    code: me?.code,
     /** False = this device has not been told yet. */
     known: !!me,
     error: q.isError,
@@ -184,7 +220,7 @@ export function useHandleAction() {
     const message = { signer: address, account: account ?? address, handle, action, issuedAt: BigInt(issuedAt) };
     const signature = await signTypedDataAsync(buildHandleActionTypedData(message, getChainId(), getProtocolGuard()) as never);
     const me = await call<Me>("/directory/handle", { action: { ...message, issuedAt: String(issuedAt) }, signature });
-    if (!account) rememberMe(address, me);
+    if (!account) rememberMe(address, { ...cachedMe(address), ...me });
     return me;
   };
 }

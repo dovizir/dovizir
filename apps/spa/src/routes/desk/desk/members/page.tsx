@@ -189,6 +189,7 @@ export default function MembersPage() {
         </div>
         {target.state === "invalid" ? <p className="mt-sm text-xs text-danger">{t("badAddress")}</p> : null}
         {target.state === "notFound" ? <p className="mt-sm text-xs text-danger">{tg("handleNotFound")}</p> : null}
+        {target.state === "notYours" ? <p className="mt-sm text-xs text-danger" data-testid="not-yours">{t("addNotYours")}</p> : null}
         {account && target.handle ? (
           <p className="mt-sm text-xs text-muted">{tg("resolvesTo")}: <span dir="ltr" className="font-mono">{short(account)}</span></p>
         ) : null}

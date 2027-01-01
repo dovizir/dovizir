@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
 import { Card, Row } from "@/components/v1d-ui";
 import { privateGet } from "@/lib/indexer";
+import type { ActivityParty } from "@/lib/hooks/use-activity";
 import { useRampSession } from "@/lib/ramp-auth";
 import { formatUsdt } from "@/lib/v1d/desk-math";
 import { short } from "@/lib/v1d/use-v1d";
@@ -12,10 +13,10 @@ import { short } from "@/lib/v1d/use-v1d";
 type Kind = "deposit" | "sent" | "returned" | "redeem" | "migrate-in" | "migrate-out";
 export type SarrafActivity = {
   sarraf: string;
-  history: { kind: Kind; txHash: string; blockNumber: number; blockTime: number; counterparty?: string; amount: string; fee?: string }[];
+  history: { ref: string; kind: Kind; blockNumber: number; blockTime: number; counterparty?: string; party?: ActivityParty; amount: string; fee?: string }[];
   held: string;
-  /** Customers and other holders; never the desk itself. */
-  circulation: { holder: string; balance: string; member: boolean }[];
+  /** Customers and other holders; never the desk itself. Only customers and sarrafs are named. */
+  circulation: { holder?: string; balance: string; member: boolean }[];
   totals: { sent: string; returned: string; redeemed: string; fees: string; issuanceFees?: string; redemptionCount: number };
 };
 
@@ -42,6 +43,14 @@ export function useSarrafActivity() {
     // Read session required: the ledger lists every holder's balance.
     queryFn: () => session.wrap(() => privateGet<SarrafActivity>(`/sarraf/${address}/activity`)),
   });
+}
+
+/** The other side of a transfer: the address of a customer or a sarraf, the handle of anybody else. */
+export function OtherSide({ party, address, me }: { party: ActivityParty; address?: string; me?: string }) {
+  const t = useTranslations("v1g2");
+  if (address) return <span dir="ltr" className="font-mono">{address === me ? t("you") : short(address)}</span>;
+  const handle = "handle" in party ? party.handle : null;
+  return handle ? <span dir="ltr">@{handle}</span> : <span>{t("notMember")}</span>;
 }
 
 /** Ledger additions: fees, who holds the hawala, and the history. */
@@ -74,10 +83,10 @@ export function LedgerActivity() {
           <p className="text-sm text-muted">{t("circulationEmpty")}</p>
         ) : (
           <ul className="divide-y divide-border" data-testid="ledger-circulation">
-            {d.circulation.map((h) => (
-              <li key={h.holder} className="flex items-center justify-between gap-md py-sm text-sm">
+            {d.circulation.map((h, i) => (
+              <li key={h.holder ?? `other-${i}`} className="flex items-center justify-between gap-md py-sm text-sm">
                 <span className="flex items-center gap-sm">
-                  <span dir="ltr" className="font-mono text-xs text-foreground">{short(h.holder)}</span>
+                  {h.holder ? <span dir="ltr" className="font-mono text-xs text-foreground">{short(h.holder)}</span> : null}
                   {!h.member ? (
                     <span className="rounded-pill bg-surface-alt px-sm text-[11px] text-muted">{t("notMember")}</span>
                   ) : null}
@@ -95,17 +104,13 @@ export function LedgerActivity() {
         ) : (
           <ul className="divide-y divide-border" data-testid="ledger-history">
             {d.history.map((h) => (
-              <li key={`${h.txHash}-${h.kind}-${h.counterparty ?? ""}`} className="flex flex-wrap items-center justify-between gap-sm py-sm text-sm" data-kind={h.kind}>
+              <li key={h.ref} className="flex flex-wrap items-center justify-between gap-sm py-sm text-sm" data-kind={h.kind}>
                 <span className="flex flex-col">
                   <span className="font-medium text-foreground">{t(KIND_KEY[h.kind])}</span>
                   <span className="text-[11px] text-muted">
                     {h.blockTime ? new Date(h.blockTime * 1000).toLocaleString(locale) : `#${h.blockNumber}`}
-                    {h.counterparty ? (
-                      <>
-                        {" · "}
-                        <span dir="ltr" className="font-mono">{h.counterparty === me ? t("you") : short(h.counterparty)}</span>
-                      </>
-                    ) : null}
+                    {h.party ? " · " : null}
+                    {h.party ? <OtherSide party={h.party} address={h.counterparty} me={me} /> : null}
                   </span>
                 </span>
                 <span className="flex flex-col items-end">

@@ -51,6 +51,7 @@ export default function CounterPage() {
           <input dir="ltr" className={inputCls} value={to} onChange={(e) => setTo(e.target.value)} placeholder={tu("handleOrAddress")} />
         </Field>
         {(target.state === "notFound" || target.state === "invalid") && <Msg tone="danger">{t("badAddress")}</Msg>}
+        {target.state === "notYours" && <Msg tone="danger">{t("notYourMember")}</Msg>}
         <Field label={t("counterAmount")}>
           <input dir="ltr" inputMode="decimal" className={inputCls} value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" />
         </Field>

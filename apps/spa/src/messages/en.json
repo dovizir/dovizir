@@ -63,7 +63,8 @@
     "balanceHintNamed": "Hawala from {name}, backed 1:1 by locked USDT",
     "activityIssued": "Cash in at your sarraf",
     "activityRedeemed": "Redeemed at your sarraf",
-    "activityMember": "A Dovizir member"
+    "activityMember": "A Dovizir member",
+    "activityWaiting": "On its way"
   },
   "deposit": {
     "title": "Deposit",
@@ -664,6 +665,10 @@
     "lookup_forbidden": "Only approved members can look people up.",
     "lookup_taken": "Already in use.",
     "lookup_unavailable": "Cannot reach the server. Check your connection and try again.",
+    "lookup_changed": "This name now belongs to another account. Check with the person and start again.",
+    "lookup_dayLimit": "You have made as many payments as one day allows. Try again tomorrow.",
+    "lookup_tooSmall": "The smallest payment to another person is 0.10 USDT.",
+    "showCheckCode": "Show my check code",
     "showCode": "Show my code",
     "showCodeHint": "Confirm with your fingerprint or face to show your receive code.",
     "yourCheckCode": "Your check code",
@@ -725,6 +730,7 @@
     "notChosen": "This account did not choose you as its recoverer, so you cannot recover it.",
     "notYetEligible": "Your 7-day average is still below the floor.",
     "notYourMember": "This account is not one of your members.",
+    "addNotYours": "This person is with another sarraf. You can add them once they have left that sarraf.",
     "orTwoFields": "Or enter the two parts separately:",
     "overrideCap": "Override cap (USDT)",
     "overrides": "Per-account override",
@@ -1297,7 +1303,7 @@
       "pay": {
         "title": "Paying and receiving",
         "summary": "Send money with an @handle or a QR code.",
-        "body": "**To pay:** tap **Pay**, enter the person's @handle or scan their QR code, type the amount and tap **Pay now**. Confirm with your fingerprint or face.\n\n**To receive:** tap **Receive** and show your code, or tell the person your @handle. Shops can print a sticker with their code.\n\nSending and paying are free: you never need to buy anything to pay network fees. There is a daily limit on how many transactions one account can make; if you reach it, try again the next day.\n\n**Check the @handle before you pay.** A payment cannot be taken back."
+        "body": "**To pay:** tap **Pay**, enter the person's @handle or scan their QR code, type the amount and tap **Pay now**. Confirm with your fingerprint or face.\n\n**To receive:** tap **Receive** and show your code, or tell the person your @handle. Shops can print a sticker with their code.\n\nSending and paying are free: you never need to buy anything to pay network fees. There is a daily limit on how many transactions one account can make; if you reach it, try again the next day.\n\n**Check the @handle before you pay.** A payment cannot be taken back.\n\nIf a payment does not arrive within 10 minutes, you can take the money back on the home screen.\n\nBefore you pay, the app does not get the other person's account address. After you pay, the payment is on the public network, and someone with technical knowledge can find the address there."
       },
       "cash": {
         "title": "Cash in and cash out",
@@ -2850,5 +2856,15 @@
         "sarraf": "Sarraf"
       }
     }
+  },
+  "sealed": {
+    "sending": "Sending…",
+    "waiting": "On its way. This normally takes a few seconds. If it has not arrived by {time}, you can take the money back here.",
+    "due": "It did not arrive. You can take the money back now.",
+    "delivered": "Arrived.",
+    "returned": "It did not arrive, and the money is back in your account. Usually the other person cannot hold more until they write down their recovery words. Ask them, then pay again.",
+    "takeBack": "Take the money back",
+    "takeBackFailed": "That did not work just now. Your money is safe. Try again in a minute.",
+    "seen": "OK"
   }
 }

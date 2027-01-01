@@ -16,6 +16,7 @@ import { useNameOf, useTomanSigner } from "@/lib/toman/api";
 export default function DeskNamesPage() {
   const t = useTranslations("toman.desk");
   const tu = useTranslations("v1ui");
+  const tv = useTranslations("v1d");
   const locale = useLocale();
   const errorText = useTomanErrorText();
   const signer = useTomanSigner();
@@ -55,6 +56,7 @@ export default function DeskNamesPage() {
             <input dir="ltr" data-testid="names-who" className={inputCls} value={who} onChange={(e) => setWho(e.target.value)} placeholder={tu("handleOrAddress")} />
           </Field>
           {target.state === "notFound" || target.state === "invalid" ? <p className="text-xs text-danger">{t("noSuch")}</p> : null}
+          {target.state === "notYours" ? <p className="text-xs text-danger">{tv("notYourMember")}</p> : null}
           {status.isError ? <Msg tone="danger">{errorText(status.error)}</Msg> : null}
           {s ? (
             <div data-testid="names-status" data-checked={s.checked ? "1" : "0"}>

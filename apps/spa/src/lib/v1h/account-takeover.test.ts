@@ -73,8 +73,8 @@ describe("2. recovery consent", () => {
 });
 
 describe("3. recipient confirmation", () => {
-  const ali = { address: `0x1111${"0".repeat(32)}2222`, handle: "ali-shop" };
-  const other = (handle: string, address = `0x${"9".repeat(40)}`) => ({ address, handle });
+  const ali = { ref: "a".repeat(32), handle: "ali-shop" };
+  const other = (handle: string, ref = "b".repeat(32)) => ({ ref, handle });
 
   it("confusable handles collapse together", () => {
     for (const h of ["a1i-shop", "aii-shop", "alishop", "a1i-sh0p", "ali-5hop"]) expect(skeleton(h)).toBe(skeleton("ali-shop"));
@@ -88,10 +88,20 @@ describe("3. recipient confirmation", () => {
     expect(checkRecipient(other("ali-sh0p"), [ali]).lookalike).toEqual(ali);
     expect(checkRecipient(other("reza"), [ali]).lookalike).toBeNull();
   });
-  it("flags an address with the same ends, and a handle that changed owner", () => {
-    const poisoned = other("", `0x1111${"f".repeat(32)}2222`);
-    expect(checkRecipient(poisoned, [ali]).lookalike).toEqual(ali);
+  it("flags a handle that changed owner; the same account under a new handle is still known", () => {
     expect(checkRecipient(other("ali-shop"), [ali]).handleMoved).toEqual(ali);
+    expect(checkRecipient({ ...ali, handle: "ali-new" }, [ali])).toEqual({ firstTime: false, lookalike: null, handleMoved: null });
+  });
+  it("rows from before refs: look-alikes still warn, no false alarm, and the address leaves the phone", () => {
+    const address = `0x${"1".repeat(40)}`;
+    localStorage.setItem("dovizir.paid.0xme", JSON.stringify([{ address, handle: "ali-shop" }, { address, handle: "" }]));
+    const paid = loadPaid("0xme");
+    expect(paid).toEqual([{ ref: "", handle: "ali-shop" }]);
+    expect(localStorage.getItem("dovizir.paid.0xme")).not.toContain("0x");
+    expect(checkRecipient(ali, paid)).toEqual({ firstTime: true, lookalike: null, handleMoved: null });
+    expect(checkRecipient(other("a1i-shop"), paid).lookalike).toEqual({ ref: "", handle: "ali-shop" });
+    rememberPaid("0xme", ali);
+    expect(loadPaid("0xme")).toEqual([ali]);
   });
   it("remembers who was paid, per account", () => {
     rememberPaid("0xme", ali);
