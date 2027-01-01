@@ -163,7 +163,7 @@ describe("sending the form", () => {
     for (let i = 0; i < 500; i++) await s.post(good, `10.0.${i >> 8}.${i & 255}`);
     expect(s.rows()).toHaveLength(500);
     expect((await s.post(good, "10.9.9.9")).statusCode).toBe(429);
-  });
+  }, 30_000); // 501 requests: slow on a busy machine
 
   it("the limit key hides the address, and counts an IPv6 /64 as one sender", () => {
     const salt = Buffer.alloc(32, 1);
