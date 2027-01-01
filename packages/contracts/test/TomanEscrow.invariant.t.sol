@@ -192,6 +192,25 @@ contract TomanHandler is Test {
         }
     }
 
+    /// What the confirmer said itself is final: the first part marked sent in
+    /// a deal with more open parts is confirmed, and then someone disputes it.
+    function disputeAfterReceived(uint256 r) external {
+        uint256 n = e.dealCount();
+        for (uint256 k; k < n; ++k) {
+            uint256 id = 1 + (r % n + k) % n;
+            if (e.dealOf(id).open < 2) continue;
+            uint256 m = e.partCount(id);
+            for (uint256 partId; partId < m; ++partId) {
+                TomanEscrow.Part memory p = e.partOf(id, partId);
+                if (p.state != TomanEscrow.State.Sent) continue;
+                vm.prank(p.confirmer);
+                e.confirm(id, partId);
+                _tryDispute(id, partId, r >> 64);
+                return;
+            }
+        }
+    }
+
     /// Someone tries to open a dispute: the payer, the confirmer, the deal's
     /// sarraf or a stranger. It must work exactly for the two sides and the
     /// hawala's owner, while nobody said the toman arrived and it is not paid.
