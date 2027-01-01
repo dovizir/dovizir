@@ -8,9 +8,11 @@ import { OrderHistory } from "@/components/shop/order-view";
 import { useShopMe } from "@/lib/shop/api";
 import { useDecisions, useInboxActions, useOnline } from "@/lib/maintainer/api";
 import { actionsFor } from "@/lib/maintainer/actions";
-import { canAcknowledge, canSign, isReserve, known, PAYERS, visibleTo, type Roles } from "@/lib/maintainer/decisions";
+import { useGiven, type Given } from "@/lib/maintainer/given";
+import { canAcknowledge, canSign, isBusiness, isReserve, known, PAYERS, visibleTo, type Roles } from "@/lib/maintainer/decisions";
 import { ActionButtons } from "./actions";
 import { Evidence } from "./evidence";
+import { AskForChange, GivenCard } from "./given";
 import { Gate, State } from "./gate";
 import { InboxTrouble } from "./index";
 import { Chips, Subject, Title, useWhen, Why } from "./words";
@@ -38,7 +40,11 @@ function Decision({ id, roles }: { id: string; roles: Roles }) {
   const inOpen = open.data ? visibleTo(roles, open.data.decisions).find((d) => d.id === id) : undefined;
   // Settled while it was being read: the closed list still has it.
   const closed = useDecisions("closed", !!open.data && !inOpen);
-  const d = inOpen ?? (closed.data ? visibleTo(roles, closed.data.decisions).find((x) => x.id === id) : undefined);
+  const found = inOpen ?? (closed.data ? visibleTo(roles, closed.data.decisions).find((x) => x.id === id) : undefined);
+  // While the closed list is on its way the page stays as it is, with whatever was just said on it.
+  const [shown, setShown] = useState(found);
+  useEffect(() => { if (found) setShown(found); }, [found]);
+  const d = found ?? (closed.isFetching ? shown : undefined);
   const now = open.data?.now ?? 0;
 
   return (
@@ -51,11 +57,35 @@ function Decision({ id, roles }: { id: string; roles: Roles }) {
       {d ? (
         <>
           <Head d={d} now={now} />
-          <Evidence d={d} />
+          {isBusiness(d.kind) ? (
+            <Business key={`${d.id}:${address}`} d={d} roles={roles} online={online} others={open.data ? visibleTo(roles, open.data.decisions) : []} />
+          ) : (
+            <Evidence d={d} />
+          )}
           {d.kind === "order-appeal" && roles.maintainer ? <OrderTexts d={d} /> : null}
-          {d.closedAt === null ? <Decide key={address} d={d} roles={roles} online={online} /> : null}
+          {d.closedAt === null && !isBusiness(d.kind) ? <Decide key={address} d={d} roles={roles} online={online} /> : null}
         </>
       ) : null}
+    </>
+  );
+}
+
+/** A business check: what was given, what was found, and the decision, bound to the version it is about. */
+function Business({ d, roles, online, others }: { d: MaintainerDecision; roles: Roles; online: boolean; others: MaintainerDecision[] }) {
+  // Stays on the page if this check closes meanwhile; one that was settled before shows no private details.
+  const [wasOpen] = useState(d.closedAt === null);
+  const [late, setLate] = useState(false);
+  // A check can close while the wallet waits: what becomes of the signature still has to be said.
+  const [signing, setSigning] = useState(false);
+  const given = useGiven(d, wasOpen);
+  const next = others.find((x) => isBusiness(x.kind) && x.id !== d.id && x.subject?.toLowerCase() === d.subject?.toLowerCase());
+  // The wallet may have waited for minutes: the chain cannot know which details were approved.
+  const onApproved = () => void given.readVersion().then((v) => setLate(v !== given.about), () => {});
+  return (
+    <>
+      {wasOpen ? <GivenCard given={given} late={late} next={next && `/maintainer/decision/${encodeURIComponent(next.id)}`} /> : null}
+      <Evidence d={d} />
+      {d.closedAt === null || signing ? <Decide d={d} roles={roles} online={online} given={given} onSigning={() => setSigning(true)} onApproved={onApproved} /> : null}
     </>
   );
 }
@@ -120,7 +150,7 @@ function OrderTexts({ d }: { d: MaintainerDecision }) {
 }
 
 /** The buttons of whoever decides this kind, or who that is. */
-function Decide({ d, roles, online }: { d: MaintainerDecision; roles: Roles; online: boolean }) {
+function Decide({ d, roles, online, given, onSigning, onApproved }: { d: MaintainerDecision; roles: Roles; online: boolean; given?: Given; onSigning?: () => void; onApproved?: () => void }) {
   const t = useTranslations("maintainer.detail");
   const { acknowledge } = useInboxActions();
   const [ack, setAck] = useState<"idle" | "busy" | "failed">("idle");
@@ -137,14 +167,18 @@ function Decide({ d, roles, online }: { d: MaintainerDecision; roles: Roles; onl
     <Card title={t("decide")}>
       <div className="flex flex-col gap-md" data-testid="maintainer-decide">
         {!signs ? <Msg>{t(roles.approverNamed ? "approverSigns" : "noApprover")}</Msg> : null}
-        {hint && (signs || d.kind !== "business-check") ? <p className="text-sm text-muted">{t(hint)}</p> : null}
+        {hint && d.closedAt === null && (signs || d.kind !== "business-check") ? <p className="text-sm text-muted">{t(hint)}</p> : null}
         {isReserve(d) ? <Link to="/maintainer/money#reserve" className="tap-link text-sm font-medium text-primary">{t("toMoney")}</Link> : null}
         {d.kind === "health" ? <Link to="/maintainer/health" className="tap-link text-sm font-medium text-primary">{t("toHealth")}</Link> : null}
         {d.kind === "suspicious" ? <Link to="/maintainer/controls" className="tap-link text-sm font-medium text-primary">{t("toControls")}</Link> : null}
-        {signs && actionsFor(d).length ? <ActionButtons d={d} online={online} /> : null}
+        {signs && actionsFor(d).length ? <ActionButtons d={d} online={online} given={given} onSigning={onSigning} onApproved={onApproved} /> : null}
+        {given && d.closedAt === null && canAcknowledge(roles, d.kind) ? (
+          // It is the sarraf's turn now: no more alerts about this version.
+          <AskForChange given={given} online={online} onAsked={() => void acknowledge(d.id).catch(() => {})} />
+        ) : null}
         {d.acknowledgedAt ? (
           <p className="text-sm text-muted" data-testid="maintainer-seen">{t("acknowledged")}</p>
-        ) : canAcknowledge(roles, d.kind) ? (
+        ) : canAcknowledge(roles, d.kind) && d.closedAt === null ? (
           <div className="border-t border-border pt-md">
             <button
               type="button"

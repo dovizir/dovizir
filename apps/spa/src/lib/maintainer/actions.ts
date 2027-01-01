@@ -85,7 +85,7 @@ export type SayKey =
   | "payCosts" | "payCostsPart" | "withdrawCost"
   | "pause";
 export type BlockedKey =
-  | "badDecision" | "notYou" | "settled" | "notYet" | "noFunds" | "cooldown" | "alreadyPaused" | "needReason" | "badPart" | "refused";
+  | "badDecision" | "notYou" | "settled" | "notYet" | "noFunds" | "cooldown" | "alreadyPaused" | "needReason" | "badPart" | "refused" | "detailsChanged" | "detailsUnread";
 
 export type Plan =
   | {
@@ -120,14 +120,22 @@ const partOf = (s: string): bigint => {
 const blocked = (why: BlockedKey, until?: number): Plan => ({ ok: false, why, until });
 const eq = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-/** Throws only when the chain cannot be read; every refusal is a Plan. */
+/** The details a business check is about, and what the server holds at this moment. */
+export interface GivenVersion {
+  about: number | null;
+  readVersion: () => Promise<number>;
+  /** The same, and the server notes that `about` is what the approver has on the screen: the approval answers that version only. */
+  record: () => Promise<number>;
+}
+
+/** `signing`: the wallet comes next. Throws only when the chain cannot be read; every refusal is a Plan. */
 export async function planAction(
   pc: Reader,
   c: Contracts,
   account: Address,
   d: MaintainerDecision,
   action: ActionSpec,
-  input: { reason?: string; part?: string } = {},
+  input: { reason?: string; part?: string; given?: GivenVersion; signing?: boolean } = {},
 ): Promise<Plan> {
   const reason = input.reason?.trim() ?? "";
   // Only an action this kind has, on a decision that is what its id says.
@@ -140,6 +148,16 @@ export async function planAction(
   } catch (e) {
     if (e instanceof BaseError && e.walk((x) => x instanceof ContractFunctionRevertedError)) return blocked("refused");
     throw e;
+  }
+  // Last, so that as little time as possible is left for a change. One that still comes in between keeps its own check open.
+  if (action.name === "approveBusiness") {
+    const { given } = input;
+    if (!given || given.about === null) return blocked("detailsUnread");
+    try {
+      if ((await (input.signing ? given.record() : given.readVersion())) !== given.about) return blocked("detailsChanged");
+    } catch {
+      return blocked("detailsUnread");
+    }
   }
   return plan;
 }
@@ -172,9 +190,11 @@ async function build(pc: Reader, c: Contracts, account: Address, d: MaintainerDe
       };
     }
     // In force, and given after whatever opened this (a change of details, or a year passing): somebody already looked.
-    // A change in the very second of the approval is still open on the server, so it is here too.
+    // A change in the very second of the approval is still open on the server, so it is here too; and so is one the
+    // approver had not seen, where the recheck names that later approval.
     const changed = detailsChangedAt(d);
-    if (approved && ends === 0n && (changed !== null ? at > changed : !recheckDue(Number(at), t))) return blocked("settled");
+    const doubted = digits(d.facts.approvedAt) ?? 0n;
+    if (approved && ends === 0n && (changed !== null ? at > changed && at > doubted : !recheckDue(Number(at), t))) return blocked("settled");
     return {
       ok: true,
       request: { ...r, functionName: "approveBusiness", args: [who] },

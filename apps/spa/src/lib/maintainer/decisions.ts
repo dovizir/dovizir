@@ -35,11 +35,15 @@ export const canAcknowledge = (r: Roles, kind: MaintainerDecisionKind) =>
 export const visibleTo = (r: Roles, list: readonly MaintainerDecision[]) =>
   list.filter((d) => r.maintainer || (r.approver && isBusiness(d.kind)));
 
-/** Urgent first, then the nearest deadline (none = last), then the oldest. */
+/** What an unapproved sarraf has in the pool; any other decision comes before those checks. */
+const backing = (d: MaintainerDecision): bigint | null => (d.kind === "business-check" ? digits(d.facts.backing) ?? 0n : null);
+const byBacking = (a: bigint | null, b: bigint | null) => (a === b ? 0 : a === null ? -1 : b === null ? 1 : a > b ? -1 : 1);
+
+/** Urgent first, then the nearest deadline (none = last), then business checks by what the sarraf has in the pool, then the oldest. */
 export function sortDecisions(list: readonly MaintainerDecision[]): MaintainerDecision[] {
   const urgent = (d: MaintainerDecision) => (d.urgency === "urgent" ? 0 : 1);
   const due = (d: MaintainerDecision) => d.dueAt ?? Number.MAX_SAFE_INTEGER;
-  return [...list].sort((a, b) => urgent(a) - urgent(b) || due(a) - due(b) || a.openedAt - b.openedAt || a.id.localeCompare(b.id));
+  return [...list].sort((a, b) => urgent(a) - urgent(b) || due(a) - due(b) || byBacking(backing(a), backing(b)) || a.openedAt - b.openedAt || a.id.localeCompare(b.id));
 }
 
 /** The id says what the decision is about; one that disagrees with its own fields is not acted on. */

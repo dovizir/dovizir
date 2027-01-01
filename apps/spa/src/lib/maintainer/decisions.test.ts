@@ -57,6 +57,11 @@ describe("order of the list", () => {
     expect(sortDecisions(list).map((d) => d.ref)).toEqual(["urgent-soon", "urgent-late", "urgent-none-old", "urgent-none-new", "routine-soon", "routine-none"]);
     expect(list.map((d) => d.ref)).toEqual(before); // the cached reply is not touched
   });
+  it("puts the business checks last, those with most in the pool first", () => {
+    const check = (ref: string, backing?: string) => decision("business-check", SARRAF, ref, { openedAt: NOW - 99, facts: backing ? { backing } : {} });
+    const list = [check("details-1", "1000000"), check("details-2"), check("details-3", "200000000000"), decision("health", null, "other", { openedAt: NOW })];
+    expect(sortDecisions(list).map((d) => d.ref)).toEqual(["other", "details-3", "details-1", "details-2"]);
+  });
   it("says how long is left", () => {
     expect(timeLeft(NOW + 3 * 86_400, NOW)).toEqual({ key: "days", n: 3 });
     expect(timeLeft(NOW + 30 * 3_600, NOW)).toEqual({ key: "hours", n: 30 });

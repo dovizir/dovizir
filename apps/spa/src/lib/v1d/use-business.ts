@@ -13,11 +13,12 @@ import { useRampSession } from "@/lib/ramp-auth";
 import { clearRampSession, rampSessionFor, rampSessionHeaders } from "@/lib/ramp-session";
 import { BusinessError } from "./business";
 
-async function call(path: string, body?: unknown): Promise<BusinessDetailsReply> {
+/** The server's answer to a read or a note (both with the live session) or to a signed request; also for whoever checks the business. */
+export async function businessCall(path: string, body?: unknown): Promise<BusinessDetailsReply> {
   const res = await fetch(`${INDEXER_URL}/business-details${path}`, {
     ...(body === undefined
       ? { headers: rampSessionHeaders() }
-      : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+      : { method: "POST", headers: { ...rampSessionHeaders(), "content-type": "application/json" }, body: JSON.stringify(body) }),
     signal: AbortSignal.timeout(20_000),
   });
   if (res.ok) return (await res.json()) as BusinessDetailsReply;
@@ -43,7 +44,7 @@ export function useBusinessDetails() {
     retry: 0,
     // Somebody may approve it, or ask for a change, while this is open. Every 3 s: only a look for the session.
     refetchInterval: ({ state }) => (state.data || state.error ? 60_000 : 3_000),
-    queryFn: () => (rampSessionFor(address) ? call(`/${address}`) : (qc.getQueryData<BusinessDetailsReply>(queryKey) ?? null)),
+    queryFn: () => (rampSessionFor(address) ? businessCall(`/${address}`) : (qc.getQueryData<BusinessDetailsReply>(queryKey) ?? null)),
   });
 
   /** Signs and sends; null deletes. The answer is what now stands on the server. */
@@ -53,7 +54,7 @@ export function useBusinessDetails() {
     const update = { ...(details ?? NO_BUSINESS_DETAILS), sarraf: address, action: details ? ("set" as const) : ("delete" as const) };
     const typed = buildBusinessDetailsTypedData({ ...update, issuedAt: BigInt(issuedAt) }, getChainId(), getProtocolGuard());
     const signature = await signTypedDataAsync(typed as never);
-    const reply = await call("", { update: { ...update, issuedAt }, signature });
+    const reply = await businessCall("", { update: { ...update, issuedAt }, signature });
     await qc.cancelQueries({ queryKey }); // an older answer must not land on top of this one
     qc.setQueryData(queryKey, reply);
   }

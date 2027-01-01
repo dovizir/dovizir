@@ -23,13 +23,30 @@ export function Evidence({ d }: { d: MaintainerDecision }) {
   );
 }
 
+/** Somebody else's address as text with its real host standing out, and a separate link if it is plain https. */
+export function PageLink({ url }: { url: string }) {
+  const t = useTranslations("maintainer.evidence");
+  const link = evidenceLink(url);
+  return (
+    <div className="mt-xs flex flex-col items-start">
+      <p dir="ltr" className="break-all text-start text-xs text-muted">
+        {link ? <><span className="font-semibold text-foreground">{link.host}</span>{plainText(link.path, 160)}</> : plainText(url, 200)}
+      </p>
+      {link ? (
+        <a href={link.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" className="tap-link text-sm font-medium text-primary">
+          {t("open")}
+        </a>
+      ) : null}
+    </div>
+  );
+}
+
 function Finding({ e }: { e: MaintainerEvidence }) {
   const t = useTranslations("maintainer.evidence");
   const when = useWhen();
   const check = known(CHECKS, e.check);
   const verdict = verdictOf(e);
   const [sign, tone] = LOOK[verdict];
-  const link = evidenceLink(e.url);
   return (
     <li className="flex gap-md py-md text-sm">
       <span aria-hidden className={`w-4 shrink-0 text-center font-bold ${tone}`}>{sign}</span>
@@ -40,18 +57,7 @@ function Finding({ e }: { e: MaintainerEvidence }) {
         {/* English whatever the app's language, so left to right. */}
         <p dir="ltr" lang="en" className="mt-xs break-words text-start text-muted">{plainText(e.found)}</p>
         <p className="mt-xs text-xs text-muted">{t("checkedAt", { date: when(e.checkedAt) })}</p>
-        {e.url ? (
-          <div className="mt-xs flex flex-col items-start">
-            <p dir="ltr" className="break-all text-start text-xs text-muted">
-              {link ? <><span className="font-semibold text-foreground">{link.host}</span>{plainText(link.path, 160)}</> : plainText(e.url, 200)}
-            </p>
-            {link ? (
-              <a href={link.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" className="tap-link text-sm font-medium text-primary">
-                {t("open")}
-              </a>
-            ) : null}
-          </div>
-        ) : null}
+        {e.url ? <PageLink url={e.url} /> : null}
       </div>
     </li>
   );
