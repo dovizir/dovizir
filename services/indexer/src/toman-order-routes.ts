@@ -43,7 +43,7 @@ import {
   LedgerTampered,
   luhnOk,
   NAME_RE_BAD,
-  nameStatus,
+  nameTerms,
   openDeal,
   repsOf,
   setDealStatus,
@@ -113,6 +113,7 @@ export interface TomanOrderDeps {
   reader: (req: { headers: Record<string, unknown> }) => string | null;
   homeOf: (account: string) => string | undefined;
   isSarraf: (account: string) => boolean;
+  isCertified: (sarraf: string) => boolean;
   sarrafName: (sarraf: string) => string | null;
   handleOf: (account: string) => string | null;
   escrow: EscrowChain | null;
@@ -623,7 +624,6 @@ export function registerTomanOrderRoutes(app: FastifyInstance, deps: TomanOrderD
     const t = now();
     const rate = direction === "sell" ? buyRateToman(db, sarraf) : sellRateToman(db, sarraf);
     const left7d = max0(settings.deal.perCustomer7d - customerUsed7d(db, who, t));
-    const ns = nameStatus(db, who, sarraf);
     const open = openOrderOf(db, who);
     return {
       sarraf: sarrafLabel(sarraf),
@@ -632,7 +632,7 @@ export function registerTomanOrderRoutes(app: FastifyInstance, deps: TomanOrderD
       perDealUsdt: str(settings.deal.perDeal),
       left7dUsdt: str(left7d),
       maxWorkingDays: MAX_WORKING_DAYS,
-      name: { checked: ns.checked, void: ns.void },
+      name: nameTerms(db, deps, who),
       openOrder: open ? open.id : null,
     };
   });
@@ -660,7 +660,7 @@ export function registerTomanOrderRoutes(app: FastifyInstance, deps: TomanOrderD
     const settings = loadTomanSettings(db);
     const out = db.transaction(() => {
       if (openOrderOf(db, who)) return { ok: false as const, status: 409, code: "open-order", message: "you have a large order open already" };
-      const opened = openDeal(db, { key, settings, homeOf: deps.homeOf, now: t }, { customer: who, sarraf, usdt: q.usdt, direction: q.direction === "sell" ? "customer-sells" : "customer-buys" });
+      const opened = openDeal(db, { key, settings, homeOf: deps.homeOf, isCertified: deps.isCertified, now: t }, { customer: who, sarraf, usdt: q.usdt, direction: q.direction === "sell" ? "customer-sells" : "customer-buys" });
       if (!opened.ok) return { ok: false as const, status: 422, code: opened.code, message: opened.message, most: opened.most };
       insertOrder(db, key, { id: opened.deal.id, customer: who, sarraf, direction: q.direction, usdt: q.usdt, createdAt: t, accounts });
       return { ok: true as const, id: opened.deal.id };

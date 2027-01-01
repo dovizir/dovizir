@@ -20,7 +20,8 @@ import { getJoinedSarraf, setJoinedSarraf } from "@/lib/embedded/account";
  * 1:1, from any sarraf to a live one that accepts). It ends the old membership
  * and starts none: the device's chosen sarraf becomes the target, so the
  * "awaiting approval" screen sends it the join request. Quiet while all is well; opened, with the reason, when the member's own
- * sarraf is suspended (or about to be) or no longer certified.
+ * sarraf is suspended (or about to be) or no longer certified. A new sarraf has
+ * lost nothing: its members read that it is new before they joined.
  */
 export function MigrateBanner() {
   const t = useTranslations("v1ef");
@@ -73,8 +74,9 @@ export function MigrateBanner() {
         const [certified, suspendedFrom, block] = await Promise.all([read("isCertified", own), read("suspendedFrom", own), pc!.getBlock()]);
         const suspendedAt = Number(suspendedFrom);
         if (suspendedAt || !certified) {
-          const reason = suspendedAt ? await indexer.sarraf(own).then((r) => r.suspension?.reason).catch(() => undefined) : undefined;
-          notice = { suspendedAt, now: Number(block.timestamp), certified: certified as boolean, reason };
+          const info = await indexer.sarraf(own).catch(() => undefined);
+          if (suspendedAt || info?.everCertified !== false)
+            notice = { suspendedAt, now: Number(block.timestamp), certified: certified as boolean, reason: suspendedAt ? info?.suspension?.reason : undefined };
         }
       }
       return { own, held, targets, names, notice };

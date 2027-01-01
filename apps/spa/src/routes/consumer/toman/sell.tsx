@@ -56,6 +56,7 @@ function SaleById({ id }: { id: string }) {
 
 export default function SellTomanPage() {
   const t = useTranslations("toman.sell");
+  const tn = useTranslations("toman.name");
   const errorText = useTomanErrorText();
   const bankName = useBankName();
   const nav = useNavigate();
@@ -106,7 +107,7 @@ export default function SellTomanPage() {
   }
   const toman = tomanFor(value, terms.data?.rate ?? null);
   const over = value > maxUsdt;
-  const named = !!terms.data?.name.checked;
+  const named = !!terms.data?.name.checked && !terms.data.name.sarrafNotCertified;
   const ready =
     !busy && !!code && !!terms.data?.representative?.open && !!terms.data.rate && named && !!card && value > 0n && !over && terms.data.methods.includes(method);
 
@@ -170,9 +171,9 @@ export default function SellTomanPage() {
           </Link>
         </Msg>
       ) : null}
-      {terms.data && !terms.data.name.checked ? (
+      {terms.data && !named ? (
         <Msg tone="danger">
-          {terms.data.name.void ? t("nameVoid") : t("nameFirst")}{" "}
+          {terms.data.name.sarrafNotCertified ? tn("notCertified") : terms.data.name.void ? t("nameVoid") : t("nameFirst")}{" "}
           <Link className="font-semibold underline" to="/my-name">
             {t("myName")}
           </Link>

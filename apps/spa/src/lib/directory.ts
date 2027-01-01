@@ -174,7 +174,7 @@ export function usePayToken(enabled: boolean) {
   });
 }
 
-/** Claim, release (own) or revoke (a member's) a handle, signed by this wallet. */
+/** Claim, release (own) or revoke (a member's; the maintainer: anybody's) a handle, signed by this wallet. */
 export function useHandleAction() {
   const { address } = useAccount();
   const { signTypedDataAsync } = useSignTypedData();
@@ -187,6 +187,13 @@ export function useHandleAction() {
     if (!account) rememberMe(address, me);
     return me;
   };
+}
+
+/** Whose handle this is, for the maintainer's revoke (the server tells no other wallet). */
+export function useHandleOwner() {
+  const session = useRampSession();
+  return (handle: string) =>
+    session.wrap(async () => (await call<{ account: `0x${string}` }>(`/directory/handle/${encodeURIComponent(handle)}`)).account);
 }
 
 /** The sarraf behind an invite link's slug. */

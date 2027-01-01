@@ -1313,6 +1313,7 @@ export type DealStatus = "open" | "disputed" | "ended" | "cancelled";
 
 export type DealRefusal =
   | "no-data-key"
+  | "sarraf-not-certified"
   | "name-not-checked"
   | "name-void"
   | "per-deal"
@@ -1337,12 +1338,38 @@ export interface DealCheckDeps {
   settings: TomanSettings;
   /** MemberRegistry sarrafOf, from the indexed events (undefined = not a member). */
   homeOf: (account: string) => string | undefined;
+  /** Certified now. */
+  isCertified: (sarraf: string) => boolean;
   now: number;
 }
 
 export type DealCheck =
   | { ok: true; name: CheckedName; usedIn7d: bigint }
   | { ok: false; code: DealRefusal; message: string; most?: bigint };
+
+type HomeDeps = Pick<DealCheckDeps, "homeOf" | "isCertified">;
+
+/**
+ * Why this customer can make no toman deal yet; null = they can. The other side
+ * pays against the name the customer's own sarraf checked, and anybody can
+ * become a sarraf: only a certified one's word counts.
+ */
+export function customerRefusal(db: DB, deps: HomeDeps, customer: string): { code: DealRefusal; message: string } | null {
+  const home = deps.homeOf(customer);
+  if (home && !deps.isCertified(home))
+    return { code: "sarraf-not-certified", message: "your own sarraf is not certified now: toman deals open once it is" };
+  const s = nameStatus(db, customer, home);
+  if (s.void) return { code: "name-void", message: "your sarraf changed: your new sarraf must check your name again" };
+  if (!s.checked) return { code: "name-not-checked", message: "your own sarraf must check your name before any toman deal" };
+  return null;
+}
+
+/** The same for the customer's own screens, before they fill in a form. */
+export function nameTerms(db: DB, deps: HomeDeps, customer: string): { checked: boolean; void: boolean; sarrafNotCertified: boolean } {
+  const home = deps.homeOf(customer);
+  const s = nameStatus(db, customer, home);
+  return { checked: s.checked, void: s.void, sarrafNotCertified: !!home && !deps.isCertified(home) };
+}
 
 /** USDT in the customer's toman deals within the last 7 days (buy and sell together; cancelled ones do not count). */
 export function customerUsed7d(db: DB, customer: string, now: number): bigint {
@@ -1355,16 +1382,15 @@ export function customerUsed7d(db: DB, customer: string, now: number): bigint {
 /**
  * THE check before any toman deal (the later deal routes call it, then write
  * in the same synchronous block): the customer's name is checked by their own
- * sarraf (and still valid), the deal is within the per-deal and the 7-day
+ * certified sarraf (and still valid), the deal is within the per-deal and the 7-day
  * limits, and the representative (if any) is this sarraf's, not paused, and —
  * for a deal that brings toman in to them — not late to settle.
  */
 export function checkTomanDeal(db: DB, deps: DealCheckDeps, q: DealCheckInput): DealCheck {
   if (!deps.key) return { ok: false, code: "no-data-key", message: "toman deals are off: the server has no data key" };
-  const home = deps.homeOf(q.customer);
-  const status = nameStatus(db, q.customer, home);
-  if (status.void) return { ok: false, code: "name-void", message: "your sarraf changed: your new sarraf must check your name again" };
-  const name = status.checked ? checkedName(db, deps.key, q.customer, home) : null;
+  const refused = customerRefusal(db, deps, q.customer);
+  if (refused) return { ok: false, ...refused };
+  const name = checkedName(db, deps.key, q.customer, deps.homeOf(q.customer));
   if (!name) return { ok: false, code: "name-not-checked", message: "your own sarraf must check your name before any toman deal" };
   const { perDeal, perCustomer7d } = deps.settings.deal;
   if (q.usdt <= 0n || q.usdt > perDeal) return { ok: false, code: "per-deal", message: "above the largest toman deal", most: perDeal };

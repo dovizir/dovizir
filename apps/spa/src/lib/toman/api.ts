@@ -63,6 +63,13 @@ export interface SaleView {
   escrow: { dealId: string; parts: { id: number; usdt: string; toRep: boolean; state: PartState }[] } | null;
 }
 
+/** May I make a toman deal: is my name checked, and is my own sarraf certified now? */
+export interface NameTerms {
+  checked: boolean;
+  void: boolean;
+  sarrafNotCertified: boolean;
+}
+
 export interface SaleTerms {
   sarraf: Label;
   ownSarraf: boolean;
@@ -71,7 +78,7 @@ export interface SaleTerms {
   methods: SaleMethod[];
   methodLimitToman: string;
   maxUsdt: string;
-  name: { checked: boolean; void: boolean };
+  name: NameTerms;
 }
 
 // ------------------------------------------------------------------ flow 2: buying at a representative
@@ -131,7 +138,7 @@ export interface PurchaseTerms {
   perDealUsdt: string;
   left7dUsdt: string;
   posDayToman: string;
-  name: { checked: boolean; void: boolean };
+  name: NameTerms;
 }
 
 export interface HandoverView {
@@ -246,9 +253,7 @@ export interface LedgerEntry {
   fact?: boolean;
 }
 
-export interface NameView {
-  checked: boolean;
-  void: boolean;
+export interface NameView extends NameTerms {
   by: Label | null;
   method: string | null;
   checkedAt: number | null;
@@ -513,7 +518,7 @@ export interface OrderTerms {
   perDealUsdt: string;
   left7dUsdt: string;
   maxWorkingDays: number;
-  name: { checked: boolean; void: boolean };
+  name: NameTerms;
   openOrder: string | null;
 }
 

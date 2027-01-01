@@ -51,6 +51,7 @@ function setup() {
     [lo(custB), lo(other)],
   ]);
   const clock = { t: T };
+  const certified = new Set([lo(sarraf), lo(other)]);
   const app = Fastify({ bodyLimit: 12 * 1024 * 1024 });
   const dataKey = loadDataKey({ TOMAN_DATA_KEY: "ab".repeat(32) });
   const chain = {
@@ -93,8 +94,8 @@ function setup() {
     reader: (req) => (typeof req.headers["x-who"] === "string" ? req.headers["x-who"] : null),
     maintainer: async () => null,
     homeOf: (x) => home.get(x.toLowerCase()),
-    isSarraf: (x) => [lo(sarraf), lo(other)].includes(x.toLowerCase()),
-    isCertified: (x) => [lo(sarraf), lo(other)].includes(x.toLowerCase()),
+    isSarraf: (x) => certified.has(x.toLowerCase()) || [...home.values()].includes(x.toLowerCase()),
+    isCertified: (x) => certified.has(x.toLowerCase()),
     sarrafName: (x) => (x === lo(sarraf) ? "Sarafi Golestan" : x === lo(other) ? "Sarafi Ferdowsi" : null),
     handleOf: (x) => (x === lo(shop) ? "corner-shop" : x === lo(shop2) ? "branch-two" : x === lo(cust) ? "sara" : x === lo(custB) ? "reza" : null),
     escrow,
@@ -192,7 +193,7 @@ function setup() {
     expect(l.json().purchase.state).toBe("held");
     return { id: id as string, deal: h.id };
   };
-  return { toman, db, app, home, clock, chain, fk, get, post, nameCheck, appoint, acceptPos, signAll, figures, ready, buy, hold, setPart, held };
+  return { toman, db, app, home, certified, clock, chain, fk, get, post, nameCheck, appoint, acceptPos, signAll, figures, ready, buy, hold, setPart, held };
 }
 
 describe("before anything is asked", () => {
@@ -236,6 +237,33 @@ describe("before anything is asked", () => {
     // Requests not held yet use up the float: two cannot be promised the same hawala.
     expect((await s.buy(code, "6000000")).statusCode).toBe(201);
     expect((await s.buy(code, "5000000")).json()).toMatchObject({ code: "float", mostUsdt: "4000000" });
+  });
+
+  it("no purchase for the customer of a sarraf that is not certified, at a shop or by a code to show", async () => {
+    const s = setup();
+    const { code } = await s.ready(100n * M);
+    const newSarraf = key(50);
+    const friend = key(51);
+    s.home.set(lo(friend), lo(newSarraf));
+    s.certified.add(lo(newSarraf));
+    await s.nameCheck(friend, newSarraf);
+    const shown = await s.post("/toman/purchases", friend, { usdt: "1000000", way: "cash" });
+    expect(shown.statusCode).toBe(201);
+    // The check stands, the certification does not.
+    s.certified.delete(lo(newSarraf));
+    for (const r of [
+      await s.buy(code, "1000000", "transfer", {}, friend),
+      await s.post("/toman/purchases", friend, { usdt: "1000000", way: "cash" }),
+      // The code shown before is refused at the shop's scan.
+      await s.post("/toman/purchases/claim", shop, { code: shown.json().purchase.pickup }),
+    ]) {
+      expect(r.statusCode, r.body).toBe(422);
+      expect(r.json().code).toBe("sarraf-not-certified");
+    }
+    expect((await s.get(`/toman/purchase/terms?way=cash&rep=${code}`, friend)).json().name).toMatchObject({ sarrafNotCertified: true });
+    // Another sarraf's customer at the same shop is not affected.
+    await s.nameCheck();
+    expect((await s.buy(code, "1000000")).statusCode).toBe(201);
   });
 
   it("the representative must be able to take the toman in: the ceiling, holding a day's sending, its ways", async () => {
