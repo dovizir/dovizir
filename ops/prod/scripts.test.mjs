@@ -110,7 +110,7 @@ test("verify-deployment.mjs: the business approver is set, and is neither the ma
     await new Promise((r) => server.listen(0, "127.0.0.1", r));
     const dir = mkdtempSync(join(tmpdir(), "verify-"));
     const contracts = ["usdt", "iouToken", "sarrafRegistry", "memberRegistry", "reservePool", "kycRegistry", "recoveryModule", "protocolGuard",
-      "paymaster", "entryPoint", "cbFactory", "costTreasury", "tankSwap", "shopEscrow", "tomanEscrow", "stepRouter"];
+      "paymaster", "entryPoint", "cbFactory", "costTreasury", "tankSwap", "shopEscrow", "tomanEscrow", "stepRouter", "sealedPay"];
     writeFileSync(join(dir, "d.json"), JSON.stringify({ chainId, maintainer, ...Object.fromEntries(contracts.map((k, i) => [k, at(100 + i)])) }));
     const out = await new Promise((done) => {
       const p = spawn("node", [join(HERE, "verify-deployment.mjs"), join(dir, "d.json"), `http://127.0.0.1:${server.address().port}`]);
