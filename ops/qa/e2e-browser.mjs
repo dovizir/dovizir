@@ -718,7 +718,7 @@ try {
   const brand = `Golestan Exchange ${handle}`;
   await adm.getByLabel("Display name").fill(brand);
   await adm.getByLabel("Upload image").check();
-  await adm.locator("input[type=file][accept*="image/png"]").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: PNG });
+  await adm.locator('input[type=file][accept*="image/png"]').setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: PNG });
   await adm.getByRole("button", { name: "Sign and save" }).click();
   await adm.getByText("Saved.").waitFor({ timeout: 60_000 });
   const prof = (await (await fetch(`${BASE}/_indexer/sarraf/${deskAddr}/profile`)).json()).profile;
