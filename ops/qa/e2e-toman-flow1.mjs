@@ -205,6 +205,7 @@ async function certify(d, name, buy, sell) {
   await d.desk.getByRole("button", { name: "Evaluate" }).click();
   await d.desk.getByText("Certified", { exact: true }).first().waitFor();
   await until(async () => (await (await fetch(`${BASE}/_indexer/sarraf/${d.addr}`)).json()).certifiedOnChain === true, `${name} indexed certification`);
+  await sleep(2500); // the rates route reads certification through a 2-second cache
   await d.desk.goto(`${BASE}/desk/rates`);
   await d.desk.getByLabel(/Buy rate \(Toman/).fill(String(buy));
   await d.desk.getByLabel(/Sell rate \(Toman/).fill(String(sell));
