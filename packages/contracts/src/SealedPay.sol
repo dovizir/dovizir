@@ -46,15 +46,15 @@ contract SealedPay {
     /// How long a seal may be opened; after it the payer can take the money back.
     uint256 public constant REFUND_AFTER = 10 minutes;
     /// Gas the delivery always gets. A caller who sends less is refused, so
-    /// nobody can starve a good payment into a refund.
-    uint256 public constant DELIVER_GAS = 150_000;
-    /// Kept back for returning the money when the delivery fails.
-    uint256 public constant RETURN_GAS = 80_000;
+    /// nobody can starve a good payment into a refund. A Coinbase Smart Wallet
+    /// needs 105,000 at most (SealedPay.fork.t.sol). If the delivery fails and
+    /// the rest (117,000) is not enough to return the money, the whole call is
+    /// undone and the payment goes on waiting.
+    uint256 public constant DELIVER_GAS = 155_000;
 
-    /// {stateOf}: 0 = never paid, 1 = delivered, 2 = returned, otherwise the
-    /// time from which it is refundable (and no longer openable).
-    uint256 internal constant DELIVERED = 1;
-    uint256 internal constant RETURNED = 2;
+    /// See {stateOf}.
+    uint96 internal constant DELIVERED = 1;
+    uint96 internal constant RETURNED = 2;
 
     ISealedIou public immutable iou;
     ISealedMembers public immutable members;
@@ -64,9 +64,12 @@ contract SealedPay {
     /// The server's account: has no power over where money goes (see above).
     address public opener;
 
-    /// One slot per payment, by {keyOf}: payer, tranche and amount are in the
-    /// key, so nothing else needs storing.
-    mapping(bytes32 => uint256) public stateOf;
+    /// One slot per payment, by {keyOf}: payer, tranche and amount are in the key.
+    struct Payment {
+        uint96 state; // {stateOf}
+        address sarraf; // whose customer the payer was when it paid; zero: nobody's
+    }
+    mapping(bytes32 => Payment) internal _payments;
 
     event Paid(address indexed payer, bytes32 indexed seal, uint256 id, uint256 amount, uint256 refundAt);
     event Delivered(address indexed payer, bytes32 indexed seal, address indexed to);
@@ -117,10 +120,16 @@ contract SealedPay {
         return keccak256(abi.encode(payer, id, amount, seal));
     }
 
+    /// @notice 0 = never paid, 1 = delivered, 2 = returned, otherwise the time
+    /// from which it is refundable (and no longer openable).
+    function stateOf(bytes32 key) public view returns (uint256) {
+        return _payments[key].state;
+    }
+
     /// @notice {stateOf} for many payments in one call.
     function statesOf(bytes32[] calldata keys) external view returns (uint256[] memory states) {
         states = new uint256[](keys.length);
-        for (uint256 i; i < keys.length; ++i) states[i] = stateOf[keys[i]];
+        for (uint256 i; i < keys.length; ++i) states[i] = stateOf(keys[i]);
     }
 
     // -------------------------------------------------------------------- pay
@@ -135,9 +144,9 @@ contract SealedPay {
         require(operator == from && data.length == 32 && amount != 0, "Sealed: not a payment");
         bytes32 seal = bytes32(data);
         bytes32 key = keyOf(from, id, amount, seal);
-        require(stateOf[key] == 0, "Sealed: already used");
+        require(stateOf(key) == 0, "Sealed: already used");
         uint256 refundAt = block.timestamp + REFUND_AFTER;
-        stateOf[key] = refundAt;
+        _payments[key] = Payment(uint96(refundAt), members.sarrafOf(from));
         emit Paid(from, seal, id, amount, refundAt);
         return this.onERC1155Received.selector;
     }
@@ -148,13 +157,12 @@ contract SealedPay {
     function open(address payer, uint256 id, uint256 amount, address to, bytes32 salt) external {
         bytes32 seal = sealOf(payer, id, amount, to, salt);
         bytes32 key = keyOf(payer, id, amount, seal);
-        uint256 refundAt = stateOf[key];
+        uint256 refundAt = stateOf(key);
         require(refundAt > RETURNED, "Sealed: nothing to open");
         require(block.timestamp < refundAt, "Sealed: too late");
-        stateOf[key] = DELIVERED; // before any call out
-        // A call is given at most 63/64 of what is left.
-        uint256 left = gasleft();
-        require(left - left / 64 >= DELIVER_GAS + RETURN_GAS, "Sealed: more gas");
+        _payments[key].state = DELIVERED; // before any call out
+        // A call is given at most 63/64 of what is left after its own cost (under 5,000).
+        require(gasleft() * 63 / 64 >= DELIVER_GAS + 5_000, "Sealed: more gas");
         try iou.safeTransferFrom{gas: DELIVER_GAS}(address(this), to, id, amount, "") {
             emit Delivered(payer, seal, to);
         } catch {
@@ -166,7 +174,7 @@ contract SealedPay {
     /// it has passed; the {opener} at any time.
     function refund(address payer, uint256 id, uint256 amount, bytes32 seal) external {
         bytes32 key = keyOf(payer, id, amount, seal);
-        uint256 refundAt = stateOf[key];
+        uint256 refundAt = stateOf(key);
         require(refundAt > RETURNED, "Sealed: nothing to return");
         require(block.timestamp >= refundAt || msg.sender == opener, "Sealed: too early");
         _giveBack(key, payer, id, amount, seal);
@@ -176,7 +184,7 @@ contract SealedPay {
     /// limit of an account without recovery words, say), this reverts and the
     /// payment stays here until it can.
     function _giveBack(bytes32 key, address payer, uint256 id, uint256 amount, bytes32 seal) internal {
-        stateOf[key] = RETURNED;
+        _payments[key].state = RETURNED;
         emit Returned(payer, seal);
         iou.safeTransferFrom(address(this), payer, id, amount, "");
     }
@@ -184,15 +192,15 @@ contract SealedPay {
     // -------------------------------------------------------- who pays the gas
 
     /// @notice For {StepRouter}: is `data` a step `who` may take right now, on
-    /// which payment, and whose tank should pay. Zero payer: not one.
+    /// which payment, and whose tank should pay ({gasPayerOf}). Zero payer: not one.
     ///  - {opener}: open (with the right contents, in time), or return;
     ///  - the payer: take the money back once it is due.
     function stepOf(address who, bytes calldata data)
         external
         view
-        returns (bytes32 key, address payer, address sarraf)
+        returns (bytes32 key, address payer, address sarraf, bool former)
     {
-        if (data.length < 4) return (0, address(0), address(0));
+        if (data.length < 4) return (0, address(0), address(0), false);
         bytes4 sel = bytes4(data);
         uint256 id;
         uint256 amount;
@@ -206,21 +214,25 @@ contract SealedPay {
         } else if (sel == this.refund.selector && data.length == 132) {
             (payer, id, amount, seal) = abi.decode(data[4:], (address, uint256, uint256, bytes32));
         } else {
-            return (0, address(0), address(0));
+            return (0, address(0), address(0), false);
         }
         key = keyOf(payer, id, amount, seal);
-        uint256 refundAt = stateOf[key];
+        uint256 refundAt = stateOf(key);
         bool due = block.timestamp >= refundAt;
         bool may = who != address(0) && refundAt > RETURNED
             && (opening ? who == opener && !due : who == opener || (who == payer && due));
-        if (!may) return (0, address(0), address(0));
-        sarraf = gasPayerOf(payer, id);
+        if (!may) return (0, address(0), address(0), false);
+        (sarraf, former) = gasPayerOf(key, payer);
     }
 
-    /// @notice The payer's sarraf; a sarraf pays for itself; for an account
-    /// that has neither any more, the sarraf whose hawala it is.
-    function gasPayerOf(address payer, uint256 id) public view returns (address sarraf) {
+    /// @notice Whose tank should pay for the steps of a payment: the payer's
+    /// sarraf; a certified sarraf pays for itself. If the payer has left its
+    /// sarraf since: the one whose customer it was when it paid (`former`:
+    /// {StepRouter} pays few of those a day). Zero: no sarraf.
+    function gasPayerOf(bytes32 key, address payer) public view returns (address sarraf, bool former) {
         sarraf = members.sarrafOf(payer);
-        if (sarraf == address(0)) sarraf = sarrafs.isCertified(payer) ? payer : address(uint160(id));
+        if (sarraf != address(0)) return (sarraf, false);
+        if (sarrafs.isCertified(payer)) return (payer, false);
+        return (_payments[key].sarraf, true);
     }
 }

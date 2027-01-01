@@ -322,21 +322,32 @@ contract SealedPayTest is SealedBase {
         }
     }
 
+    /// It gets its share of the gas and no more; if the rest cannot return the
+    /// money, nothing has happened and the payment goes on waiting.
     function test_gasBurningContract_payerGetsItBack() public {
         Recipient r = _contractPayee(Recipient.Mode.BurnGas);
-        _pay(100e6, address(r), SALT);
+        bytes32 seal = _pay(100e6, address(r), SALT);
+        vm.expectRevert();
+        pay.open{gas: 200_000}(payer, tid, 100e6, address(r), SALT);
+        assertGt(_state(100e6, seal), block.timestamp, "waiting");
+        assertEq(_bal(address(pay)), 100e6);
         pay.open{gas: 300_000}(payer, tid, 100e6, address(r), SALT);
         assertEq(_bal(payer), 5_000e6);
+        assertEq(_state(100e6, seal), 2);
     }
 
     /// Too little gas reverts; it never turns a good payment into a refund.
     /// forge-config: default.fuzz.runs = 512
-    function testFuzz_lowGasCannotForceARefund(uint256 gas_) public {
+    function testFuzz_lowGasCannotForceARefund(uint256 gas_, bool paused) public {
         bytes32 seal = _pay(100e6, payee, SALT);
         gas_ = bound(gas_, 5_000, 400_000);
+        if (paused) {
+            vm.prank(maintainer);
+            guard.pause();
+        }
         (bool ok,) = address(pay).call{gas: gas_}(abi.encodeCall(pay.open, (payer, tid, 100e6, payee, SALT)));
         if (ok) assertEq(_bal(payee), 100e6);
-        else assertGt(_state(100e6, seal), 2, "still open");
+        else assertGt(_state(100e6, seal), block.timestamp, "still open");
         assertEq(_bal(payer), 4_900e6);
     }
 
@@ -421,10 +432,37 @@ contract SealedPayTest is SealedBase {
         assertEq(pay.opener(), outsider);
     }
 
+    /// The payer's sarraf now, else the one it had when it paid, else nobody's.
     function test_gasPayer() public {
-        assertEq(pay.gasPayerOf(payer, 1), sarrafA, "the member's sarraf");
-        assertEq(pay.gasPayerOf(sarrafA, 1), sarrafA, "a sarraf itself");
-        assertEq(pay.gasPayerOf(outsider, tid), sarrafA, "else the issuer");
+        bytes32 seal = _pay(100e6, payee, SALT);
+        bytes32 key = pay.keyOf(payer, tid, 100e6, seal);
+        _gasPayer(key, payer, sarrafA, false);
+        _gasPayer(key, sarrafA, sarrafA, false); // a certified sarraf: itself
+        vm.prank(sarrafA);
+        registry.removeMember(payer);
+        _gasPayer(key, payer, sarrafA, true);
+
+        // Paid as nobody's customer: whose hawala it is makes no difference.
+        bytes32 later = _pay(100e6, payee, "later");
+        _gasPayer(pay.keyOf(payer, tid, 100e6, later), payer, address(0), true);
+
+        gate.set(sarrafB, true);
+        _certify(sarrafB);
+        _addMember(sarrafB, payer);
+        _gasPayer(key, payer, sarrafB, false);
+
+        // Kept beside the state, and not changed by what becomes of the payment.
+        vm.prank(sarrafB);
+        registry.removeMember(payer);
+        pay.refund(payer, tid, 100e6, seal);
+        assertEq(pay.stateOf(key), 2);
+        _gasPayer(key, payer, sarrafA, true);
+    }
+
+    function _gasPayer(bytes32 key, address who, address want, bool left) internal view {
+        (address sarraf, bool former) = pay.gasPayerOf(key, who);
+        assertEq(sarraf, want);
+        assertEq(former, left);
     }
 
     /// forge-config: default.fuzz.runs = 512

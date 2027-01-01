@@ -60,19 +60,6 @@ export const sealedPayAbi = [
   },
   {
     "type": "function",
-    "name": "RETURN_GAS",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "SEAL_TYPEHASH",
     "inputs": [],
     "outputs": [
@@ -89,14 +76,14 @@ export const sealedPayAbi = [
     "name": "gasPayerOf",
     "inputs": [
       {
+        "name": "key",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
         "name": "payer",
         "type": "address",
         "internalType": "address"
-      },
-      {
-        "name": "id",
-        "type": "uint256",
-        "internalType": "uint256"
       }
     ],
     "outputs": [
@@ -104,6 +91,11 @@ export const sealedPayAbi = [
         "name": "sarraf",
         "type": "address",
         "internalType": "address"
+      },
+      {
+        "name": "former",
+        "type": "bool",
+        "internalType": "bool"
       }
     ],
     "stateMutability": "view"
@@ -364,7 +356,7 @@ export const sealedPayAbi = [
     "name": "stateOf",
     "inputs": [
       {
-        "name": "",
+        "name": "key",
         "type": "bytes32",
         "internalType": "bytes32"
       }
@@ -427,6 +419,11 @@ export const sealedPayAbi = [
         "name": "sarraf",
         "type": "address",
         "internalType": "address"
+      },
+      {
+        "name": "former",
+        "type": "bool",
+        "internalType": "bool"
       }
     ],
     "stateMutability": "view"

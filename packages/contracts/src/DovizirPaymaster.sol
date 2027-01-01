@@ -551,6 +551,12 @@ contract DovizirPaymaster {
         address judge = IBuyerSteps(escrow).takeBuyerStep(op.sender, op.callData);
         if (judge == address(0)) return false;
         require(op.callGasLimit <= SECURITY_CALL_GAS, "Paymaster: gas over cap");
+        if (spendable(judge) >= c.reserved) {
+            // Covered: charged like any op, so the locked reserve stays whole.
+            (c.kind, c.payer) = (PAY_TANK, judge);
+            tankOf[judge] -= c.reserved;
+            return true;
+        }
         _fallbackPay(c, judge);
         return true;
     }
