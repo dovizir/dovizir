@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {Test, console2} from "forge-std/Test.sol";
+import {Business} from "./Business.sol";
 import {DeployV1} from "../script/DeployV1.s.sol";
 import {MockUsdt} from "../src/MockUsdt.sol";
 import {SealedPay} from "../src/SealedPay.sol";
@@ -90,7 +91,7 @@ contract SealedPayForkTest is Test {
         usdt.approve(address(v.pool), type(uint256).max);
         v.pool.deposit(100_000e6);
         vm.warp(block.timestamp + 7 days);
-        v.sarrafRegistry.evaluate();
+        Business.evaluate(v.sarrafRegistry);
         v.memberRegistry.addMember(payer);
         v.pool.issue(payer, 3 * AMOUNT);
         vm.stopPrank();

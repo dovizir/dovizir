@@ -18,7 +18,7 @@ access are not available to automation.
 ## 0. What you need
 | Item | Notes |
 |---|---|
-| Deployer wallet (Ledger or `cast wallet import deployer`) | hold about 10 CELO (the script refuses under 5); used once: about 14M gas, about 2.8 CELO at 200 gwei; forge's own estimate, with its gas and fee headroom, is about 7.2 CELO |
+| Deployer wallet (Ledger or `cast wallet import deployer`) | hold about 15 CELO (the script refuses under 10); used once: about 37M gas, about 7.5 CELO at 200 gwei; forge's own estimate has 30% gas and twice the fee as headroom |
 | Maintainer wallet (Ledger / Safe) | owns caps, pause, its own paymaster balance, the top-up swap, treasury payouts; ≠ deployer |
 | Business approver wallet | approves checked businesses, which certification needs; ≠ maintainer, deployer and recovery signer ("Account recovery" below) |
 | Paid Celo RPC | for Alto + the indexer (forno.celo.org works for reads; Alto runs unsafe mode, so `debug_traceCall` is not needed) |
