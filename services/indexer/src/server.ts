@@ -18,10 +18,12 @@
  *   POST /admin/sarraf-profile   maintainer-signed name / logo / listed
  *   GET  /admin/ops              maintainer read session: recoveries, gas, payouts, protocol
  *   POST /pledges, GET|DELETE /admin/pledges   donor register (FEATURE_DONOR_PLEDGES)
+ *   POST /sarraf-requests, * /admin/sarraf-requests   "my sarraf does not use Dovizir" form (sarraf-requests.ts)
  *   POST /members/shop           desk-signed shop mark;  GET /members/:addr/shop
  *   GET  /push/key, POST|DELETE /push/subscribe   web push (push.ts; best effort)
  *   *    /toman/*, POST /admin/toman-settings   toman through representatives (toman-routes.ts)
  */
+import { dirname, join } from "node:path";
 import Fastify from "fastify";
 import cors from "@fastify/cors";
 import { z } from "zod";
@@ -51,6 +53,7 @@ import { initMembersSchema, registerMembersRoutes } from "./members.js";
 import { registerAdminRoutes } from "./admin-routes.js";
 import { registerShopRoutes } from "./shop.js";
 import { mountPledges } from "./pledges.js";
+import { mountSarrafRequests, openSarrafRequestsDb } from "./sarraf-requests.js";
 import { registerOpsRoutes } from "./ops.js";
 import { redactErrorReplies, redactProcessOutput } from "./redact.js";
 import { paymasterViews, entryPointViews, issuanceViews } from "./ops-abi.js";
@@ -474,6 +477,17 @@ async function main() {
 
   // Donor pledge register (pledges.ts). Off unless FEATURE_DONOR_PLEDGES=1.
   mountPledges(app, process.env, { db, reader, maintainer });
+
+  // Public form: "my sarraf does not use Dovizir" (sarraf-requests.ts). Its own
+  // database file, which the daily backup leaves out, so 90 days means 90 days.
+  const requestKey = loadDataKey(process.env, "SARRAF_REQUEST_KEY");
+  if (!requestKey) console.warn("[indexer] SARRAF_REQUEST_KEY unset or not 32 bytes: the sarraf request form refuses submissions");
+  mountSarrafRequests(app, {
+    db: openSarrafRequestsDb(process.env.SARRAF_REQUESTS_DB ?? join(dirname(cfg.dbPath), "sarraf-requests.db")),
+    key: requestKey,
+    reader,
+    maintainer,
+  });
 
   // Account recovery: phone + email requests for the maintainer to review, and
   // the backup-key lookup. The sender is checked HERE so a bad setting (the dev

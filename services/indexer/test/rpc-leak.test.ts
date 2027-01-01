@@ -153,6 +153,7 @@ describe("the paid RPC URL never leaves the process", () => {
       BUNDLER_EXECUTOR_ADDRESS: A(8),
       BUNDLER_UTILITY_ADDRESS: A(9),
       TOMAN_DATA_KEY: "cd".repeat(32),
+      SARRAF_REQUEST_KEY: "ef".repeat(32),
       TOMAN_ESCROW_ADDRESS: A(5).replace(/5/g, "e"),
       // The keeper reads and sends through the failing chain too (an anvil dev key, PUBLIC).
       TOMAN_KEEPER_KEY: "0x92db14e403b83dfe3df233f83dfa3a0d7096f21ca9b0d6d6b8d88b2b4ec1564e",
@@ -266,6 +267,11 @@ describe("the paid RPC URL never leaves the process", () => {
         await call("POST", "/directory/handle", { action: { ...msg, issuedAt: String(msg.issuedAt) }, signature });
       }
       await call("POST", "/serials", { serial: word("2"), payload: "x" });
+      // sarraf requests (the public /ask form)
+      await call("POST", "/sarraf-requests", { city: "Herat", sarrafName: "Ahmad" });
+      await call("GET", "/admin/sarraf-requests", undefined, maintainer.address);
+      await call("POST", "/admin/sarraf-requests/000000000000000000000000/contacted", { contacted: true }, maintainer.address);
+      await call("DELETE", "/admin/sarraf-requests/000000000000000000000000", undefined, maintainer.address);
       // donor pledges
       await call("POST", "/pledges", { email: "donor@example.com", amountUsd: 5, consent: true });
       await call("GET", "/admin/pledges", undefined, maintainer.address);
