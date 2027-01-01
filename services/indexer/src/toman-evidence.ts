@@ -51,7 +51,7 @@ export interface PartHistory {
   steps: EvidenceStep[];
   /** Every judge ever drawn for the part (refused ones included). */
   judgesEver: string[];
-  /** Who opened the dispute: a side, or the escrow itself after 48 hours. */
+  /** Who opened the dispute: a side, or the escrow itself after three days without an answer. */
   openedBy: EvidenceSide | "auto" | null;
   result: { toPayee: bigint; toOwner: bigint; by: Outcome } | null;
   /** The fingerprint the payer marked the part sent with (receipt, else tracking code). */

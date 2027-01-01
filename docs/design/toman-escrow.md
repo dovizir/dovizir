@@ -1,9 +1,10 @@
 # Toman escrow
 
 `TomanEscrow.sol`: hawala waits here while toman is on its way between a
-customer and a sarraf's representative. It moves only when the side that
-receives the toman says it arrived, a second sarraf divides it, or both sides
-sign the same split. `StepRouter.sol` lets the paymaster sponsor a party's
+customer and a sarraf's representative. It moves when the side that receives
+the toman says it arrived, when that side says nothing for three days after the
+payer gave a receipt and its number (see "Silence"), when a second sarraf
+divides it, or when both sides sign the same split. `StepRouter.sol` lets the paymaster sponsor a party's
 deadline-bound steps here as it already does for the shop escrow.
 
 ## One deal, four flows
@@ -46,9 +47,10 @@ the float left after other open requests, the representative's receive room
 and ceiling, its ways (کارتخوان only after it signed both risks), the
 customer's کارتخوان day limit, one transfer's bank limit, five پل a day into
 one account. The representative's app then sends `openFromFloat` (the call
-data comes from the indexer) and links the deal from its own `Funded` event.
+data comes from the indexer, with `cash` set for a cash purchase) and links the deal from its own `Funded` event.
 The customer taps "I paid" (`markSent`, with the receipt's and tracking code's
-hashes; a کارتخوان slip or transfer needs one, cash none); the representative
+hashes; the app asks for both for a کارتخوان slip or transfer, and for none
+with cash); the representative
 ticks that the payer's name is the customer's checked name and confirms
 (`confirm`, allowed before or after "I paid"). A transfer from another name is
 sent back with its کد پیگیری recorded; the customer then lets the hawala go
@@ -110,7 +112,7 @@ on chain (`toman-settle-routes.ts`), records it once per transaction, and the
 | State | What can happen | Who | Deadline / if it passes (`settle`, anyone) |
 |---|---|---|---|
 | Waiting | marked sent (`markSent`, receipt + tracking-code hashes) | payer | until the deal's finish time; then back to the owner |
-| Sent | confirmed; disputed | confirmer; either side | 48 h, then disputed by itself (never released) |
+| Sent | confirmed; disputed | confirmer; either side | 3 days without pauses: with a receipt and its number, confirmed and paid; cash or one of them missing, disputed by itself |
 | Disputed | judges drawn (`drawJudges`, anyone); evidence, refuse one judge each; judge divides; split both sides signed | either side; judge | 24 h evidence, then 3 days per judge, at most 2 |
 | Undecided | split both sides signed (EIP-712 `Split`); evidence in the first 24 h | anyone submits | none: stays until both sign or one gives way |
 | Confirmed | paid with the deal's other confirmed parts (`payOut`, anyone, if the last one was disputed) | | once no part is Waiting or Sent |
@@ -122,6 +124,47 @@ one takes hawala back while a part is Sent. A disputed part does not hold back
 the others. A judge's decision and a signed split pay at once. All amounts are
 whole: a decision names the hawala to the payee, the rest goes to the owner,
 so nothing is left behind.
+
+## Silence
+
+The receiving side has `CONFIRM_WINDOW`, 3 days, to answer once a part is
+marked sent. If it says nothing, `settle` counts the toman as received: the
+part is Confirmed (event `ReceivedBySilence`) and paid like any other.
+
+- **Only with both hashes.** `markSent` must carry the receipt's and the
+  tracking code's hash. With one missing, and always for a cash deal
+  (`Deal.cash`, set by `openFromFloat`), silence opens a dispute instead
+  (reason 0): cash has no bank receipt to show. `Part.silenceReleases` says
+  which of the two it will be.
+- **The clock starts once.** A part is marked sent one time; no later step or
+  evidence moves the clock. A payer who marks late only ends later.
+- **A pause stops the clock.** `dueAt` adds every paused second since the part
+  was marked (`ProtocolGuard.pausedSeconds`, over any number of pauses), and
+  nothing is due during one. While a pause runs, `dueAt` assumes its full
+  length; ending it early brings the time earlier by as much.
+- **"Not received" stops it** for as long as the part is Sent, even after
+  `dueAt`: whichever of `dispute` and `settle` is included first wins. A
+  released part cannot be disputed.
+- **Answering needs no gas and no sarraf.** `dispute` is sponsored through the
+  `StepRouter` (below). If that is used up or down, the receiver signs
+  `NotReceived(dealId, partId, reason)` (EIP-712) and anyone sends it with
+  `disputeBySignature`; the indexer does so from the keeper's key
+  (`POST /toman/disputes/:deal/:part/not-received`).
+- **Anyone may call `settle`** and pays its gas; the keeper does it normally.
+  If nobody does, the hawala simply waits.
+
+The contract sees two hashes, not a receipt: it cannot tell a real one from a
+false one, and neither can the app. A receiver who does not look for three days
+loses to a forged receipt. What stands against that is the reminders: at once,
+then 48, 24, 6 and 1 hour before, each with the exact time
+(`services/indexer/src/toman-answers.ts`), the same time on every screen of the
+deal, and one tap on "Not received".
+
+The app also says how fast a side usually answers: the median of its last 20
+answers, at least 5, in five plain steps. "Received" and "not received" count
+the same, silence counts as the full three days. Only the payer of an open deal
+sees a representative's or sarraf's; a customer sees its own, and nobody else
+does.
 
 ## Judges
 
@@ -146,7 +189,7 @@ suspended or become the customer's sarraf cannot decide; the next judge's turn
 comes when its 3 days start. Judges are not paid.
 
 The maintainer has no power over a deal. The protocol pause only delays
-payouts: they are booked in `owed`.
+payouts (they are booked in `owed`) and stops the silence clock.
 
 ### Disputes in the app
 
@@ -196,8 +239,10 @@ holds less than the largest op can cost (`maxCostPerOp`), the maintainer may
 pay, so those steps also share 20 a day per paying sarraf (as the
 paymaster's security calls and the shop escrow's buyer steps do): parties
 cannot drain the maintainer's balance through one sarraf's deals. A sarraf
-that keeps its tank filled is never under that shared limit. `settle` is not sponsored (waiting
-loses nothing; any keeper or party can pay for it). Shop-escrow steps pass
+that keeps its tank filled is never under that shared limit. Against silence
+that limit is not the last word: a signed "not received" goes out through the
+keeper without the paymaster (see "Silence"). `settle` is not sponsored (any
+keeper or party can pay for it). Shop-escrow steps pass
 through unchanged and keep their own budget.
 
 ## Privacy
@@ -217,11 +262,12 @@ The keeper (`services/indexer/src/toman-escrow-chain.ts`, run by the
 indexer every 5 s) calls `drawJudges` one block after a dispute or a
 refusal commits (so a reroll needs both sides to stay silent AND the keeper
 to be down), `settle` once `dueAt` has passed, and `payOut` for confirmed
-parts held back by a dispute. It sends from its own key,
+parts held back by a dispute. It also sends signed "not received" answers
+(`disputeBySignature`) for receivers whose own step could not be paid. It sends from its own key,
 `TOMAN_KEEPER_KEY` in the indexer's secrets: an EOA holding a little gas
 coin, never a party's key and never the paymaster. Unset or malformed: the
 keeper is off (logged at start), and the parties' apps are the only ones
-who draw or settle. Fund it and watch its balance like the bundler's
+who draw or settle, and a signed "not received" has no sender. Fund it and watch its balance like the bundler's
 wallets.
 
 ## Not there yet

@@ -17,11 +17,16 @@
 //   2. the first judge: the customer refuses one drawn judge (another is drawn);
 //      the shop adds a photo; after the 24 hours of evidence the first judge
 //      decides that half the toman arrived, with a written reason.
-//   3. the second judge: nobody answers for 48 hours, so the keeper opens the
-//      dispute itself (reason 0); the first judge lets its 3 days pass; the
-//      second decides that all of it arrived.
+//   3. the second judge: the customer taps "Not received" while nobody can pay
+//      for its step (the bundler is cut off): it signs, the server's key sends
+//      it; the first judge lets its 3 days pass; the second decides that all of
+//      it arrived.
 //   4. Undecided, then split: neither judge decides; the part is Undecided; the
 //      shop signs a split (EIP-712), the customer accepts it on chain.
+// And one sale without a dispute:
+//   5. silence: the customer never answers a sale with a receipt and its
+//      tracking code; the home screen gives the exact release time, and after 3
+//      days the keeper releases the hawala.
 // After every ending the customer downloads the Persian evidence PDF; its
 // records.json and embedded images are checked against the escrow (part state,
 // amounts, reason, every Evidence hash, each image's keccak). Every new screen
@@ -69,6 +74,8 @@ const escrowEvents = parseAbi([
   "event Disputed(uint256 indexed id, uint256 partId, address indexed by, uint8 reason, uint64 drawBlock)",
   "event PartClosed(uint256 indexed id, uint256 partId, uint256 toPayee, uint256 toOwner)",
 ]);
+// The public anvil dev key #6 the README puts in TOMAN_KEEPER_KEY.
+const KEEPER = (process.env.E2E_KEEPER ?? "0x976EA74026E726554dB657fA54763abd0C3a0aa9").toLowerCase();
 const STATES = ["waiting", "sent", "confirmed", "disputed", "undecided", "closed"];
 const read = (address, functionName, args = []) => pub.readContract({ address, abi, functionName, args });
 const sh = (s, ...a) => execFileSync(`${QA}${s}`, a, { encoding: "utf8" }).trim();
@@ -591,16 +598,24 @@ try {
   ok(`judge 1 (${j1.name}) decided: 0.5 USDT to B, 0.5 back`);
 
   // ------------------------------------------------------------------ 3. second judge
-  step("3. the second judge: no answer for 48 hours opens the dispute itself; judge 1 lets its turn pass");
+  step("3. the second judge: “Not received” signed and sent by the server; judge 1 lets its turn pass");
   const s3 = await saleSent();
   const b3 = await bal(B.addr);
-  console.log("  " + sh("warp.sh", String(48 * 3600 + 60)));
-  await until(async () => { mine(); return (await part(s3.dealId)).state === 3; }, "the keeper opened the dispute", 180_000);
+  await go(cust, s3.saleUrl);
+  await shotDispute(cust, "customer-not-received", "[data-testid=not-received]");
+  await cust.route("**/_bundler/**", (r) => r.abort());
+  await cust.getByTestId("not-received").click();
+  await until(async () => { mine(); return (await part(s3.dealId)).state === 3; }, "the signed answer opened the dispute", 180_000);
+  await cust.unroute("**/_bundler/**");
   const p3 = await drawn(s3.dealId);
-  if (p3.reason !== 0) problems.push(`automatic dispute with reason ${p3.reason}`);
+  if (p3.reason !== 1) problems.push(`“Not received” with reason ${p3.reason}`);
+  const opened = (await pub.getLogs({ address: DEP.tomanEscrow, events: escrowEvents, args: { id: BigInt(s3.dealId) }, fromBlock: 0n })).find((l) => l.eventName === "Disputed");
+  if (opened?.args.by.toLowerCase() !== custAddr.toLowerCase()) problems.push("the signed answer is not recorded as the customer's");
+  const sentBy = (await pub.getTransaction({ hash: opened.transactionHash })).from.toLowerCase();
+  if (sentBy !== KEEPER) problems.push(`the signed answer was sent by ${sentBy}, not by the keeper`);
   await go(cust, `/toman-dispute?deal=${s3.dealId}&part=0`);
-  await cust.locator("[data-testid=dispute-reason][data-reason='0']").waitFor();
-  await shotDispute(cust, "customer-dispute-auto", "[data-testid=dispute-judges]");
+  await cust.locator("[data-testid=dispute-reason][data-reason='1']").waitFor();
+  await shotDispute(cust, "customer-dispute-signed", "[data-testid=dispute-judges]");
   console.log("  " + sh("warp.sh", String(24 * 3600 + 3 * 86400 + 60)));
   const first = judgeBy(p3.judge1), second = judgeBy(p3.judge2);
   await judgeOpens(first, s3);
@@ -611,7 +626,7 @@ try {
   await until(async () => (await bal(B.addr)) - b3 === 1_000_000n, "all to B");
   await go(cust, `/toman-dispute?deal=${s3.dealId}&part=0`);
   await cust.locator("[data-testid=dispute-result][data-by=judge2]").waitFor();
-  await pdfMatches(cust, s3.dealId, { tag: "judge2", outcome: "judge2", toPayee: 1_000_000n, images: 1, steps: ["auto-disputed", "judges-drawn", "decided"] });
+  await pdfMatches(cust, s3.dealId, { tag: "judge2", outcome: "judge2", toPayee: 1_000_000n, images: 1, steps: ["disputed", "judges-drawn", "decided"] });
   ok(`judge 2 (${second.name}) decided: 1 USDT to B`);
 
   // ------------------------------------------------------------------ 4. Undecided, then split
@@ -645,7 +660,34 @@ try {
   await pdfMatches(cust, s4.dealId, { tag: "split", outcome: "split", toPayee: 300_000n, images: 1, steps: ["disputed", "undecided", "split"] });
   ok("split signed by both: 0.3 USDT to B, 0.7 back");
 
-  step("5. the lists: the customer's disputes, and “My disputes” on the home screen");
+  // ------------------------------------------------------------------ 5. silence
+  step("5. silence: no answer for 3 days, the keeper releases the hawala");
+  const s5 = await saleSent();
+  const b5 = await bal(B.addr);
+  const near = (at, want) => Math.abs(Number(at) - want) < 600;
+  const release = Math.floor(Date.now() / 1000) + 3 * 86400;
+  await go(cust, s5.saleUrl);
+  const note = cust.getByTestId("silence-note").first();
+  await until(async () => near(await note.getAttribute("data-release-at"), release), "the sale gives the release time");
+  if ((await note.getAttribute("data-on-silence")) !== "release") problems.push("the sale does not say silence releases");
+  await shotDispute(cust, "customer-sale-silence", "[data-testid=silence-note]");
+  await go(shop, "/representative");
+  await go(cust, "/");
+  await cust.locator(`[data-testid=awaiting-answer][data-deal="${s5.dealId}"]`).waitFor({ timeout: 30_000 });
+  await shotDispute(cust, "customer-home-awaiting", "[data-testid=awaiting-answer]");
+  console.log("  " + sh("warp.sh", String(3 * 86400 - 1800)));
+  await sleep(40_000); // several keeper passes
+  mine();
+  if ((await part(s5.dealId)).state !== 1) problems.push("released before the 3 days ended");
+  console.log("  " + sh("warp.sh", "1900"));
+  await until(async () => { mine(); return (await part(s5.dealId)).state === 5; }, "the keeper released it", 180_000);
+  await until(async () => (await bal(B.addr)) - b5 === 1_000_000n, "1 USDT to B");
+  await go(cust, s5.saleUrl);
+  await cust.locator("[data-testid=sale][data-state=done]").waitFor({ timeout: 60_000 });
+  await until(async () => { await go(cust, "/"); return (await cust.getByTestId("awaiting-answer").count()) === 0; }, "nothing waits any more");
+  ok("silence for 3 days: 1 USDT to B");
+
+  step("6. the lists: the customer's disputes, and “My disputes” on the home screen");
   await go(cust, "/toman-dispute");
   await cust.locator("[data-testid=dispute-item]").nth(3).waitFor();
   await shotDispute(cust, "customer-disputes-list", "[data-testid=dispute-item]");
