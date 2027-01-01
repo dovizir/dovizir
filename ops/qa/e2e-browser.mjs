@@ -15,6 +15,7 @@ import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
+import { confirmAction } from "./confirm-action.mjs";
 const pwReq = createRequire("/home/dovizir/tools/pw/package.json");
 const { chromium } = pwReq("playwright-core");
 const vreq = createRequire(new URL("../../services/indexer/package.json", import.meta.url));
@@ -1280,6 +1281,7 @@ try {
       await adm.getByTestId("claim-link").fill("https://dovizir.example/invoice.pdf");
       await adm.getByTestId("claim-note").fill("Servers, one month");
       await adm.getByTestId("claim-submit").click();
+      await confirmAction(adm);
       await until("claim filed", async () => (await costs("claimCount")) === 1n);
       await at390(adm, "/admin", "cost-claim", "claims-admin", openAdmin);
       // Voting is off at deploy: the desk sees the claim and its document, and no vote.
@@ -1290,14 +1292,15 @@ try {
       // The maintainer switches it on, for good; the next claim can be voted down.
       await adm.goto(`${BASE}/admin`);
       await openAdmin(adm);
-      adm.once("dialog", (d) => d.accept());
       await adm.getByTestId("claim-enable-voting").click();
+      await confirmAction(adm);
       await until("voting on", async () => r(dep10.costTreasury, ["votingEnabled", [], "bool"], []));
       await adm.getByTestId("claim-amount").fill("900");
       await adm.getByTestId("claim-file").setInputFiles({ name: "invoice2.pdf", mimeType: "application/pdf", buffer: Buffer.from("servers, next month") });
       await adm.getByTestId("claim-link").fill("https://dovizir.example/invoice2.pdf");
       await adm.getByTestId("claim-note").fill("Servers, next month");
       await adm.getByTestId("claim-submit").click();
+      await confirmAction(adm);
       await until("second claim filed", async () => (await costs("claimCount")) === 2n);
       await desk.goto(`${BASE}/desk`);
       await desk.getByTestId("claim-vote-notice").first().waitFor({ timeout: 90_000 });
@@ -1419,6 +1422,7 @@ try {
       await adm.getByTestId("admin-suspend-who").fill(addr);
       if (reason) await adm.getByTestId("admin-suspend-reason").fill(reason);
       await adm.getByTestId(button).click();
+      await confirmAction(adm);
       await adm.getByTestId(button).waitFor({ state: "detached", timeout: 120_000 });
     };
     await adm.setViewportSize({ width: 390, height: 844 });

@@ -138,7 +138,7 @@ function Decide({ d, roles, online }: { d: MaintainerDecision; roles: Roles; onl
       <div className="flex flex-col gap-md" data-testid="maintainer-decide">
         {!signs ? <Msg>{t(roles.approverNamed ? "approverSigns" : "noApprover")}</Msg> : null}
         {hint && (signs || d.kind !== "business-check") ? <p className="text-sm text-muted">{t(hint)}</p> : null}
-        {isReserve(d) ? <Link to="/maintainer/money" className="tap-link text-sm font-medium text-primary">{t("toMoney")}</Link> : null}
+        {isReserve(d) ? <Link to="/maintainer/money#reserve" className="tap-link text-sm font-medium text-primary">{t("toMoney")}</Link> : null}
         {d.kind === "health" ? <Link to="/maintainer/health" className="tap-link text-sm font-medium text-primary">{t("toHealth")}</Link> : null}
         {d.kind === "suspicious" ? <Link to="/maintainer/controls" className="tap-link text-sm font-medium text-primary">{t("toControls")}</Link> : null}
         {signs && actionsFor(d).length ? <ActionButtons d={d} online={online} /> : null}

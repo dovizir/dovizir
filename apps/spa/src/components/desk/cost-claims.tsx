@@ -1,16 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import type { ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { usePublicClient } from "wagmi";
-import { keccak256, parseAbi, type Hex } from "viem";
-import { Card, Field, Msg, TxStatus, btn2Cls, btnCls, inputCls } from "@/components/v1d-ui";
+import { parseAbi, type Hex } from "viem";
+import { Card, Msg, TxStatus, btn2Cls } from "@/components/v1d-ui";
 import { useFeeDate } from "@/components/desk/issuance-fee";
 import { useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { costTreasuryAbi } from "@/lib/v1d/abi";
-import { groupUsdt as num, parseUsdt } from "@/lib/v1d/desk-math";
-import { LONG_STANDING, MAX_CLAIM_TEXT, MIN_STANDING, VOTING_DAYS, claimStatus, noShare, safeLink } from "@/lib/v1d/claims";
+import { groupUsdt as num } from "@/lib/v1d/desk-math";
+import { LONG_STANDING, MIN_STANDING, VOTING_DAYS, claimStatus, noShare, safeLink } from "@/lib/v1d/claims";
 
 const backingAbi = parseAbi([
   "function firstCertifiedAt(address) view returns (uint64)",
@@ -74,9 +74,9 @@ export function useRefreshClaims() {
   };
 }
 
-type Claim = NonNullable<ReturnType<typeof useCostClaims>["data"]>["claims"][number];
+export type Claim = NonNullable<ReturnType<typeof useCostClaims>["data"]>["claims"][number];
 
-function ClaimItem({ claim: c, maintainer }: { claim: Claim; maintainer: boolean }) {
+function ClaimItem({ claim: c, action }: { claim: Claim; action?: (c: Claim) => ReactNode }) {
   const t = useTranslations("claims");
   const a = useV1();
   const date = useFeeDate();
@@ -108,7 +108,7 @@ function ClaimItem({ claim: c, maintainer }: { claim: Claim; maintainer: boolean
         <p className="text-xs text-muted" data-testid="claim-count">{t("countShare", { no: c.noStanding, total: c.standing })}</p>
       ) : null}
       {c.voted ? <p className="text-xs font-medium text-foreground">{t("youVotedNo")}</p> : null}
-      {c.canVote && !maintainer ? (
+      {c.canVote ? (
         <button
           type="button"
           className={`${btn2Cls} mt-xs`}
@@ -122,31 +122,20 @@ function ClaimItem({ claim: c, maintainer }: { claim: Claim; maintainer: boolean
           {t("voteNo")}
         </button>
       ) : null}
-      {maintainer && (c.status === "voting" || c.status === "owed") ? (
-        <button
-          type="button"
-          className={`${btn2Cls} mt-xs`}
-          disabled={busy}
-          onClick={async () => {
-            await tx.send({ address: a.costTreasury, abi: costTreasuryAbi, functionName: "withdrawClaim", args: [c.id] });
-            refresh();
-          }}
-        >
-          {t("withdraw")}
-        </button>
-      ) : null}
+      {action?.(c)}
       <TxStatus state={tx.state} />
     </li>
   );
 }
 
-function ClaimList({ claims, maintainer }: { claims: Claim[]; maintainer: boolean }) {
+/** `action`: what the maintainer's screen offers under each claim. */
+export function ClaimList({ claims, action }: { claims: Claim[]; action?: (c: Claim) => ReactNode }) {
   const t = useTranslations("claims");
   if (!claims.length) return <Msg>{t("none")}</Msg>;
   return (
     <ul className="text-sm">
       {claims.map((c) => (
-        <ClaimItem key={String(c.id)} claim={c} maintainer={maintainer} />
+        <ClaimItem key={String(c.id)} claim={c} action={action} />
       ))}
     </ul>
   );
@@ -160,7 +149,7 @@ export function CostClaimsCard({ desk }: { desk: Hex | undefined }) {
   return (
     <Card title={t("title")} hint={t(q.data.voting ? "hint" : "hintPublic", { days: VOTING_DAYS })}>
       <div data-testid="cost-claims-card">
-        <ClaimList claims={q.data.claims} maintainer={false} />
+        <ClaimList claims={q.data.claims} />
       </div>
     </Card>
   );
@@ -174,100 +163,6 @@ export function ClaimVoteNotice({ desk }: { desk: Hex | undefined }) {
   return (
     <div data-testid="claim-vote-notice">
       <Msg>{t("notice", { days: VOTING_DAYS })}</Msg>
-    </div>
-  );
-}
-
-/** The maintainer: file a claim, withdraw one, pay what was approved. */
-export function CostClaimsAdmin() {
-  const t = useTranslations("claims");
-  const a = useV1();
-  const tx = useTx();
-  const refresh = useRefreshClaims();
-  const q = useCostClaims();
-  const [amount, setAmount] = useState("");
-  const [link, setLink] = useState("");
-  const [note, setNote] = useState("");
-  const [hash, setHash] = useState<Hex | null>(null);
-  const units = parseUsdt(amount);
-  const bytes = (s: string) => new TextEncoder().encode(s).length;
-  const ready =
-    units !== null && units > 0n && hash !== null && safeLink(link) !== null &&
-    bytes(link) <= MAX_CLAIM_TEXT && bytes(note) <= MAX_CLAIM_TEXT && tx.state.status !== "pending";
-  return (
-    <div data-testid="admin-cost-claims" className="flex flex-col gap-sm">
-      {q.data && !q.data.voting ? (
-        <div className="rounded-md bg-surface-alt p-md text-xs">
-          <p className="text-muted">{t("voteOff")}</p>
-          <button
-            type="button"
-            className={`${btn2Cls} mt-sm`}
-            data-testid="claim-enable-voting"
-            disabled={tx.state.status === "pending"}
-            onClick={async () => {
-              if (!window.confirm(t("enableConfirm"))) return;
-              await tx.send({ address: a.costTreasury, abi: costTreasuryAbi, functionName: "enableVoting", args: [] });
-              refresh();
-            }}
-          >
-            {t("enableVoting")}
-          </button>
-        </div>
-      ) : null}
-      <Field label={t("amount")}>
-        <input dir="ltr" inputMode="decimal" className={inputCls} value={amount} onChange={(e) => setAmount(e.target.value)} data-testid="claim-amount" />
-      </Field>
-      <Field label={t("file")}>
-        <input
-          type="file"
-          className={inputCls}
-          data-testid="claim-file"
-          onChange={async (e) => {
-            const f = e.target.files?.[0];
-            setHash(f ? keccak256(new Uint8Array(await f.arrayBuffer())) : null);
-          }}
-        />
-      </Field>
-      {hash ? <p className="text-xs text-muted">{t("fingerprint")} <span dir="ltr" className="break-all">{hash}</span></p> : null}
-      <Field label={t("link")}>
-        <input dir="ltr" type="url" className={inputCls} placeholder="https://" value={link} onChange={(e) => setLink(e.target.value)} data-testid="claim-link" />
-      </Field>
-      <Field label={t("note")}>
-        <input className={inputCls} maxLength={MAX_CLAIM_TEXT} value={note} onChange={(e) => setNote(e.target.value)} data-testid="claim-note" />
-      </Field>
-      <div className="flex flex-wrap gap-sm">
-        <button
-          type="button"
-          className={btnCls}
-          disabled={!ready}
-          data-testid="claim-submit"
-          onClick={async () => {
-            await tx.send({
-              address: a.costTreasury,
-              abi: costTreasuryAbi,
-              functionName: "fileClaim",
-              args: [units!, hash!, link, note],
-            });
-            refresh();
-          }}
-        >
-          {t("fileButton")}
-        </button>
-        <button
-          type="button"
-          className={btn2Cls}
-          disabled={tx.state.status === "pending" || !q.data?.claims.some((c) => c.status === "owed")}
-          data-testid="claim-pay"
-          onClick={async () => {
-            await tx.send({ address: a.costTreasury, abi: costTreasuryAbi, functionName: "payClaims", args: [] });
-            refresh();
-          }}
-        >
-          {t("pay")}
-        </button>
-      </div>
-      <TxStatus state={tx.state} />
-      {q.data ? <ClaimList claims={q.data.claims} maintainer /> : null}
     </div>
   );
 }
