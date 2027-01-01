@@ -10,7 +10,7 @@ import type { Address } from "viem";
 
 export const MAINTAINER_DECISION_KINDS = [
   "business-check", //   a sarraf asks for certification: approve the business or not
-  "business-recheck", // an approval is a year old
+  "business-recheck", // an approval is a year old, or the business changed its details
   "order-appeal", //     a shop order was appealed: refund the buyer or pay the shop
   "cost-claim", //       a filed cost can be paid, or was voted down
   "gas-low", //          our own paymaster deposit or a service key runs low

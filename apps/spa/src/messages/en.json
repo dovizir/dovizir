@@ -3023,6 +3023,7 @@
     },
     "why": {
       "businessCheck": "This sarraf holds {backing} USDT and the minimum for a certification is {minimum} USDT. Only the check of its business is missing.",
+      "businessSent": "This sarraf sent its business details on {date} and is waiting for the check. It holds {backing} USDT, and a certification needs at least {minimum} USDT.",
       "businessRecheck": "The business was approved on {date}, more than a year ago. See whether it is still real and open.",
       "orderAppeal": "Order {id} is for <sum>{amount}</sum>. Its sarraf gave the buyer <sum>{toBuyer}</sum> and one side appealed. Your ruling is the last one.",
       "orderUnjudged": "Order {id} is for <sum>{amount}</sum> and is in dispute. Its sarraf could not judge it, or did not in time, so the ruling is yours.",
@@ -3070,7 +3071,7 @@
       "deadline": "Decide before {date}.",
       "silentRuling": "After that, the sarraf's ruling stands.",
       "silentRefund": "After that, the buyer gets everything back.",
-      "closedAt": "Settled on the blockchain on {date}.",
+      "closedAt": "Settled on {date}.",
       "orderText": "The order",
       "noTexts": "What the two sides wrote could not be read. Do not rule without it.",
       "decide": "Your decision",

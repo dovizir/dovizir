@@ -3023,6 +3023,7 @@
     },
     "why": {
       "businessCheck": "Bu sarrafın {backing} USDT teminatı var; onay için en az {minimum} USDT gerekir. Yalnızca işletmesinin kontrolü eksik.",
+      "businessSent": "Bu sarraf işletme bilgilerini {date} tarihinde gönderdi ve kontrolü bekliyor. {backing} USDT teminatı var; onay için en az {minimum} USDT gerekir.",
       "businessRecheck": "İşletmeye {date} tarihinde izin verildi, üzerinden bir yıldan fazla geçti. Hâlâ gerçek ve açık mı, bakın.",
       "orderAppeal": "<sum>{amount}</sum> tutarındaki {id} numaralı sipariş. Sarrafı alıcıya <sum>{toBuyer}</sum> verdi ve taraflardan biri itiraz etti. Son karar sizindir.",
       "orderUnjudged": "<sum>{amount}</sum> tutarındaki {id} numaralı sipariş anlaşmazlıkta. Sarrafı karar veremedi ya da zamanında vermedi; karar sizin.",
@@ -3070,7 +3071,7 @@
       "deadline": "{date} tarihinden önce karar verin.",
       "silentRuling": "Sonrasında sarrafın kararı geçerli olur.",
       "silentRefund": "Sonrasında alıcı tutarın tamamını geri alır.",
-      "closedAt": "{date} tarihinde blokzincirde sonuçlandı.",
+      "closedAt": "{date} tarihinde sonuçlandı.",
       "orderText": "Sipariş",
       "noTexts": "Tarafların yazdıkları okunamadı. Onları görmeden karar vermeyin.",
       "decide": "Kararınız",

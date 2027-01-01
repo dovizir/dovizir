@@ -17,6 +17,7 @@ const evidence = (...list: Partial<MaintainerEvidence>[]) =>
   createElement(Evidence, { d: decision("business-check", SARRAF, "", { evidence: list.map((e) => ({ check: "phone", verdict: "ok", found: "x", checkedAt: NOW, ...e }) as MaintainerEvidence) }) });
 const suspicious = (ref: string) => decision("suspicious", SARRAF, ref, { facts: { windowS: "3600", holders: "1", amount: "5000000000" } });
 const recheck = (facts: Record<string, string>) => decision("business-recheck", SARRAF, "", { facts: { approvedAt: String(NOW - 40 * 86_400), ...facts } });
+const sent = decision("business-check", SARRAF, "details-1", { facts: { backing: "5000000", average: "0", minimum: "5000000000", changedAt: String(NOW) } });
 const line = (d: MaintainerDecision) => createElement("p", null, createElement(Title, { d }), ": ", createElement(Subject, { d }), createElement(Why, { d }));
 
 describe("words for the server's codes", () => {
@@ -31,7 +32,7 @@ describe("words for the server's codes", () => {
     // All of them on a page, with no message missing and none left unfilled.
     const html = render(locale, evidence(...CHECKS.flatMap((check) => VERDICTS.map((verdict) => ({ check, verdict })))));
     expect(html).not.toMatch(/maintainer\.|[{}]/);
-    for (const d of [...RULES.map(suspicious), ...PAYERS.map((p) => decision("gas-low", SARRAF, p)), ...SERVICES.map((s) => decision("health", null, s)), recheck({}), recheck({ changedAt: "1", deleted: "0" }), recheck({ changedAt: "1", deleted: "1" })])
+    for (const d of [...RULES.map(suspicious), ...PAYERS.map((p) => decision("gas-low", SARRAF, p)), ...SERVICES.map((s) => decision("health", null, s)), recheck({}), recheck({ changedAt: "1", deleted: "0" }), recheck({ changedAt: "1", deleted: "1" }), sent])
       expect(render(locale, line(d))).not.toMatch(/maintainer\.|[{}]|redeem-burst|new-accounts|judge-refus|sponsored-gas/);
   });
 
@@ -52,6 +53,13 @@ describe("words for the server's codes", () => {
 it("never shows the fee reserve's address: a plain transfer to it is refused", () => {
   expect(render("en", line(decision("gas-low", SARRAF, "paymaster")))).not.toContain("0x");
   expect(render("en", line(decision("gas-low", SARRAF, "keeper")))).toContain("0x1111");
+});
+
+it("says why a business is checked: its backing is enough, or it sent its details", () => {
+  const say = (d: MaintainerDecision) => render("en", createElement(Why, { d })).replace(/<[^>]+>/g, "");
+  expect(say(decision("business-check", SARRAF, "", { facts: { backing: "6000000000", minimum: "5000000000" } }))).toMatch(/holds 6,000 USDT .* Only the check of its business is missing\./);
+  expect(say(sent)).toMatch(/sent its business details on Jan 1, 2027.* holds 5 USDT, and a certification needs at least 5,000 USDT\./);
+  expect(say(sent)).not.toMatch(/Only the check/);
 });
 
 it("says why a business is checked again: a year passed, or its details changed or went away", () => {
