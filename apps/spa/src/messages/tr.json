@@ -2880,5 +2880,15 @@
     "gasTitle": "Yeni sarraflar için ağ ücreti",
     "gasHint": "Onaysız bir sarrafın müşteri eklemek için ağ ücreti bakiyesinde tutması gereken tutar. 1 ile 1.000 {coin} arası.",
     "listHidden": "Onaysız sarraflar, Operasyon sekmesinde oturum açtıktan sonra burada görünür."
+  },
+  "maintainer": {
+    "title": "Dovizir bakım",
+    "nav": {
+      "label": "Bölümler",
+      "decisions": "Kararlar",
+      "controls": "Kontroller",
+      "money": "Para",
+      "health": "Durum"
+    }
   }
 }

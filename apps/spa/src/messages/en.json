@@ -2880,5 +2880,15 @@
     "gasTitle": "Network fees for new sarrafs",
     "gasHint": "What a sarraf without a certification must hold in its network fee balance to add a customer. From 1 to 1,000 {coin}.",
     "listHidden": "Sarrafs without a certification appear here after you sign in on the Operations tab."
+  },
+  "maintainer": {
+    "title": "Dovizir maintainer",
+    "nav": {
+      "label": "Sections",
+      "decisions": "Decisions",
+      "controls": "Controls",
+      "money": "Money",
+      "health": "Health"
+    }
   }
 }
