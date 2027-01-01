@@ -45,7 +45,8 @@ pnpm start          # API on :4000, background sync loop
 | `PORT`            | `4000`                      | API port                                           |
 | `DIRECTORY_PEPPER` | unset                      | keys phone/email hashes; unset = phone/email off |
 | `DIRECTORY_ADMIN_TOKEN` | unset                 | operator registration of a phone/email             |
-| `TOMAN_DATA_KEY` | unset                        | 32 bytes (64 hex or base64): encrypts checked names and shared cards (AES-256-GCM); unset = those refused |
+| `TOMAN_DATA_KEY` | unset                        | 32 bytes (64 hex or base64): encrypts checked names, shared cards and business details (AES-256-GCM); unset = those refused |
+| `COLLECTOR_TOKEN_FILE` | unset                  | file with the evidence collector's token (32 characters or more); unset = no collector |
 
 ## Sync model
 
@@ -113,6 +114,9 @@ maintainer do. The chain stays public; this governs what the service hands out. 
 | POST   | `/directory/resolve` | session of a member or sarraf, rate-limited per account and IP: `{q}` = @handle, ~token, sarraf slug, phone or email |
 | POST   | `/directory/register` | phone/email of a member, by its sarraf (session) or the operator token |
 | GET    | `/admin/sarrafs`     | certified sarrafs; with the maintainer's session all of them (`all: true`) and their business approvals |
+| POST   | `/business-details`  | a sarraf sets or deletes the details of its business, signed (`BusinessDetails`); 10 changes a day |
+| POST   | `/business-details/request` | what has to change, signed by the maintainer (`BusinessChangeRequest`) |
+| GET    | `/business-details/:sarraf` | session of that sarraf or the maintainer (with every version), or the collector's token |
 | POST   | `/members/join`      | a signed join request; for an uncertified sarraf with the account's `consent` (the registry checks it) |
 | GET    | `/sarraf-slug/:slug` | the sarraf behind an invite link                           |
 | GET    | `/serials/pending`   | pending offline-note serials (notes are off by default)    |

@@ -4,11 +4,12 @@ import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHECKS, DAY, gather, readDetails, recommend, telegramPosts } from "./checks.mjs";
-import { isDue, readToken, run, serverBase } from "./collect.mjs";
+import { connect, isDue, readToken, run, serverBase } from "./collect.mjs";
 import { FetchError } from "./safe-fetch.mjs";
 
 const NOW = Date.UTC(2027, 0, 1) / 1000;
 const SUBJECT = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+const MARK = "s-4a1b2c3d4e5f";
 const DETAILS = { website: "http://sarrafi.test", telegram: "https://t.me/sarrafi_test", instagram: "@sarrafi.test", phone: "+982112345678", address: "تهران، خیابان فردوسی، پلاک ۱۲" };
 const iso = (ago) => new Date((NOW - ago * DAY) * 1000).toISOString();
 const stamp = (ago) => iso(ago).replace(/\D/g, "").slice(0, 14);
@@ -24,7 +25,7 @@ function world(change = {}) {
   const pages = {
     "https://sarrafi.test/": HOME,
     [new URL("https://sarrafi.test/تماس").href]: CONTACT,
-    "https://t.me/s/sarrafi_test": `<p>حساب: ${SUBJECT}</p>` + post(900, 2, RATE) + post(901, 1, "سلام"),
+    "https://t.me/s/sarrafi_test": `<p>Dovizir: ${MARK}</p>` + post(900, 2, RATE) + post(901, 1, "سلام"),
     "https://t.me/s/sarrafi_test?before=25": post(3, 800, RATE) + post(4, 790, "سلام"),
     "https://data.iana.org/rdap/dns.json": JSON.stringify({ services: [[["test"], ["https://rdap.test/"]]] }),
     "https://rdap.test/domain/sarrafi.test": JSON.stringify({ events: [{ eventAction: "registration", eventDate: iso(900) }] }),
@@ -47,9 +48,9 @@ function world(change = {}) {
   };
   return { get, asked };
 }
-const look = async (change, details = DETAILS) => {
+const look = async (change, details = DETAILS, mark = MARK) => {
   const w = world(change);
-  const r = await gather({ subject: SUBJECT, details, get: w.get, now: () => NOW });
+  const r = await gather({ subject: SUBJECT, details, mark, get: w.get, now: () => NOW });
   return { ...r, ...w, of: Object.fromEntries(r.evidence.map((e) => [e.check, e])) };
 };
 
@@ -147,6 +148,25 @@ test("nothing ties the account to the pages: never approve; a page that repeats 
   assert.equal(echo.of.phone.verdict, "unknown");
 });
 
+test("the account is shown by its short name or its whole address, never by a part or another's", async () => {
+  const T = "https://t.me/s/sarrafi_test", I = "https://www.instagram.com/sarrafi.test/";
+  const shown = async (text, mark) => (await look({ [T]: `<p>${text}</p>${post(900, 2, RATE)}` }, DETAILS, mark)).of["account-shown"].verdict;
+  for (const t of [MARK, MARK.toUpperCase(), `https://dovizir.com/welcome?sarraf=${MARK}`, `دویزیر: ${MARK}.`, SUBJECT, SUBJECT.toLowerCase()]) assert.equal(await shown(t), "ok", t);
+  for (const t of [MARK.slice(0, -1), `${MARK}0`, `x${MARK}`, "s-000000000000", SUBJECT.slice(0, -1), `${SUBJECT}0`]) assert.equal(await shown(t), "unknown", t);
+  // Two accounts with one short name: the server sends the address instead, and only that counts.
+  assert.equal(await shown(MARK, SUBJECT.toLowerCase()), "unknown");
+  // A mark that is no name of ours is not searched for.
+  assert.equal(await shown("sarrafi", "sarrafi"), "unknown");
+  const bio = await look({ [T]: post(900, 2, RATE), [I]: `<meta property="og:description" content="12 Followers, 3 Following"><meta name="description" content="12 Followers - Dovizir: ${MARK}">` });
+  assert.match(bio.of["account-shown"].found, /Instagram profile/);
+});
+
+test("the evidence does not repeat what the sarraf gave: it stays after the details are deleted", async () => {
+  const given = { ...DETAILS, phone: "+982199887766", address: "اصفهان، خیابان چهارباغ، پلاک ۷۷" };
+  const all = [await look({}, given), await look({ "https://sarrafi.test/": HOME + `<a href="tel:+982188888888">x</a>` }, given), await look({}, { ...given, website: "10.0.0.1/secret", telegram: "my secret" })];
+  for (const r of all) for (const s of ["99887766", "اصفهان", "چهارباغ", "secret"]) assert.ok(!JSON.stringify(r.evidence).includes(s), s);
+});
+
 test("details as people write them", () => {
   for (const t of ["@sarrafi_test", "sarrafi_test", "t.me/sarrafi_test", "https://t.me/s/sarrafi_test?before=3", "https://telegram.me/sarrafi_test/"]) assert.equal(readDetails({ telegram: t }).telegram, "sarrafi_test", t);
   for (const t of ["https://t.me/+abcdef", "https://t.me/joinchat/abc", "https://evil.test/sarrafi", "a b"]) assert.deepEqual(readDetails({ telegram: t }).bad, ["telegram"], t);
@@ -164,7 +184,7 @@ test("without details it says so and looks up nothing", async () => {
 });
 
 test("a hook's summary is added as unknown and changes no recommendation", async () => {
-  const r = await gather({ subject: SUBJECT, details: DETAILS, get: world().get, now: () => NOW, summarise: async (e) => `${e.length} facts` });
+  const r = await gather({ subject: SUBJECT, details: DETAILS, mark: MARK, get: world().get, now: () => NOW, summarise: async (e) => `${e.length} facts` });
   assert.deepEqual([r.evidence.at(-1).check, r.evidence.at(-1).verdict, r.recommendation], ["summary", "unknown", "approve"]);
 });
 
@@ -177,43 +197,81 @@ test("recommend: any problem, or any missing proof, means look", () => {
 
 // ---------------------------------------------------------------- posting
 
-const TOKEN = "collector-token-0123456789";
+const TOKEN = "collector-token-of-thirty-two-characters";
 const decision = (o = {}) => ({ id: `business-check:${SUBJECT.toLowerCase()}:`, kind: "business-check", subject: SUBJECT, closedAt: null, evidence: [], ...o });
 
-test("due: open business checks not looked at for 3 days", () => {
+test("due: open business checks not looked at for 3 days, or not since the details changed", () => {
   const e = (check, ago) => ({ check, checkedAt: NOW - ago * DAY });
-  assert.equal(isDue(decision(), true, NOW), true);
-  assert.equal(isDue(decision({ kind: "gas-low" }), true, NOW), false);
-  assert.equal(isDue(decision({ closedAt: 5 }), true, NOW), false);
-  assert.equal(isDue(decision({ subject: null }), true, NOW), false);
-  assert.equal(isDue(decision({ evidence: [e("phone", 2)] }), true, NOW), false);
-  assert.equal(isDue(decision({ evidence: [e("phone", 3)] }), true, NOW), true);
-  assert.equal(isDue(decision({ evidence: [e("details-given", 1)] }), false, NOW), false);
-  assert.equal(isDue(decision({ evidence: [e("details-given", 1)] }), true, NOW), true);
+  const given = { details: DETAILS, changedAt: NOW - 30 * DAY }, none = { details: null, changedAt: null };
+  assert.equal(isDue(decision(), given, NOW), true);
+  assert.equal(isDue(decision({ kind: "gas-low" }), given, NOW), false);
+  assert.equal(isDue(decision({ closedAt: 5 }), given, NOW), false);
+  assert.equal(isDue(decision({ subject: null }), given, NOW), false);
+  assert.equal(isDue(decision({ evidence: [e("phone", 2)] }), given, NOW), false);
+  assert.equal(isDue(decision({ evidence: [e("phone", 3)] }), given, NOW), true);
+  assert.equal(isDue(decision({ evidence: [e("details-given", 1)] }), none, NOW), false);
+  assert.equal(isDue(decision({ evidence: [e("details-given", 1)] }), given, NOW), true);
+  assert.equal(isDue(decision({ evidence: [e("phone", 2)] }), { ...given, changedAt: NOW - DAY }, NOW), true); // changed since
+  assert.equal(isDue(decision({ evidence: [e("phone", 2)] }), { details: null, changedAt: NOW - DAY }, NOW), true); // deleted since
+  assert.equal(isDue(decision({ evidence: [e("phone", 1)] }), { ...given, changedAt: NOW - 2 * DAY }, NOW), false);
 });
 
-test("posts to the server with the token, which no log line and no outside request carries", async () => {
-  const calls = [], lines = [];
-  const w = world();
-  const fetchApi = async (url, o) => { calls.push({ url, ...o }); return { ok: true, json: async () => ({ decisions: [decision(), decision({ kind: "health" })], now: NOW }) }; };
-  const o = { base: "https://app.test/_indexer", token: TOKEN, businesses: new Map([[SUBJECT.toLowerCase(), DETAILS]]), get: w.get, fetchApi, now: () => NOW, log: (l) => lines.push(l) };
+/** The server: its decisions, and the details by account. */
+function backend(decisions, details = {}, answer = () => ({})) {
+  const calls = [];
+  const fetchApi = async (url, o) => {
+    calls.push({ url, ...o });
+    const who = /\/business-details\/(0x[0-9a-f]{40})$/.exec(url)?.[1];
+    return { ok: true, status: 200, json: async () => (who ? details[who] ?? { details: null, changedAt: null, mark: MARK } : { decisions, now: NOW }), ...answer(url, o) };
+  };
+  return { calls, server: connect({ base: "https://app.test/_indexer", token: TOKEN, fetchApi }) };
+}
+const SERVED = { [SUBJECT.toLowerCase()]: { details: { ...DETAILS, name: "x", since: 2016 }, changedAt: NOW - DAY, mark: MARK } };
+
+test("reads the details from the server and posts there with the token, which no log line and no outside request carries", async () => {
+  const lines = [], w = world();
+  const { calls, server } = backend([decision(), decision({ kind: "health" })], SERVED);
+  const o = { server, get: w.get, now: () => NOW, log: (l) => lines.push(l) };
   assert.deepEqual(await run(o), { posted: 1, failed: 0 });
-  assert.equal(calls[1].url, `https://app.test/_indexer/maintainer/decisions/business-check%3A${SUBJECT.toLowerCase()}%3A/evidence`);
-  assert.deepEqual(Object.keys(JSON.parse(calls[1].body)), ["evidence", "recommendation"]);
+  assert.deepEqual(calls.map((c) => [c.method, c.url.slice("https://app.test/_indexer".length)]), [
+    ["GET", "/maintainer/decisions?state=open"],
+    ["GET", `/business-details/${SUBJECT.toLowerCase()}`],
+    ["POST", `/maintainer/decisions/business-check%3A${SUBJECT.toLowerCase()}%3A/evidence`],
+  ]);
+  const body = JSON.parse(calls[2].body);
+  assert.deepEqual(Object.keys(body), ["evidence", "recommendation"]);
+  assert.equal(body.recommendation, "approve");
   for (const c of calls) { assert.equal(c.headers.authorization, `Bearer ${TOKEN}`); assert.equal(c.redirect, "error"); }
   assert.ok(!JSON.stringify([lines, w.asked]).includes(TOKEN));
   calls.length = 0;
   assert.deepEqual(await run({ ...o, dryRun: true }), { posted: 0, failed: 0 });
-  assert.equal(calls.length, 1);
+  assert.deepEqual(calls.map((c) => c.method), ["GET", "GET"]);
 });
 
-test("a refused post is reported and does not stop the others", async () => {
-  const other = decision({ subject: `0x${"1".repeat(40)}` });
+test("the file is used only for a sarraf that gave the server nothing", async () => {
+  const from = async (details) => {
+    const w = world();
+    await run({ server: backend([decision()], details).server, businesses: new Map([[SUBJECT.toLowerCase(), { website: "https://from-file.test" }]]), get: w.get, now: () => NOW, log: () => {} });
+    return w.asked[0];
+  };
+  assert.equal(await from(SERVED), "https://sarrafi.test/");
+  assert.equal(await from({}), "https://from-file.test/");
+});
+
+test("a refusal is reported and does not stop the others", async () => {
+  const other = `0x${"1".repeat(40)}`;
+  const go = async (answer) => {
+    const lines = [];
+    const r = await run({ server: backend([decision(), decision({ subject: other })], {}, answer).server, get: world().get, now: () => NOW, log: (l) => lines.push(l) });
+    return { ...r, lines };
+  };
   let n = 0;
-  const fetchApi = async (_u, o) => (o.method === "GET" ? { ok: true, json: async () => ({ decisions: [decision(), other] }) } : { ok: ++n > 1, status: 500 });
-  const lines = [];
-  assert.deepEqual(await run({ base: "https://a.test", token: TOKEN, businesses: new Map(), get: world().get, fetchApi, now: () => NOW, log: (l) => lines.push(l) }), { posted: 1, failed: 1 });
-  assert.match(lines[0], /^FAIL .* answered 500/);
+  const post = await go((_u, o) => (o.method === "POST" && !n++ ? { ok: false, status: 500 } : {}));
+  assert.deepEqual([post.posted, post.failed], [1, 1]);
+  assert.match(post.lines[0], /^FAIL .* answered 500 to the evidence/);
+  const read = await go((u) => (u.endsWith(SUBJECT.toLowerCase()) ? { ok: false, status: 503 } : {}));
+  assert.deepEqual([read.posted, read.failed], [1, 1]);
+  assert.match(read.lines[0], /^FAIL .* answered 503 to the business details/);
 });
 
 test("the token file must be private, and the server https or local", () => {

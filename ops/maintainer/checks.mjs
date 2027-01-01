@@ -258,16 +258,18 @@ async function telegram(name, get, add, now) {
 
 async function instagram(name, get, add) {
   const url = `https://www.instagram.com/${name}/`;
-  const unknown = (why) => add("instagram-public", "unknown", `${why} Open it by hand.`, url);
+  const unknown = (why) => { add("instagram-public", "unknown", `${why} Open it by hand.`, url); return []; };
   let r;
   try { r = await get(url, { hosts: ["www.instagram.com", "instagram.com"] }); } catch (e) { return unknown(`Instagram could not be read: ${e.message}.`); }
   if (/^\/(accounts|challenge)\//.test(new URL(r.url).pathname)) return unknown("Instagram wants a sign-in to show this page.");
   if (r.status !== 200) return unknown(`Instagram refused (${r.status}).`);
-  const meta = [...r.body.matchAll(/<meta\s[^>]{1,1500}>/gi)].map((m) => m[0]).find((m) => /property\s*=\s*["']og:description["']/i.test(m));
-  const said = htmlToText(/\scontent\s*=\s*"([^"]{1,600})"/i.exec(meta ?? "")?.[1] ?? "");
+  const meta = (name) => htmlToText(/\scontent\s*=\s*"([^"]{1,600})"/i.exec([...r.body.matchAll(/<meta\s[^>]{1,1500}>/gi)].map((m) => m[0]).find((m) => name.test(m)) ?? "")?.[1] ?? "");
+  const said = meta(/property\s*=\s*["']og:description["']/i);
   // Only the profile's own summary counts; the page for a missing profile also answers 200.
   if (!/\d[\d.,]*[km]?\s+followers/i.test(said)) return unknown("Instagram shows nothing about this profile without a sign-in.");
   add("instagram-public", "ok", `The profile exists: “${said}”. This says nothing about its age.`, url);
+  const text = `${said} ${meta(/\sname\s*=\s*["']description["']/i)}`; // the second one can hold what the owner wrote about themselves
+  return [{ url, name: "the Instagram profile", html: text, text }];
 }
 
 // ---------------------------------------------------------------- phone, address, account
@@ -287,12 +289,12 @@ function phone(given, all, add) {
   const pages = all.filter((p) => !repeats(p, (u) => u.replace(/\D/g, "").includes(tail)));
   for (const p of pages) {
     const hit = findPhone(`${p.text} ${phoneLinks(links(p.html)).join(" | ")}`, given);
-    if (hit) return add("phone", "ok", `The phone number given (${given}) is shown on ${p.name}, as “${hit}”. Nobody called it.`, p.url);
+    if (hit) return add("phone", "ok", `The phone number given is shown on ${p.name}, as “${hit}”. Nobody called it.`, p.url);
   }
   if (!pages.length) return add("phone", "unknown", "No page could be read to compare the phone number with.");
   const other = pages.map((p) => [p, phoneLinks(links(p.html))]).find(([, l]) => l.length);
-  if (other) return add("phone", "problem", `The phone number given (${given}) is not on the pages read. ${other[0].name[0].toUpperCase()}${other[0].name.slice(1)} offers other numbers: ${quote(other[1])}.`, other[0].url);
-  add("phone", "unknown", `The phone number given (${given}) was not found on the pages read.`, pages[0].url);
+  if (other) return add("phone", "problem", `The phone number given is not on the pages read. ${other[0].name[0].toUpperCase()}${other[0].name.slice(1)} offers other numbers: ${quote(other[1])}.`, other[0].url);
+  add("phone", "unknown", `The phone number given was not found on the pages read.`, pages[0].url);
 }
 
 function address(given, all, add) {
@@ -307,22 +309,28 @@ function address(given, all, add) {
 
 /**
  * Without this, all the rest may describe somebody else's business: anyone can
- * give a well-known exchanger's website.
+ * give a well-known exchanger's website. `mark` is the short name the app asks
+ * the sarraf to write there (the server makes sure nobody else has the same);
+ * its whole account address counts too.
  */
-function account(subject, pages, add) {
-  const who = subject?.toLowerCase();
-  const hit = who && pages.find((p) => p.html.toLowerCase().includes(who) && !repeats(p, (u) => u.includes(who)));
-  if (hit) add("account-shown", "ok", `This sarraf's Dovizir account is written on ${hit.name}. Check that the owner wrote it, not a visitor in a comment.`, hit.url);
-  else add("account-shown", "unknown", "Nothing found connects this Dovizir account with these pages: they could belong to somebody else. Ask the sarraf to put the account's address on the website or channel for a day.");
+function account(subject, mark, pages, add) {
+  const names = [mark, subject].map((s) => s?.toLowerCase()).filter((s) => /^(s-[0-9a-f]{12}|0x[0-9a-f]{40})$/.test(s ?? ""));
+  const inside = (text) => names.some((s) => new RegExp(`(?<![a-z0-9-])${s}(?![a-z0-9-])`, "i").test(text));
+  const hit = pages.find((p) => inside(p.html) && !repeats(p, inside));
+  if (hit) add("account-shown", "ok", `This sarraf's Dovizir name or account is written on ${hit.name}. Check that the owner wrote it, not a visitor in a comment.`, hit.url);
+  else add("account-shown", "unknown", `Nothing found connects this Dovizir account with these pages: they could belong to somebody else. The app asks the sarraf to write ${names[0] ?? "the account's address"} there until the check is over.`);
 }
 
 // ---------------------------------------------------------------- all together
 
 /**
+ * What is found is kept with the decision, even after the sarraf deletes the
+ * details: it says what the pages show, and does not repeat the phone number,
+ * address or other text that was given.
  * @param get from createFetcher(); one request at a time.
  * @param summarise the unused hook of the README: (evidence) => Promise<string>.
  */
-export async function gather({ subject, details, get, now = () => Math.floor(Date.now() / 1000), summarise = null }) {
+export async function gather({ subject, details, mark = null, get, now = () => Math.floor(Date.now() / 1000), summarise = null }) {
   const d = readDetails(details);
   const evidence = [];
   const add = (check, verdict, found, url) => {
@@ -330,7 +338,7 @@ export async function gather({ subject, details, get, now = () => Math.floor(Dat
     try { safe = url && checkUrl(url).href; } catch { /* no link then */ }
     evidence.push({ check, verdict, found: clean(found), ...(safe && safe.length <= 2000 ? { url: safe } : {}), checkedAt: now() });
   };
-  if (d.bad.length) add("details-given", "unknown", `These cannot be used as given: ${d.bad.map((b) => `${b} “${clean(details[b], 100)}”`).join(", ")}.`);
+  if (d.bad.length) add("details-given", "unknown", `These cannot be used as given: ${d.bad.join(", ")}.`);
   if (!d.website && !d.telegram && !d.instagram) {
     if (!d.bad.length) add("details-given", "unknown", "No website, Telegram channel or Instagram page was given, so nothing could be looked up.");
     return { evidence, recommendation: "look" };
@@ -343,10 +351,10 @@ export async function gather({ subject, details, get, now = () => Math.floor(Dat
     await domainAge(d.website, get, add, t);
   }
   if (d.telegram) pages.push(...(await telegram(d.telegram, get, add, t)));
-  if (d.instagram) await instagram(d.instagram, get, add);
+  if (d.instagram) pages.push(...(await instagram(d.instagram, get, add)));
   if (d.phone) phone(d.phone, pages, add); else add("phone", "unknown", "No phone number was given.");
   if (d.address) address(d.address, pages, add); else add("address", "unknown", "No address was given.");
-  account(subject, pages, add);
+  account(subject, mark, pages, add);
 
   const recommendation = recommend(evidence);
   if (summarise) add("summary", "unknown", await summarise(evidence));

@@ -51,6 +51,7 @@ import { initMembersSchema, registerMembersRoutes } from "./members.js";
 import { registerAdminRoutes } from "./admin-routes.js";
 import { registerShopRoutes } from "./shop.js";
 import { mountPledges } from "./pledges.js";
+import { collectorToken, registerBusinessDetails } from "./business-details.js";
 import { registerOpsRoutes } from "./ops.js";
 import { redactErrorReplies, redactProcessOutput } from "./redact.js";
 import { paymasterViews, entryPointViews, issuanceViews } from "./ops-abi.js";
@@ -476,6 +477,7 @@ async function main() {
 
   // Donor pledge register (pledges.ts). Off unless FEATURE_DONOR_PLEDGES=1.
   mountPledges(app, process.env, { db, reader, maintainer });
+  registerBusinessDetails(app, { db, chainId: cfg.chainId, guard: cfg.protocolGuard, chain: chainClient, reader, maintainer, collector: collectorToken(process.env), key: tomanKey });
 
   // Account recovery: phone + email requests for the maintainer to review, and
   // the backup-key lookup. The sender is checked HERE so a bad setting (the dev
