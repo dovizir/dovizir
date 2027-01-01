@@ -87,7 +87,7 @@ function Request({ r, isSigner, pc, onChange }: {
   return (
     <li className="rounded-md border border-border p-md text-sm" data-testid="recovery-request">
       <Row label={t("adminAccount")} value={r.handle ? `@${r.handle}` : short(r.account)} />
-      <p dir="ltr" className="break-all font-mono text-xs text-muted">{r.account}</p>
+      <p dir="ltr" className="break-all text-balance font-mono text-xs text-muted">{r.account}</p>
       <Row label={t("adminFiled")} value={when(r.createdAt)} />
       {r.contactsUpdatedAt && <Row label={t("adminContactsSet")} value={when(r.contactsUpdatedAt)} />}
       <Row label={t("adminCode")} value={reviewCode(r)} />

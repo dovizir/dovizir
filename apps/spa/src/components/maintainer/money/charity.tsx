@@ -21,7 +21,7 @@ function Entries({ list }: { list: readonly Entry[] }) {
       {list.map((e) => (
         <li key={e.wallet + e.name}>
           <span dir="auto" className="font-medium text-foreground">{e.name}</span> <span className="text-foreground">{ltr(`${bpsPercent(e.shareBps)}%`)}</span>
-          <span dir="ltr" className="block break-all text-start font-mono text-xs text-muted rtl:text-end">{e.wallet}</span>
+          <span dir="ltr" className="block break-all text-start font-mono text-[11px] text-muted rtl:text-end">{e.wallet}</span>
         </li>
       ))}
     </ul>
