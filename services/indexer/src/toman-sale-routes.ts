@@ -199,6 +199,7 @@ export function registerTomanSaleRoutes(app: FastifyInstance, deps: TomanSaleDep
   const view = (s: Sale, role: Role) => {
     const r = getRep(db, s.rep);
     const rc = receiptOf(db, s.id);
+    const open = s.parts.map((p) => (s.escrowId === null || s.state === "done" ? null : (deps.answers?.open(s.escrowId, p.id) ?? null)));
     const base = {
       id: s.id,
       role,
@@ -222,8 +223,8 @@ export function registerTomanSaleRoutes(app: FastifyInstance, deps: TomanSaleDep
       escrow:
         s.escrowId === null
           ? null
-          : { dealId: str(s.escrowId), parts: s.parts.map((p) => ({ id: p.id, usdt: str(p.usdt), toRep: p.toRep, state: p.state ?? "waiting" })) },
-      silence: s.escrowId === null || s.state === "done" ? null : soonest(s.parts.map((p) => deps.answers?.open(s.escrowId!, p.id) ?? null)),
+          : { dealId: str(s.escrowId), parts: s.parts.map((p, i) => ({ id: p.id, usdt: str(p.usdt), toRep: p.toRep, state: p.state ?? "waiting", ...(open[i]?.counted ? { counted: true } : {}) })) },
+      silence: soonest(open),
     };
     if (role === "customer") {
       const fund =

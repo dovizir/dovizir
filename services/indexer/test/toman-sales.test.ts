@@ -19,6 +19,7 @@ import { openDb } from "../src/db.js";
 import { loadDataKey } from "../src/toman-crypto.js";
 import { registerTomanRoutes } from "../src/toman-routes.js";
 import type { EscrowChain, FundedDeal, PartNow } from "../src/toman-escrow-chain.js";
+import type { AnswerChain, AnswerEvent } from "../src/toman-answers.js";
 import { codeHashOf, splitHawala } from "../src/toman-sales.js";
 
 const CHAIN = 31337;
@@ -51,7 +52,7 @@ function card(prefix = "603799123456789"): string {
 }
 const CARD = card();
 
-function setup() {
+function setup(answers?: AnswerChain) {
   const db = openDb(":memory:");
   const home = new Map<string, string>([
     [lo(shop), lo(sarrafB)],
@@ -86,6 +87,7 @@ function setup() {
     sarrafName: (x) => (x === lo(sarrafA) ? "Sarafi Ferdowsi" : x === lo(sarrafB) ? "Sarafi Golestan" : null),
     handleOf: (x) => (x === lo(shop) ? "corner-shop" : x === lo(cust) ? "sara" : null),
     escrow,
+    answers,
     onLinked: (...x) => void linked.push(x),
     now: () => clock.t,
   });
@@ -342,6 +344,31 @@ describe("escrow, card, receipt, confirmation, ledger", () => {
     await s.routes.syncSales();
     const l = (await s.get(`/toman/reps/${shop.address}/ledger`, sarrafB)).json().entries.slice(-3);
     expect(l.map((e: any) => [e.kind, e.unconfirmed])).toEqual([["pay", true], ["commission", false], ["bank-fee", false]]);
+  });
+
+  it("one payment for two parts, and silence counted only one: the customer's own screen says which part still takes \"not received\"", async () => {
+    const at = T + 60;
+    const ev = (partId: number, kind: AnswerEvent["kind"]): AnswerEvent => ({ dealId: 1n, partId, kind, by: lo(shop), reason: 0, at });
+    const s = setup({
+      head: async () => ({ number: 1n, timestamp: T }),
+      pausedUntil: async () => 0,
+      part: async () => ({ state: "sent", amount: 1n, payer: lo(shop), confirmer: lo(cust), owner: lo(cust), since: at, due: at + 3 * 86_400, releases: true }),
+      eventsFrom: async (from) => ({ events: from === 0n ? [ev(0, "sent"), ev(1, "sent"), ev(0, "silence")] : [], next: 1n }),
+    });
+    s.rate(sarrafB, "2900000");
+    await s.nameCheck();
+    const { code } = await s.ready("8700000");
+    await s.post("/toman/rep/self", shop, { ownOffer: "10000000" });
+    const sale = (await sell(s, code, "50000000", { method: "pol", card: { sheba: "IR820540102680020817909002", holder: "Sara Karimi" } })).json().sale;
+    await s.post(`/toman/sales/${sale.id}/answer`, shop, { accept: true });
+    const { tx, id } = s.fund(sale);
+    await s.post(`/toman/sales/${sale.id}/sync`, cust, { txHash: tx });
+    s.setParts(id, (p) => ({ state: p.id === 0 ? "confirmed" : "sent", bySilence: p.id === 0 }));
+    await s.routes.syncSales();
+    await s.routes.syncAnswers();
+    const v = (await s.get(`/toman/sales/${sale.id}`, cust)).json();
+    expect(v.escrow.parts.map((p: any) => [p.state, p.counted ?? false])).toEqual([["confirmed", true], ["sent", false]]);
+    expect(v.silence).toEqual({ releaseAt: at + 3 * 86_400, onSilence: "release", paused: false }); // the part that still has time
   });
 
   it("the same receipt or tracking code is refused on another sale, and on chain", async () => {
