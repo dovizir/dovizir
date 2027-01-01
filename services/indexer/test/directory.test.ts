@@ -151,7 +151,7 @@ describe("contacts at rest", () => {
     expect((await reg(as(bob))).statusCode).toBe(403);
     expect((await reg(as(sarraf))).statusCode).toBe(201);
     expect((await reg({ "x-directory-admin": "admintoken" })).statusCode).toBe(201);
-    expect((await resolve(s, "00989123456789")).json().account).toBe(lc(ali.address));
+    expect((await resolve(s, "00989123456789", sarraf)).json().account).toBe(lc(ali.address));
   });
 
   it("only a certified sarraf registers its members' contacts", async () => {
@@ -168,7 +168,7 @@ describe("contacts at rest", () => {
 
   it("a contact stays with another sarraf's member; it follows one's own, and one who has no sarraf", async () => {
     const s = setup();
-    const payee = async () => (await resolve(s, "+989123456789", sarraf)).json().account;
+    const payee = async () => accountOfContact(s.db, SECRET, "+989123456789");
     s.members.set(lc(stranger.address), lc(otherSarraf.address));
     const sara = s.newcomer(1);
     expect(await register(s, sarraf, ali.address)).toBe(201);
@@ -207,7 +207,8 @@ describe("handles", () => {
     expect(res.json()).toEqual({ handle: "ali-shop" });
     const hit = await resolve(s, "@ALI-shop");
     expect(hit.json()).toEqual({
-      account: lc(ali.address),
+      ref: expect.stringMatching(/^[0-9a-f]{32}$/),
+      code: expect.stringMatching(/^\d{6}$/),
       handle: "ali-shop",
       sarraf: { slug: sarrafSlug(sarraf.address), name: "Golestan" },
     });
@@ -359,7 +360,8 @@ describe("pay tokens", () => {
     const t = (await s.app.inject({ method: "POST", url: "/directory/token", headers: as(ali) })).json();
     expect(t.token).toMatch(/^~[A-Za-z0-9_-]{22}$/);
     expect(t.token).not.toContain(ali.address.slice(2, 10));
-    expect((await resolve(s, t.token)).json().account).toBe(lc(ali.address));
+    expect((await resolve(s, t.token)).statusCode).toBe(200);
+    expect((await resolve(s, t.token, sarraf)).json().account).toBe(lc(ali.address)); // its own customer
     s.clock.t = t.expiresAt;
     expect((await resolve(s, t.token)).statusCode).toBe(404);
   });

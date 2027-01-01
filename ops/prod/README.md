@@ -81,6 +81,14 @@ the USDT, less 0.50 if the tank cannot pay the gas; `withdrawUsdt(to)` collects 
   to Celo `0xf10E161027410128E63E75D0200Fb6d34b2db243`) for the sarraf's own Tron wallet. The CSP allows
   `https://api.trongrid.io` for it. **Before announcing it, send a small real amount once** and see it arrive.
 
+### Sealed payments
+Members pay each other through `SealedPay` (`docs/design/sealed-pay.md`); the indexer opens each payment.
+- **Key.** `ops/prod/env.sh` generates `SEAL_OPENER_KEY` once into `indexer-secrets.env`. It holds no money and can only deliver a payment to its sealed account or return it. Back it up with the other secrets.
+- **Address.** Before the deploy, print the key's account and pass it on as `SEAL_OPENER`:
+  `( set -a; . ~/.dovizir-prod/indexer-secrets.env; set +a; RPC_URL=… node ops/prod/seal-opener.mjs )`. If it was unset at deploy, members cannot pay each other until the maintainer calls `SealedPay.setOpener(address)`.
+- **Check.** The indexer compares the two when it starts and while it runs. Its log says `[sealed-pay] on, opening from …`, or `[sealed-pay] OFF` with both addresses; until they match it hands out no seals.
+- **Lost or stolen key.** Delete its line, source `env.sh` again, call `setOpener` with the new address and restart the indexer.
+
 ### Account recovery
 - **Business approver.** `BUSINESS_APPROVER=0x… ops/prod/deploy-mainnet.sh` names the wallet that approves checked businesses (`SarrafRegistry.approveBusiness`): never the maintainer's, the deployer's or the recovery signer's. The deployment does not start without it on any public chain, and `verify-deployment.mjs` fails if it is unset, the maintainer or the deployer. The maintainer replaces a lost or stolen key with `setBusinessApprover(address)`. It can approve and withdraw approvals, nothing else.
 - **Recovery signer.** `RECOVERY_SIGNER=0x… ops/prod/deploy-mainnet.sh` names the wallet that signs Dovizir's phone + email recoveries: a hardware wallet of its own, never the maintainer's or the deployer's, holding a little CELO. Unset, that recovery is off until the maintainer calls `RecoveryModule.setDovizirRecoverer(address)`; the same call replaces a lost or stolen key (its pending requests stop being executable).

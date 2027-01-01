@@ -122,6 +122,14 @@ if ! grep -q '^SARRAF_REQUEST_KEY=' "$PROD_SECRETS/indexer-secrets.env"; then
     echo "SARRAF_REQUEST_KEY=$(openssl rand -hex 32)" >> "$PROD_SECRETS/indexer-secrets.env" )
 fi
 
+# SEAL_OPENER_KEY owns the smart account that opens sealed payments
+# (docs/design/sealed-pay.md). It holds no money and can send a payment only to
+# the account it was sealed for, or back. Its address: ops/prod/seal-opener.mjs.
+if ! grep -q '^SEAL_OPENER_KEY=' "$PROD_SECRETS/indexer-secrets.env"; then
+  ( umask 077; [ -z "$(tail -c1 "$PROD_SECRETS/indexer-secrets.env" 2>/dev/null)" ] || echo >> "$PROD_SECRETS/indexer-secrets.env"
+    echo "SEAL_OPENER_KEY=0x$(openssl rand -hex 32)" >> "$PROD_SECRETS/indexer-secrets.env" )
+fi
+
 # prod_key <executor|utility> → prints the private key (field 1). Refuses a key
 # file readable by anyone but the owner. Only ever used inside $(…) for Alto.
 prod_key() {

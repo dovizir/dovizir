@@ -39,7 +39,11 @@ export RECOVERY_KEY=0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141
 export RECOVERY_CODE_SENDER="${RECOVERY_CODE_SENDER:-dev}"
 export RECOVERY_DEV_OUTBOX="${RECOVERY_DEV_OUTBOX:-$QA_HOME/recovery-outbox.jsonl}"
 
+# Opens sealed payments (docs/design/sealed-pay.md): anvil #7, PUBLIC.
+export SEAL_OPENER_KEY=0x4bbbf85ce3377467afe5d46f804f221813b2bb87f24d81f60f1fcdbf7cbf4356 # #7
+
 if [ "$QA_TARGET" = celo-sepolia ]; then
+  unset SEAL_OPENER_KEY # a dev key never opens payments on a public chain; keys.env may set one
   # Celo's public testnet: no anvil, no cheat codes, real 1 s blocks and fees.
   # The keys are TESTNET-ONLY, generated once per install by celo-sepolia.sh
   # into $QA_HOME/celo-sepolia/keys.env (mode 600, never committed).

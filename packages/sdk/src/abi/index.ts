@@ -9,3 +9,4 @@ export { mockUsdtAbi } from "./MockUsdt";
 export { shopEscrowAbi } from "./ShopEscrow";
 export { purchaseInsuranceAbi } from "./PurchaseInsurance";
 export { tomanEscrowAbi } from "./TomanEscrow";
+export { sealedPayAbi } from "./SealedPay";

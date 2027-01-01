@@ -265,6 +265,8 @@ describe("the paid RPC URL never leaves the process", () => {
       await call("GET", "/directory/me", undefined, C);
       await call("POST", "/directory/token", {}, C);
       await call("POST", "/directory/resolve", { q: "+989120000000" }, C);
+      await call("POST", "/pay/seal", { q: "+989120000000", ref: "0".repeat(32), id: "1", amount: "1000000" }, C);
+      await call("POST", "/shop/target", { q: "+989120000000" }, C);
       await call("GET", "/sarraf-slug/s-000000000000");
       await call("GET", "/directory/handle/someone", undefined, maintainer.address);
       {

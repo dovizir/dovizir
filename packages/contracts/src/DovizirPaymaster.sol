@@ -557,7 +557,11 @@ contract DovizirPaymaster {
     /// escrow keeps the budget. Paid by the judging sarraf, else the maintainer.
     function _buyerStepNeeded(UserOperation calldata op, Context memory c) internal returns (bool) {
         address escrow = shopEscrow;
-        if (escrow == address(0) || tankOf[op.sender] >= c.reserved) return false;
+        // Its own tank pays, until that tank's ops of the day are used up.
+        if (
+            escrow == address(0)
+                || (tankOf[op.sender] >= c.reserved && sarrafUsageOf[op.sender].count < sarrafOpsPerDay)
+        ) return false;
         address payer = members.isMember(op.sender) ? members.sarrafOf(op.sender) : address(0);
         if (
             payer != address(0) && spendable(payer) >= c.reserved && usageOf[op.sender].count < opsPerDay
@@ -566,6 +570,12 @@ contract DovizirPaymaster {
         address judge = IBuyerSteps(escrow).takeBuyerStep(op.sender, op.callData);
         if (judge == address(0)) return false;
         require(op.callGasLimit <= SECURITY_CALL_GAS, "Paymaster: gas over cap");
+        if (spendable(judge) >= c.reserved) {
+            // Covered: charged like any op, so the locked reserve stays whole.
+            (c.kind, c.payer) = (PAY_TANK, judge);
+            tankOf[judge] -= c.reserved;
+            return true;
+        }
         _fallbackPay(c, judge);
         c.bucket = judge;
         return true;

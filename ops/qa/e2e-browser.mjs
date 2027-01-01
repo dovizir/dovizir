@@ -486,14 +486,9 @@ try {
   const deskCode = (await desk.getByTestId("desk-check-code").textContent()).trim();
   await cust.goto(`${BASE}/pay?to=${deskPay}&amount=20`);
   await shot(cust, "customer-pay");
-  // An address with the same ends as one "already paid" must be called out.
-  const twin = `0x${deskAddr.slice(2, 6)}${"0".repeat(32)}${deskAddr.slice(-4)}`;
-  const paidKey = `dovizir.paid.${custAddr.toLowerCase()}`;
-  await cust.evaluate(([k, a]) => localStorage.setItem(k, JSON.stringify([{ address: a, handle: "" }])), [paidKey, twin]);
   await shots360(cust, "confirm-payment", async (loc) => {
     await cust.goto(`${BASE}/pay?to=${deskPay}&amount=20`);
     await cust.getByRole("button", { name: messages(loc).v1c.payNow }).click();
-    await cust.getByTestId("lookalike-warning").waitFor();
     await cust.getByTestId("first-time").waitFor();
     const code = (await cust.getByTestId("confirm-code").textContent()).trim();
     // Persian screens show Persian digits; the number is the desk's own.
@@ -502,8 +497,7 @@ try {
     if (ascii !== deskCode) throw new Error(`check codes differ: desk phone ${deskCode}, customer ${code}`);
     await cust.getByTestId("confirm-sarraf").waitFor();
   });
-  console.log("  ✓ a pay link stops at the confirmation: sarraf, check code, first time, look-alike warning; no address");
-  await cust.evaluate((k) => localStorage.removeItem(k), paidKey);
+  console.log("  ✓ a pay link stops at the confirmation: sarraf, check code, first time; no address");
   await cust.goto(`${BASE}/pay?to=${deskPay}&amount=20`);
   await payNow(cust);
   await cust.getByText("Paid").first().waitFor({ timeout: 120_000 });
@@ -578,7 +572,9 @@ try {
   await cust.goto(`${BASE}/receive`);
   const receiveQr = await cust.locator("[data-payload]").first().getAttribute("data-payload");
   if (receiveQr !== `${origin}/pay?to=%40${handle}`) throw new Error(`receive QR carries ${receiveQr}`);
-  if ((await cust.getByTestId("my-check-code").textContent()).trim() !== joinCode) throw new Error("the Receive code is not the join code");
+  // Payers compare the server's code: the join code would let them find the address.
+  const payCode = (await cust.getByTestId("my-check-code").textContent()).trim();
+  if (!/^[0-9]{3} [0-9]{3}$/.test(payCode) || payCode === joinCode) throw new Error(`Receive shows ${payCode}`);
   await shots360(cust, "receive", async () => { await cust.goto(`${BASE}/receive`); await cust.getByTestId("my-check-code").waitFor(); });
   await privacySweep(cust, "customer");
   await shots360(cust, "home-activity", async () => {

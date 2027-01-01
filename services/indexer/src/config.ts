@@ -53,6 +53,7 @@ const ENV_KEYS: Record<ContractName | "usdt", string> = {
   recoveryModule: "RECOVERY_MODULE_ADDRESS",
   costTreasury: "COST_TREASURY_ADDRESS",
   shopEscrow: "SHOP_ESCROW_ADDRESS",
+  sealedPay: "SEALED_PAY_ADDRESS",
   protocolGuard: "PROTOCOL_GUARD_ADDRESS",
   paymaster: "PAYMASTER_ADDRESS",
   entryPoint: "ENTRYPOINT_ADDRESS",

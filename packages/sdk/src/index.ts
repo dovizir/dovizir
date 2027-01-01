@@ -17,3 +17,4 @@ export * from "./shop";
 export * from "./toman";
 export * from "./maintainer";
 export * from "./business";
+export * from "./sealed-pay";

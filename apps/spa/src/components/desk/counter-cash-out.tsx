@@ -11,14 +11,16 @@ import { useMe } from "@/lib/directory";
 import { sarrafSlug } from "@dovizir/sdk";
 import { buildPayLink } from "@/lib/v1c/pay-link";
 import { privateGet } from "@/lib/indexer";
+import type { ActivityParty } from "@/lib/hooks/use-activity";
+import { OtherSide } from "@/components/desk/ledger-activity";
 import { useRampSession } from "@/lib/ramp-auth";
 import { CheckCode } from "@/components/check-code";
 import { iouAbi, poolAbi, trancheIdOf } from "@/lib/v1d/abi";
 import { formatUsdt, hasCap, headroomAfterRedeem, parseUsdt, redeemLockedUntil, redeemQuote } from "@/lib/v1d/desk-math";
-import { short, useTx, useV1 } from "@/lib/v1d/use-v1d";
+import { useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { useRedeemBps, useRedeemPct } from "@/components/desk/issuance-fee";
 
-type HistoryRow = { txHash: string; blockTime: number; direction: "in" | "out"; counterparty: string; trancheId: string; amount: string };
+type HistoryRow = { ref: string; blockTime: number; direction: "in" | "out"; counterparty?: string; party: ActivityParty; amount: string };
 
 /** The desk's own pay code: the customer scans it (or types the @handle) and pays the desk. */
 export function DeskPayCode() {
@@ -86,7 +88,7 @@ export function CounterCashOut() {
     queryFn: async () => {
       const j = await session.wrap(() => privateGet<{ history: HistoryRow[] }>(`/member/${address}`));
       // A mint (from zero) is the desk's own deposit, not a payment.
-      return j.history.filter((h) => h.direction === "in" && BigInt(h.counterparty) !== 0n).reverse().slice(0, 5);
+      return j.history.filter((h) => h.direction === "in" && h.party.kind !== "protocol").reverse().slice(0, 5);
     },
   });
 
@@ -120,8 +122,8 @@ export function CounterCashOut() {
           ) : incoming.data && incoming.data.length > 0 ? (
             <ul className="divide-y divide-border text-xs">
               {incoming.data.map((h) => (
-                <li key={h.txHash + h.counterparty} className="flex justify-between py-xs">
-                  <span dir="ltr" className="font-mono text-muted">{short(h.counterparty)}</span>
+                <li key={h.ref} className="flex justify-between py-xs">
+                  <span className="text-muted"><OtherSide party={h.party} address={h.counterparty} /></span>
                   <span dir="ltr" className="font-medium text-foreground">+{formatUsdt(BigInt(h.amount))}</span>
                 </li>
               ))}

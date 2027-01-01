@@ -13,6 +13,7 @@ import { useShopMe, useShopTx } from "@/lib/shop/api";
 
 export default function DeskShoppingPage() {
   const t = useTranslations("shopping");
+  const tv = useTranslations("v1d");
   const me = useShopMe();
   const tx = useShopTx();
   const [who, setWho] = useState("");
@@ -36,6 +37,7 @@ export default function DeskShoppingPage() {
             <input dir="ltr" autoCapitalize="none" data-testid="desk-shop-who" className={inputCls} value={who} onChange={(e) => setWho(e.target.value)} />
           </Field>
           {target.state === "notFound" ? <Msg tone="danger">{t("noSuchShop")}</Msg> : null}
+          {target.state === "notYours" ? <Msg tone="danger">{tv("notYourMember")}</Msg> : null}
           {target.address && level.data !== undefined && level.data !== 2 ? (
             <div data-testid="desk-shop-level"><Msg tone="danger">{t("needShopLevel")}</Msg></div>
           ) : null}

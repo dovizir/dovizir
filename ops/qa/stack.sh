@@ -55,6 +55,7 @@ start_one() {
         DEPLOYMENTS_DIR="$QA_DEPLOYMENTS" DB_PATH="$QA_STATE/indexer$([ "$CHAIN_ID" = 31337 ] || echo "-$CHAIN_ID").db" \
         PUSH_SECRETS_FILE="$QA_HOME/secrets.env" VAPID_SUBJECT="$PUBLIC_ORIGIN" \
         SARRAF_PROFILES_PATH="$QA_HOME/sarraf-profiles.json" \
+        BUNDLER_URL="http://127.0.0.1:$BUNDLER_PORT" \
           exec setsid node_modules/.bin/tsx src/server.ts >>"$QA_LOGS/indexer.log" 2>&1 < /dev/null
       ) &
       ;;

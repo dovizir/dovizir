@@ -10,7 +10,7 @@ import { AmountField } from "@/components/amount-field";
 import { indexer } from "@/lib/indexer";
 import { getJoinedSarraf } from "@/lib/embedded/account";
 import { useMySarraf } from "@/lib/v1c/hooks";
-import { CheckCode } from "@/components/check-code";
+import { CheckCode, CodeDigits } from "@/components/check-code";
 import { useMe, usePayToken } from "@/lib/directory";
 import { buildPayLink } from "@/lib/v1c/pay-link";
 
@@ -48,13 +48,21 @@ export default function ReceivePage() {
     setAsked(true);
     await me.show().catch(() => undefined); // declined or offline: the button stays
   };
-  // Needs no sign-in: this phone works it out from its own address.
-  const checkCode = (
-    <p className="text-sm text-foreground">
-      <span className="block text-xs text-muted">{t("yourCheckCode")}</span>
-      <CheckCode address={address} testid="my-check-code" />
-    </p>
-  );
+  // The code payers are shown for this account. It is remembered on the phone
+  // after the first time; a sarraf's is worked out here (null).
+  const checkCode =
+    me.code === undefined ? null : (
+      <p className="text-sm text-foreground">
+        <span className="block text-xs text-muted">{t("yourCheckCode")}</span>
+        {me.code ? <CodeDigits code={me.code} testid="my-check-code" /> : <CheckCode address={address} testid="my-check-code" />}
+      </p>
+    );
+  const askCode =
+    me.code === undefined ? (
+      <button type="button" onClick={show} className="rounded-pill border border-primary px-xl py-sm text-sm font-medium text-primary">
+        {t("showCheckCode")}
+      </button>
+    ) : null;
   const needCode = (
     <section className="flex flex-col items-center gap-md rounded-lg bg-surface p-xl text-center shadow-card" data-testid="receive-locked">
       {checkCode}
@@ -131,6 +139,7 @@ export default function ReceivePage() {
           {handle && <p className="text-lg font-bold text-primary" dir="ltr">@{handle}</p>}
           <QrCode value={link} size={240} />
           {checkCode}
+          {askCode}
           <p className="break-all text-xs text-muted" dir="ltr">{safeDecode(link)}</p>
           <button type="button" onClick={() => navigator.clipboard?.writeText(link)} className="rounded-pill border border-primary px-xl py-sm text-sm font-medium text-primary">
             {t("copyLink")}
