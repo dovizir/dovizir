@@ -428,8 +428,7 @@ async function main() {
   // Names typed in join requests go as soon as the sarraf answered, or after 30 days.
   setInterval(() => {
     try {
-      let events: ReturnType<typeof allEvents> | undefined; // read only if a request waits
-      purgeJoinRequests(db, Math.floor(Date.now() / 1000), (account) => sponsorOf((events ??= allEvents(db)), account));
+      purgeJoinRequests(db, Math.floor(Date.now() / 1000));
     } catch (e) {
       console.log(`[members] purge: ${(e as Error).name}`);
     }

@@ -7,7 +7,7 @@
  */
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import type { DB } from "./db.js";
+import { eventsOf, getLastBlock, type DB } from "./db.js";
 import type { Notifier } from "./push.js";
 import { consumeOnce, initAuthSchema } from "./auth.js";
 import {
@@ -29,6 +29,7 @@ export function initMembersSchema(db: DB): void {
       signature TEXT,
       consent_deadline  INTEGER,
       consent_signature TEXT,
+      seen_block INTEGER,            -- the last block read when it came
       PRIMARY KEY (account, sarraf)
     );
     CREATE TABLE IF NOT EXISTS shop_marks (
@@ -45,6 +46,10 @@ export function initMembersSchema(db: DB): void {
   if (!cols.some((c) => c.name === "consent_signature")) {
     db.exec(`ALTER TABLE join_requests ADD COLUMN consent_deadline INTEGER`);
     db.exec(`ALTER TABLE join_requests ADD COLUMN consent_signature TEXT`);
+  }
+  if (!cols.some((c) => c.name === "seen_block")) {
+    db.exec(`ALTER TABLE join_requests ADD COLUMN seen_block INTEGER`);
+    db.prepare(`UPDATE join_requests SET seen_block = ?`).run(Number(getLastBlock(db, 0n)));
   }
 }
 
@@ -76,15 +81,52 @@ const accessBody = z.object({
 export const JOIN_REQUEST_TTL_SECONDS = 30 * 86400;
 
 /**
- * Forget join requests that are over: the sarraf added the account (`sarrafOf`
- * from the chain's events; the desk app also dismisses, but may be closed
- * before it can), or 30 days passed. Returns how many went.
+ * Databases whose write-ahead log holds no deleted request. A deleted row is
+ * overwritten in the database file (secure_delete), but earlier copies of its
+ * page stay in the log until the log is emptied. A new process empties it once.
  */
-export function purgeJoinRequests(db: DB, now: number, sarrafOf: (account: string) => string | undefined): number {
+const logEmptied = new WeakSet<DB>();
+
+function emptyLog(db: DB): void {
+  const wait = db.pragma("busy_timeout", { simple: true });
+  db.pragma("busy_timeout = 0"); // a backup may be reading: try again at the next purge, do not hold the server up
+  try {
+    const [r] = db.pragma("wal_checkpoint(TRUNCATE)") as { busy: number }[];
+    if (r.busy === 0) logEmptied.add(db);
+  } finally {
+    db.pragma(`busy_timeout = ${wait}`);
+  }
+}
+
+/**
+ * Forget join requests that are over: the sarraf added the account (by the
+ * chain's events; the desk app also dismisses, but may be closed before it
+ * can), or 30 days passed. Added since the request came is enough: the account
+ * may have left again. Then empties the log, also after a dismissal. Returns
+ * how many went.
+ */
+export function purgeJoinRequests(db: DB, now: number): number {
   let gone = db.prepare(`DELETE FROM join_requests WHERE created_at <= ?`).run(now - JOIN_REQUEST_TTL_SECONDS).changes;
-  const rows = db.prepare(`SELECT account, sarraf FROM join_requests`).all() as { account: string; sarraf: string }[];
-  const drop = db.prepare(`DELETE FROM join_requests WHERE account = ? AND sarraf = ?`);
-  for (const r of rows) if (sarrafOf(r.account)?.toLowerCase() === r.sarraf) gone += drop.run(r.account, r.sarraf).changes;
+  const waiting = db.prepare(`SELECT account, sarraf, seen_block AS seenBlock FROM join_requests`).all() as
+    { account: string; sarraf: string; seenBlock: number }[];
+  if (waiting.length) {
+    const home = new Map<string, string>(); // account → its sarraf now
+    const added = new Map<string, number>(); // account + sarraf → the last block that joined them
+    for (const e of eventsOf(db, "memberRegistry")) {
+      const sarraf = e.event === "MemberAdded" ? e.args.sarraf : e.event === "MemberRehomed" ? e.args.toSarraf : undefined;
+      const account = e.args.member?.toLowerCase();
+      if (sarraf) {
+        home.set(account, sarraf.toLowerCase());
+        added.set(`${account} ${sarraf.toLowerCase()}`, e.blockNumber);
+      } else if (e.event === "MemberRemoved" || e.event === "MemberLeft") home.delete(account);
+    }
+    const drop = db.prepare(`DELETE FROM join_requests WHERE account = ? AND sarraf = ?`);
+    for (const r of waiting)
+      if (home.get(r.account) === r.sarraf || (added.get(`${r.account} ${r.sarraf}`) ?? -1) > r.seenBlock)
+        gone += drop.run(r.account, r.sarraf).changes;
+  }
+  if (gone) logEmptied.delete(db);
+  if (!logEmptied.has(db)) emptyLog(db);
   return gone;
 }
 
@@ -146,13 +188,13 @@ export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): 
     if (!consumeOnce(db, typed, Number(r.issuedAt) + DESK_ACCESS_TTL_SECONDS, now()))
       return reply.code(409).send({ error: "join request already used; sign again" });
     db.prepare(
-      `INSERT INTO join_requests (account, sarraf, name, issued_at, created_at, signature, consent_deadline, consent_signature)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO join_requests (account, sarraf, name, issued_at, created_at, signature, consent_deadline, consent_signature, seen_block)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(account, sarraf) DO UPDATE SET name=excluded.name, issued_at=excluded.issued_at, created_at=excluded.created_at, signature=excluded.signature,
-         consent_deadline=excluded.consent_deadline, consent_signature=excluded.consent_signature`,
+         consent_deadline=excluded.consent_deadline, consent_signature=excluded.consent_signature, seen_block=excluded.seen_block`,
     ).run(
       r.account.toLowerCase(), r.sarraf.toLowerCase(), r.name, Number(r.issuedAt), now(), b.data.signature,
-      b.data.consent ? Number(b.data.consent.deadline) : null, b.data.consent?.signature ?? null,
+      b.data.consent ? Number(b.data.consent.deadline) : null, b.data.consent?.signature ?? null, Number(getLastBlock(db, 0n)),
     );
     try {
       // Anyone can sign a JoinRequest (no session, no rate limit), so a burst
@@ -250,9 +292,11 @@ export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): 
     // within its 10-minute freshness window, which the desk relies on.)
     if (b.data.dismiss && !consumeOnce(db, typed, Number(a.issuedAt) + DESK_ACCESS_TTL_SECONDS, now()))
       return reply.code(409).send({ error: "desk access already used for a change; sign again" });
+    let gone = 0;
     if (b.data.dismiss)
-      db.prepare(`DELETE FROM join_requests WHERE account = ? AND sarraf = ?`).run(b.data.dismiss.toLowerCase(), sarraf);
-    db.prepare(`DELETE FROM join_requests WHERE created_at <= ?`).run(now() - JOIN_REQUEST_TTL_SECONDS);
+      gone += db.prepare(`DELETE FROM join_requests WHERE account = ? AND sarraf = ?`).run(b.data.dismiss.toLowerCase(), sarraf).changes;
+    gone += db.prepare(`DELETE FROM join_requests WHERE created_at <= ?`).run(now() - JOIN_REQUEST_TTL_SECONDS).changes;
+    if (gone) logEmptied.delete(db); // the next purge empties it
     const rows = db
       .prepare(`SELECT account, name, issued_at AS issuedAt, signature, consent_deadline AS consentDeadline, consent_signature AS consentSignature, created_at AS createdAt FROM join_requests WHERE sarraf = ? ORDER BY created_at`)
       .all(sarraf) as { account: string; consentDeadline: number | null; consentSignature: string | null }[];

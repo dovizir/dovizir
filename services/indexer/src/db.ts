@@ -124,6 +124,14 @@ export function allEvents(db: DB): IndexedEvent[] {
   return rows.map(rowToEvent);
 }
 
+/** One contract's events, in chain order. */
+export function eventsOf(db: DB, contract: IndexedEvent["contract"]): IndexedEvent[] {
+  const rows = db
+    .prepare("SELECT * FROM events WHERE contract = ? ORDER BY block_number ASC, log_index ASC")
+    .all(contract) as Parameters<typeof rowToEvent>[0][];
+  return rows.map(rowToEvent);
+}
+
 export function eventCount(db: DB): number {
   return (db.prepare("SELECT COUNT(*) AS n FROM events").get() as { n: number }).n;
 }
