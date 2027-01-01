@@ -35,6 +35,9 @@
     "recovery-contacts": "recoveryContacts",
   };
 
+  /** The maintainer app's alerts; the payload never says what they are about. */
+  var MAINTAINER_KEYS = { "maintainer-urgent": "maintainerUrgent", "maintainer-daily": "maintainerDaily" };
+
   /** The in-app route a notification opens. Never anything but a same-origin path. */
   function routeFor(data) {
     var t = data && typeof data.t === "string" ? data.t : "";
@@ -64,6 +67,9 @@
         return "/recovery#devices";
       case "recovery-contacts":
         return "/recovery#dovizir";
+      case "maintainer-urgent":
+      case "maintainer-daily":
+        return "/maintainer";
       default:
         return "/";
     }
@@ -82,6 +88,7 @@
           title: "دستگاه تازه‌ای به حساب شما اضافه شد",
           body: "آن دستگاه می‌تواند پول شما را خرج کند. اگر کار شما نبود، همین حالا حذفش کنید.",
         },
+        maintainerUrgent: { title: "تصمیم فوری", body: "موردی هست که نمی‌تواند منتظر بماند. برنامه‌ی نگهداری را باز کنید." },
         generic: { title: "دویزیر", body: "چیزی تغییر کرد. برای دیدنش برنامه را باز کنید." },
       },
     },
@@ -97,6 +104,7 @@
           title: "A new device was added to your account",
           body: "It can spend your money. If this wasn't you, remove it now.",
         },
+        maintainerUrgent: { title: "Urgent decision", body: "Something cannot wait. Open the maintainer app." },
         generic: { title: "Dovizir", body: "Something changed. Open the app to see it." },
       },
     },
@@ -105,7 +113,7 @@
   /** Title/body/dir/lang for a payload, from the stored catalogue or the fallback. */
   function render(data, stored) {
     var s = stored && stored.n ? stored : FALLBACK.fa;
-    var key = KEYS[data && data.t] || "generic";
+    var key = KEYS[data && data.t] || MAINTAINER_KEYS[data && data.t] || "generic";
     var msg = (s.n && s.n[key]) || FALLBACK.fa.n[key] || (s.n && s.n.generic) || FALLBACK.fa.n.generic;
     var id = data && typeof data.id === "string" && ID.test(data.id) ? data.id : "";
     return {
@@ -115,7 +123,7 @@
       lang: typeof s.locale === "string" ? s.locale : "fa",
       tag: key + (id ? ":" + id : ""),
       url: routeFor(data),
-      urgent: key === "recovery" || key === "device" || key === "recoveryContacts",
+      urgent: key === "recovery" || key === "device" || key === "recoveryContacts" || key === "maintainerUrgent",
     };
   }
 
@@ -134,7 +142,7 @@
       });
   }
 
-  self.DovizirPush = { routeFor: routeFor, render: render, KEYS: KEYS, FALLBACK: FALLBACK, STRINGS_CACHE: STRINGS_CACHE, STRINGS_URL: STRINGS_URL };
+  self.DovizirPush = { routeFor: routeFor, render: render, KEYS: KEYS, MAINTAINER_KEYS: MAINTAINER_KEYS, FALLBACK: FALLBACK, STRINGS_CACHE: STRINGS_CACHE, STRINGS_URL: STRINGS_URL };
 
   if (typeof self.addEventListener !== "function") return;
 
