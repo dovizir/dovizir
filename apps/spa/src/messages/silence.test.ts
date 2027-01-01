@@ -43,8 +43,9 @@ const PROMISE: Record<Locale, RegExp[]> = {
   ps: [/تر هغه[^.؛:؟!]*(ووایاست|ووایئ|تایید کړئ)/, /یوازې[^.؛:؟!]*(ځي|خوشې)[^.؛:؟!]*تایید کړئ/, /ستاسو له (تایید|ځواب) پرته/, /تومان مو ترلاسه کړ|ورسېد او تصفیه شو/],
 };
 const promises = (l: Locale, s: string) => PROMISE[l].some((p) => p.test(s));
-/** Products with an escrow and a rule of their own: there these sentences are true. */
-const OTHER_PRODUCTS = /^(market|shopping)\./;
+/** Products with an escrow and a rule of their own, where these sentences are true;
+ *  and the maintainer app's alerts, which repeat until somebody has seen them. */
+const OTHER_PRODUCTS = /^(market|shopping|maintainer\.push)\./;
 
 /** What the patterns above must catch: "until you say", "only after you confirm" and "you received it". */
 const CAUGHT: Record<Locale, string[]> = {
