@@ -2,11 +2,11 @@
 import type { ReactNode } from "react";
 import { formatEther } from "viem";
 import { useLocale, useTranslations } from "next-intl";
-import { formatIou, getChain, type MaintainerDecision } from "@dovizir/sdk";
+import { getChain, MAINTAINER_DECISION_KINDS, type MaintainerDecision } from "@dovizir/sdk";
 import { UnitMark } from "@/components/unit-mark";
 import { groupUsdt } from "@/lib/v1d/desk-math";
 import { short } from "@/lib/v1d/use-v1d";
-import { digits, plainText, timeLeft } from "@/lib/maintainer/decisions";
+import { digits, isReserve, known, PAYERS, plainText, RULES, SERVICES, timeLeft } from "@/lib/maintainer/decisions";
 
 const COIN = getChain().nativeCurrency.symbol;
 const DASH = "—";
@@ -24,13 +24,24 @@ export function useWhen() {
 }
 
 const usdt = (v?: string) => { const n = digits(v); return n === null ? DASH : groupUsdt(n); };
-const iou = (v?: string) => { const n = digits(v); return n === null ? DASH : formatIou(n); };
 const coin = (v?: string) => { const n = digits(v); return n === null ? DASH : Number(formatEther(n)).toLocaleString("en-US", { maximumFractionDigits: 2 }); };
 const count = (v?: string) => { const n = digits(v); return n === null ? DASH : n.toLocaleString("en-US"); };
+/** Unix seconds; a number no clock reaches would make the date formatter throw. */
+const time = (v?: string) => { const n = digits(v); return n !== null && n < 10n ** 11n ? Number(n) : null; };
 const span = (v?: string) => { const n = digits(v); return n === null ? DASH : String(n / 3600n || 1n); };
 
-const RULES = ["redeem-burst", "new-accounts", "judge-refusals", "judge-refused", "sponsored-gas"] as const;
-const ROLES = ["paymaster", "executor", "utility", "keeper"] as const;
+/** A machine name this app has no words for yet. */
+export const Code = ({ children }: { children: unknown }) => <bdi dir="ltr" className="break-all">{plainText(children, 60) || DASH}</bdi>;
+
+/** What it is, in a few words: for unusual activity, the rule that warned. */
+export function Title({ d }: { d: MaintainerDecision }) {
+  const t = useTranslations("maintainer");
+  const kind = known(MAINTAINER_DECISION_KINDS, d.kind);
+  if (!kind) return <Code>{d.kind}</Code>;
+  if (kind !== "suspicious") return <>{t(`kind.${kind}`)}</>;
+  const rule = known(RULES, d.ref);
+  return rule ? <>{t(`rule.${rule}`)}</> : <>{t("kind.suspicious")}: <Code>{d.ref}</Code></>;
+}
 
 /** Why it is here, in a sentence or two. */
 export function Why({ d }: { d: MaintainerDecision }) {
@@ -42,15 +53,15 @@ export function Why({ d }: { d: MaintainerDecision }) {
     case "business-check":
       return <>{t("businessCheck", { backing: usdt(f.backing), minimum: usdt(f.minimum) })}</>;
     case "business-recheck": {
-      const at = digits(f.approvedAt ?? d.ref);
-      return <>{t("businessRecheck", { date: at !== null && at < 10n ** 11n ? when(Number(at)) : DASH })}</>;
+      const at = time(f.approvedAt);
+      return <>{t("businessRecheck", { date: at ? when(at) : DASH })}</>;
     }
     case "order-appeal":
       return (
         <>
           {f.stage === "unjudged"
-            ? t.rich("orderUnjudged", { id: ref, amount: iou(f.amount), sum: hawala })
-            : t.rich("orderAppeal", { id: ref, amount: iou(f.amount), toBuyer: iou(f.toBuyer), sum: hawala })}
+            ? t.rich("orderUnjudged", { id: ref, amount: usdt(f.amount), sum: hawala })
+            : t.rich("orderAppeal", { id: ref, amount: usdt(f.amount), toBuyer: usdt(f.toBuyer), sum: hawala })}
         </>
       );
     case "cost-claim": {
@@ -59,7 +70,7 @@ export function Why({ d }: { d: MaintainerDecision }) {
       return <>{f.state === "voted-down" ? t("costRejected", values) : t("costPayable", { ...values, payable: usdt(f.payable) })}</>;
     }
     case "gas-low": {
-      const role = ROLES.find((r) => r === d.ref);
+      const role = known(PAYERS, d.ref);
       const balance = digits(f.balance);
       const burn = digits(f.burnPerDay);
       return (
@@ -70,11 +81,15 @@ export function Why({ d }: { d: MaintainerDecision }) {
       );
     }
     case "suspicious": {
-      const rule = RULES.find((r) => r === d.ref);
       const hours = span(f.windowS);
-      switch (rule) {
+      switch (known(RULES, d.ref)) {
         case "redeem-burst":
-          return <>{t.rich("redeemBurst", { amount: iou(f.amount), holders: count(f.holders), hours, sum: hawala })}</>;
+          return (
+            <>
+              {t.rich("redeemBurst", { amount: usdt(f.amount), holders: count(f.holders), hours, sum: hawala })}
+              {digits(f.sharePct) !== null ? <> {t("redeemShare", { share: count(f.sharePct) })}</> : null}
+            </>
+          );
         case "new-accounts":
           return <>{t("newAccounts", { accounts: count(f.accounts), hours, usual: count(f.usualPerDay) })}</>;
         case "judge-refusals":
@@ -82,13 +97,25 @@ export function Why({ d }: { d: MaintainerDecision }) {
         case "judge-refused":
           return <>{t("judgeRefused", { refusers: count(f.refusers), days: count(String((digits(f.windowS) ?? 0n) / 86_400n)) })}</>;
         case "sponsored-gas":
-          return <>{t("sponsoredGas", { amount: coin(f.wei), coin: COIN, hours, usual: coin(f.usualWeiPerHour) })}</>;
+          return (
+            <>
+              {t("sponsoredGas", { amount: coin(f.wei), coin: COIN, hours, usual: coin(f.usualWeiPerHour) })} {t(d.subject ? "gasFromSarraf" : "gasFromOwn")}
+            </>
+          );
         default:
           return <>{t("otherPattern", { rule: ref })}</>;
       }
     }
-    case "health":
-      return <>{t("health", { service: ref || DASH })}</>;
+    case "health": {
+      const service = known(SERVICES, d.ref);
+      const since = time(f.since);
+      return (
+        <>
+          {t("health", { service: service ? t(`service.${service}`) : t("service.other", { name: ref || DASH }) })}
+          {since ? <> {t("since", { date: when(since) })}</> : null}
+        </>
+      );
+    }
     default:
       return null;
   }
@@ -98,7 +125,7 @@ export function Why({ d }: { d: MaintainerDecision }) {
 export function Subject({ d }: { d: MaintainerDecision }) {
   const name = plainText(d.facts.name, 80);
   if (name) return <bdi>{name}</bdi>;
-  return d.subject ? <bdi dir="ltr" className="font-mono">{short(d.subject)}</bdi> : null;
+  return d.subject && !isReserve(d) ? <bdi dir="ltr" className="font-mono">{short(d.subject)}</bdi> : null;
 }
 
 export function Chips({ d, now }: { d: MaintainerDecision; now: number }) {

@@ -67,7 +67,7 @@ describe("business approval", () => {
   });
   it("says whether it approves, renews or cancels a withdrawal", async () => {
     const old = BigInt(NOW - 370 * DAY);
-    const say = async (x: object, dd = d) => { const p = await plan(chain(x), B, dd, "approveBusiness"); return p.ok ? p.say : p.why; };
+    const say = async (x: Record<string, unknown>, dd = d) => { const p = await plan(chain(x), B, dd, "approveBusiness"); return p.ok ? p.say : p.why; };
     expect(await say({})).toBe("approve");
     expect(await say({ businessApprovedAt: BigInt(NOW - DAY) })).toBe("settled");
     expect(await say({ businessApprovedAt: old }, re)).toBe("renew");

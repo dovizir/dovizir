@@ -2892,7 +2892,7 @@
     },
     "open": "Maintainer app",
     "push": {
-      "about": "Urgent decisions alert this device at once, and again every 10 minutes until you say you have seen them. The rest come as one summary a day.",
+      "about": "Urgent decisions alert this device at once, then every 10 minutes for up to 2 hours, until you say you have seen them. The rest come as one summary a day.",
       "maintainerUrgent": {
         "title": "Urgent decision",
         "body": "Something cannot wait. Open the maintainer app."
@@ -2914,14 +2914,15 @@
       "offline": "You are offline.",
       "offlineBody": "The decisions load as soon as you are connected again.",
       "noServer": "The server does not answer.",
-      "noServerBody": "This does not mean there is nothing to decide. The other tabs read the blockchain directly and may still work.",
+      "noServerBody": "Something may be waiting for you. Controls reads the blockchain directly and may still work.",
       "old": "This is the list from {time}.",
       "signIn": "Sign in to see the decisions",
       "signInBody": "Your wallet asks for one signature. It only lets this device read for 30 minutes. It moves no money and costs nothing.",
       "signInButton": "Sign in",
       "signInFailed": "The sign-in did not finish. If you declined, wait a minute and try again.",
       "denied": "The server does not know this account yet",
-      "deniedBody": "If its role changed a moment ago, the server reads it from the chain within a few minutes."
+      "deniedBody": "If its role changed a moment ago, the server reads it from the chain within a few minutes.",
+      "connect": "Connect a browser or hardware wallet"
     },
     "kind": {
       "business-check": "Check a business",
@@ -2946,7 +2947,7 @@
         "soon": "Less than 2 hours left",
         "over": "The deadline has passed"
       },
-      "checks": "Checks: {ok} fine, {problem} with a problem, {unknown} unclear",
+      "checks": "Checks: {ok} fine, {problem} with a problem, {unknown} we couldn't check",
       "closed": "Settled",
       "closedNone": "Nothing settled yet.",
       "closedFailed": "This list could not be read."
@@ -2954,25 +2955,37 @@
     "why": {
       "businessCheck": "This sarraf holds {backing} USDT and the minimum for a certification is {minimum} USDT. Only the check of its business is missing.",
       "businessRecheck": "The business was approved on {date}, more than a year ago. See whether it is still real and open.",
-      "orderAppeal": "Order {id}, <sum>{amount}</sum>. Its sarraf gave the buyer <sum>{toBuyer}</sum> and one side appealed. Your ruling is the last one.",
-      "orderUnjudged": "Order {id}, <sum>{amount}</sum>, is in dispute. Its sarraf could not judge it, or did not in time, so the ruling is yours.",
-      "costPayable": "Cost {id}, {amount} USDT, is accepted. The cost fund can pay {payable} USDT of it now.",
-      "costRejected": "Cost {id}, {amount} USDT, was voted down by the sarrafs. It will not be paid.",
+      "orderAppeal": "Order {id} is for <sum>{amount}</sum>. Its sarraf gave the buyer <sum>{toBuyer}</sum> and one side appealed. Your ruling is the last one.",
+      "orderUnjudged": "Order {id} is for <sum>{amount}</sum> and is in dispute. Its sarraf could not judge it, or did not in time, so the ruling is yours.",
+      "costPayable": "Cost {id} is for {amount} USDT and is accepted. The cost fund can pay {payable} USDT of it now.",
+      "costRejected": "Cost {id} is for {amount} USDT. The sarrafs voted it down, so it will not be paid.",
       "gasLow": "{role} has {balance} {coin} left. It should hold at least {minimum} {coin}.",
-      "gasDays": "At today's use it lasts about {days} days.",
+      "gasDays": "At today's use it lasts {days, plural, =0 {less than a day} =1 {about one day} other {about {days} days}}.",
       "role": {
-        "paymaster": "The fund for security steps",
-        "executor": "The key that sends people's operations",
-        "utility": "The helper key of the sending service",
-        "keeper": "The key for scheduled jobs"
+        "paymaster": "Dovizir's fee reserve",
+        "executor": "The wallet that sends customers' transactions",
+        "utility": "The sending service's helper wallet",
+        "keeper": "The wallet for scheduled jobs"
       },
-      "redeemBurst": "{holders} accounts redeemed <sum>{amount}</sum> from this sarraf in {hours} hours.",
-      "newAccounts": "This sarraf added {accounts} new accounts in {hours} hours. Its usual number is {usual} a day.",
+      "redeemBurst": "In {hours, plural, =1 {one hour} other {{hours} hours}}, <sum>{amount}</sum> was redeemed from this sarraf, {holders, plural, =1 {all by one account} other {by {holders} accounts}}.",
+      "newAccounts": "In {hours, plural, =1 {one hour} other {{hours} hours}} this sarraf added {accounts} new accounts. Its usual number is {usual} a day.",
       "judgeRefusals": "This account refused the judge in {deals} toman deals in {days} days.",
       "judgeRefused": "{refusers} different accounts refused this judge in {days} days.",
-      "sponsoredGas": "{amount} {coin} of network fees were paid for users in {hours} hours. The usual is {usual} {coin} an hour.",
+      "sponsoredGas": "In {hours, plural, =1 {one hour} other {{hours} hours}}, {amount} {coin} of network fees were paid for users. The usual is {usual} {coin} an hour.",
       "otherPattern": "A watch rule was triggered: {rule}.",
-      "health": "The service “{service}” is down or behind."
+      "health": "{service} is not working or has fallen behind.",
+      "redeemShare": "That is {share}% of its backing.",
+      "gasFromOwn": "Dovizir's fee reserve paid it.",
+      "gasFromSarraf": "This sarraf's fee balance paid it.",
+      "since": "Since {date}.",
+      "service": {
+        "chain": "The server's connection to the blockchain",
+        "sync": "The server's copy of the blockchain",
+        "rules": "The watch for unusual activity",
+        "app": "The Dovizir app page",
+        "bundler": "The service that sends customers' transactions",
+        "other": "The service “{name}”"
+      }
     },
     "detail": {
       "back": "All decisions",
@@ -3000,20 +3013,22 @@
       "toHealth": "Open Health",
       "toControls": "Suspend one sarraf instead, in Controls",
       "ack": "I have seen it",
-      "ackHint": "This stops the repeated alerts. It decides nothing.",
+      "ackHint": "No more alerts about this one. It decides nothing.",
       "acknowledged": "You have seen this; its alerts have stopped.",
-      "ackFailed": "The server did not take it. Try again."
+      "ackFailed": "The server did not take it. Try again.",
+      "addReserve": "Add to it in Money. A plain transfer to its address is refused.",
+      "toMoney": "Open Money"
     },
     "evidence": {
       "title": "What was found",
       "hint": "A program read these public pages. What they say is the page owner's claim, so open the links yourself.",
       "none": "Nothing has been collected yet. Check the business yourself, or come back later.",
       "checkedAt": "Checked {date}",
-      "open": "Open",
+      "open": "Open this page",
       "verdict": {
         "ok": "fine",
         "problem": "problem",
-        "unknown": "could not be told"
+        "unknown": "we couldn't check this"
       },
       "suggests": {
         "approve": "The program suggests approving. That is its opinion. You decide.",
@@ -3021,18 +3036,18 @@
         "look": "The program could not prove enough to suggest an answer. Look at it yourself."
       },
       "check": {
-        "details-given": "Contact details given",
-        "website-live": "Website works",
+        "details-given": "Contact details",
+        "website-live": "Website today",
         "website-prices": "Prices on the website",
-        "website-history": "Website's past",
-        "price-history": "A year of prices",
+        "website-history": "Website's history",
+        "price-history": "Price history",
         "domain-age": "Age of the web address",
-        "telegram-history": "Telegram channel's past",
+        "telegram-history": "Telegram channel's history",
         "telegram-prices": "Prices on Telegram",
         "instagram-public": "Instagram page",
         "phone": "Phone number",
         "address": "Street address",
-        "account-shown": "The page names this account"
+        "account-shown": "Connection between the pages and this account"
       }
     },
     "act": {
@@ -3085,6 +3100,13 @@
       "needReason": "A reason is needed.",
       "badPart": "Write an amount above zero and below the whole order.",
       "refused": "The blockchain would refuse this now, so nothing was sent to your wallet."
+    },
+    "rule": {
+      "redeem-burst": "Rush to redeem",
+      "new-accounts": "Unusually many new accounts",
+      "judge-refusals": "Keeps refusing judges",
+      "judge-refused": "A judge many people refuse",
+      "sponsored-gas": "Unusual spending on network fees"
     }
   }
 }

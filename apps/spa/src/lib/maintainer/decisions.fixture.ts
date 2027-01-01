@@ -27,7 +27,7 @@ export const DECISIONS: MaintainerDecision[] = [
       found("account-shown", "unknown", "Nothing found connects this Dovizir account with these pages.", "javascript:alert(1)"),
     ],
   }),
-  decision("business-recheck", SARRAF, String(NOW - 370 * D), { facts: { approvedAt: String(NOW - 370 * D), name: "Arya Exchange" }, openedAt: NOW - 5 * D }),
+  decision("business-recheck", SARRAF, "", { facts: { approvedAt: String(NOW - 370 * D), name: "Arya Exchange" }, openedAt: NOW - 5 * D }),
   decision("order-appeal", SHOP, "41", {
     urgency: "urgent", dueAt: NOW + 30 * H,
     facts: { stage: "appealed", amount: "320000000", toBuyer: "120000000", sarraf: SARRAF },
@@ -35,7 +35,8 @@ export const DECISIONS: MaintainerDecision[] = [
   decision("cost-claim", null, "3", { facts: { state: "payable", amount: "1500000000", paid: "0", payable: "1500000000" } }),
   decision("cost-claim", null, "4", { facts: { state: "voted-down", amount: "900000000", paid: "0", payable: "0" } }),
   decision("gas-low", SARRAF, "paymaster", { urgency: "urgent", facts: { balance: "18000000000000000000", minimum: "100000000000000000000", burnPerDay: "9000000000000000000" } }),
+  decision("gas-low", SHOP, "executor", { facts: { balance: "3500000000000000000", minimum: "20000000000000000000", burnPerDay: "0" } }),
   decision("suspicious", SARRAF, "redeem-burst", { urgency: "urgent", openedAt: NOW - 600, facts: { amount: "48000000000", sharePct: "61", holders: "37", windowS: "3600", name: "صرافی بهار" } }),
   decision("suspicious", null, "sponsored-gas", { urgency: "urgent", openedAt: NOW - 500, acknowledgedAt: NOW - 100, facts: { wei: "6500000000000000000", usualWeiPerHour: "400000000000000000", operations: "90", accounts: "3", windowS: "3600" } }),
-  decision("health", null, "bundler", { urgency: "urgent", openedAt: NOW - 400 }),
+  decision("health", null, "bundler", { urgency: "urgent", openedAt: NOW - 400, facts: { since: String(NOW - 600) } }),
 ];

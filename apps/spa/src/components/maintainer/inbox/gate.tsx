@@ -7,7 +7,7 @@ import type { Roles } from "@/lib/maintainer/decisions";
 
 /** The maintainer's key lives in a browser or hardware wallet, not in a passkey. */
 function WalletButton({ primary }: { primary?: boolean }) {
-  const t = useTranslations("v1d");
+  const t = useTranslations("maintainer.state");
   const { connectors, connect, isPending } = useConnect();
   const { disconnectAsync } = useDisconnect();
   const injected = connectors.find((c) => c.type === "injected");
@@ -23,7 +23,7 @@ function WalletButton({ primary }: { primary?: boolean }) {
         connect({ connector: injected });
       }}
     >
-      {t("connectBrowserWallet")}
+      {t("connect")}
     </button>
   );
 }

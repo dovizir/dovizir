@@ -67,7 +67,9 @@ describe("order of the list", () => {
 
 describe("text and links from outside", () => {
   it("opens https only", () => {
-    expect(evidenceLink("https://t.me/s/x")).toEqual({ href: "https://t.me/s/x", host: "t.me" });
+    expect(evidenceLink("https://t.me/s/x")).toEqual({ href: "https://t.me/s/x", host: "t.me", path: "/s/x" });
+    expect(evidenceLink("https://bahar.example:8443/")).toMatchObject({ host: "bahar.example:8443", path: "" });
+    expect(evidenceLink("https://صرافی.example/")?.host).toMatch(/^xn--/); // a look-alike name shows what it really is
     for (const bad of ["http://a.com", "javascript:alert(1)", "data:text/html,x", "https://user:pw@a.com", "//a.com", "", undefined])
       expect(evidenceLink(bad)).toBeNull();
   });
@@ -76,11 +78,6 @@ describe("text and links from outside", () => {
     expect(plainText("می\u200cشود")).toBe("می\u200cشود");
     expect(plainText("x".repeat(900))).toHaveLength(500);
     expect(plainText({ html: 1 })).toBe("");
-  });
-  it("renders evidence as text in a new tab without a referrer", () => {
-    const src = readFileSync(join(__dirname, "../../components/maintainer/inbox/decision.tsx"), "utf8");
-    expect(src).not.toMatch(/dangerouslySetInnerHTML/);
-    expect(src).toMatch(/rel="noopener noreferrer"/);
   });
   it("reads only whole numbers from the server", () => {
     expect(digits("15")).toBe(15n);

@@ -2,17 +2,18 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
-import type { MaintainerDecision, MaintainerEvidence } from "@dovizir/sdk";
+import type { MaintainerDecision } from "@dovizir/sdk";
 import { Card, Msg, btn2Cls } from "@/components/v1d-ui";
 import { OrderHistory } from "@/components/shop/order-view";
 import { useShopMe } from "@/lib/shop/api";
 import { useDecisions, useInboxActions, useOnline } from "@/lib/maintainer/api";
 import { actionsFor } from "@/lib/maintainer/actions";
-import { canAcknowledge, canSign, evidenceLink, isBusiness, plainText, visibleTo, type Roles } from "@/lib/maintainer/decisions";
+import { canAcknowledge, canSign, isReserve, known, PAYERS, visibleTo, type Roles } from "@/lib/maintainer/decisions";
 import { ActionButtons } from "./actions";
+import { Evidence } from "./evidence";
 import { Gate, State } from "./gate";
 import { InboxTrouble } from "./index";
-import { Chips, Subject, useWhen, Why } from "./words";
+import { Chips, Subject, Title, useWhen, Why } from "./words";
 
 /** One decision with its evidence and its buttons (/maintainer/decision/:id). */
 export function DecisionPage() {
@@ -20,8 +21,9 @@ export function DecisionPage() {
   const { id = "" } = useParams();
   return (
     <>
-      <Link to="/maintainer" className="tap-link self-start text-sm font-medium text-primary">
-        <span aria-hidden className="inline-block rtl:-scale-x-100">←</span> {t("back")}
+      <Link to="/maintainer" className="tap-link gap-xs self-start text-sm font-medium text-primary">
+        <span aria-hidden className="inline-block rtl:-scale-x-100">←</span>
+        {t("back")}
       </Link>
       <Gate key={id}>{(roles) => <Decision id={id} roles={roles} />}</Gate>
     </>
@@ -71,9 +73,9 @@ function Head({ d, now }: { d: MaintainerDecision; now: number }) {
     <Card>
       <div className="flex flex-col gap-sm" data-testid="maintainer-decision">
         <Chips d={d} now={now} />
-        <h2 className="text-lg font-semibold text-foreground">{t(`kind.${d.kind}`)}</h2>
+        <h2 className="text-lg font-semibold text-foreground"><Title d={d} /></h2>
         <p className="text-sm text-foreground"><Why d={d} /></p>
-        {d.subject ? (
+        {d.subject && !isReserve(d) ? (
           <div className="rounded-md bg-surface-alt p-md text-sm">
             <p className="text-muted">{t(d.kind === "order-appeal" ? "detail.shop" : "detail.account")}</p>
             {d.facts.name ? <p className="font-medium text-foreground"><Subject d={d} /></p> : null}
@@ -96,55 +98,6 @@ function Head({ d, now }: { d: MaintainerDecision; now: number }) {
         {d.closedAt !== null ? <Msg tone="success">{t("detail.closedAt", { date: when(d.closedAt) })}</Msg> : null}
       </div>
     </Card>
-  );
-}
-
-const CHECKS = [
-  "details-given", "website-live", "website-prices", "website-history", "price-history", "domain-age",
-  "telegram-history", "telegram-prices", "instagram-public", "phone", "address", "account-shown",
-] as const;
-const VERDICT = { ok: ["✓", "text-success"], problem: ["!", "text-danger"], unknown: ["?", "text-muted"] } as const;
-
-function Evidence({ d }: { d: MaintainerDecision }) {
-  const t = useTranslations("maintainer.evidence");
-  if (!d.evidence.length) return isBusiness(d.kind) ? <Card title={t("title")}><p className="text-sm text-muted">{t("none")}</p></Card> : null;
-  // Problems first: they are what a decision turns on.
-  const order = { problem: 0, unknown: 1, ok: 2 };
-  const list = [...d.evidence].sort((a, b) => (order[a.verdict] ?? 1) - (order[b.verdict] ?? 1));
-  return (
-    <Card title={t("title")} hint={t("hint")}>
-      <ul className="flex flex-col divide-y divide-border" data-testid="maintainer-evidence">
-        {list.map((e, i) => <Finding key={`${e.check}:${i}`} e={e} />)}
-      </ul>
-      {d.recommendation ? <p className="mt-md rounded-md bg-surface-alt p-md text-sm text-foreground">{t(`suggests.${d.recommendation}`)}</p> : null}
-    </Card>
-  );
-}
-
-/** What a program read on somebody else's page: shown as text, never as markup. */
-function Finding({ e }: { e: MaintainerEvidence }) {
-  const t = useTranslations("maintainer.evidence");
-  const when = useWhen();
-  const check = CHECKS.find((c) => c === e.check);
-  const verdict = e.verdict in VERDICT ? e.verdict : "unknown";
-  const [sign, tone] = VERDICT[verdict];
-  const link = evidenceLink(e.url);
-  return (
-    <li className="flex gap-md py-md text-sm">
-      <span aria-hidden className={`w-4 shrink-0 text-center font-bold ${tone}`}>{sign}</span>
-      <div className="min-w-0 flex-1">
-        <p className="font-medium text-foreground">
-          {check ? t(`check.${check}`) : <bdi dir="ltr">{plainText(e.check, 40)}</bdi>}: <span className={tone}>{t(`verdict.${verdict}`)}</span>
-        </p>
-        <p dir="auto" className="mt-xs break-words text-muted">{plainText(e.found)}</p>
-        <p className="mt-xs text-xs text-muted">{t("checkedAt", { date: when(e.checkedAt) })}</p>
-        {link ? (
-          <a href={link.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" className="tap-link break-all text-sm text-primary underline">
-            {t("open")} <bdi dir="ltr">{link.host}</bdi>
-          </a>
-        ) : null}
-      </div>
-    </li>
   );
 }
 
@@ -173,7 +126,8 @@ function Decide({ d, roles, online }: { d: MaintainerDecision; roles: Roles; onl
   const signs = canSign(roles, d.kind);
   const hint =
     d.kind === "business-check" ? "noApproval"
-    : d.kind === "gas-low" ? "topUp"
+    : isReserve(d) ? "addReserve"
+    : d.kind === "gas-low" && known(PAYERS, d.ref) ? "topUp"
     : d.kind === "health" ? "healthDo"
     : d.kind === "suspicious" ? "suspiciousDo"
     : d.kind === "cost-claim" && d.facts.state === "voted-down" ? "rejectedDo"
@@ -183,6 +137,7 @@ function Decide({ d, roles, online }: { d: MaintainerDecision; roles: Roles; onl
       <div className="flex flex-col gap-md" data-testid="maintainer-decide">
         {!signs ? <Msg>{t(roles.approverNamed ? "approverSigns" : "noApprover")}</Msg> : null}
         {hint && (signs || d.kind !== "business-check") ? <p className="text-sm text-muted">{t(hint)}</p> : null}
+        {isReserve(d) ? <Link to="/maintainer/money" className="tap-link text-sm font-medium text-primary">{t("toMoney")}</Link> : null}
         {d.kind === "health" ? <Link to="/maintainer/health" className="tap-link text-sm font-medium text-primary">{t("toHealth")}</Link> : null}
         {d.kind === "suspicious" ? <Link to="/maintainer/controls" className="tap-link text-sm font-medium text-primary">{t("toControls")}</Link> : null}
         {signs && actionsFor(d).length ? <ActionButtons d={d} online={online} /> : null}

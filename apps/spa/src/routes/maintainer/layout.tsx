@@ -26,6 +26,7 @@ export default function MaintainerLayout() {
       <main className="mx-auto flex max-w-[40rem] flex-col gap-lg px-lg py-lg">
         <Outlet />
       </main>
+      <MaintainerNav />
     </div>
   );
 }

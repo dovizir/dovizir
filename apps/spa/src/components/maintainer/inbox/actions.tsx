@@ -11,10 +11,16 @@ import { Field, Msg, TxStatus, btn2Cls, btnCls, inputCls } from "@/components/v1
 import { HoldButton } from "@/components/maintainer/hold-button";
 import { useShopNote } from "@/lib/shop/api";
 import { SHOP_ESCROW_ADDRESS } from "@/lib/shop/flag";
-import { useTx, useV1 } from "@/lib/v1d/use-v1d";
+import { short, useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { useInboxActions } from "@/lib/maintainer/api";
 import { actionsFor, MAX_REASON, planAction, withReasonHash, type ActionSpec, type Plan } from "@/lib/maintainer/actions";
 import { hawala, useWhen } from "./words";
+
+const LOOK = {
+  primary: btnCls,
+  plain: btn2Cls,
+  danger: "rounded-md border border-danger px-lg py-sm text-sm font-semibold text-danger disabled:opacity-50",
+};
 
 interface Chosen {
   spec: ActionSpec;
@@ -114,7 +120,7 @@ export function ActionButtons({ d, online }: { d: MaintainerDecision; online: bo
               data-testid={`maintainer-${spec.name}`}
               disabled={!online}
               onClick={() => pick(spec)}
-              className={`${spec.tone === "primary" ? btnCls : btn2Cls} min-h-[48px] w-full ${spec.tone === "danger" ? "text-danger" : ""}`}
+              className={`${LOOK[spec.tone]} min-h-[48px] w-full`}
             >
               {t(`button.${spec.name}`)}
             </button>
@@ -196,11 +202,14 @@ function Say({ plan }: { plan: Extract<Plan, { ok: true }> }) {
   const t = useTranslations("maintainer.say");
   const when = useWhen();
   const dates = Object.fromEntries(Object.entries(plan.dates ?? {}).map(([k, v]) => [k, when(v)]));
-  const addr = (chunks: ReactNode) => <bdi dir="ltr" className="break-all font-mono text-xs">{chunks}</bdi>;
+  // Short in the sentence; whole below it, unbroken by words, to compare.
+  const account = plan.values.who ?? plan.values.to;
+  const addr = () => <bdi dir="ltr" className="whitespace-nowrap font-mono text-sm">{short(account)}</bdi>;
   return (
-    <p className="text-base leading-relaxed text-foreground" data-testid="maintainer-say">
-      {t.rich(plan.say, { ...plan.values, ...dates, sum: hawala, addr })}
-    </p>
+    <div className="flex flex-col gap-sm" data-testid="maintainer-say">
+      <p className="text-base leading-relaxed text-foreground">{t.rich(plan.say, { ...plan.values, ...dates, sum: hawala, addr })}</p>
+      {account ? <p dir="ltr" className="break-all font-mono text-xs text-muted rtl:text-right">{account}</p> : null}
+    </div>
   );
 }
 

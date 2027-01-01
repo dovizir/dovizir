@@ -5,9 +5,9 @@ import type { MaintainerDecision } from "@dovizir/sdk";
 import { PushToggle } from "@/components/push-toggle";
 import { Msg, btnCls, btn2Cls } from "@/components/v1d-ui";
 import { InboxError, useDecisions, useInboxActions, useOnline } from "@/lib/maintainer/api";
-import { sortDecisions, visibleTo, type Roles } from "@/lib/maintainer/decisions";
+import { sortDecisions, verdictOf, visibleTo, type Roles } from "@/lib/maintainer/decisions";
 import { Gate, State } from "./gate";
-import { Chips, Subject, useWhen, Why } from "./words";
+import { Chips, Subject, Title, useWhen, Why } from "./words";
 
 export const decisionHref = (id: string) => `/maintainer/decision/${encodeURIComponent(id)}`;
 
@@ -95,7 +95,7 @@ function Inbox({ roles }: { roles: Roles }) {
 
 function Item({ d, now }: { d: MaintainerDecision; now: number }) {
   const t = useTranslations("maintainer");
-  const n = (v: string) => d.evidence.filter((e) => e.verdict === v).length;
+  const n = (v: string) => String(d.evidence.filter((e) => verdictOf(e) === v).length);
   const urgent = d.urgency === "urgent" && d.closedAt === null;
   return (
     <li>
@@ -105,11 +105,11 @@ function Item({ d, now }: { d: MaintainerDecision; now: number }) {
         className={`flex flex-col gap-sm rounded-lg bg-surface p-lg shadow-card ${urgent ? "border-s-4 border-danger" : ""}`}
       >
         <Chips d={d} now={now} />
-        <span className="text-base font-semibold text-foreground">{t(`kind.${d.kind}`)}</span>
-        {d.subject || d.facts.name ? <span className="text-sm text-foreground"><Subject d={d} /></span> : null}
+        <span className="text-base font-semibold text-foreground"><Title d={d} /></span>
+        <span className="text-sm text-foreground empty:hidden"><Subject d={d} /></span>
         <span className="text-sm text-muted"><Why d={d} /></span>
         {d.evidence.length ? (
-          <span className="text-xs text-muted">{t("inbox.checks", { ok: String(n("ok")), problem: String(n("problem")), unknown: String(n("unknown")) })}</span>
+          <span className="text-xs text-muted">{t("inbox.checks", { ok: n("ok"), problem: n("problem"), unknown: n("unknown") })}</span>
         ) : null}
       </Link>
     </li>
@@ -119,21 +119,20 @@ function Item({ d, now }: { d: MaintainerDecision; now: number }) {
 /** What the chain shows as settled; read only when opened. */
 function Closed({ roles }: { roles: Roles }) {
   const t = useTranslations("maintainer.inbox");
-  const tk = useTranslations("maintainer.kind");
   const [show, setShow] = useState(false);
   const closed = useDecisions("closed", show);
   const list = closed.data ? visibleTo(roles, closed.data.decisions) : [];
   return (
-    <details className="rounded-lg bg-surface p-lg shadow-card" onToggle={(e) => setShow(e.currentTarget.open)}>
-      <summary className="cursor-pointer text-sm font-medium text-foreground">{t("closed")}</summary>
-      <div className="mt-md">
+    <details className="rounded-lg bg-surface px-lg py-sm shadow-card" onToggle={(e) => setShow(e.currentTarget.open)}>
+      <summary className="cursor-pointer py-md text-sm font-medium text-foreground">{t("closed")}</summary>
+      <div className="pb-sm">
         {closed.data && !list.length ? <p className="text-sm text-muted">{t("closedNone")}</p> : null}
         {closed.isError ? <p className="text-sm text-danger">{t("closedFailed")}</p> : null}
         <ul className="divide-y divide-border">
           {list.map((d) => (
             <li key={d.id}>
               <Link to={decisionHref(d.id)} className="flex min-h-[44px] flex-wrap items-center justify-between gap-x-md py-sm text-sm">
-                <span className="text-foreground">{tk(d.kind)}</span>
+                <span className="text-foreground"><Title d={d} /></span>
                 <span className="text-muted"><Subject d={d} /></span>
               </Link>
             </li>

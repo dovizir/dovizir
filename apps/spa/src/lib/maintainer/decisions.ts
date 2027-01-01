@@ -1,5 +1,5 @@
 /** What the decision inbox shows and to whom. Pure: no network, no chain. */
-import { decisionId, type MaintainerDecision, type MaintainerDecisionKind } from "@dovizir/sdk";
+import { decisionId, type MaintainerDecision, type MaintainerDecisionKind, type MaintainerEvidence } from "@dovizir/sdk";
 
 /** Decided by the business approver; everything else by the maintainer. */
 const BUSINESS: readonly MaintainerDecisionKind[] = ["business-check", "business-recheck"];
@@ -45,12 +45,34 @@ export function sortDecisions(list: readonly MaintainerDecision[]): MaintainerDe
 /** The id says what the decision is about; one that disagrees with its own fields is not acted on. */
 export const isConsistent = (d: MaintainerDecision) => d.id === decisionId(d.kind, d.subject, d.ref);
 
-/** Evidence links: plain https, no credentials, nothing else. */
-export function evidenceLink(url: string | undefined): { href: string; host: string } | null {
+/** What the collector can report (`check`), and the rules that warn (the ref of a `suspicious` decision). */
+export const CHECKS = [
+  "details-given", "website-live", "website-prices", "website-history", "price-history", "domain-age",
+  "telegram-history", "telegram-prices", "instagram-public", "phone", "address", "account-shown",
+] as const;
+export const RULES = ["redeem-burst", "new-accounts", "judge-refusals", "judge-refused", "sponsored-gas"] as const;
+/** Whose network-fee balance is low (the ref of `gas-low`), and the services watched (the ref of `health`). */
+export const PAYERS = ["paymaster", "executor", "utility", "keeper"] as const;
+export const SERVICES = ["chain", "sync", "rules", "app", "bundler"] as const;
+/** In the order they are shown: a decision turns on the problems. */
+export const VERDICTS = ["problem", "unknown", "ok"] as const;
+
+/** The code if this app has words for it. Null for a newer one: that is shown as its plain code. */
+export const known = <T extends string>(codes: readonly T[], code: unknown): T | null => codes.find((c) => c === code) ?? null;
+
+/** The fee reserve refuses a plain transfer: it is filled by a call, in the Money tab. The others are wallets. */
+export const isReserve = (d: MaintainerDecision) => d.kind === "gas-low" && d.ref === "paymaster";
+
+/** Anything but a clear ok or problem counts as not checked, never as a pass. */
+export const verdictOf = (e: Pick<MaintainerEvidence, "verdict">) => known(VERDICTS, e.verdict) ?? "unknown";
+
+/** Evidence links: plain https, no credentials, nothing else. The host is kept apart so that it can stand out. */
+export function evidenceLink(url: string | undefined): { href: string; host: string; path: string } | null {
   if (!url) return null;
   try {
     const u = new URL(url);
-    return u.protocol === "https:" && !u.username && !u.password ? { href: u.href, host: u.hostname } : null;
+    if (u.protocol !== "https:" || u.username || u.password) return null;
+    return { href: u.href, host: u.host, path: u.href.slice(u.origin.length).replace(/^\/$/, "") };
   } catch {
     return null;
   }
