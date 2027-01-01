@@ -138,8 +138,8 @@ Measured with real smart accounts and bundler on a local chain
 |---|---|
 | Before: direct payment | about 248,000 |
 | Now: payment to the seal | about 277,000 |
-| Now: opening | about 265,000 (282,000 for a payer's first of the day) |
-| Now, together | about 542,000 (559,000) |
+| Now: opening | about 274,000 (291,000 for a payer's first of the day) |
+| Now, together | about 550,000 (567,000) |
 
 The contract gives a delivery 155,000 gas. A Coinbase Smart Wallet needs at most
 105,000 of it, measured on a fork of Celo with every account and storage slot
