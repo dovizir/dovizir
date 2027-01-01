@@ -17,7 +17,6 @@
  * and with them the last issuedAt: an old signature cannot bring anything back.
  */
 import { createHash, timingSafeEqual } from "node:crypto";
-import { readFileSync } from "node:fs";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import {
@@ -121,19 +120,10 @@ export function businessRechecks(db: DB, events: IndexedEvent[], now: number): {
 
 type Req = { headers: Record<string, unknown> };
 
-/** Does this request carry the evidence collector's token? It is in the file COLLECTOR_TOKEN_FILE; without one nobody is the collector. */
+/** Does this request carry the evidence collector's token? Unset or shorter than 32 characters: nobody is the collector. */
 export function collectorToken(env: Record<string, string | undefined>): (req: Req) => boolean {
-  if (!env.COLLECTOR_TOKEN_FILE) return () => false;
-  let token = "";
-  try {
-    token = readFileSync(env.COLLECTOR_TOKEN_FILE, "utf8").trim();
-  } catch {
-    /* said below */
-  }
-  if (!/^[\x21-\x7e]{32,512}$/.test(token)) {
-    console.warn("[indexer] COLLECTOR_TOKEN_FILE holds no token of 32 characters or more: the evidence collector is off");
-    return () => false;
-  }
+  const token = env.MAINTAINER_COLLECTOR_TOKEN?.trim() ?? "";
+  if (token.length < 32) return () => false;
   const hash = (s: string) => createHash("sha256").update(s).digest();
   const want = hash(token);
   return (req) => {

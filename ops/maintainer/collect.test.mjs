@@ -248,6 +248,25 @@ test("reads the details from the server and posts there with the token, which no
   assert.deepEqual(calls.map((c) => c.method), ["GET", "GET"]);
 });
 
+test("a result for earlier details is replaced, because the server keeps what is not sent again", async () => {
+  const old = (check) => ({ check, verdict: "ok", found: "the old website", url: "https://famous.test/", checkedAt: NOW - 2 * DAY });
+  const before = [old("website-live"), old("price-history"), old("telegram-history"), { ...old("note"), found: "not the collector's" }];
+  const sent = async (details) => {
+    const { calls, server } = backend([decision({ evidence: before })], { [SUBJECT.toLowerCase()]: { details, changedAt: NOW - DAY, mark: MARK } });
+    assert.deepEqual(await run({ server, get: world().get, now: () => NOW, log: () => {} }), { posted: 1, failed: 0 });
+    const body = JSON.parse(calls.at(-1).body);
+    return { ...body, of: Object.fromEntries(body.evidence.map((e) => [e.check, e])) };
+  };
+  const moved = await sent({ ...DETAILS, website: "", name: "x", since: 2016 }); // only Telegram and Instagram now
+  for (const c of ["website-live", "price-history"]) assert.deepEqual([moved.of[c].verdict, moved.of[c].url, /other details/.test(moved.of[c].found)], ["unknown", undefined, true], c);
+  assert.equal(moved.of["telegram-history"].verdict, "ok");
+  assert.match(moved.of["telegram-history"].url, /sarrafi_test/);
+  assert.equal(moved.recommendation, "look");
+  const gone = await sent(null); // deleted
+  assert.deepEqual(gone.evidence.map((e) => [e.check, e.verdict]), [["details-given", "unknown"], ["website-live", "unknown"], ["price-history", "unknown"], ["telegram-history", "unknown"]]);
+  assert.ok(!JSON.stringify(gone).includes("famous"));
+});
+
 test("the file is used only for a sarraf that gave the server nothing", async () => {
   const from = async (details) => {
     const w = world();

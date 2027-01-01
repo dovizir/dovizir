@@ -19,8 +19,8 @@ Node 20 or newer, no packages to install.
   `POST /maintainer/decisions/:id/evidence` (types: `packages/sdk/src/maintainer.ts`) and
   `GET /business-details/:sarraf` (`packages/sdk/src/business.ts`).
 - **The token**, 32 characters or more, for example from `openssl rand -hex 32`, in a file that others cannot read
-  (`chmod 600`). The indexer reads the same one from its own `COLLECTOR_TOKEN_FILE`. It is never a command-line option,
-  never printed, and sent only to `INDEXER_URL`, which must be https or this machine.
+  (`chmod 600`). The indexer gets the same one as `MAINTAINER_COLLECTOR_TOKEN`. It is never a command-line option, never
+  printed, and sent only to `INDEXER_URL`, which must be https or this machine.
 - **The business details.** The sarraf gives them in the app, and this program reads them from the server. For tests, a
   sarraf that gave nothing can be described in a JSON file named in `BUSINESS_DETAILS`; with `--subject` such a sarraf
   needs no server and no token. Every field is optional there.
@@ -28,9 +28,9 @@ Node 20 or newer, no packages to install.
   { "0x<sarraf account>": { "website": "https://…", "telegram": "@…", "instagram": "@…", "phone": "+98…", "address": "…" } }
   ```
 
-What it posts is the whole list each time, for the details as they are now. The text says what the public pages show
-and never repeats the phone number or address that was given, because it stays with the decision after the sarraf has
-deleted the details.
+What it posts covers every check, for the details as they are now: a result that was found for earlier details is
+replaced by `unknown`. The text says what the public pages show and never repeats the phone number or address that was
+given, because it stays with the decision after the sarraf has deleted the details.
 
 ## What it reports
 `ok`: the page itself shows it. `problem`: the page itself shows the opposite. `unknown`: anything else, which is

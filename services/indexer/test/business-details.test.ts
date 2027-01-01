@@ -2,7 +2,7 @@
 // readers see them, nothing else does, and a change after an approval is not silent.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Fastify from "fastify";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { verifyTypedData } from "viem";
@@ -435,25 +435,14 @@ describe("asking for a change", () => {
 });
 
 describe("the collector's token", () => {
-  const file = (s: string) => {
-    const f = join(mkdtempSync(join(tmpdir(), "token-")), "t");
-    writeFileSync(f, s);
-    return f;
-  };
-  const asked = (authorization?: string) => ({ headers: { authorization } });
+  const is = (token: string | undefined, authorization?: string) => collectorToken({ MAINTAINER_COLLECTOR_TOKEN: token })({ headers: { authorization } });
 
-  it("comes from a file, and only the whole token counts", () => {
-    const is = collectorToken({ COLLECTOR_TOKEN_FILE: file(`${TOKEN}\n`) });
-    expect(is(asked(`Bearer ${TOKEN}`))).toBe(true);
-    for (const h of [undefined, "", TOKEN, "Bearer ", `Bearer ${TOKEN.slice(1)}`, `Bearer ${TOKEN}x`]) expect(is(asked(h)), String(h)).toBe(false);
+  it("only the whole token counts", () => {
+    expect(is(`${TOKEN}\n`, `Bearer ${TOKEN}`)).toBe(true);
+    for (const h of [undefined, "", TOKEN, "Bearer ", `Bearer ${TOKEN.slice(1)}`, `Bearer ${TOKEN}x`]) expect(is(TOKEN, h), String(h)).toBe(false);
   });
 
-  it("none, missing or too short: nobody is the collector, and the token is not printed", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    expect(collectorToken({})(asked("Bearer "))).toBe(false);
-    expect(collectorToken({ COLLECTOR_TOKEN_FILE: "/nowhere/token" })(asked("Bearer "))).toBe(false);
-    expect(collectorToken({ COLLECTOR_TOKEN_FILE: file("short") })(asked("Bearer short"))).toBe(false);
-    expect(warn).toHaveBeenCalledTimes(2);
-    expect(JSON.stringify(warn.mock.calls)).not.toContain("short");
+  it("unset or too short: nobody is the collector", () => {
+    for (const t of [undefined, "", "short", TOKEN.slice(0, 31)]) expect(is(t, `Bearer ${t ?? ""}`), String(t)).toBe(false);
   });
 });

@@ -68,6 +68,17 @@ export function connect({ base, token, fetchApi = fetch }) {
   };
 }
 
+/**
+ * The server keeps a result until the same check is sent again. One found for
+ * earlier details (another website, say) must not stay there as if it were
+ * about these.
+ */
+export function forget(before, found, now) {
+  const again = new Set(found.evidence.map((e) => e.check));
+  const old = before.filter((e) => CHECKS.includes(e.check) && !again.has(e.check));
+  return { ...found, evidence: [...found.evidence, ...old.map(({ check }) => ({ check, verdict: "unknown", found: "Nothing to look up in the details as they are now. An earlier result was for other details.", checkedAt: now }))] };
+}
+
 /** @returns {{posted: number, failed: number}} */
 export async function run({ server, businesses = new Map(), get, now = () => Math.floor(Date.now() / 1000), dryRun = false, force = false, log = console.log }) {
   let posted = 0, failed = 0;
@@ -76,7 +87,7 @@ export async function run({ server, businesses = new Map(), get, now = () => Mat
       const given = await server.details(d.subject);
       given.details ??= businesses.get(d.subject.toLowerCase());
       if (!isDue(force ? { ...d, evidence: [] } : d, given, now())) continue;
-      const found = await gather({ subject: d.subject, ...given, get, now });
+      const found = forget(d.evidence, await gather({ subject: d.subject, ...given, get, now }), now());
       if (dryRun) log(JSON.stringify({ id: d.id, ...found }, null, 2));
       else await server.post(d.id, found);
       posted += dryRun ? 0 : 1;
