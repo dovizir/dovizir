@@ -45,7 +45,7 @@ export function useSarrafActivity() {
   });
 }
 
-/** The other side of a transfer: the address of a customer or a sarraf, the handle of anybody else. */
+/** The other side of a transfer: the account of a customer, a sarraf or anybody the desk dealt with directly; the handle of whoever was paid by name. */
 export function OtherSide({ party, address, me }: { party: ActivityParty; address?: string; me?: string }) {
   const t = useTranslations("v1g2");
   if (address) return <span dir="ltr" className="font-mono">{address === me ? t("you") : short(address)}</span>;

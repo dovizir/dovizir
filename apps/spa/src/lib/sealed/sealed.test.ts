@@ -88,6 +88,13 @@ describe("what the payer reads while it waits", () => {
     expect(view(l, { kind: "waiting", refundAt: 1_800_000_000 })).not.toContain("{time}");
   });
 
+  it.each(LOCALES)("a returned payment reads the same whatever the reason: one sentence, nothing about the other person (%s)", (l) => {
+    const m = messages(l);
+    expect(m.sealed.returned.match(/[.!?\u061f\u06d4]/g)).toHaveLength(1);
+    const shown = view(l, { kind: "returned" });
+    expect(shown.match(/<p role="status">(.*?)<\/p>/)![1]).toBe(m.sealed.returned.replace(/'/g, "&#x27;"));
+  });
+
   it("offers to take the money back only once that is allowed", () => {
     for (const s of [{ kind: "sending" }, { kind: "waiting", refundAt: 9 }, { kind: "returned" }] as SealedStatus[])
       expect(view("en", s)).not.toContain("sealed-take-back");

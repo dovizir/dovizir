@@ -2862,7 +2862,7 @@
     "waiting": "On its way. This normally takes a few seconds. If it has not arrived by {time}, you can take the money back here.",
     "due": "It did not arrive. You can take the money back now.",
     "delivered": "Arrived.",
-    "returned": "It did not arrive, and the money is back in your account. Usually the other person cannot hold more until they write down their recovery words. Ask them, then pay again.",
+    "returned": "It did not arrive, and the money is back in your account.",
     "takeBack": "Take the money back",
     "takeBackFailed": "That did not work just now. Your money is safe. Try again in a minute.",
     "seen": "OK"

@@ -27,26 +27,52 @@ There is no other destination. The server and the maintainer cannot name one.
 The server's account (`opener`, a smart account owned by `SEAL_OPENER_KEY`)
 submits the opening through our bundler. The payer's sarraf pays, from its
 network-fee tank, through `StepRouter`, as it does for the payment itself. The
-account holds no money. Limits, so that neither a payer nor a stolen key can
-drain a tank:
+payer's own "Take the money back" is sponsored the same way. The account holds
+no money.
 
-- 3 sponsored tries per payment;
+Whose tank:
+
+- the sarraf whose customer the payer is now;
+- if the payer has left since, the sarraf whose customer it was when it paid
+  (the contract keeps that with the payment);
+- a sarraf that pays somebody, or an account without a sarraf that has a tank:
+  its own;
+- for anybody else the steps are not sponsored. The payment can still be
+  returned after 10 minutes, by whoever pays the network fee.
+
+Limits, so that neither a payer nor a stolen key can drain a tank:
+
+- 3 tries per payment for the server's account, and 3 for the payer's;
 - per payer and day, twice the paymaster's daily number of member operations;
-- when a tank is empty the maintainer pays at most 20 steps a day per sarraf and
-  200 a day for all sarrafs together;
-- the server gives each payer 30 seals a day, for 0.10 USDT or more.
-
-The payer's own "Take the money back" is sponsored the same way.
+- per sarraf and day, 20 steps for payers who are no longer its customers. For
+  its customers there is no such limit;
+- a step is charged like an ordinary operation. What a tank holds back for
+  account security is never used for it;
+- when the rest of a tank does not cover a step the maintainer pays, at most 20
+  steps a day per sarraf and 200 a day for all sarrafs together;
+- these counters are for sealed payments only. Toman deals have their own;
+- the server lets each payer make 30 sealed payments a day, of 0.10 USDT or
+  more, and hands out at most 100 seals a day. A seal that is not paid counts
+  towards the second number only.
 
 ## When something goes wrong
 
 - **The server stops between payment and opening.** The seal is in its database;
   it continues after a restart. If it stays away, the payer's app offers the
   money back after 10 minutes, from the chain alone.
-- **The recipient cannot hold more** (recovery words not written down, a cap).
-  The server tries the delivery first without sending it and returns the money,
-  so the address is not published. The payer is not told before paying, because
-  that would reveal something about the recipient's balance.
+- **The recipient's account does not take the money.** The server tries the
+  delivery first without sending it and returns the money, so the address is not
+  published. The payer reads the same sentence for every returned payment: it
+  did not arrive, and the money is back. The app gives no reason. A recipient
+  who has to write down recovery words is told so on their own home screen.
+- **It is refused only while the seal is being opened.** The contract returns
+  the money in the same transaction. If the gas that is left does not cover
+  that, the whole transaction is undone, the payment goes on waiting, and the
+  server returns it in a transaction of its own.
+- **The server reads from several nodes, and one is behind.** Everything it
+  decides about a payment is read at the block in which it saw the payment. A
+  node that does not have that block yet cannot answer, and the server asks
+  again.
 - **The payer's own account cannot take the money back at that moment**, or the
   protocol is paused. The money waits in the contract until it can.
 - **Payments to a sarraf** go directly: a sarraf's address is public. So do
@@ -58,6 +84,10 @@ The payer's own "Take the money back" is sponsored the same way.
   chain. The seal protects people from being looked up, not from someone who has
   paid them.
 - The recipient can see the payer's account on the chain.
+- **Histories keep the two apart.** A payment made by name shows the @handle and
+  no account. A transfer made straight to an account shows no @handle: a member
+  reads "A Dovizir member", a sarraf the account it dealt with. Only the other
+  person's own sarraf and the maintainer see both.
 - A sarraf sees its own customers' addresses. The maintainer's server knows all.
 - The RPC provider and our bundler see the recipient just before the opening.
 - **Shops.** An order carries the shop's address in its call data, so
@@ -77,7 +107,9 @@ that the payer's phone can check.
 
 The app still warns on a first payment, on a handle that now belongs to another
 account and on a handle that looks like a known one. It recognises accounts by a
-reference that is different for every payer, so two payers cannot compare notes.
+reference that is different for every payer. The six-digit check code is not: it
+is the same for every payer of one recipient, because the recipient's own screen
+shows it too.
 
 ## Cost
 
@@ -94,7 +126,10 @@ Measured with real smart accounts and bundler on a local chain
 ## Turning it on
 
 It needs `SealedPay` in the deployment (`StepRouter` learns its address once, at
-deploy), and `BUNDLER_URL` and `SEAL_OPENER_KEY` for the indexer. Without them
-members cannot pay each other; the app does not fall back to showing addresses.
+deploy), and `BUNDLER_URL` and `SEAL_OPENER_KEY` for the indexer. The indexer
+compares `SealedPay.opener()` with its own account when it starts, and again
+while it runs; if they differ it hands out no seals and says so in its log.
+Without all of this members cannot pay each other; the app does not fall back to
+showing addresses.
 A lost or stolen key is replaced with `SealedPay.setOpener` (maintainer): a thief
 can return payments early and use up the gas limits above, nothing else.

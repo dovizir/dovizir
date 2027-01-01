@@ -2862,7 +2862,7 @@
     "waiting": "Yolda. Genellikle birkaç saniye sürer. {time} saatine kadar ulaşmazsa parayı buradan geri alabilirsiniz.",
     "due": "Ulaşmadı. Parayı şimdi geri alabilirsiniz.",
     "delivered": "Ulaştı.",
-    "returned": "Ulaşmadı ve para hesabınıza geri döndü. Çoğu zaman karşıdaki kişi, kurtarma kelimelerini yazana kadar daha fazlasını alamaz. Kendisine sorun, sonra yeniden ödeyin.",
+    "returned": "Ulaşmadı ve para hesabınıza geri döndü.",
     "takeBack": "Parayı geri al",
     "takeBackFailed": "Şu anda olmadı. Paranız güvende. Bir dakika sonra tekrar deneyin.",
     "seen": "Tamam"

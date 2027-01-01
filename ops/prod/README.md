@@ -85,6 +85,7 @@ Members pay each other through `SealedPay` (`docs/design/sealed-pay.md`); the in
 - **Key.** `ops/prod/env.sh` generates `SEAL_OPENER_KEY` once into `indexer-secrets.env`. It holds no money and can only deliver a payment to its sealed account or return it. Back it up with the other secrets.
 - **Address.** Before the deploy, print the key's account and pass it on as `SEAL_OPENER`:
   `( set -a; . ~/.dovizir-prod/indexer-secrets.env; set +a; RPC_URL=… node ops/prod/seal-opener.mjs )`. If it was unset at deploy, members cannot pay each other until the maintainer calls `SealedPay.setOpener(address)`.
+- **Check.** The indexer compares the two when it starts and while it runs. Its log says `[sealed-pay] on, opening from …`, or `[sealed-pay] OFF` with both addresses; until they match it hands out no seals.
 - **Lost or stolen key.** Delete its line, source `env.sh` again, call `setOpener` with the new address and restart the indexer.
 
 ### Account recovery
