@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { privateKeyToAccount } from "viem/accounts";
 import {
+  buildBusinessDetailsTypedData,
   buildDeskAccessTypedData,
   buildFirmQuoteTypedData,
   buildIndicativeRateTypedData,
@@ -279,6 +280,16 @@ describe("the paid RPC URL never leaves the process", () => {
       await call("GET", "/maintainer/decisions", undefined, C);
       await call("POST", "/maintainer/decisions/nope/ack", {}, maintainer.address);
       await call("POST", "/maintainer/decisions/nope/evidence", {});
+      // business details
+      {
+        const details = { name: "Golestan", address: "1 Ferdowsi Street, Tehran", phone: "+982188123456", since: 2016, website: "https://golestan-rates.com/", telegram: "", instagram: "" };
+        const update = { ...details, sarraf: S, action: "set" as const, issuedAt: now() };
+        const signature = await sarraf.signTypedData(buildBusinessDetailsTypedData({ ...update, issuedAt: BigInt(update.issuedAt) }, CHAIN_ID, GUARD) as never);
+        await call("POST", "/business-details", { update, signature });
+        await call("POST", "/business-details/request", { request: { reviewer: maintainer.address, sarraf: S, version: 1, text: "x", issuedAt: now() }, signature });
+        await call("POST", "/business-details/seen", { sarraf: S, version: 1 }, maintainer.address);
+        for (const who of [S, maintainer.address, C]) await call("GET", `/business-details/${S}`, undefined, who);
+      }
       // online shopping
       await call("POST", "/shop/notes", { salt: `0x${"ab".repeat(16)}`, text: "x" }, C);
       await call("GET", "/shop/me", undefined, C);
@@ -432,13 +443,15 @@ describe("the paid RPC URL never leaves the process", () => {
       await until(() => out.text.split("sync error").length > errorsBefore);
     }
 
-    // On every route that took a session, the collector's token is worth as little as a made-up one.
+    // On every route that took a session, the collector's token is worth as little as a made-up one. Besides the
+    // open checks it may ask for the details of a sarraf that has one (this one has none: 404).
+    const may: Record<string, number> = { "GET /maintainer/decisions": 200, [`GET /business-details/${S}`]: 404 };
     token = { collector: COLLECTOR, nobody: "n".repeat(48) };
     expect(asked.size).toBeGreaterThan(80);
     for (const [name, [method, path, body]] of [...asked]) {
       const [collector, nobody] = [await call(method, path, body, "collector"), await call(method, path, body, "nobody")];
       expect([name, nobody.status >= 400]).toEqual([name, true]);
-      expect([name, collector.status]).toEqual([name, name === "GET /maintainer/decisions" ? 200 : nobody.status]);
+      expect([name, collector.status]).toEqual([name, may[name] ?? nobody.status]);
     }
 
     expect(leaks).toEqual([]);

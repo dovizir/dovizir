@@ -30,7 +30,7 @@ const claim = (x: object = {}) => ({ filedAt: BigInt(NOW - 8 * DAY), withdrawn: 
 
 const pick = (d: MaintainerDecision, name: ActionName) => actionsFor(d).find((x) => x.name === name)!;
 const plan = (pc: ReturnType<typeof chain>, who: Address, d: MaintainerDecision, name: ActionName, input = {}) =>
-  planAction(pc as never, C, who, d, pick(d, name), input);
+  planAction(pc as never, C, who, d, pick(d, name), { given: { about: 1, readVersion: async () => 1, record: async () => 1 }, ...input });
 const byKind = (kind: string) => DECISIONS.find((d) => d.kind === kind)!;
 
 describe("the buttons of each kind", () => {
@@ -80,6 +80,38 @@ describe("business approval", () => {
     expect(await at(NOW - 40 * DAY)).toMatchObject({ ok: true, say: "renew", request: { functionName: "approveBusiness", args: [changed.subject] } });
     expect(await at(Number(changed.facts.changedAt))).toMatchObject({ ok: true }); // the same second: the server keeps it open
     expect(await at(Number(changed.facts.changedAt) + 1)).toMatchObject({ ok: false, why: "settled" });
+    // The approval came after the change, but was for earlier details: the recheck names it, so it can be given again.
+    const after = Number(changed.facts.changedAt) + 1;
+    const again = { ...changed, facts: { ...changed.facts, approvedAt: String(after) } };
+    expect(await plan(chain({ businessApprovedAt: BigInt(after) }), B, again, "approveBusiness")).toMatchObject({ ok: true, say: "renew" });
+    expect(await plan(chain({ businessApprovedAt: BigInt(after + 1) }), B, again, "approveBusiness")).toMatchObject({ ok: false, why: "settled" });
+  });
+  it("is not signed for details other than the ones on the screen, and not without reading them", async () => {
+    const at = (given: unknown) => plan(chain({}), B, d, "approveBusiness", { given });
+    expect(await at({ about: 2, readVersion: async () => 2 })).toMatchObject({ ok: true });
+    expect(await at({ about: 2, readVersion: async () => 3 })).toMatchObject({ ok: false, why: "detailsChanged" });
+    expect(await at({ about: 0, readVersion: async () => 0 })).toMatchObject({ ok: true }); // none were given, and that is what was shown
+    // On the signature the server notes what was on the screen; before it, nothing is noted.
+    const record = vi.fn(async () => 2), look = vi.fn(async () => 2);
+    const given = { about: 2, readVersion: look, record };
+    expect(await plan(chain({}), B, d, "approveBusiness", { given })).toMatchObject({ ok: true });
+    expect([look.mock.calls.length, record.mock.calls.length]).toEqual([1, 0]);
+    expect(await plan(chain({}), B, d, "approveBusiness", { given, signing: true })).toMatchObject({ ok: true });
+    expect([look.mock.calls.length, record.mock.calls.length]).toEqual([1, 1]);
+    record.mockResolvedValueOnce(3);
+    expect(await plan(chain({}), B, d, "approveBusiness", { given, signing: true })).toMatchObject({ ok: false, why: "detailsChanged" });
+    record.mockRejectedValueOnce(new Error("offline"));
+    expect(await plan(chain({}), B, d, "approveBusiness", { given, signing: true })).toMatchObject({ ok: false, why: "detailsUnread" });
+    const readVersion = vi.fn(async () => 1);
+    for (const g of [undefined, { about: null, readVersion }, { about: 1, readVersion: async () => { throw new Error("offline"); } }])
+      expect(await at(g)).toMatchObject({ ok: false, why: "detailsUnread" });
+    expect(readVersion).not.toHaveBeenCalled();
+  });
+  it("reads the details after everything else, so that the least time is left for a change", async () => {
+    const order: string[] = [];
+    const pc = chain({}, () => { order.push("chain"); return {}; });
+    await plan(pc, B, d, "approveBusiness", { given: { about: 1, readVersion: async () => { order.push("details"); return 1; } } });
+    expect(order).toEqual(["chain", "details"]);
   });
   it("withdraws with the public reason and tells the day it ends", async () => {
     const on = { businessApprovedAt: BigInt(NOW - 370 * DAY) };

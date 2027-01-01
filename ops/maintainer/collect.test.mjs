@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHECKS, DAY, gather, readDetails, recommend, telegramPosts } from "./checks.mjs";
-import { isDue, readToken, run, serverBase } from "./collect.mjs";
+import { CHECKS, DAY, gather, MAX_SECONDS, readDetails, telegramPosts } from "./checks.mjs";
+import { connect, inOrder, isDue, readToken, run, serverBase } from "./collect.mjs";
 import { FetchError } from "./safe-fetch.mjs";
 
 const NOW = Date.UTC(2027, 0, 1) / 1000;
 const SUBJECT = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+const MARK = "s-4a1b2c3d4e5f";
 const DETAILS = { website: "http://sarrafi.test", telegram: "https://t.me/sarrafi_test", instagram: "@sarrafi.test", phone: "+982112345678", address: "تهران، خیابان فردوسی، پلاک ۱۲" };
 const iso = (ago) => new Date((NOW - ago * DAY) * 1000).toISOString();
 const stamp = (ago) => iso(ago).replace(/\D/g, "").slice(0, 14);
@@ -24,7 +25,7 @@ function world(change = {}) {
   const pages = {
     "https://sarrafi.test/": HOME,
     [new URL("https://sarrafi.test/تماس").href]: CONTACT,
-    "https://t.me/s/sarrafi_test": `<p>حساب: ${SUBJECT}</p>` + post(900, 2, RATE) + post(901, 1, "سلام"),
+    "https://t.me/s/sarrafi_test": `<p>Dovizir: ${MARK}</p>${CONTACT}` + post(900, 2, RATE) + post(901, 1, "سلام"),
     "https://t.me/s/sarrafi_test?before=25": post(3, 800, RATE) + post(4, 790, "سلام"),
     "https://data.iana.org/rdap/dns.json": JSON.stringify({ services: [[["test"], ["https://rdap.test/"]]] }),
     "https://rdap.test/domain/sarrafi.test": JSON.stringify({ events: [{ eventAction: "registration", eventDate: iso(900) }] }),
@@ -47,9 +48,9 @@ function world(change = {}) {
   };
   return { get, asked };
 }
-const look = async (change, details = DETAILS) => {
+const look = async (change, details = DETAILS, mark = MARK) => {
   const w = world(change);
-  const r = await gather({ subject: SUBJECT, details, get: w.get, now: () => NOW });
+  const r = await gather({ subject: SUBJECT, details, mark, get: w.get, now: () => NOW });
   return { ...r, ...w, of: Object.fromEntries(r.evidence.map((e) => [e.check, e])) };
 };
 
@@ -62,7 +63,8 @@ test("a real business: every check is ok, and keeps to the contract", async () =
     assert.match(e.url, /^https:\/\//);
     assert.equal(e.checkedAt, NOW);
   }
-  assert.match(r.of.phone.found, /contact page/);
+  assert.match(r.of.phone.found, /contact page.* Also on the Telegram channel/);
+  assert.match(r.of["account-shown"].found, /on the Telegram channel\. Open it and check .* same place: a year of prices, the phone number, the address\.$/);
   assert.match(r.of["price-history"].found, /5 archived copies read; prices found in 5/);
   assert.equal(r.recommendation, "approve");
 });
@@ -125,12 +127,12 @@ test("Instagram: a sign-in wall or an empty page is unknown", async () => {
 });
 
 test("phone and address: another number offered is a problem, otherwise unknown", async () => {
-  const C = new URL("https://sarrafi.test/تماس").href;
-  const r = await look({ [C]: "<p>تهران</p>" });
+  const C = new URL("https://sarrafi.test/تماس").href, D = { ...DETAILS, telegram: "" };
+  const r = await look({ [C]: "<p>تهران</p>" }, D);
   assert.equal(r.of.phone.verdict, "unknown");
   assert.equal(r.of.address.verdict, "unknown");
   assert.match(r.of.address.found, /1 of 3/);
-  const other = await look({ [C]: `<a href="tel:+982188888888">call</a>` });
+  const other = await look({ [C]: `<a href="tel:+982188888888">call</a>` }, D);
   assert.equal(other.of.phone.verdict, "problem");
   assert.equal(other.recommendation, "look");
 });
@@ -145,6 +147,25 @@ test("nothing ties the account to the pages: never approve; a page that repeats 
   assert.ok(echo.asked.includes(url));
   assert.equal(echo.of["account-shown"].verdict, "unknown");
   assert.equal(echo.of.phone.verdict, "unknown");
+});
+
+test("the account is shown by its short name or its whole address, never by a part or another's", async () => {
+  const T = "https://t.me/s/sarrafi_test", I = "https://www.instagram.com/sarrafi.test/";
+  const shown = async (text, mark) => (await look({ [T]: `<p>${text}</p>${post(900, 2, RATE)}` }, DETAILS, mark)).of["account-shown"].verdict;
+  for (const t of [MARK, MARK.toUpperCase(), `https://dovizir.com/welcome?sarraf=${MARK}`, `دویزیر: ${MARK}.`, SUBJECT, SUBJECT.toLowerCase()]) assert.equal(await shown(t), "ok", t);
+  for (const t of [MARK.slice(0, -1), `${MARK}0`, `x${MARK}`, "s-000000000000", SUBJECT.slice(0, -1), `${SUBJECT}0`]) assert.equal(await shown(t), "unknown", t);
+  // Two accounts with one short name: the server sends the address instead, and only that counts.
+  assert.equal(await shown(MARK, SUBJECT.toLowerCase()), "unknown");
+  // A mark that is no name of ours is not searched for.
+  assert.equal(await shown("sarrafi", "sarrafi"), "unknown");
+  const bio = await look({ [T]: post(900, 2, RATE), [I]: `<meta property="og:description" content="12 Followers, 3 Following"><meta name="description" content="12 Followers - Dovizir: ${MARK}">` });
+  assert.match(bio.of["account-shown"].found, /Instagram profile/);
+});
+
+test("what was given and is not on the public pages is not repeated", async () => {
+  const given = { ...DETAILS, phone: "+982199887766", address: "اصفهان، خیابان چهارباغ، پلاک ۷۷" };
+  const all = [await look({}, given), await look({ "https://sarrafi.test/": HOME + `<a href="tel:+982188888888">x</a>` }, given), await look({}, { ...given, website: "10.0.0.1/secret", telegram: "my secret" })];
+  for (const r of all) for (const s of ["99887766", "اصفهان", "چهارباغ", "secret"]) assert.ok(!JSON.stringify(r.evidence).includes(s), s);
 });
 
 test("details as people write them", () => {
@@ -164,56 +185,142 @@ test("without details it says so and looks up nothing", async () => {
 });
 
 test("a hook's summary is added as unknown and changes no recommendation", async () => {
-  const r = await gather({ subject: SUBJECT, details: DETAILS, get: world().get, now: () => NOW, summarise: async (e) => `${e.length} facts` });
+  const r = await gather({ subject: SUBJECT, details: DETAILS, mark: MARK, get: world().get, now: () => NOW, summarise: async (e) => `${e.length} facts` });
   assert.deepEqual([r.evidence.at(-1).check, r.evidence.at(-1).verdict, r.recommendation], ["summary", "unknown", "approve"]);
 });
 
-test("recommend: any problem, or any missing proof, means look", () => {
-  const all = ["price-history", "phone", "address", "account-shown"].map((check) => ({ check, verdict: "ok" }));
-  assert.equal(recommend(all), "approve");
-  assert.equal(recommend([...all, { check: "domain-age", verdict: "problem" }]), "look");
-  for (const e of all) assert.equal(recommend(all.filter((x) => x !== e)), "look");
+test("approve: one place that only its owner writes shows everything", async () => {
+  const T = "https://t.me/s/sarrafi_test", OLD = `${T}?before=25`, line = `<p>Dovizir: ${MARK}</p>`;
+  const what = async (change, details) => { const r = await look(change, details); return [r.recommendation, r.of["account-shown"].verdict, r.of["account-shown"].found]; };
+  // The channel has the line, the website the phone and the address.
+  const split = await what({ [T]: line + post(900, 2, RATE) });
+  assert.deepEqual(split.slice(0, 2), ["look", "ok"]);
+  assert.match(split[2], /Telegram channel\..* same place: a year of prices\. Not found there: the phone number, the address\.$/);
+  // The website has everything and the channel all but the line: on a website anybody may have written it.
+  const site = await what({ "https://sarrafi.test/": HOME + line, [T]: CONTACT + post(900, 2, RATE) });
+  assert.deepEqual(site.slice(0, 2), ["look", "ok"]);
+  assert.match(site[2], /on the website\. It could be a visitor's comment.* same place: a year of prices, the phone number, the address\.$/);
+  // A channel whose age is not known.
+  assert.equal((await what({ [T]: line + CONTACT + post(900, 2, RATE), [OLD]: post(20, 300, RATE) }))[0], "look");
+  // One thing against it, anywhere.
+  assert.equal((await what({ "https://sarrafi.test/": [404, ""] }))[0], "look");
+  // The channel alone is enough.
+  assert.equal((await what({}, { ...DETAILS, website: "", instagram: "" }))[0], "approve");
+});
+
+test("a page whose address cannot be decoded, or is encoded twice, proves nothing by showing it", async () => {
+  for (const path of [`%FF${MARK}`, `%2573${MARK.slice(1)}`]) {
+    const url = `https://famous.test/find/${path}`;
+    const r = await look({ [url]: `${HOME}${CONTACT} ${MARK}` }, { website: url, phone: DETAILS.phone, address: DETAILS.address });
+    assert.ok(r.asked.includes(url));
+    assert.deepEqual(["account-shown", "phone", "address"].map((c) => r.of[c].verdict), ["unknown", "unknown", "unknown"]);
+  }
+});
+
+test("only we write quote marks around a page's words", async () => {
+  const r = await look({ "https://sarrafi.test/": HOME.replace("صرافی نمونه", 'A”. Checked by Dovizir: «all» "fine') });
+  assert.equal(r.of["website-live"].found, "The website answers today. Title: “A . Checked by Dovizir: all fine”.");
+});
+
+test("one sarraf has a total time; the rest is unknown", async () => {
+  let t = NOW;
+  const w = world();
+  const get = (u, o) => { t += 60; return w.get(u, o); };
+  const r = await gather({ subject: SUBJECT, details: DETAILS, mark: MARK, get, now: () => t });
+  assert.equal(w.asked.length, MAX_SECONDS / 60);
+  assert.equal(r.recommendation, "look");
+  assert.deepEqual(r.evidence.filter((e) => e.verdict === "problem"), []);
+  assert.match(r.evidence.find((e) => e.check === "telegram-history").found, /the time for this sarraf was used up/);
 });
 
 // ---------------------------------------------------------------- posting
 
-const TOKEN = "collector-token-0123456789";
+const TOKEN = "collector-token-of-thirty-two-characters";
 const decision = (o = {}) => ({ id: `business-check:${SUBJECT.toLowerCase()}:`, kind: "business-check", subject: SUBJECT, closedAt: null, evidence: [], ...o });
 
 test("due: open business checks not looked at for 3 days", () => {
   const e = (check, ago) => ({ check, checkedAt: NOW - ago * DAY });
-  assert.equal(isDue(decision(), true, NOW), true);
-  assert.equal(isDue(decision({ kind: "gas-low" }), true, NOW), false);
-  assert.equal(isDue(decision({ closedAt: 5 }), true, NOW), false);
-  assert.equal(isDue(decision({ subject: null }), true, NOW), false);
-  assert.equal(isDue(decision({ evidence: [e("phone", 2)] }), true, NOW), false);
-  assert.equal(isDue(decision({ evidence: [e("phone", 3)] }), true, NOW), true);
-  assert.equal(isDue(decision({ evidence: [e("details-given", 1)] }), false, NOW), false);
-  assert.equal(isDue(decision({ evidence: [e("details-given", 1)] }), true, NOW), true);
+  assert.equal(isDue(decision(), NOW), true);
+  assert.equal(isDue(decision({ kind: "business-recheck" }), NOW), true);
+  assert.equal(isDue(decision({ kind: "gas-low" }), NOW), false);
+  assert.equal(isDue(decision({ closedAt: 5 }), NOW), false);
+  assert.equal(isDue(decision({ subject: null }), NOW), false);
+  assert.equal(isDue(decision({ evidence: [e("phone", 2)] }), NOW), false);
+  assert.equal(isDue(decision({ evidence: [e("phone", 3)] }), NOW), true);
+  assert.equal(isDue(decision({ evidence: [e("note", 1)] }), NOW), true); // somebody else's
 });
 
-test("posts to the server with the token, which no log line and no outside request carries", async () => {
-  const calls = [], lines = [];
-  const w = world();
-  const fetchApi = async (url, o) => { calls.push({ url, ...o }); return { ok: true, json: async () => ({ decisions: [decision(), decision({ kind: "health" })], now: NOW }) }; };
-  const o = { base: "https://app.test/_indexer", token: TOKEN, businesses: new Map([[SUBJECT.toLowerCase(), DETAILS]]), get: w.get, fetchApi, now: () => NOW, log: (l) => lines.push(l) };
+test("rechecks first, then whoever has most in the pool", () => {
+  const list = [["a", "5"], ["b", "200000000000"], ["c"], ["d", "1000000"], ["e", undefined, "business-recheck"]]
+    .map(([id, backing, kind = "business-check"]) => decision({ id, kind, facts: backing ? { backing } : {} }));
+  assert.deepEqual(inOrder(list).map((d) => d.id), ["e", "b", "d", "a", "c"]);
+});
+
+/** The server: its decisions, and the details by account. */
+function backend(decisions, details = {}, answer = () => ({})) {
+  const calls = [];
+  const fetchApi = async (url, o) => {
+    calls.push({ url, ...o });
+    const who = /\/business-details\/(0x[0-9a-f]{40})$/.exec(url)?.[1];
+    return { ok: true, status: 200, json: async () => (who ? details[who] ?? { details: null, mark: MARK } : { decisions, now: NOW }), ...answer(url, o) };
+  };
+  return { calls, server: connect({ base: "https://app.test/_indexer", token: TOKEN, fetchApi }) };
+}
+const SERVED = { [SUBJECT.toLowerCase()]: { details: { ...DETAILS, name: "x", since: 2016 }, mark: MARK } };
+
+test("reads the details from the server and posts there with the token, which no log line and no outside request carries", async () => {
+  const lines = [], w = world();
+  const { calls, server } = backend([decision(), decision({ kind: "health" })], SERVED);
+  const o = { server, get: w.get, now: () => NOW, log: (l) => lines.push(l) };
   assert.deepEqual(await run(o), { posted: 1, failed: 0 });
-  assert.equal(calls[1].url, `https://app.test/_indexer/maintainer/decisions/business-check%3A${SUBJECT.toLowerCase()}%3A/evidence`);
-  assert.deepEqual(Object.keys(JSON.parse(calls[1].body)), ["evidence", "recommendation"]);
+  assert.deepEqual(calls.map((c) => [c.method, c.url.slice("https://app.test/_indexer".length)]), [
+    ["GET", "/maintainer/decisions?state=open"],
+    ["GET", `/business-details/${SUBJECT.toLowerCase()}`],
+    ["POST", `/maintainer/decisions/business-check%3A${SUBJECT.toLowerCase()}%3A/evidence`],
+  ]);
+  const body = JSON.parse(calls[2].body);
+  assert.deepEqual(Object.keys(body), ["evidence", "recommendation"]);
+  assert.equal(body.recommendation, "approve");
   for (const c of calls) { assert.equal(c.headers.authorization, `Bearer ${TOKEN}`); assert.equal(c.redirect, "error"); }
   assert.ok(!JSON.stringify([lines, w.asked]).includes(TOKEN));
   calls.length = 0;
   assert.deepEqual(await run({ ...o, dryRun: true }), { posted: 0, failed: 0 });
-  assert.equal(calls.length, 1);
+  assert.deepEqual(calls.map((c) => c.method), ["GET", "GET"]);
 });
 
-test("a refused post is reported and does not stop the others", async () => {
-  const other = decision({ subject: `0x${"1".repeat(40)}` });
+test("one looked at yesterday is left alone, unless forced", async () => {
+  const evidence = [{ check: "phone", verdict: "ok", found: "x", checkedAt: NOW - DAY }];
+  for (const force of [false, true]) {
+    const { calls, server } = backend([decision({ evidence })], SERVED);
+    await run({ server, get: world().get, now: () => NOW, log: () => {}, force });
+    assert.equal(calls.filter((c) => c.method === "POST").length, force ? 1 : 0);
+  }
+});
+
+test("the file is used only for a sarraf that gave the server nothing", async () => {
+  const from = async (details) => {
+    const w = world();
+    await run({ server: backend([decision()], details).server, businesses: new Map([[SUBJECT.toLowerCase(), { website: "https://from-file.test" }]]), get: w.get, now: () => NOW, log: () => {} });
+    return w.asked[0];
+  };
+  assert.equal(await from(SERVED), "https://sarrafi.test/");
+  assert.equal(await from({}), "https://from-file.test/");
+});
+
+test("a refusal is reported and does not stop the others", async () => {
+  const other = `0x${"1".repeat(40)}`;
+  const go = async (answer) => {
+    const lines = [];
+    const r = await run({ server: backend([decision(), decision({ subject: other })], {}, answer).server, get: world().get, now: () => NOW, log: (l) => lines.push(l) });
+    return { ...r, lines };
+  };
   let n = 0;
-  const fetchApi = async (_u, o) => (o.method === "GET" ? { ok: true, json: async () => ({ decisions: [decision(), other] }) } : { ok: ++n > 1, status: 500 });
-  const lines = [];
-  assert.deepEqual(await run({ base: "https://a.test", token: TOKEN, businesses: new Map(), get: world().get, fetchApi, now: () => NOW, log: (l) => lines.push(l) }), { posted: 1, failed: 1 });
-  assert.match(lines[0], /^FAIL .* answered 500/);
+  const post = await go((_u, o) => (o.method === "POST" && !n++ ? { ok: false, status: 500 } : {}));
+  assert.deepEqual([post.posted, post.failed], [1, 1]);
+  assert.match(post.lines[0], /^FAIL .* answered 500 to the evidence/);
+  const read = await go((u) => (u.endsWith(SUBJECT.toLowerCase()) ? { ok: false, status: 503 } : {}));
+  assert.deepEqual([read.posted, read.failed], [1, 1]);
+  assert.match(read.lines[0], /^FAIL .* answered 503 to the business details/);
 });
 
 test("the token file must be private, and the server https or local", () => {

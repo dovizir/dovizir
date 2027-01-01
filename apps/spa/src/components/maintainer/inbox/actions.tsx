@@ -13,7 +13,7 @@ import { useShopNote } from "@/lib/shop/api";
 import { SHOP_ESCROW_ADDRESS } from "@/lib/shop/flag";
 import { short, useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { useInboxActions } from "@/lib/maintainer/api";
-import { actionsFor, MAX_REASON, planAction, withReasonHash, type ActionSpec, type Plan } from "@/lib/maintainer/actions";
+import { actionsFor, MAX_REASON, planAction, withReasonHash, type ActionSpec, type GivenVersion, type Plan } from "@/lib/maintainer/actions";
 import { hawala, useWhen } from "./words";
 
 const LOOK = {
@@ -30,7 +30,7 @@ interface Chosen {
   changed?: boolean;
 }
 
-export function ActionButtons({ d, online }: { d: MaintainerDecision; online: boolean }) {
+export function ActionButtons({ d, online, given, onSigning, onApproved }: { d: MaintainerDecision; online: boolean; given?: GivenVersion; onSigning?: () => void; onApproved?: () => void }) {
   const t = useTranslations("maintainer.act");
   const { address } = useAccount();
   const pc = usePublicClient();
@@ -52,7 +52,7 @@ export function ActionButtons({ d, online }: { d: MaintainerDecision; online: bo
     costTreasury: a.costTreasury,
     protocolGuard: a.protocolGuard,
   };
-  const read = (c: Pick<Chosen, "d" | "spec">) => planAction(pc!, contracts, address!, c.d, c.spec, { reason, part });
+  const read = (c: Pick<Chosen, "d" | "spec">, signing = false) => planAction(pc!, contracts, address!, c.d, c.spec, { reason, part, given, signing });
 
   async function look(c: Chosen) {
     setBusy(true);
@@ -82,7 +82,7 @@ export function ActionButtons({ d, online }: { d: MaintainerDecision; online: bo
     setBusy(true);
     setProblem(null);
     try {
-      const fresh = await read(c);
+      const fresh = await read(c, true);
       if (!fresh.ok || fresh.basis !== c.plan.basis) {
         setChosen({ ...c, plan: fresh, changed: true });
         return;
@@ -98,8 +98,10 @@ export function ActionButtons({ d, online }: { d: MaintainerDecision; online: bo
       }
       // The chain is named, so a wallet on another network refuses.
       const call = { ...request, chainId: getChainId() };
+      onSigning?.();
       if (await tx.send(call)) {
         setChosen(null);
+        if (c.spec.name === "approveBusiness") onApproved?.();
         void refresh();
       }
     } catch {

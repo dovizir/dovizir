@@ -3,9 +3,10 @@
  * few live reads. Pure: every rule returns what should be open NOW, and which
  * decisions it was able to judge (maintainer-store.ts closes the rest of those).
  *
- *   business-check    a sarraf backs the certification minimum and only the
- *                     check of its business is missing. The chain has no
- *                     request for it, so reaching the minimum is the request
+ *   business-check    an unapproved sarraf has sent its business details, or
+ *                     backs the certification minimum. The chain has no
+ *                     request for it, so either one is the request. Less
+ *                     than MIN_CHECK_BACKING in the pool opens none
  *   business-recheck  an approval in force is a year old, or the sarraf has
  *                     changed what it told about its business since
  *   order-appeal      a shop order only the maintainer can judge now
@@ -21,14 +22,12 @@ import {
   certStatus,
   chainNow,
   exitFloor,
-  knownSarrafs,
   supplyCheckpoints,
   suspensionOf,
   twab,
 } from "./derive.js";
 import { belowMinimum, sarrafLogs } from "./sarraf-logs.js";
 import { deriveShop } from "./shop.js";
-import type { DB } from "./db.js";
 import type { RuleResult, Wanted } from "./maintainer-store.js";
 import type { FindSuspicious, SuspiciousInput } from "./maintainer-suspicious.js";
 import type { IndexedEvent } from "./types.js";
@@ -45,17 +44,37 @@ const ofKind =
 
 // ---------------------------------------------------------------- business
 
-/** An approved sarraf that changed its business details since (business-details.ts). Each change has its own `ref`. */
+/** What a sarraf told about its business, or deleted, since the approver last spoke (business-details.ts). Each change has its own `ref`. */
 export interface BusinessChange {
   sarraf: string;
   ref: string;
-  approvedAt: number;
   changedAt: number;
   deleted: boolean;
 }
-export type BusinessRechecks = (db: DB, events: IndexedEvent[], now: number) => BusinessChange[];
 
-/** `changes` null: they could not be read, so no recheck is judged. */
+/** 1 USDT, after the deposit charge: what the chain asks of a sarraf before it can add members (MemberRegistry.MIN_NEW_SARRAF_BACKING). */
+export const MIN_CHECK_BACKING = 1_000_000n;
+
+/** Whose business can come up for a check: whoever backs MIN_CHECK_BACKING now, or was approved once. Sending details costs a stranger nothing, so alone it opens none. */
+export function checkable(events: IndexedEvent[]): Set<string> {
+  const backing = new Map<string, bigint>();
+  const approved: string[] = [];
+  const add = (sarraf: string, by: bigint) => backing.set(sarraf.toLowerCase(), (backing.get(sarraf.toLowerCase()) ?? 0n) + by);
+  for (const { contract, event, args } of events) {
+    if (contract === "sarrafRegistry" && event === "BusinessApproved") approved.push(args.sarraf.toLowerCase());
+    if (contract !== "reservePool") continue;
+    if (event === "Deposited") add(args.sarraf, BigInt(args.amount));
+    else if (event === "Redeemed") add(args.sarraf, -BigInt(args.amount));
+    else if (event === "IssuanceFeeCharged") add(args.sarraf, -BigInt(args.fee));
+    else if (event === "Migrated") {
+      add(args.fromSarraf, -BigInt(args.amount));
+      add(args.toSarraf, BigInt(args.amount));
+    }
+  }
+  return new Set([...[...backing].filter(([, b]) => b >= MIN_CHECK_BACKING).map(([s]) => s), ...approved]);
+}
+
+/** At most one decision per sarraf. `changes` null: they could not be read, so these decisions stay as they are. */
 export function businessRules(
   events: IndexedEvent[],
   now: number,
@@ -66,18 +85,17 @@ export function businessRules(
   const checks: Wanted[] = [];
   const rechecks: Wanted[] = [];
   const entry = certificationFloors(events, now).entry;
-  const sarrafs = new Set(knownSarrafs(events));
-  for (const e of events) if (e.contract === "sarrafRegistry" && e.event === "BusinessApproved") sarrafs.add(e.args.sarraf.toLowerCase());
+  const judges = (kind: MaintainerDecisionKind) => (changes ? ofKind(kind) : () => false);
 
   const logs = sarrafLogs(events);
-  for (const s of sarrafs) {
+  for (const s of changes ? checkable(events) : []) {
     const log = logs.of(s);
     if (belowMinimum(log, s)) continue;
     const name = nameOf(s);
     const base = { urgency: "routine" as const, subject: s, dueAt: null };
+    const change = changes?.find((c) => c.sarraf.toLowerCase() === s);
     const approval = approvalOf(log.registry, s, now);
     if (approval) {
-      const change = changes?.find((c) => c.sarraf.toLowerCase() === s);
       // A withdrawal already announced is the approver's answer, until the sarraf changes something.
       if (!change && (approval.endsAt !== undefined || now - approval.approvedAt < RECHECK_AFTER_S)) continue;
       rechecks.push({
@@ -96,31 +114,38 @@ export function businessRules(
     if (certStatus(log.registry, s, chainNow(events, now))) continue;
     const suspended = suspensionOf(log.registry, s);
     if (suspended && now >= suspended.from) continue;
-    // After a withdrawal the sarraf asks again by depositing again.
+    // Sent details are the request, whatever was deposited. Without them enough USDT is; after a withdrawal, a new deposit.
+    const sent = change && !change.deleted ? change : null;
     let endedAt = 0;
     let lastDeposit = 0;
     for (const e of [...log.registry, ...log.pool]) {
       if (e.contract === "sarrafRegistry" && e.event === "BusinessApprovalWithdrawn" && e.args.sarraf.toLowerCase() === s) endedAt = Number(e.args.from);
       else if (e.contract === "reservePool" && e.event === "Deposited" && e.args.sarraf.toLowerCase() === s) lastDeposit = e.blockTime;
     }
-    if (endedAt && lastDeposit <= endedAt) continue;
+    if (!sent && endedAt && lastDeposit <= endedAt) continue;
 
     const cps = supplyCheckpoints(log.pool, s);
     const backing = cps.at(-1)?.balance ?? 0n;
     const average = twab(cps, now);
     // Once open it stays until the sarraf is clearly below (the registry's 90% line).
     const line = open.has(decisionId("business-check", s, "")) ? exitFloor(entry) : entry;
-    if (backing < line && average < line) continue;
+    if (!sent && backing < line && average < line) continue;
     checks.push({
       ...base,
       kind: "business-check",
-      ref: "",
-      facts: { ...(name ? { name } : {}), backing: backing.toString(), average: average.toString(), minimum: entry.toString() },
+      ref: sent?.ref ?? "",
+      facts: {
+        ...(name ? { name } : {}),
+        backing: backing.toString(),
+        average: average.toString(),
+        minimum: entry.toString(),
+        ...(sent ? { changedAt: String(sent.changedAt) } : {}),
+      },
     });
   }
   return [
-    { judges: ofKind("business-check"), wanted: checks },
-    { judges: changes ? ofKind("business-recheck") : () => false, wanted: rechecks },
+    { judges: judges("business-check"), wanted: checks },
+    { judges: judges("business-recheck"), wanted: rechecks },
   ];
 }
 

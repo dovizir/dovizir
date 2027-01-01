@@ -54,8 +54,11 @@ export function Why({ d }: { d: MaintainerDecision }) {
   const f = d.facts;
   const ref = plainText(d.ref, 60);
   switch (d.kind) {
-    case "business-check":
-      return <>{t("businessCheck", { backing: usdt(f.backing), minimum: usdt(f.minimum) })}</>;
+    case "business-check": {
+      const values = { backing: usdt(f.backing), minimum: usdt(f.minimum) };
+      // Opened by the details it sent, perhaps long before its backing is enough.
+      return <>{f.changedAt ? t("businessSent", { ...values, date: when(time(f.changedAt)) }) : t("businessCheck", values)}</>;
+    }
     case "business-recheck": {
       const date = when(time(f.approvedAt));
       if (detailsChangedAt(d) === null) return <>{t("businessRecheck", { date })}</>;

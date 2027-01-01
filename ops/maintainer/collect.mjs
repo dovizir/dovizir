@@ -3,11 +3,12 @@
 // to them. It decides nothing. See README.md.
 //   INDEXER_URL           https://dovizir.com/_indexer, or http://127.0.0.1:<port>
 //   COLLECTOR_TOKEN_FILE  file with the collector token (not readable by everybody)
-//   BUSINESS_DETAILS      JSON file: { "0x<sarraf>": { website, telegram, instagram, phone, address } }
+//   BUSINESS_DETAILS      for tests: JSON file { "0x<sarraf>": { website, telegram, instagram, phone, address } },
+//                         used for a sarraf that gave the server nothing
 // Options:
 //   --dry-run          print the evidence, post nothing
 //   --force            also decisions checked in the last 3 days
-//   --subject 0x…      only look up this sarraf of BUSINESS_DETAILS and print it: no server, no token
+//   --subject 0x…      only look up this sarraf and print it; one in BUSINESS_DETAILS needs no server and no token
 import { readFileSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -22,7 +23,7 @@ export function readToken(path) {
   if (!path) throw new Error("COLLECTOR_TOKEN_FILE is not set");
   if (statSync(path).mode & 0o007) throw new Error("the token file can be read by everybody: chmod 600 it");
   const token = readFileSync(path, "utf8").trim();
-  if (!/^[\x21-\x7e]{16,512}$/.test(token)) throw new Error("the token file does not hold one token");
+  if (!/^[\x21-\x7e]{32,512}$/.test(token)) throw new Error("the token file does not hold one token of 32 characters or more");
   return token;
 }
 
@@ -39,33 +40,44 @@ export function readBusinesses(path) {
   return new Map(Object.entries(raw).map(([a, d]) => [a.toLowerCase(), d]));
 }
 
-/** Open, about a sarraf, and not looked at recently. New details are looked up at once if none were known before. */
-export function isDue(decision, hasDetails, now) {
-  if (!KINDS.includes(decision.kind) || decision.closedAt || !ADDRESS.test(decision.subject?.toLowerCase() ?? "")) return false;
-  const mine = decision.evidence.filter((e) => CHECKS.includes(e.check) && now - e.checkedAt < AGAIN_AFTER);
-  return hasDetails ? !mine.some((e) => e.check !== "details-given") : mine.length === 0;
-}
+/** An open decision about a sarraf's business. */
+const isOurs = (d) => KINDS.includes(d.kind) && !d.closedAt && ADDRESS.test(d.subject?.toLowerCase() ?? "");
 
-/** @returns {{posted: number, failed: number}} */
-export async function run({ base, token, businesses, get, fetchApi = fetch, now = () => Math.floor(Date.now() / 1000), dryRun = false, force = false, log = console.log }) {
-  const api = async (path, body) => {
+/** Not looked at in the last days. Changed details come as a new decision, so the evidence of one is about one version of them. */
+export const isDue = (decision, now) => isOurs(decision) && !decision.evidence.some((e) => CHECKS.includes(e.check) && now - e.checkedAt < AGAIN_AFTER);
+
+const backing = (d) => (/^\d{1,30}$/.test(d.facts?.backing ?? "") ? BigInt(d.facts.backing) : 0n);
+/** The approved ones first, then whoever has most in the pool: a long list of small ones keeps nobody waiting. */
+export const inOrder = (list) =>
+  [...list].sort((a, b) => KINDS.indexOf(b.kind) - KINDS.indexOf(a.kind) || (backing(a) < backing(b) ? 1 : backing(a) > backing(b) ? -1 : 0));
+
+/** The server's two routes for this program, and the details a sarraf gave there. */
+export function connect({ base, token, fetchApi = fetch }) {
+  const call = async (path, what, body) => {
     const r = await fetchApi(base + path, {
       method: body ? "POST" : "GET", redirect: "error", signal: AbortSignal.timeout(20_000),
       headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
-    if (!r.ok) throw new Error(`the server answered ${r.status} to ${body ? "the evidence" : "the list of decisions"}`);
+    if (!r.ok) throw new Error(`the server answered ${r.status} to ${what}`);
     return body ? null : r.json();
   };
-  const { decisions } = await api("/maintainer/decisions?state=open");
+  return {
+    open: async () => (await call("/maintainer/decisions?state=open", "the list of decisions")).decisions,
+    details: (subject) => call(`/business-details/${subject.toLowerCase()}`, "the business details"),
+    post: (id, evidence) => call(`/maintainer/decisions/${encodeURIComponent(id)}/evidence`, "the evidence", evidence),
+  };
+}
+
+/** @returns {{posted: number, failed: number}} */
+export async function run({ server, businesses = new Map(), get, now = () => Math.floor(Date.now() / 1000), dryRun = false, force = false, log = console.log }) {
   let posted = 0, failed = 0;
-  for (const d of decisions) {
-    const details = businesses.get(d.subject?.toLowerCase());
-    if (!isDue(force ? { ...d, evidence: [] } : d, !!details, now())) continue;
+  for (const d of inOrder((await server.open()).filter((d) => (force ? isOurs(d) : isDue(d, now()))))) {
     try {
-      const found = await gather({ subject: d.subject, details, get, now });
+      const { details, mark } = await server.details(d.subject);
+      const found = await gather({ subject: d.subject, details: details ?? businesses.get(d.subject.toLowerCase()), mark, get, now });
       if (dryRun) log(JSON.stringify({ id: d.id, ...found }, null, 2));
-      else await api(`/maintainer/decisions/${encodeURIComponent(d.id)}/evidence`, found);
+      else await server.post(d.id, found);
       posted += dryRun ? 0 : 1;
       log(`${d.subject}: ${found.evidence.map((e) => `${e.check}=${e.verdict}`).join(" ")}`);
     } catch (e) {
@@ -79,15 +91,16 @@ export async function run({ base, token, businesses, get, fetchApi = fetch, now 
 async function main() {
   const { values: o } = parseArgs({ options: { "dry-run": { type: "boolean" }, force: { type: "boolean" }, subject: { type: "string" } } });
   const env = process.env;
-  if (!env.BUSINESS_DETAILS) throw new Error("BUSINESS_DETAILS is not set");
-  const businesses = readBusinesses(env.BUSINESS_DETAILS);
+  const businesses = env.BUSINESS_DETAILS ? readBusinesses(env.BUSINESS_DETAILS) : new Map();
+  const server = () => connect({ base: serverBase(env.INDEXER_URL), token: readToken(env.COLLECTOR_TOKEN_FILE) });
   const get = createFetcher();
   if (o.subject) {
+    if (!ADDRESS.test(o.subject.toLowerCase())) throw new Error("--subject needs an account address");
     const details = businesses.get(o.subject.toLowerCase());
-    if (!details) throw new Error("BUSINESS_DETAILS has nothing for this account");
-    return console.log(JSON.stringify(await gather({ subject: o.subject, details, get }), null, 2));
+    const given = details ? { details } : await server().details(o.subject);
+    return console.log(JSON.stringify(await gather({ subject: o.subject, ...given, get }), null, 2));
   }
-  const r = await run({ base: serverBase(env.INDEXER_URL), token: readToken(env.COLLECTOR_TOKEN_FILE), businesses, get, dryRun: o["dry-run"], force: o.force });
+  const r = await run({ server: server(), businesses, get, dryRun: o["dry-run"], force: o.force });
   console.log(`${r.posted} posted, ${r.failed} failed`);
   if (r.failed) process.exitCode = 1;
 }

@@ -122,6 +122,7 @@ function Mark({ status }: { status: StepStatus }) {
 /** Desk dashboard: first-run checklist that ticks itself from live state. */
 export function FirstRunChecklist() {
   const t = useTranslations("v1help.checklist");
+  const tb = useTranslations("business");
   const input = useChecklistInput();
   const [dismissed, setDismissed] = useState(false);
   if (!input || !input.address) return null;
@@ -194,12 +195,10 @@ export function FirstRunChecklist() {
       <ol className="flex flex-col divide-y divide-border">
         {steps.map((s) => {
           const h = hint(s.id, s.status);
-          const action = STEP_ACTION[s.id];
-          const showAction =
-            action &&
-            s.status !== "done" &&
-            s.status !== "locked" &&
-            !(s.id === "certified" && certDetail(input).kind !== "ready");
+          const cert = s.id === "certified" ? certDetail(input).kind : null;
+          const action = cert === "notApproved" ? "/desk/members#business" : STEP_ACTION[s.id];
+          const label = cert === "notApproved" ? tb("link") : actionLabel[s.id];
+          const showAction = action && s.status !== "done" && s.status !== "locked" && (!cert || cert === "ready" || cert === "notApproved");
           return (
             <li key={s.id} className="flex items-start gap-md py-sm" data-step={s.id} data-status={s.status}>
               <Mark status={s.status} />
@@ -211,9 +210,9 @@ export function FirstRunChecklist() {
                 <div className="mt-xs flex flex-wrap items-center gap-md text-xs">
                   {showAction ? (
                     action!.startsWith("#") ? (
-                      <a href={action} className="tap-link -my-[13px] font-semibold text-primary">{actionLabel[s.id]}</a>
+                      <a href={action} className="tap-link -my-[13px] font-semibold text-primary">{label}</a>
                     ) : (
-                      <Link href={action!} className="tap-link -my-[13px] font-semibold text-primary">{actionLabel[s.id]}</Link>
+                      <Link href={action!} className="tap-link -my-[13px] font-semibold text-primary">{label}</Link>
                     )
                   ) : null}
                   {s.status !== "done" ? (

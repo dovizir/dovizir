@@ -73,14 +73,14 @@ export interface MaintainerDeps {
   gas: () => GasSource[];
   /** Further services: resolves when up, rejects when not. */
   services?: Record<string, () => Promise<unknown>>;
-  /** The watch rules. "broken", here and below: silence would look like safety, so it is reported. */
+  /** The watch rules. "broken": silence would look like safety, so it is reported. */
   findSuspicious?: FindSuspicious | "broken";
   /** Where the refused judges are read, for the watch rules; null where toman deals are off. */
   refusals?: RefusalChain | null;
   /** The sarrafs' public names, read once for a pass of the rules. */
   names?: () => (sarraf: string) => string | undefined;
-  /** Approved sarrafs that changed their business details since. */
-  businessChanges?: ((events: IndexedEvent[], now: number) => BusinessChange[]) | "broken";
+  /** Business details the approver has not answered yet. */
+  businessChanges?: (events: IndexedEvent[]) => BusinessChange[];
   push?: Pick<PushService, "deliver">;
   collector?: MaintainerRouteDeps["collector"];
   dailyHour?: number;
@@ -142,7 +142,7 @@ export function mountMaintainer(app: FastifyInstance, deps: MaintainerDeps) {
 
   async function evaluate(): Promise<void> {
     const find = deps.findSuspicious;
-    let broken = find === "broken" || deps.businessChanges === "broken";
+    let broken = find === "broken";
     const lastEvent = lastEventTime(db);
     const events = eventsWithoutPayments(db, lastEvent - GAS_LOOKBACK_S); // before any await: the finished pass, not half of the next one
     const open = openIds(db);
@@ -157,7 +157,7 @@ export function mountMaintainer(app: FastifyInstance, deps: MaintainerDeps) {
     let changes: BusinessChange[] | null = [];
     if (deps.businessChanges) {
       try {
-        changes = deps.businessChanges === "broken" ? null : deps.businessChanges(events, t);
+        changes = deps.businessChanges(events);
       } catch (e) {
         changes = null;
         broken = true;
@@ -258,6 +258,8 @@ export function mountMaintainer(app: FastifyInstance, deps: MaintainerDeps) {
 
   let checking = false;
   return {
+    /** For other routes that the maintainer or the approver may use. */
+    roles,
     /** After every completed sync pass. */
     async afterSync(): Promise<void> {
       lastSync = wall();

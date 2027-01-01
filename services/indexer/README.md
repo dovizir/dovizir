@@ -45,8 +45,8 @@ pnpm start          # API on :4000, background sync loop
 | `PORT`            | `4000`                      | API port                                           |
 | `DIRECTORY_PEPPER` | unset                      | keys phone/email hashes; unset = phone/email off |
 | `DIRECTORY_ADMIN_TOKEN` | unset                 | operator registration of a phone/email             |
-| `TOMAN_DATA_KEY` | unset                        | 32 bytes (64 hex or base64): encrypts checked names and shared cards (AES-256-GCM); unset = those refused |
-| `MAINTAINER_COLLECTOR_TOKEN` | unset            | the evidence collector's token, 32 characters or more: it reads the open business checks and adds evidence to them; unset = no collector |
+| `TOMAN_DATA_KEY` | unset                        | 32 bytes (64 hex or base64): encrypts checked names, shared cards and business details (AES-256-GCM); unset = those refused |
+| `MAINTAINER_COLLECTOR_TOKEN` | unset            | the evidence collector's token, 32 characters or more: it reads the open business checks with the details of those sarrafs, and adds evidence to them; unset = no collector |
 | `MAINTAINER_DAILY_HOUR_UTC` | `6`               | hour of the maintainer app's daily summary         |
 | `APP_URL`, `BUNDLER_URL` | unset                | also watched by the maintainer app's health decisions |
 | `MIN_PAYMASTER`, `MIN_EXECUTOR`, `MIN_UTILITY`, `MIN_KEEPER`, `MAX_LAG` | as `ops/prod/health.mjs` (keeper: 1 CELO) | when it opens a gas or health decision |
@@ -65,8 +65,8 @@ maintains Dovizir. It holds no key, sends no transaction and serves no calldata.
 
 | kind | opens | closes |
 | --- | --- | --- |
-| `business-check` | an unapproved sarraf backs the certification minimum | approved, suspended, or below 90% of the minimum |
-| `business-recheck` | an approval is a year old, or the sarraf changed its business details since (`businessRechecks` in `src/business-details.ts`, if that file is there) | approved again or withdrawn |
+| `business-check` | an unapproved sarraf with 1 USDT or more in the pool (`MIN_CHECK_BACKING`) sends its business details, or one that sent none backs the certification minimum | approved or suspended; sent details: changed (the new ones open their own) or deleted; none sent: below 90% of the minimum |
+| `business-recheck` | an approval is a year old, or the sarraf has business details, or has deleted them, in a version the approver did not have on the screen when approving (`businessChanges` in `src/business-details.ts`) | approved again or withdrawn, or the details changed once more |
 | `order-appeal` | a shop order is appealed, or its sarraf cannot or did not judge; urgent in the last 3 days | the order is closed on chain |
 | `cost-claim` | a filed claim can be paid, or was voted down | paid or withdrawn; voted down: after 30 days |
 | `gas-low` | under the minimum or 7 days of use; urgent under a quarter or 2 days | a quarter above the line |
@@ -155,6 +155,10 @@ maintainer do. The chain stays public; this governs what the service hands out. 
 | POST   | `/directory/resolve` | session of a member or sarraf, rate-limited per account and IP: `{q}` = @handle, ~token, sarraf slug, phone or email |
 | POST   | `/directory/register` | phone/email of a member, by its sarraf (session) or the operator token |
 | GET    | `/admin/sarrafs`     | certified sarrafs; with the maintainer's session all of them (`all: true`) and their business approvals |
+| POST   | `/business-details`  | a sarraf sets or deletes the details of its business, signed (`BusinessDetails`); 10 changes a day |
+| POST   | `/business-details/request` | what has to change, signed by the business approver, or by the maintainer while nobody is named (`BusinessChangeRequest`) |
+| POST   | `/business-details/seen` | session of whoever decides: the version on the screen an approval is signed from; an approval answers that version only |
+| GET    | `/business-details/:sarraf` | session of that sarraf; of the maintainer or the business approver (with every version); or the evidence collector's token while a check of that sarraf is open |
 | POST   | `/members/join`      | a signed join request; for an uncertified sarraf with the account's `consent` (the registry checks it) |
 | GET    | `/sarraf-slug/:slug` | the sarraf behind an invite link                           |
 | GET    | `/serials/pending`   | pending offline-note serials (notes are off by default)    |
