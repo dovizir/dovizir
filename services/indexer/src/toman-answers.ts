@@ -25,7 +25,7 @@
  */
 import type { FastifyInstance } from "fastify";
 import { parseAbiItem, type PublicClient } from "viem";
-import { tomanEscrowAbi, TOMAN_CONFIRM_WINDOW_S } from "@dovizir/sdk";
+import { tomanEscrowAbi, SILENCE_WINDOW_S } from "@dovizir/sdk";
 import type { DB } from "./db.js";
 import type { Notifier } from "./push.js";
 import type { PartState } from "./toman-escrow-chain.js";
@@ -365,7 +365,7 @@ export function registerTomanAnswers(app: FastifyInstance, deps: AnswerDeps): To
       .all(lc(who)) as { deal: string; owner: string; confirmer: string; answer: AnswerKind; sent_at: number; answered_at: number }[];
     return rows
       .filter((r) => deps.known(BigInt(r.deal)))
-      .map((r) => (r.answer === "silence" ? TOMAN_CONFIRM_WINDOW_S : Math.max(0, r.answered_at - r.sent_at)));
+      .map((r) => (r.answer === "silence" ? SILENCE_WINDOW_S : Math.max(0, r.answered_at - r.sent_at)));
   }
   const typical = (times: number[]): Speed | null => {
     const last = times.slice(0, SPEED_PARTS);

@@ -12,7 +12,7 @@ import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { TOMAN_CONFIRM_WINDOW_S } from "@dovizir/sdk";
+import { SILENCE_WINDOW_S } from "@dovizir/sdk";
 import { Card, Msg, btn2Cls } from "@/components/v1d-ui";
 import { Toman, Usdt, useNow, useTomanErrorText } from "@/components/toman/ui";
 import { AnswerCancelled, dealLink, useAnswers, useNotReceived, type AnswerSpeed, type Silence, type WaitingAnswer } from "@/lib/toman/api";
@@ -42,7 +42,7 @@ export function SilenceNote({ silence, mine }: { silence: Silence | null | undef
 export function BeforeMark({ releases, cash = false }: { releases: boolean; cash?: boolean }) {
   const t = useTranslations("toman.answer");
   const exact = useExactTime();
-  const time = exact(useNow(30_000) + TOMAN_CONFIRM_WINDOW_S);
+  const time = exact(useNow(30_000) + SILENCE_WINDOW_S);
   return (
     <p className="text-sm text-foreground" data-testid="before-mark" data-releases={releases && !cash ? "1" : "0"}>
       {cash ? t("beforeCash", { time }) : releases ? t("before", { time }) : t("beforeDispute", { time })}

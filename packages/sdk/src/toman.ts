@@ -279,9 +279,9 @@ export function rateCostWarning(buy: bigint, sell: bigint): boolean {
 // ----------------------------------------------------------------- disputes
 
 /** TomanEscrow's CONFIRM_WINDOW: how long the receiver of a sent part has to answer (not counting pauses). */
-export const TOMAN_CONFIRM_WINDOW_S = 3 * 86_400;
+export const SILENCE_WINDOW_S = 3 * 86_400;
 
-/** "There is a problem": the escrow's reasons (0 is the escrow's own: no answer in {TOMAN_CONFIRM_WINDOW_S}, and no receipt with a code to rely on). */
+/** "There is a problem": the escrow's reasons (0 is the escrow's own: no answer in {SILENCE_WINDOW_S}, and no receipt with a code to rely on). */
 export const TOMAN_DISPUTE_REASONS = { notReceived: 1, wrongAmount: 2, wrongCard: 3, fakeReceipt: 4 } as const;
 export type TomanDisputeReason = 0 | 1 | 2 | 3 | 4;
 
