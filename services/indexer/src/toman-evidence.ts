@@ -51,8 +51,8 @@ export interface PartHistory {
   steps: EvidenceStep[];
   /** Every judge ever drawn for the part (refused ones included). */
   judgesEver: string[];
-  /** Who opened the dispute: a side, or the escrow itself after three days without an answer. */
-  openedBy: EvidenceSide | "auto" | null;
+  /** Who opened the dispute: a side, the sarraf whose hawala it is ("owner"), or the escrow itself after three days without an answer. */
+  openedBy: EvidenceSide | "owner" | "auto" | null;
   result: { toPayee: bigint; toOwner: bigint; by: Outcome } | null;
   /** The fingerprint the payer marked the part sent with (receipt, else tracking code). */
   sentRef: string | null;
@@ -139,7 +139,7 @@ export function historyOf(logs: EscrowLog[], partId: number, deal: ChainDeal, pa
       }
       case "Disputed": {
         const reason = Number(a.reason) as DisputeReason;
-        openedBy = reason === 0 ? "auto" : sideOf(a.by as string, part);
+        openedBy = reason === 0 ? "auto" : (sideOf(a.by as string, part) ?? "owner");
         steps.push({ ...base, kind: reason === 0 ? "auto-disputed" : "disputed", by: reason === 0 ? { role: "anyone", name: null } : who(a.by as string), reason });
         break;
       }

@@ -126,6 +126,12 @@ export function initTomanSchema(db: DB): void {
       sig_id INTEGER NOT NULL,
       PRIMARY KEY (hash, signer)
     );
+    -- Toman booked although its receiver never confirmed it: three days passed
+    -- without an answer and the escrow paid. Its entries say so ({Entry.unconfirmed}).
+    CREATE TABLE IF NOT EXISTS toman_unconfirmed (
+      ref TEXT PRIMARY KEY,   -- the entries' ref
+      rep TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS toman_reservations (
       id          TEXT PRIMARY KEY,
       rep         TEXT NOT NULL,
@@ -516,11 +522,14 @@ export interface Entry {
   onChain?: boolean;
   /**
    * A fact the representative already stated by acting, so it counts with no
-   * signature: a purchase the representative confirmed on chain (its receipt,
-   * commission and fee), or toman another representative sent that this one
-   * confirmed arrived. Withholding a signature cannot keep such debt off the books.
+   * signature: a purchase the representative confirmed on chain, or let pass its
+   * three days (its receipt, commission and fee), or toman another
+   * representative sent that this one confirmed arrived. Withholding a signature
+   * or an answer cannot keep such debt off the books.
    */
   fact?: boolean;
+  /** Nobody confirmed this toman: three days without an answer counted as receipt. */
+  unconfirmed?: boolean;
 }
 
 const rowToEntry = (x: Row, signedBy: string[]): Entry => ({
@@ -688,6 +697,11 @@ export function appendPayment(
   return appendEntries(db, d, rep, proposer, items, now);
 }
 
+/** Written before the entries themselves, so none is ever without its note. */
+export function noteUnconfirmed(db: DB, rep: string, ref: string): void {
+  db.prepare("INSERT OR IGNORE INTO toman_unconfirmed (ref, rep) VALUES (?, ?)").run(ref, lc(rep));
+}
+
 export function entriesOf(db: DB, rep: string): Entry[] {
   const rows = db.prepare("SELECT * FROM toman_ledger WHERE rep = ? ORDER BY seq").all(lc(rep)) as Row[];
   const signed = db
@@ -713,8 +727,10 @@ export function entriesOf(db: DB, rep: string): Entry[] {
         )
       : []),
   ]);
+  const unconfirmed = new Set((db.prepare("SELECT ref FROM toman_unconfirmed WHERE rep = ?").all(lc(rep)) as { ref: string }[]).map((x) => x.ref));
   return rows.map((x) => {
     const e = rowToEntry(x, by.get(x.hash as string) ?? []);
+    if (unconfirmed.has(e.ref) && (e.kind === "receive" || e.kind === "pay")) e.unconfirmed = true;
     if (e.kind === "buy-with-hawala" && paid.has(e.ref)) e.onChain = true;
     if (facts.has(e.ref) && (e.ref.startsWith("purchase:") || e.ref.startsWith("orderin:") || e.kind === "receive")) e.fact = true;
     return e;

@@ -19,11 +19,11 @@ import { initTomanSchema, storeNameCheck } from "../src/toman-store.js";
 import { codeHashOf, initSaleSchema } from "../src/toman-sales.js";
 import { initPurchaseSchema } from "../src/toman-purchases.js";
 import { initOrderSchema } from "../src/toman-orders.js";
-import { registerTomanDisputeRoutes } from "../src/toman-dispute-routes.js";
+import { registerTomanDisputeRoutes, RELAYS_PER_DAY } from "../src/toman-dispute-routes.js";
 import { noteHashOf, reasonHashOf, type ChainDeal, type ChainPart, type DisputeChain, type EscrowLog } from "../src/toman-disputes.js";
 import { historyOf } from "../src/toman-evidence.js";
 import { extractEmbeddedFiles } from "../src/toman-evidence-pdf.js";
-import type { PartState } from "../src/toman-escrow-chain.js";
+import { NotSent, type PartState } from "../src/toman-escrow-chain.js";
 
 const CHAIN = 31337;
 const GUARD = "0x3333333333333333333333333333333333333333";
@@ -335,6 +335,53 @@ describe("toman disputes", () => {
     // A server without the keeper's key says so.
     const y = setup();
     expect((await y.as(cust, "POST", url, { reason: 1, signature: good })).json().code).toBe("no-relay");
+  });
+
+  it("counted as received by silence but not paid out: \"not received\" still goes, with evidence; what the receiver said itself is final", async () => {
+    const sent: unknown[][] = [];
+    const x = setup({ relay: async (...a) => void sent.push(a) });
+    const url = "/toman/disputes/7/0";
+    const say = async () => x.as(cust, "POST", `${url}/not-received`, { reason: 1, signature: await cust.signTypedData(buildTomanNotReceivedTypedData(7n, 0n, 1, CHAIN, ESCROW)) });
+    x.warp(3 * DAY);
+    x.part.state = "confirmed"; // another part of the deal is still open
+    for (const who of [cust, shop])
+      expect((await x.as(who, "GET", url)).json()).toMatchObject({ state: "confirmed", counted: true, confirmBy: null, onSilence: null, can: { dispute: true } });
+    expect((await x.as(shop, "POST", `${url}/evidence`, { text: "the transfer, as my bank shows it" })).statusCode).toBe(201);
+    expect((await say()).statusCode).toBe(201);
+    expect(sent).toHaveLength(1);
+    // The receiver's own confirmation clears the flag.
+    x.part.silenceReleases = false;
+    expect((await x.as(cust, "GET", url)).json()).toMatchObject({ counted: false, can: { dispute: false } });
+    expect((await x.as(shop, "POST", `${url}/evidence`, { text: "one more note" })).json().code).toBe("too-late");
+    expect((await say()).json().code).toBe("confirmed");
+    expect(sent).toHaveLength(1);
+  });
+
+  it("the sarraf may dispute what a representative sells from its hawala, not a customer's sale; all see who opened it", async () => {
+    const x = setup();
+    const url = "/toman/disputes/7/0";
+    expect((await x.as(sarraf, "GET", url)).json()).toMatchObject({ role: "sarraf", can: { dispute: false } });
+    Object.assign(x.deal, { owner: lo(sarraf), customerPays: true });
+    Object.assign(x.part, { payer: lo(cust), confirmer: lo(shop), payee: lo(cust) });
+    expect((await x.as(sarraf, "GET", url)).json()).toMatchObject({ role: "sarraf", side: null, can: { dispute: true, addEvidence: false, split: false, giveWay: null } });
+    x.disputeOnChain(lo(sarraf), 1);
+    expect((await x.as(sarraf, "GET", url)).json()).toMatchObject({ openedBy: "me", can: { dispute: false } });
+    for (const who of [cust, shop]) expect((await x.as(who, "GET", url)).json().openedBy).toBe("owner");
+  });
+
+  it("the server pays for a dozen answers of one account a day, whatever becomes of them; one it did not send does not count", async () => {
+    let outcome: Error = new NotSent("Toman: not signed");
+    const x = setup({ relay: async () => Promise.reject(outcome) });
+    const signature = await cust.signTypedData(buildTomanNotReceivedTypedData(7n, 0n, 1, CHAIN, ESCROW));
+    const say = () => x.as(cust, "POST", "/toman/disputes/7/0/not-received", { reason: 1, signature });
+    for (let i = 0; i <= RELAYS_PER_DAY; i++) expect((await say()).json().code).toBe("not-sent");
+    outcome = new Error("disputeBySignature reverted");
+    for (let i = 0; i < RELAYS_PER_DAY; i++) expect((await say()).json().code).toBe("not-sent");
+    x.warp(DAY - 1);
+    const r = await say();
+    expect([r.statusCode, r.json().code, r.headers["retry-after"]]).toEqual([429, "relay-limit", "1"]);
+    x.warp(1);
+    expect((await say()).json().code).toBe("not-sent");
   });
 
   it("a split one side signed is checked before the other side may use it; the escrow's digest matches", async () => {

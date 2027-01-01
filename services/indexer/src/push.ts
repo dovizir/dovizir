@@ -10,8 +10,9 @@
  *   DELETE /push/subscribe  { endpoint }                           read session
  *
  * Privacy: a payload is `{ "t": <type>, "id"?: <order/rfq id>, "at"?: <unix
- * time> }` and nothing else (`at`: a deadline, toman reminders only): no amount, name, bank text or address ever leaves for Google/Mozilla/
- * Apple. The app fetches the details (with its own session) after the click.
+ * time> }` and nothing else (`at`: a deadline, toman reminders only): no
+ * amount, name, bank text or address ever leaves for Google/Mozilla/Apple. The
+ * app fetches the details (with its own session) after the click.
  *
  * SSRF: the indexer POSTs to whatever URL a browser hands it, so endpoints
  * are https-only, default port, no credentials, no IP literals, a known push
@@ -51,7 +52,9 @@ export const PUSH_TYPES = [
   "device-added", // a passkey or backup key became an owner of the account (on-chain AddOwner)
   "toman-answer", // the toman was marked sent: answer before `at`, or the hawala is released (<deal>-<part>)
   "toman-answer-dispute", // the same, but silence opens a dispute (cash, or no receipt with its code)
-  "toman-released", // nobody answered in time: it counted as received
+  "toman-answer-owner", // to the sarraf whose hawala it is: its representative has not answered, and `at` comes near
+  "toman-counted", // nobody answered in time: it counts as received, but "not received" still stops it until the payout
+  "toman-released", // nobody answered in time: it counted as received, and the hawala is paid out
   "recovery-contacts", // the phone/email used for recovery was set, moved or removed
 ] as const;
 export type PushType = (typeof PUSH_TYPES)[number];
@@ -99,8 +102,8 @@ export function pushPayload(type: PushType, id?: string, at?: number): string {
 function sendOptions(type: PushType): { TTL: number; urgency: "normal" | "high" } {
   return type === "recovery" || type === "device-added" || type === "recovery-contacts"
     ? { TTL: 7 * 86400, urgency: "high" }
-    : type === "toman-answer" || type === "toman-answer-dispute"
-      ? { TTL: 86400, urgency: "high" } // the next reminder follows within a day
+    : type.startsWith("toman-answer") || type === "toman-counted"
+      ? { TTL: 86400, urgency: "high" } // the next reminder follows within a day; a counted part can still be stopped
       : { TTL: 86400, urgency: "normal" };
 }
 

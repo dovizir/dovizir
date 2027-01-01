@@ -48,7 +48,7 @@ import { consumeOnce, initAuthSchema, verifierOf, verifySigned } from "./auth.js
 import { tokenBucket } from "./rate-limit.js";
 import { initRampSchema } from "./ramp-store.js";
 import type { DataKey } from "./toman-crypto.js";
-import type { EscrowChain, NotReceivedRelay } from "./toman-escrow-chain.js";
+import type { EscrowChain, NotReceivedRelay, OnLinked } from "./toman-escrow-chain.js";
 import { registerTomanSaleRoutes } from "./toman-sale-routes.js";
 import { registerTomanPurchaseRoutes } from "./toman-purchase-routes.js";
 import { purgeHandoverReceipts, registerTomanSettleRoutes } from "./toman-settle-routes.js";
@@ -134,6 +134,8 @@ export interface TomanDeps {
   notify?: Notifier;
   /** Sends a receiver's signed "not received" (the keeper's key); absent = off. */
   relay?: NotReceivedRelay | null;
+  /** A deal became one of ours: the keeper may settle it. */
+  onLinked?: OnLinked;
 }
 
 const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
@@ -701,6 +703,7 @@ export function registerTomanRoutes(
         sentBack: ctx.flow === 2 && !!purchaseByEscrowId(db, r.dealId)?.back,
       };
     },
+    handleOf: deps.handleOf,
   });
 
   const sales = registerTomanSaleRoutes(app, {
@@ -716,6 +719,7 @@ export function registerTomanRoutes(
     now,
     limited,
     answers,
+    onLinked: deps.onLinked,
   });
 
   const purchases = registerTomanPurchaseRoutes(app, {
@@ -730,6 +734,7 @@ export function registerTomanRoutes(
     now,
     limited,
     answers,
+    onLinked: deps.onLinked,
     floatScanFrom: deps.floatScanFrom,
   });
   const orders = registerTomanOrderRoutes(app, {
@@ -745,6 +750,7 @@ export function registerTomanRoutes(
     now,
     limited,
     answers,
+    onLinked: deps.onLinked,
   });
   registerTomanSettleRoutes(app, {
     db,
@@ -873,6 +879,8 @@ function entryView(e: Entry, sarraf: boolean) {
     // Buying toman with hawala read on chain: the hawala arriving stands for the sarraf's signature.
     onChain: e.onChain === true,
     fact: e.fact === true,
+    // Three days without an answer counted as receipt: whoever signs should know nobody confirmed it.
+    unconfirmed: e.unconfirmed === true,
     ...(sarraf ? { representativeAddress: e.rep, prevHash: e.prevHash } : {}),
   };
 }

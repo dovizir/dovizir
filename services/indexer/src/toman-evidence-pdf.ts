@@ -162,7 +162,7 @@ function stepText(kind: StepKind, s: EvidenceFileInput["steps"][number]): string
     case "disputed":
       return `اعلام مشکل: ${REASON[s.reason ?? 1]}`;
     case "received-by-silence":
-      return "دریافت‌کننده‌ی تومان در مهلت سه‌روزه پاسخی نداد و پرداخت، رسیده به حساب آمد";
+      return "دریافت‌کننده‌ی تومان در مهلت سه‌روزه پاسخی نداد و تومان رسیده فرض شد";
     case "auto-disputed":
       return "سه روز بی‌پاسخ گذشت و اختلاف خودبه‌خود باز شد (رسید همراه با کد پیگیری ثبت نشده بود)";
     case "evidence":

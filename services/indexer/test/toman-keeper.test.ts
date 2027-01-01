@@ -1,10 +1,11 @@
 // The toman keeper against a fake chain: it draws judges as soon as the
 // committed block exists (never before), settles what is due by the chain's
 // clock, pays out confirmed parts held back only by a dispute, stops watching
-// closed parts, backs off after a revert, and resumes from its cursor.
+// closed parts, backs off after a revert, and resumes from its cursor. Then
+// its real chain reads and sends, with only the RPC client faked.
 import { describe, expect, it } from "vitest";
 import { openDb } from "../src/db.js";
-import { keeperStore, keeperTick, type KeeperChain, type PartState } from "../src/toman-escrow-chain.js";
+import { keeperStore, keeperTick, NotSent, RELAY_GAS, viemKeeperChain, watchDeal, type KeeperChain, type PartState } from "../src/toman-escrow-chain.js";
 
 type P = { state: PartState; drawBlock: bigint; due: number };
 
@@ -105,19 +106,149 @@ describe("toman keeper", () => {
 });
 
 describe("toman keeper, bounded", () => {
-  it("settles a Waiting part only for deals it knows, and sends at most maxSends a pass", async () => {
-    const db = openDb(":memory:");
-    const store = keeperStore(db);
+  const watched = (store: ReturnType<typeof keeperStore>) => store.watched().map((w) => `${w.dealId}/${w.partId}`);
+
+  it("settles a Waiting part only for deals it knows, stops watching the others' once their time is over, and sends at most maxSends a pass", async () => {
+    const store = keeperStore(openDb(":memory:"));
     const { c, chain } = fake();
     // A stranger's deal of 12 one-unit parts nobody marked sent, and our sale (deal 9).
     c.events.push({ block: 10n, dealId: 8n, partId: null, parts: 12 }, { block: 11n, dealId: 9n, partId: null, parts: 1 });
-    for (let i = 0; i < 12; i++) c.parts.set(`8/${i}`, { state: "waiting", drawBlock: 0n, due: 900 });
+    for (let i = 0; i < 12; i++) c.parts.set(`8/${i}`, { state: "waiting", drawBlock: 0n, due: 1_050 });
     c.parts.set("9/0", { state: "waiting", drawBlock: 0n, due: 900 });
-    const k = { chain, store, startBlock: 0n, known: (d: bigint) => d === 9n, maxSends: 2 };
+    const known = new Set([9n]);
+    const k = { chain, store, startBlock: 0n, known: (d: bigint) => known.has(d), maxSends: 2 };
     expect((await keeperTick(k)).sent).toEqual(["settle 9/0"]);
+    c.parts.set("9/0", { state: "closed", drawBlock: 0n, due: 0 });
+    expect(watched(store)).toHaveLength(13);
     // A dispute or a sent part needs a representative's markSent: those are acted on for any deal, within the cap.
-    for (let i = 0; i < 3; i++) c.parts.set(`8/${i}`, { state: "sent", drawBlock: 0n, due: 900 });
-    c.head = { number: 101n, timestamp: 1_100 };
+    for (let i = 0; i < 3; i++) c.parts.set(`8/${i}`, { state: "sent", drawBlock: 0n, due: 1_050 });
+    c.head = { number: 101n, timestamp: 1_050 };
     expect((await keeperTick(k)).sent).toEqual(["settle 8/0", "settle 8/1"]);
+    for (let i = 0; i < 2; i++) c.parts.set(`8/${i}`, { state: "closed", drawBlock: 0n, due: 0 });
+    c.head = { number: 102n, timestamp: 1_060 };
+    expect((await keeperTick(k)).sent).toEqual(["settle 8/2"]);
+    c.parts.set("8/2", { state: "closed", drawBlock: 0n, due: 0 });
+    await keeperTick(k);
+    expect(watched(store)).toEqual([]);
+    // Its app tells us only now: the deal is ours, and what is left of it goes back to its owner.
+    known.add(8n);
+    watchDeal(store, 8n, 12);
+    expect((await keeperTick(k)).sent).toEqual(["settle 8/3", "settle 8/4"]);
+  });
+
+  it("whatever fills its list, every part gets its turn: the longest waiting first", async () => {
+    const store = keeperStore(openDb(":memory:"));
+    const { c, chain } = fake();
+    // 600 parts that want nothing (confirmed, waiting for other parts), and ours after them.
+    for (let d = 1n; d <= 50n; d++) {
+      c.events.push({ block: 10n, dealId: d, partId: null, parts: 12 });
+      for (let i = 0; i < 12; i++) c.parts.set(`${d}/${i}`, { state: "confirmed", drawBlock: 0n, due: 0 });
+    }
+    c.events.push({ block: 11n, dealId: 51n, partId: null, parts: 1 });
+    c.parts.set("51/0", { state: "sent", drawBlock: 0n, due: 900 });
+    const k = { chain, store, startBlock: 0n };
+    expect((await keeperTick(k)).sent).toEqual([]);
+    expect((await keeperTick(k)).sent).toEqual(["settle 51/0"]);
+  });
+});
+
+const ESCROW = "0x00000000000000000000000000000000000000e5" as const;
+const ZERO = "0x0000000000000000000000000000000000000000";
+
+/** An RPC client and a wallet over a few parts; `dueAt` and events as the escrow gives them. */
+function rpc() {
+  const [WAITING, SENT, CONFIRMED, CLOSED] = [0, 1, 2, 5];
+  const s = {
+    head: { number: 100n, timestamp: 1_000n },
+    logs: [] as { event: string; block: bigint; args: Record<string, unknown> }[],
+    parts: new Map<string, { state: number; due: bigint }>(),
+    sent: [] as string[],
+    /** What the escrow says to a relayed answer, and how its transaction ends. */
+    refuses: false,
+    status: "success",
+    gas: [] as unknown[],
+  };
+  const client = {
+    getBlock: async () => s.head,
+    getLogs: async (q: { event: { name: string }; fromBlock: bigint; toBlock: bigint }) => s.logs.filter((l) => l.event === q.event.name && l.block >= q.fromBlock && l.block <= q.toBlock),
+    readContract: async ({ functionName, args: [d, p] }: { functionName: string; args: bigint[] }) => {
+      const of = [...s.parts].filter(([k]) => k.startsWith(`${d}/`)).map(([, x]) => x);
+      if (functionName === "partCount") return BigInt(of.length);
+      if (functionName === "dealOf") return { open: BigInt(of.filter((x) => x.state <= SENT).length), confirmed: BigInt(of.filter((x) => x.state === CONFIRMED).length) };
+      const x = s.parts.get(`${d}/${p}`)!;
+      return functionName === "dueAt" ? x.due : { state: x.state, drawBlock: 0n, judge1: ZERO };
+    },
+    simulateContract: async (q: { gas: bigint }) => {
+      s.gas.push(q.gas);
+      if (s.refuses) throw new Error("Toman: not signed");
+    },
+    waitForTransactionReceipt: async () => ({ status: s.status }),
+  };
+  const wallet = {
+    chain: null,
+    account: { address: ZERO },
+    writeContract: async (q: { functionName: string; args: bigint[]; gas?: bigint }) => {
+      s.sent.push(`${q.functionName}(${q.args.slice(0, 2).join(",")})`);
+      if (q.functionName === "disputeBySignature") s.gas.push(q.gas);
+      if (q.functionName === "settle") {
+        const x = s.parts.get(`${q.args[0]}/${q.args[1]}`)!;
+        Object.assign(x, { state: x.state === SENT ? CONFIRMED : CLOSED, due: 0n });
+        const of = [...s.parts].filter(([k]) => k.startsWith(`${q.args[0]}/`)).map(([, y]) => y);
+        if (of.every((y) => y.state > SENT)) for (const y of of) y.state = CLOSED;
+      }
+      return "0x01";
+    },
+  };
+  const open = (d: bigint, parts: { state?: number; due: bigint }[], block: bigint) => {
+    s.logs.push({ event: "DealOpened", block, args: { id: d } });
+    parts.forEach((x, i) => {
+      s.logs.push({ event: "PartAdded", block, args: { id: d, partId: BigInt(i) } });
+      s.parts.set(`${d}/${i}`, { state: x.state ?? WAITING, due: x.due });
+    });
+  };
+  return { s, open, SENT, CLOSED, chain: viemKeeperChain(client as never, wallet as never, ESCROW) };
+}
+
+describe("toman keeper, its chain", () => {
+  it("settles the part a split added as well, so the whole deal is paid", async () => {
+    const { s, open, SENT, CLOSED, chain } = rpc();
+    const k = { chain, store: keeperStore(openDb(":memory:")), startBlock: 1n };
+    open(1n, [{ due: 1_000_000n }], 90n);
+    await keeperTick(k);
+    // The sarraf splits the part between two representatives; both are marked sent, and nobody answers.
+    s.logs.push({ event: "PartAdded", block: 110n, args: { id: 1n, partId: 1n } });
+    s.parts.set("1/0", { state: SENT, due: 300_000n });
+    s.parts.set("1/1", { state: SENT, due: 300_000n });
+    for (const timestamp of [200_000n, 300_000n, 300_030n]) {
+      s.head = { number: s.head.number + 50n, timestamp };
+      await keeperTick(k);
+    }
+    expect(s.sent).toEqual(["settle(1,0)", "settle(1,1)"]);
+    expect([...s.parts.values()].map((x) => x.state)).toEqual([CLOSED, CLOSED]);
+  });
+
+  it("settles our deal in the first pass or two, however many worthless ones came before it", async () => {
+    const { s, open, SENT, chain } = rpc();
+    const k = { chain, store: keeperStore(openDb(":memory:")), startBlock: 1n, known: (d: bigint) => d === 90n };
+    for (let d = 1n; d <= 80n; d++) open(d, Array(12).fill({ due: 900n }), 50n);
+    open(90n, [{ state: SENT, due: 900n }], 60n);
+    for (let i = 0; i < 2; i++) await keeperTick(k);
+    expect(s.sent).toEqual(["settle(90,0)"]);
+    expect(k.store.watched().every((w) => w.dealId === 90n)).toBe(true);
+  });
+
+  it("a relayed answer gets a fixed amount of gas; one the escrow refuses is never sent", async () => {
+    const { s, chain } = rpc();
+    await chain.relayNotReceived(1n, 0, 1, "0x01");
+    expect(s.gas).toEqual([RELAY_GAS, RELAY_GAS]);
+    expect(RELAY_GAS).toBeLessThanOrEqual(1_000_000n);
+    s.refuses = true;
+    await expect(chain.relayNotReceived(1n, 0, 1, "0x01")).rejects.toThrow(NotSent);
+    expect(s.sent).toEqual(["disputeBySignature(1,0)"]);
+    // Sent and reverted: paid for, so it is not the same error.
+    Object.assign(s, { refuses: false, status: "reverted" });
+    const e = await chain.relayNotReceived(1n, 0, 1, "0x01").catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(Error);
+    expect(e).not.toBeInstanceOf(NotSent);
   });
 });

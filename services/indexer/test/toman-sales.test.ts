@@ -72,6 +72,7 @@ function setup() {
     floatDealsFrom: async (b: bigint) => ({ deals: [], next: b }),
     hawalaSent: async () => null,
   };
+  const linked: [bigint, number][] = [];
   const routes = registerTomanRoutes(app, {
     db,
     chainId: CHAIN,
@@ -85,6 +86,7 @@ function setup() {
     sarrafName: (x) => (x === lo(sarrafA) ? "Sarafi Ferdowsi" : x === lo(sarrafB) ? "Sarafi Golestan" : null),
     handleOf: (x) => (x === lo(shop) ? "corner-shop" : x === lo(cust) ? "sara" : null),
     escrow,
+    onLinked: (...x) => void linked.push(x),
     now: () => clock.t,
   });
   const as = (who?: PrivateKeyAccount) => (who ? { "x-who": lo(who) } : {});
@@ -152,7 +154,7 @@ function setup() {
     return { tx, id };
   };
   const setParts = (id: bigint, f: (p: PartNow) => Partial<PartNow>) => chain.parts.set(id, chain.parts.get(id)!.map((p) => ({ ...p, ...f(p) })));
-  return { db, app, home, clock, chain, get, post, rate, nameCheck, appoint, ready, fund, setParts, signAll, routes };
+  return { db, app, home, clock, chain, linked, get, post, rate, nameCheck, appoint, ready, fund, setParts, signAll, routes };
 }
 
 const sell = (s: ReturnType<typeof setup>, code: string, usdt: string, over: object = {}) =>
@@ -325,6 +327,21 @@ describe("escrow, card, receipt, confirmation, ledger", () => {
     expect(repHeld.reserved).toBe("0");
     // Over: no card any more.
     expect((await s.get(`/toman/sales/${sale.id}/card`, shop)).statusCode).toBe(404);
+  });
+
+  it("a sale the customer never answered is booked with a note that nobody confirmed the toman", async () => {
+    const s = setup();
+    s.rate(sarrafB, "2900000");
+    await s.nameCheck();
+    const { code } = await s.ready("20000000");
+    const sale = (await sell(s, code, "5000000")).json().sale;
+    const { tx, id } = s.fund(sale);
+    await s.post(`/toman/sales/${sale.id}/sync`, cust, { txHash: tx });
+    expect(s.linked).toEqual([[id, 1]]);
+    s.setParts(id, () => ({ state: "closed", paid: true, bySilence: true, toPayee: 5_000_000n }));
+    await s.routes.syncSales();
+    const l = (await s.get(`/toman/reps/${shop.address}/ledger`, sarrafB)).json().entries.slice(-3);
+    expect(l.map((e: any) => [e.kind, e.unconfirmed])).toEqual([["pay", true], ["commission", false], ["bank-fee", false]]);
   });
 
   it("the same receipt or tracking code is refused on another sale, and on chain", async () => {

@@ -4,14 +4,25 @@
  * behind them. The escrow is the truth (TomanEscrow.dueAt / settle); this only
  * watches it and tells people.
  *
- *   GET /toman/answers   the parts that wait for MY answer, and my own record
+ *   GET /toman/answers            the parts that wait for MY answer, the ones my
+ *                                 representatives leave open, and my own record
+ *   GET /toman/waiting/:account   how many wait for an account, and the first time
  *
  * Silence is receipt: three days after a part was marked sent with a receipt
- * AND a tracking code, the escrow releases the hawala if the receiver said
+ * AND a tracking code, the escrow counts it as received if the receiver said
  * nothing. So the receiver is told at once, then about 2 days, 1 day, 6 hours
- * and 1 hour before the release, and again whenever a pause moved the time.
- * Every reminder carries the exact time. Without both, or for cash, silence
- * opens a dispute instead, and the reminder says that.
+ * and 1 hour before that, and again whenever a pause moved the time. Every
+ * reminder carries the exact time. Without both, or for cash, silence opens a
+ * dispute instead, and the reminder says that.
+ *
+ * COUNTED, NOT PAID. A part silence counted as received stays in the escrow
+ * until no other part of its deal is open. "Not received" still stops it, so
+ * it stays in the list, and people are told "released" only once it is paid.
+ *
+ * THE SARRAF. When a customer buys, the hawala is the sarraf's and a
+ * representative answers. The sarraf may say "not received" too, so it gets
+ * the reminders from 2 days before the release on (not the first one: that
+ * would be a message for every purchase at every representative).
  *
  * Nothing here can tell a real receipt from a false one, and a push may never
  * arrive (push.ts): the app repeats the same list and time on its first screen.
@@ -27,7 +38,7 @@ import type { FastifyInstance } from "fastify";
 import { parseAbiItem, type PublicClient } from "viem";
 import { tomanEscrowAbi, SILENCE_WINDOW_S } from "@dovizir/sdk";
 import type { DB } from "./db.js";
-import type { Notifier } from "./push.js";
+import type { Notifier, PushType } from "./push.js";
 import type { PartState } from "./toman-escrow-chain.js";
 
 const lc = (a: string) => a.toLowerCase();
@@ -49,8 +60,9 @@ export const STREAK_S = 86_400;
 
 export interface AnswerEvent {
   dealId: bigint;
+  /** −1 for "paid": every part of the deal that was confirmed. */
   partId: number;
-  kind: "sent" | "confirmed" | "silence" | "disputed" | "closed";
+  kind: "sent" | "confirmed" | "silence" | "disputed" | "closed" | "paid";
   by: string;
   /** Disputed only: 0 = the escrow's own. */
   reason: number;
@@ -85,6 +97,7 @@ const EVENTS = [
   parseAbiItem("event Disputed(uint256 indexed id, uint256 partId, address indexed by, uint8 reason, uint64 drawBlock)"),
   parseAbiItem("event ReceivedBySilence(uint256 indexed id, uint256 partId)"),
   parseAbiItem("event PartClosed(uint256 indexed id, uint256 partId, uint256 toPayee, uint256 toOwner)"),
+  parseAbiItem("event DealPaid(uint256 indexed id)"),
 ] as const;
 const GUARD_VIEWS = [parseAbiItem("function guard() view returns (address)"), parseAbiItem("function pausedUntil() view returns (uint64)")] as const;
 
@@ -128,12 +141,11 @@ export function viemAnswerChain(client: PublicClient, address: `0x${string}`, io
       const events: AnswerEvent[] = [];
       for (const l of logs) {
         const a = l.args as Record<string, unknown>;
-        const st = Number(a.state);
         const kind =
-          l.eventName === "PartStatus" ? (st === 1 ? "sent" : st === 2 ? "confirmed" : null) : l.eventName === "Disputed" ? "disputed" : l.eventName === "ReceivedBySilence" ? "silence" : "closed";
+          l.eventName === "PartStatus" ? ([null, "sent", "confirmed"] as const)[Number(a.state)] : ({ Disputed: "disputed", ReceivedBySilence: "silence", PartClosed: "closed", DealPaid: "paid" } as const)[l.eventName];
         if (!kind) continue;
         if (!times.has(l.blockNumber)) times.set(l.blockNumber, Number((await client.getBlock({ blockNumber: l.blockNumber })).timestamp));
-        events.push({ dealId: a.id as bigint, partId: Number(a.partId), kind, by: lc(String(a.by ?? ZERO)), reason: Number(a.reason ?? 0), at: times.get(l.blockNumber)! });
+        events.push({ dealId: a.id as bigint, partId: Number(a.partId ?? -1), kind, by: lc(String(a.by ?? ZERO)), reason: Number(a.reason ?? 0), at: times.get(l.blockNumber)! });
       }
       return { events, next: to + 1n };
     },
@@ -146,6 +158,8 @@ export function viemAnswerChain(client: PublicClient, address: `0x${string}`, io
 export type AnswerKind = "received" | "not-received" | "silence" | "other";
 
 export interface AnswerRow {
+  /** How the question ended; null while it waits. */
+  answer: AnswerKind | null;
   dealId: bigint;
   partId: number;
   payer: string;
@@ -190,12 +204,14 @@ export function initAnswerSchema(db: DB): void {
       PRIMARY KEY (deal, part)
     );
     CREATE INDEX IF NOT EXISTS toman_answers_confirmer ON toman_answers (confirmer, answered_at);
+    CREATE INDEX IF NOT EXISTS toman_answers_owner ON toman_answers (owner);
     CREATE TABLE IF NOT EXISTS toman_answer_cursor (id INTEGER PRIMARY KEY CHECK (id = 1), block TEXT NOT NULL);
   `);
 }
 
 type Raw = Record<string, unknown>;
 const toRow = (x: Raw): AnswerRow => ({
+  answer: x.answer as AnswerKind | null,
   dealId: BigInt(x.deal as string),
   partId: x.part as number,
   payer: x.payer as string,
@@ -213,6 +229,14 @@ const toRow = (x: Raw): AnswerRow => ({
   readAt: x.read_at as number,
 });
 
+/** Silence counted it as received and it is not paid out yet: "not received" still stops it. */
+const counted = (r: AnswerRow) => r.answer === "silence" && r.state === "confirmed";
+/** The same in SQL, and a part that simply waits for an answer. */
+const COUNTED = "(answer = 'silence' AND state = 'confirmed')";
+const OPEN = `((answer IS NULL AND state = 'sent') OR ${COUNTED})`;
+/** Most parts one list shows. */
+const LIST = 50;
+
 /** The reminder a part is at when `left` seconds remain (0 = the first one). */
 export const stageAt = (left: number): number => REMIND_BEFORE_S.filter((s) => left <= s).length;
 
@@ -226,15 +250,18 @@ export interface OpenAnswer {
   onSilence: "release" | "dispute";
   /** The protocol is paused: the time may still move. */
   paused: boolean;
+  /** The time has passed and silence counted it as received, but the hawala is still in the escrow. */
+  counted?: true;
 }
 
-/** The first deadline of several parts one answer covers. */
-export const soonest = (xs: (OpenAnswer | null)[]): OpenAnswer | null => xs.reduce((a, b) => (a && b ? (b.releaseAt < a.releaseAt ? b : a) : (a ?? b)), null);
+/** The first deadline of several parts one answer covers (a counted part has none left). */
+export const soonest = (xs: (OpenAnswer | null)[]): OpenAnswer | null =>
+  xs.reduce((a, b) => (a && b ? (a.counted !== b.counted ? (a.counted ? b : a) : b.releaseAt < a.releaseAt ? b : a) : (a ?? b)), null);
 
 export interface TomanAnswers {
   /** Read new events and the open parts, send the reminders that are due. */
   sync(): Promise<void>;
-  /** An open part's deadline, as last read; null when nothing waits. */
+  /** What a part still open to an answer waits for, as last read; null when nothing does. */
   open(dealId: bigint, partId: number): OpenAnswer | null;
   /** The coarse step for the one who waits for `who` (representatives and sarrafs only: the caller checks). */
   speed(who: string): Speed | null;
@@ -256,6 +283,7 @@ export interface AnswerDeps {
   sarrafOfRep: (account: string) => string | undefined;
   /** What the list says about a part (null: a deal the server did not record). */
   describe: (row: AnswerRow) => Record<string, unknown> | null;
+  handleOf: (account: string) => string | null;
 }
 
 export function registerTomanAnswers(app: FastifyInstance, deps: AnswerDeps): TomanAnswers {
@@ -263,8 +291,9 @@ export function registerTomanAnswers(app: FastifyInstance, deps: AnswerDeps): To
   initAnswerSchema(db);
   const one = (d: bigint, p: number) => {
     const x = db.prepare("SELECT * FROM toman_answers WHERE deal = ? AND part = ?").get(d.toString(), p) as Raw | undefined;
-    return x && { ...toRow(x), answer: x.answer as AnswerKind | null };
+    return x && toRow(x);
   };
+  const rows = (where: string, ...args: unknown[]) => (db.prepare(`SELECT * FROM toman_answers WHERE ${where} ORDER BY due, CAST(deal AS INTEGER), part`).all(...args) as Raw[]).map(toRow);
   /**
    * Whose parts are followed: deals the server recorded, and deals it did not
    * (their app stopped between paying and telling us) when the hawala came from
@@ -272,6 +301,17 @@ export function registerTomanAnswers(app: FastifyInstance, deps: AnswerDeps): To
    * somebody naming a stranger as receiver, and must not make us remind them.
    */
   const ours = (r: Pick<AnswerRow, "dealId" | "confirmer" | "owner">) => deps.known(r.dealId) || r.confirmer === r.owner || deps.sarrafOfRep(r.confirmer) === r.owner;
+  const id = (r: AnswerRow) => `${r.dealId}-${r.partId}`;
+  /** Tell each receiver and the sarraf whose hawala it is (one person in a sale), once for a deal. */
+  const tell = (list: AnswerRow[], type: PushType) => {
+    const told = new Set<string>();
+    for (const r of list.filter(ours))
+      for (const who of [r.confirmer, r.owner]) {
+        const key = `${who} ${r.dealId}`;
+        if (!told.has(key)) deps.notify?.(who, type, id(r));
+        told.add(key);
+      }
+  };
 
   let pausedSeen = -1;
 
@@ -292,27 +332,44 @@ export function registerTomanAnswers(app: FastifyInstance, deps: AnswerDeps): To
 
   const answer = (d: bigint, p: number, kind: AnswerKind, at: number) =>
     db.prepare("UPDATE toman_answers SET answer = ?, answered_at = ? WHERE deal = ? AND part = ? AND answer IS NULL").run(kind, at, d.toString(), p).changes === 1;
+  const setState = (r: AnswerRow, state: PartState) => db.prepare("UPDATE toman_answers SET state = ? WHERE deal = ? AND part = ?").run(state, r.dealId.toString(), r.partId);
 
   async function scan(head: number, paused: boolean): Promise<void> {
     const c = db.prepare("SELECT block FROM toman_answer_cursor WHERE id = 1").get() as { block: string } | undefined;
     let from = c ? BigInt(c.block) : deps.scanFrom;
     for (let i = 0; i < 20; i++) {
       const { events, next } = await deps.chain!.eventsFrom(from);
+      const silent: AnswerRow[] = [];
       for (const e of events) {
+        const fresh = (r: AnswerRow) => now() - (e.at + r.skew) < 86_400;
         if (e.kind === "sent") {
           await readPart(e.dealId, e.partId, head, paused);
           db.prepare("UPDATE toman_answers SET sent_at = ? WHERE deal = ? AND part = ?").run(e.at, e.dealId.toString(), e.partId);
           continue;
         }
+        if (e.kind === "paid") {
+          const paid = rows(`deal = ? AND ${COUNTED}`, e.dealId.toString());
+          for (const r of paid) setState(r, "closed");
+          tell(paid.filter(fresh), "toman-released");
+          continue;
+        }
         const r = one(e.dealId, e.partId);
         if (!r) continue; // never marked sent: nobody was asked
         if (e.kind === "silence") {
-          const fresh = answer(e.dealId, e.partId, "silence", e.at);
-          if (fresh && ours(r) && now() - (e.at + r.skew) < 86_400) deps.notify?.(r.confirmer, "toman-released", `${e.dealId}-${e.partId}`);
+          if (!answer(e.dealId, e.partId, "silence", e.at)) continue;
+          setState(r, "confirmed");
+          if (fresh(r)) silent.push(r);
         } else if (e.kind === "confirmed") answer(e.dealId, e.partId, "received", e.at);
-        else if (e.kind === "disputed") answer(e.dealId, e.partId, e.reason === 0 ? "silence" : e.by === r.confirmer ? "not-received" : "other", e.at);
-        else answer(e.dealId, e.partId, "other", e.at);
+        else if (e.kind === "disputed") {
+          answer(e.dealId, e.partId, e.reason === 0 ? "silence" : e.by === r.confirmer ? "not-received" : "other", e.at);
+          setState(r, "disputed");
+        } else {
+          answer(e.dealId, e.partId, "other", e.at);
+          setState(r, "closed");
+        }
       }
+      // A deal of one part is paid in the same step: only what the deal's other parts hold back is "counted".
+      tell(silent.filter((r) => counted(one(r.dealId, r.partId)!)), "toman-counted");
       db.prepare("INSERT INTO toman_answer_cursor (id, block) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET block = excluded.block").run(next.toString());
       if (next === from) break;
       from = next;
@@ -322,12 +379,14 @@ export function registerTomanAnswers(app: FastifyInstance, deps: AnswerDeps): To
   function remind(r: AnswerRow, head: number): void {
     const left = r.due - head;
     // After the release time there is nothing left to warn about; during a pause the time is not fixed yet.
-    if (!deps.notify || r.state !== "sent" || left <= 0 || (r.paused && r.stage >= 0) || !ours(r)) return;
+    if (!deps.notify || r.state !== "sent" || left <= 0 || (r.paused && r.stage >= 0)) return;
     const stage = stageAt(left);
     const moved = r.stage >= 0 && Math.abs(r.due - r.toldDue) > MOVED_S;
     if (stage <= r.stage && !moved) return;
     db.prepare("UPDATE toman_answers SET stage = ?, told_due = ? WHERE deal = ? AND part = ?").run(stage, r.due, r.dealId.toString(), r.partId);
-    deps.notify(r.confirmer, r.releases ? "toman-answer" : "toman-answer-dispute", `${r.dealId}-${r.partId}`, { at: r.due + r.skew });
+    const at = { at: r.due + r.skew };
+    deps.notify(r.confirmer, r.releases ? "toman-answer" : "toman-answer-dispute", id(r), at);
+    if (r.releases && stage > 0 && r.owner !== r.confirmer) deps.notify(r.owner, "toman-answer-owner", id(r), at);
   }
 
   let running: Promise<void> | null = null;
@@ -338,11 +397,12 @@ export function registerTomanAnswers(app: FastifyInstance, deps: AnswerDeps): To
     const paused = until > head;
     await scan(head, paused);
     const all = until !== pausedSeen; // a pause started or ended early: every open time moved
-    const waiting = (db.prepare("SELECT * FROM toman_answers WHERE answer IS NULL").all() as Raw[]).map(toRow);
-    for (const r of waiting) {
+    const waiting = rows("answer IS NULL").map((r) => ({ r, mine: ours(r) }));
+    // Ours first. Other people's are read again only when a pause moved their time.
+    for (const { r, mine } of waiting.sort((a, b) => Number(b.mine) - Number(a.mine))) {
       try {
-        if (all || r.paused !== paused || r.readAt <= now() - REREAD_S) await readPart(r.dealId, r.partId, head, paused);
-        const x = one(r.dealId, r.partId);
+        if (all || r.paused !== paused || (mine && r.readAt <= now() - REREAD_S)) await readPart(r.dealId, r.partId, head, paused);
+        const x = mine && one(r.dealId, r.partId);
         if (x && x.answer === null) remind(x, head);
       } catch (e) {
         console.log(`[toman] answer ${r.dealId}/${r.partId}: ${(e as Error).name}`);
@@ -356,7 +416,7 @@ export function registerTomanAnswers(app: FastifyInstance, deps: AnswerDeps): To
       .catch((e) => console.log(`[toman] answers: ${(e as Error).name}`))
       .finally(() => (running = null)));
 
-  const openOf = (r: AnswerRow): OpenAnswer => ({ releaseAt: r.due + r.skew, onSilence: r.releases ? "release" : "dispute", paused: r.paused });
+  const openOf = (r: AnswerRow): OpenAnswer => ({ releaseAt: r.due + r.skew, onSilence: r.releases ? "release" : "dispute", paused: r.paused, ...(counted(r) ? { counted: true } : {}) });
 
   /** The last parts `who` had to answer, newest first: how long each took (silence: the whole window). */
   function record(who: string): number[] {
@@ -377,32 +437,55 @@ export function registerTomanAnswers(app: FastifyInstance, deps: AnswerDeps): To
     const who = deps.reader(req);
     if (!who) return reply.code(401).send({ error: "sign in first: POST /session/challenge, then /session" });
     const w = lc(who);
-    const waiting = (db.prepare("SELECT * FROM toman_answers WHERE confirmer = ? AND answer IS NULL AND state = 'sent' ORDER BY due LIMIT 50").all(w) as Raw[]).map(toRow).filter(ours);
+    const waiting = rows(`confirmer = ? AND ${OPEN}`, w).filter(ours).slice(0, LIST);
+    // My hawala, a representative's answer: the parts I was reminded of.
+    const owned = rows(`owner = ? AND confirmer <> owner AND releases = 1 AND ${OPEN}`, w)
+      .filter((r) => (counted(r) || stageAt(r.due + r.skew - now()) > 0) && ours(r))
+      .slice(0, LIST);
+    const view = (r: AnswerRow) => ({
+      dealId: r.dealId.toString(),
+      partId: r.partId,
+      usdt: r.amount.toString(),
+      sentAt: r.sentAt + r.skew,
+      ...openOf(r),
+      ...(deps.describe(r) ?? { flow: null }),
+    });
     const times = record(w);
     const broken = times.findIndex((s) => s > STREAK_S);
     return {
-      waiting: waiting.map((r) => ({
-        dealId: r.dealId.toString(),
-        partId: r.partId,
-        usdt: r.amount.toString(),
-        sentAt: r.sentAt + r.skew,
-        ...openOf(r),
-        ...(deps.describe(r) ?? { flow: null }),
-      })),
+      waiting: waiting.map(view),
+      owned: owned.map((r) => ({ ...view(r), representative: deps.handleOf(r.confirmer) })),
       mine: { usually: typical(times), streak: broken === -1 ? times.length : broken },
     };
+  });
+
+  /**
+   * No sign-in: the app has none after a fresh start, and must not keep quiet
+   * about a release then. It tells nobody anything new about an account: both
+   * figures follow from the escrow's public events (the account is the part's
+   * confirmer), and nothing only this server knows goes in. Not which deal it
+   * is, who pays, or how much; and not whether the deal is recorded here, so
+   * {ours} is not asked.
+   */
+  app.get("/toman/waiting/:account", async (req, reply) => {
+    const account = String((req.params as { account: string }).account);
+    if (!/^0x[0-9a-fA-F]{40}$/.test(account)) return reply.code(400).send({ error: "expected a 20-byte hex address" });
+    const x = db
+      .prepare(`SELECT COUNT(*) AS n, MIN(CASE WHEN state = 'sent' AND releases = 1 AND paused = 0 THEN due + skew END) AS at FROM toman_answers WHERE confirmer = ? AND ${OPEN}`)
+      .get(lc(account)) as { n: number; at: number | null };
+    return { count: x.n, releaseAt: x.at };
   });
 
   return {
     sync,
     open: (d, p) => {
       const r = one(d, p);
-      return r && r.answer === null && r.state === "sent" ? openOf(r) : null;
+      return r && ((r.answer === null && r.state === "sent") || counted(r)) ? openOf(r) : null;
     },
     speed: (who) => typical(record(who)),
     waitsFor: (d, p, who) => {
       const r = one(d, p);
-      return r && r.answer === null && r.confirmer === lc(who) && ours(r) ? r : null;
+      return r && (r.answer === null || counted(r)) && r.confirmer === lc(who) && ours(r) ? r : null;
     },
   };
 }

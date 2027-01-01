@@ -71,7 +71,7 @@ import { verifierOf } from "./auth.js";
 import { recoveryModuleAbi } from "@dovizir/sdk";
 import { registerTomanRoutes } from "./toman-routes.js";
 import { loadDataKey } from "./toman-crypto.js";
-import { keeperStore, keeperTick, viemEscrowChain, viemKeeperChain } from "./toman-escrow-chain.js";
+import { keeperStore, keeperTick, viemEscrowChain, viemKeeperChain, watchDeal } from "./toman-escrow-chain.js";
 import { viemDisputeChain } from "./toman-disputes.js";
 import { viemAnswerChain } from "./toman-answers.js";
 import { createWalletClient, defineChain, http } from "viem";
@@ -411,6 +411,7 @@ async function main() {
         cfg.tomanEscrow,
       )
     : null;
+  const watched = keeperChain ? keeperStore(db) : null;
   const toman = registerTomanRoutes(app, {
     db,
     chainId: cfg.chainId,
@@ -422,6 +423,7 @@ async function main() {
     answers: tomanEscrow ? viemAnswerChain(chainClient, cfg.tomanEscrow, cfg.addresses.iouToken) : null,
     notify,
     relay: keeperChain?.relayNotReceived ?? null,
+    onLinked: watched ? (dealId, parts) => watchDeal(watched, dealId, parts) : undefined,
     floatScanFrom: BigInt(cfg.startBlock),
     reader,
     maintainer,
@@ -453,10 +455,10 @@ async function main() {
         .finally(() => (syncing = false));
     }, 10_000).unref();
   }
-  if (keeperChain && keeperAccount) {
+  if (keeperChain && keeperAccount && watched) {
     const kdeps = {
       chain: keeperChain,
-      store: keeperStore(db),
+      store: watched,
       startBlock: cfg.startBlock,
       onMoved: (dealId: bigint) => void toman.syncSales(dealId).then(() => toman.syncDisputes(dealId)),
       known: (dealId: bigint) => toman.knownDeal(dealId),

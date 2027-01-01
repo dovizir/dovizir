@@ -51,7 +51,10 @@ export interface ChainPart {
   since: number;
   /** When `settle` may next act on it (0: never); paused time is in it. */
   due: number;
-  /** While sent: silence until `due` releases the hawala (else it opens a dispute). */
+  /**
+   * While sent: silence until `due` releases the hawala (else it opens a
+   * dispute). Still set once confirmed: nobody answered, silence counted it.
+   */
   silenceReleases: boolean;
   disputedAt: number;
   reason: number;
@@ -63,6 +66,9 @@ export interface ChainPart {
   /** Who may decide now (zero: nobody). */
   judgeNow: string;
 }
+
+/** Nobody has answered it: it waits for an answer, or silence counted it as received and it is not paid out yet. */
+export const unanswered = (p: Pick<ChainPart, "state" | "silenceReleases">) => p.state === "sent" || (p.state === "confirmed" && p.silenceReleases);
 
 export interface ChainDeal {
   owner: string;
@@ -254,6 +260,8 @@ export function initDisputeSchema(db: DB): void {
     CREATE INDEX IF NOT EXISTS toman_disputes_j2 ON toman_disputes (judge2);
     CREATE TABLE IF NOT EXISTS toman_dispute_cursor (id INTEGER PRIMARY KEY CHECK (id = 1), block TEXT NOT NULL);
     -- Disputes the scan saw but could not record yet (an RPC error, a deal not linked yet): retried, never lost.
+    -- "Not received" answers the keeper's key sent, per account (RELAYS_PER_DAY).
+    CREATE TABLE IF NOT EXISTS toman_relays (id INTEGER PRIMARY KEY, account TEXT NOT NULL, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS toman_dispute_pending (escrow_id TEXT NOT NULL, part INTEGER NOT NULL, since INTEGER NOT NULL, PRIMARY KEY (escrow_id, part));
     -- Evidence one side added (or is about to add). Image or note encrypted; the hash is what goes on chain.
     CREATE TABLE IF NOT EXISTS toman_evidence (

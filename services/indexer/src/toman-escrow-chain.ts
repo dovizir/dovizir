@@ -42,6 +42,11 @@ export interface PartNow {
   toPayee: bigint;
   /** Closed after being confirmed (paid in full), not given back or divided. */
   paid: boolean;
+  /**
+   * Confirmed (or paid) because nobody answered: the receiver never said the
+   * toman arrived, and until the payout "not received" still stops it.
+   */
+  bySilence?: boolean;
   drawBlock: bigint;
   judge1: string;
   /** Who pays the toman now (a large sale's sarraf may give a part to another representative). */
@@ -139,7 +144,7 @@ export function viemEscrowChain(client: PublicClient, address: `0x${string}`, io
       for (const l of statusLogs) if (Number(l.args.state) === 2) confirmed.add(Number(l.args.partId));
       const out: PartNow[] = [];
       for (let i = 0; i < count; i++) {
-        const p = await read<{ amount: bigint; toPayee: bigint; state: number; drawBlock: bigint; judge1: string; payer: string }>("partOf", [dealId, BigInt(i)]);
+        const p = await read<{ amount: bigint; toPayee: bigint; state: number; drawBlock: bigint; judge1: string; payer: string; silenceReleases: boolean }>("partOf", [dealId, BigInt(i)]);
         const state = STATES[Number(p.state)] ?? "closed";
         const paid = state === "closed" && confirmed.has(i) && !closedBy.has(i);
         out.push({
@@ -148,6 +153,8 @@ export function viemEscrowChain(client: PublicClient, address: `0x${string}`, io
           amount: p.amount,
           toPayee: paid ? p.amount : (closedBy.get(i) ?? p.toPayee),
           paid,
+          // The receiver's own confirmation clears the flag.
+          bySilence: (paid || state === "confirmed") && p.silenceReleases,
           drawBlock: p.drawBlock,
           judge1: lc(p.judge1 ?? ZERO),
           payer: lc(p.payer ?? ZERO),
@@ -241,20 +248,22 @@ export function viemEscrowChain(client: PublicClient, address: `0x${string}`, io
  *    and a party who dislikes the judges could wait for that; the other side's
  *    app should draw, and the keeper makes sure someone does.
  *  - settle once dueAt has passed (Waiting past the deal's time → back to the
- *    owner; Sent and unanswered for 3 days → received and paid out if it was
- *    marked with a receipt and its code, else disputed; judges silent →
- *    Undecided). The escrow decides which, and adds any paused time to dueAt.
+ *    owner; Sent and unanswered for 3 days → counted as received and paid out
+ *    with the deal's other parts if it was marked with a receipt and its code,
+ *    else disputed; judges silent → Undecided). The escrow decides which, and
+ *    adds any paused time to dueAt.
  *  - payOut when the deal's confirmed parts wait only for a disputed one.
  *
  * It sends from its own key (TOMAN_KEEPER_KEY, an EOA paying its own gas): no
  * server job sent transactions before, and none of these calls needs a party's
  * key or the paymaster. The same key relays a receiver's signed "not received"
- * (disputeBySignature) when their own step cannot be paid for. No key: the keeper is OFF (fail closed: never another
- * key), and the parties' apps remain the only ones who draw or settle.
+ * (disputeBySignature) when their own step cannot be paid for. No key: the
+ * keeper is OFF (fail closed: never another key), and the parties' apps remain
+ * the only ones who draw or settle.
  */
 export interface KeeperChain {
   head(): Promise<{ number: bigint; timestamp: number }>;
-  /** Deal and part ids that events since `fromBlock` (inclusive) mention: opened deals, disputes, refusals. */
+  /** Deal and part ids that events since `fromBlock` (inclusive) mention: opened deals, new parts (a split adds one), disputes, refusals. */
   touched(fromBlock: bigint, toBlock: bigint): Promise<{ dealId: bigint; partId: number | null; parts?: number }[]>;
   partCount(dealId: bigint): Promise<number>;
   part(dealId: bigint, partId: number): Promise<{ state: PartState; drawBlock: bigint; judge1: string; due: number }>;
@@ -262,8 +271,19 @@ export interface KeeperChain {
   send(functionName: "drawJudges" | "settle" | "payOut", args: bigint[]): Promise<void>;
 }
 
-/** Sends the confirmer's signed "not received" (disputeBySignature). Throws when the escrow refuses it. */
+/**
+ * Sends the confirmer's signed "not received" (disputeBySignature). Throws
+ * {@link NotSent} when nothing was sent (the escrow would refuse it, or the
+ * keeper's key cannot pay), any other error when it was sent and failed.
+ */
 export type NotReceivedRelay = (dealId: bigint, partId: number, reason: number, signature: Hex) => Promise<void>;
+export class NotSent extends Error {}
+/**
+ * The gas one relayed answer may use, whoever signs it: the signer's own wallet
+ * contract checks the signature, and it could use up whatever it is given. A
+ * passkey wallet's answer needs less than half of it.
+ */
+export const RELAY_GAS = 1_000_000n;
 
 export interface KeeperStore {
   cursor(): bigint | null;
@@ -271,6 +291,7 @@ export interface KeeperStore {
   /** `now`: look at it on the next pass even if it was backed off (a dispute or a refusal just happened). */
   watch(dealId: bigint, partId: number, now?: boolean): void;
   unwatch(dealId: bigint, partId: number): void;
+  /** The parts to look at, longest waiting first: whoever fills the list only makes it go round more slowly. */
   watched(): { dealId: bigint; partId: number; retryAt: number }[];
   backoff(dealId: bigint, partId: number, until: number): void;
 }
@@ -297,7 +318,7 @@ export function keeperStore(db: import("./db.js").DB): KeeperStore {
         .run(d.toString(), p),
     unwatch: (d, p) => void db.prepare("DELETE FROM toman_keeper_watch WHERE deal = ? AND part = ?").run(d.toString(), p),
     watched: () =>
-      (db.prepare("SELECT deal, part, retry_at FROM toman_keeper_watch ORDER BY CAST(deal AS INTEGER), part LIMIT 500").all() as { deal: string; part: number; retry_at: number }[]).map(
+      (db.prepare("SELECT deal, part, retry_at FROM toman_keeper_watch ORDER BY retry_at, CAST(deal AS INTEGER), part LIMIT 500").all() as { deal: string; part: number; retry_at: number }[]).map(
         (x) => ({ dealId: BigInt(x.deal), partId: x.part, retryAt: x.retry_at }),
       ),
     backoff: (d, p, until) => void db.prepare("UPDATE toman_keeper_watch SET retry_at = ? WHERE deal = ? AND part = ?").run(until, d.toString(), p),
@@ -320,15 +341,27 @@ export interface KeeperDeps {
    * so settling every Waiting part the escrow ever saw would let one cheap
    * transaction make the keeper pay for twelve. A Waiting part past its time goes
    * back to its owner, who can settle it from their own app; the keeper does
-   * that only for deals it knows. Disputes, refusals and payOut need a
-   * representative's markSent first, so they are not cheap to fake. Absent:
-   * every deal (tests).
+   * that only for deals it knows, and stops watching the others' (a deal linked
+   * later is watched again: {@link watchDeal}). Disputes, refusals and payOut
+   * need a representative's markSent first, so they are not cheap to fake.
+   * Absent: every deal (tests).
    */
   known?: (dealId: bigint) => boolean;
   /** Most transactions one pass sends (a burst waits for the next pass). Default 10. */
   maxSends?: number;
   /** Seconds between looks at a part with nothing to do (sooner when its due time comes first). Default 30. */
   idleSeconds?: number;
+}
+
+/** A Waiting part is looked at again after a day at most: marked sent meanwhile, it still has its three days. */
+const WAITING_IDLE_S = 86_400;
+
+/** The server has just linked a deal (with this many parts) to a record of its own. */
+export type OnLinked = (dealId: bigint, parts: number) => void;
+
+/** Watch every part of a deal now: a deal linked late may have been dropped before. */
+export function watchDeal(store: KeeperStore, dealId: bigint, parts: number): void {
+  for (let i = 0; i < parts; i++) store.watch(dealId, i, true);
 }
 
 /** One pass: scan new events, then act on every watched part that is due. Returns what it sent. */
@@ -359,23 +392,24 @@ export async function keeperTick(k: KeeperDeps): Promise<{ sent: string[] }> {
     const tag = `${w.dealId}/${w.partId}`;
     try {
       const p = await k.chain.part(w.dealId, w.partId);
+      const over = p.due !== 0 && head.timestamp >= p.due;
+      if (p.state === "closed" || (p.state === "waiting" && over && k.known && !k.known(w.dealId))) {
+        k.store.unwatch(w.dealId, w.partId);
+        continue;
+      }
       let act: { fn: "drawJudges" | "settle" | "payOut"; args: bigint[] } | null = null;
       if (p.state === "disputed" && p.drawBlock !== 0n && head.number > p.drawBlock) act = { fn: "drawJudges", args: [w.dealId, BigInt(w.partId)] };
-      else if (p.due !== 0 && head.timestamp >= p.due && (p.state !== "waiting" || !k.known || k.known(w.dealId)))
-        act = { fn: "settle", args: [w.dealId, BigInt(w.partId)] };
+      else if (over) act = { fn: "settle", args: [w.dealId, BigInt(w.partId)] };
       else if ((p.state === "confirmed" || p.state === "disputed" || p.state === "undecided") && !paidOut.has(String(w.dealId))) {
         const d = await k.chain.deal(w.dealId);
         if (d.open === 0 && d.confirmed > 0) act = { fn: "payOut", args: [w.dealId] };
-      }
-      if (p.state === "closed" || (p.state === "confirmed" && !act)) {
-        if (p.state === "closed") k.store.unwatch(w.dealId, w.partId);
-        continue;
       }
       if (!act) {
         // A draw waiting for its committed block is looked at every pass (its hash is readable only so long).
         if (p.state === "disputed" && p.drawBlock !== 0n) continue;
         // Nothing yet: look again after a while, or when its time comes (a dispute resets this).
-        k.store.backoff(w.dealId, w.partId, p.due > head.timestamp ? Math.min(p.due, head.timestamp + idle) : head.timestamp + idle);
+        const next = head.timestamp + (p.state === "waiting" ? WAITING_IDLE_S : idle);
+        k.store.backoff(w.dealId, w.partId, p.due > head.timestamp ? Math.min(p.due, next) : next);
         continue;
       }
       await k.chain.send(act.fn, act.args);
@@ -403,32 +437,35 @@ export function viemKeeperChain(client: PublicClient, wallet: WalletClient, addr
     last = r.catch(() => {});
     return r;
   };
+  const mined = async (functionName: string, hash: Hex) => {
+    const r = await client.waitForTransactionReceipt({ hash, timeout: 60_000 });
+    if (r.status !== "success") throw new Error(`${functionName} reverted`);
+  };
   const write = (functionName: string, args: readonly unknown[]) =>
-    inTurn(async () => {
-      const hash = await wallet.writeContract({ address, abi: tomanEscrowAbi, functionName, args, chain: wallet.chain, account: wallet.account! } as never);
-      const r = await client.waitForTransactionReceipt({ hash, timeout: 60_000 });
-      if (r.status !== "success") throw new Error(`${functionName} reverted`);
-    });
+    inTurn(async () =>
+      mined(functionName, await wallet.writeContract({ address, abi: tomanEscrowAbi, functionName, args, chain: wallet.chain, account: wallet.account! } as never)),
+    );
   const OPENED = parseAbiItem(
     "event DealOpened(uint256 indexed id, address indexed owner, address indexed sarraf, address customer, uint256 trancheId, uint256 amount, uint64 payBy, bool customerPays, address floatRep)",
   );
   const DISPUTED = parseAbiItem("event Disputed(uint256 indexed id, uint256 partId, address indexed by, uint8 reason, uint64 drawBlock)");
   const REFUSED = parseAbiItem("event JudgeRefused(uint256 indexed id, uint256 partId, address indexed by, address refused, uint64 drawBlock)");
+  const ADDED = parseAbiItem("event PartAdded(uint256 indexed id, uint256 partId, uint256 amount, address who, bool toWho)");
   return {
     async head() {
       const b = await client.getBlock({ blockTag: "latest" });
       return { number: b.number, timestamp: Number(b.timestamp) };
     },
     async touched(fromBlock, toBlock) {
-      const [o, d, r] = await Promise.all([
+      const [o, a, d, r] = await Promise.all([
         client.getLogs({ address, event: OPENED, fromBlock, toBlock }),
+        client.getLogs({ address, event: ADDED, fromBlock, toBlock }),
         client.getLogs({ address, event: DISPUTED, fromBlock, toBlock }),
         client.getLogs({ address, event: REFUSED, fromBlock, toBlock }),
       ]);
       return [
         ...o.map((l) => ({ dealId: l.args.id as bigint, partId: null })),
-        ...d.map((l) => ({ dealId: l.args.id as bigint, partId: Number(l.args.partId) })),
-        ...r.map((l) => ({ dealId: l.args.id as bigint, partId: Number(l.args.partId) })),
+        ...[...a, ...d, ...r].map((l) => ({ dealId: l.args.id as bigint, partId: Number(l.args.partId) })),
       ];
     },
     partCount: async (id) => Number(await read<bigint>("partCount", [id])),
@@ -444,7 +481,18 @@ export function viemKeeperChain(client: PublicClient, wallet: WalletClient, addr
       return { open: Number(d.open), confirmed: Number(d.confirmed) };
     },
     send: write,
-    // writeContract estimates first: a signature the escrow refuses costs the keeper nothing.
-    relayNotReceived: (dealId, partId, reason, signature) => write("disputeBySignature", [dealId, BigInt(partId), reason, signature]),
+    relayNotReceived: (dealId, partId, reason, signature) =>
+      inTurn(async () => {
+        const call = { address, abi: tomanEscrowAbi, functionName: "disputeBySignature", args: [dealId, BigInt(partId), reason, signature], account: wallet.account!, gas: RELAY_GAS };
+        let hash: Hex;
+        try {
+          // Tried first with the same gas: an answer the escrow refuses costs nothing.
+          await client.simulateContract(call as never);
+          hash = await wallet.writeContract({ ...call, chain: wallet.chain } as never);
+        } catch (e) {
+          throw new NotSent((e as Error).message);
+        }
+        await mined("disputeBySignature", hash);
+      }),
   };
 }
