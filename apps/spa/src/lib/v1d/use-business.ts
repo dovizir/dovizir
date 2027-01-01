@@ -27,8 +27,9 @@ async function call(path: string, body?: unknown): Promise<BusinessDetailsReply>
 }
 
 /**
- * The connected sarraf's own details. Reading needs its read session: a live
- * one is used at once, but only `open()` (a tap) asks for a signature.
+ * The connected sarraf's own details. Reading needs its read session: one that
+ * the desk opened is used as soon as it is there, but only `open()` (a tap)
+ * asks for a signature. When it runs out, what was read stays on the screen.
  */
 export function useBusinessDetails() {
   const { address } = useAccount();
@@ -38,10 +39,11 @@ export function useBusinessDetails() {
   const queryKey = ["business-details", address];
   const q = useQuery({
     queryKey,
-    enabled: !!address && !!rampSessionFor(address),
+    enabled: !!address,
     retry: 0,
-    refetchInterval: 60_000, // somebody may approve it, or ask for a change, while this is open
-    queryFn: () => call(`/${address}`),
+    // Somebody may approve it, or ask for a change, while this is open. Every 3 s: only a look for the session.
+    refetchInterval: ({ state }) => (state.data || state.error ? 60_000 : 3_000),
+    queryFn: () => (rampSessionFor(address) ? call(`/${address}`) : (qc.getQueryData<BusinessDetailsReply>(queryKey) ?? null)),
   });
 
   /** Signs and sends; null deletes. The answer is what now stands on the server. */
@@ -57,7 +59,7 @@ export function useBusinessDetails() {
   }
 
   return {
-    reply: q.data,
+    reply: q.data ?? undefined,
     open: async () => {
       await session.ensure();
       const r = await q.refetch();

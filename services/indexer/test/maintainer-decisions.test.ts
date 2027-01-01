@@ -42,6 +42,20 @@ describe("business-check", () => {
   it("has the public name if there is one", () => {
     expect(businessRules([deposit(FLOOR, T)], T, new Set(), () => "Golestan")[0].wanted[0].facts.name).toBe("Golestan");
   });
+  it("opens for sent details at any deposit, once for both reasons; not for an account that never deposited", () => {
+    const sent = (events: IndexedEvent[], o: object | null = {}, open = new Set<string>()) =>
+      businessRules(events, T, open, undefined, o && [{ sarraf: S, ref: "details-1", changedAt: T - 5, deleted: false, ...o }])[0];
+    expect(sent([]).wanted).toEqual([]);
+    expect(sent([deposit("1000000", T - 60)]).wanted).toMatchObject([{ kind: "business-check", subject: S, ref: "details-1", facts: { backing: "1000000", minimum: FLOOR, changedAt: String(T - 5) } }]);
+    const rich = [deposit(FLOOR, T - 60)];
+    expect(sent(rich).wanted.map((w) => w.ref)).toEqual(["details-1"]);
+    // Deleted: only the deposit counts.
+    expect(sent(rich, { deleted: true }).wanted.map((w) => w.ref)).toEqual([""]);
+    expect(sent([deposit("1000000", T - 60)], { deleted: true }).wanted).toEqual([]);
+    // Unreadable: nothing opens beside what is there, and nothing closes.
+    const d = { kind: "business-check" as const, subject: S, ref: "details-1" };
+    expect([sent(rich, null).wanted, sent(rich, null).judges(d), sent(rich).judges(d)]).toEqual([[], false, true]);
+  });
   it("closes on approval; a suspended or certified sarraf has none", () => {
     expect(check([deposit(FLOOR, T - 60), reg("BusinessApproved", T - 30, { at: String(T - 30) })])).toEqual([]);
     expect(check([deposit(FLOOR, T - 60), reg("Certified", T - 30)])).toEqual([]);
@@ -78,7 +92,7 @@ describe("business-recheck", () => {
   });
   it("opens for every change of the business details after the approval", () => {
     const e = [reg("BusinessApproved", T - DAY, { at: String(T - DAY) })];
-    const change = (o: object = {}) => [{ sarraf: S, ref: "details-3", approvedAt: T - DAY, changedAt: T - 5, deleted: false, ...o }];
+    const change = (o: object = {}) => [{ sarraf: S, ref: "details-3", changedAt: T - 5, deleted: false, ...o }];
     const rule = (events: IndexedEvent[], c: ReturnType<typeof change> | null) => businessRules(events, T, new Set(), () => "Golestan", c)[1];
     expect(rule(e, []).wanted).toEqual([]);
     expect(rule(e, change()).wanted).toEqual([

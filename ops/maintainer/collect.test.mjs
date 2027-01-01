@@ -200,20 +200,16 @@ test("recommend: any problem, or any missing proof, means look", () => {
 const TOKEN = "collector-token-of-thirty-two-characters";
 const decision = (o = {}) => ({ id: `business-check:${SUBJECT.toLowerCase()}:`, kind: "business-check", subject: SUBJECT, closedAt: null, evidence: [], ...o });
 
-test("due: open business checks not looked at for 3 days, or not since the details changed", () => {
+test("due: open business checks not looked at for 3 days", () => {
   const e = (check, ago) => ({ check, checkedAt: NOW - ago * DAY });
-  const given = { details: DETAILS, changedAt: NOW - 30 * DAY }, none = { details: null, changedAt: null };
-  assert.equal(isDue(decision(), given, NOW), true);
-  assert.equal(isDue(decision({ kind: "gas-low" }), given, NOW), false);
-  assert.equal(isDue(decision({ closedAt: 5 }), given, NOW), false);
-  assert.equal(isDue(decision({ subject: null }), given, NOW), false);
-  assert.equal(isDue(decision({ evidence: [e("phone", 2)] }), given, NOW), false);
-  assert.equal(isDue(decision({ evidence: [e("phone", 3)] }), given, NOW), true);
-  assert.equal(isDue(decision({ evidence: [e("details-given", 1)] }), none, NOW), false);
-  assert.equal(isDue(decision({ evidence: [e("details-given", 1)] }), given, NOW), true);
-  assert.equal(isDue(decision({ evidence: [e("phone", 2)] }), { ...given, changedAt: NOW - DAY }, NOW), true); // changed since
-  assert.equal(isDue(decision({ evidence: [e("phone", 2)] }), { details: null, changedAt: NOW - DAY }, NOW), true); // deleted since
-  assert.equal(isDue(decision({ evidence: [e("phone", 1)] }), { ...given, changedAt: NOW - 2 * DAY }, NOW), false);
+  assert.equal(isDue(decision(), NOW), true);
+  assert.equal(isDue(decision({ kind: "business-recheck" }), NOW), true);
+  assert.equal(isDue(decision({ kind: "gas-low" }), NOW), false);
+  assert.equal(isDue(decision({ closedAt: 5 }), NOW), false);
+  assert.equal(isDue(decision({ subject: null }), NOW), false);
+  assert.equal(isDue(decision({ evidence: [e("phone", 2)] }), NOW), false);
+  assert.equal(isDue(decision({ evidence: [e("phone", 3)] }), NOW), true);
+  assert.equal(isDue(decision({ evidence: [e("note", 1)] }), NOW), true); // somebody else's
 });
 
 /** The server: its decisions, and the details by account. */
@@ -222,11 +218,11 @@ function backend(decisions, details = {}, answer = () => ({})) {
   const fetchApi = async (url, o) => {
     calls.push({ url, ...o });
     const who = /\/business-details\/(0x[0-9a-f]{40})$/.exec(url)?.[1];
-    return { ok: true, status: 200, json: async () => (who ? details[who] ?? { details: null, changedAt: null, mark: MARK } : { decisions, now: NOW }), ...answer(url, o) };
+    return { ok: true, status: 200, json: async () => (who ? details[who] ?? { details: null, mark: MARK } : { decisions, now: NOW }), ...answer(url, o) };
   };
   return { calls, server: connect({ base: "https://app.test/_indexer", token: TOKEN, fetchApi }) };
 }
-const SERVED = { [SUBJECT.toLowerCase()]: { details: { ...DETAILS, name: "x", since: 2016 }, changedAt: NOW - DAY, mark: MARK } };
+const SERVED = { [SUBJECT.toLowerCase()]: { details: { ...DETAILS, name: "x", since: 2016 }, mark: MARK } };
 
 test("reads the details from the server and posts there with the token, which no log line and no outside request carries", async () => {
   const lines = [], w = world();
@@ -248,23 +244,13 @@ test("reads the details from the server and posts there with the token, which no
   assert.deepEqual(calls.map((c) => c.method), ["GET", "GET"]);
 });
 
-test("a result for earlier details is replaced, because the server keeps what is not sent again", async () => {
-  const old = (check) => ({ check, verdict: "ok", found: "the old website", url: "https://famous.test/", checkedAt: NOW - 2 * DAY });
-  const before = [old("website-live"), old("price-history"), old("telegram-history"), { ...old("note"), found: "not the collector's" }];
-  const sent = async (details) => {
-    const { calls, server } = backend([decision({ evidence: before })], { [SUBJECT.toLowerCase()]: { details, changedAt: NOW - DAY, mark: MARK } });
-    assert.deepEqual(await run({ server, get: world().get, now: () => NOW, log: () => {} }), { posted: 1, failed: 0 });
-    const body = JSON.parse(calls.at(-1).body);
-    return { ...body, of: Object.fromEntries(body.evidence.map((e) => [e.check, e])) };
-  };
-  const moved = await sent({ ...DETAILS, website: "", name: "x", since: 2016 }); // only Telegram and Instagram now
-  for (const c of ["website-live", "price-history"]) assert.deepEqual([moved.of[c].verdict, moved.of[c].url, /other details/.test(moved.of[c].found)], ["unknown", undefined, true], c);
-  assert.equal(moved.of["telegram-history"].verdict, "ok");
-  assert.match(moved.of["telegram-history"].url, /sarrafi_test/);
-  assert.equal(moved.recommendation, "look");
-  const gone = await sent(null); // deleted
-  assert.deepEqual(gone.evidence.map((e) => [e.check, e.verdict]), [["details-given", "unknown"], ["website-live", "unknown"], ["price-history", "unknown"], ["telegram-history", "unknown"]]);
-  assert.ok(!JSON.stringify(gone).includes("famous"));
+test("one looked at yesterday is left alone, unless forced", async () => {
+  const evidence = [{ check: "phone", verdict: "ok", found: "x", checkedAt: NOW - DAY }];
+  for (const force of [false, true]) {
+    const { calls, server } = backend([decision({ evidence })], SERVED);
+    await run({ server, get: world().get, now: () => NOW, log: () => {}, force });
+    assert.equal(calls.filter((c) => c.method === "POST").length, force ? 1 : 0);
+  }
 });
 
 test("the file is used only for a sarraf that gave the server nothing", async () => {

@@ -1,7 +1,7 @@
 /**
  * What a sarraf tells about its business, for the check that certification
- * needs. Private: only the sarraf, the maintainer and the evidence collector
- * read it from the indexer.
+ * needs. Private: only the sarraf, the maintainer, the business approver and
+ * the evidence collector read it from the indexer.
  *
  * The sarraf signs every field in clear, in its own domain and primaryType, so
  * no other signature can store or delete details. `normalizeBusinessDetails`
@@ -138,7 +138,7 @@ export function buildBusinessDetailsTypedData(u: BusinessDetailsUpdate, chainId:
   };
 }
 
-/** The maintainer tells the sarraf what has to change before its business can be approved. */
+/** Whoever decides about businesses (the approver; the maintainer while nobody is named) tells the sarraf what has to change first. */
 export interface BusinessChangeRequest {
   reviewer: Address;
   sarraf: Address;
@@ -168,10 +168,14 @@ export function buildBusinessChangeRequestTypedData(r: BusinessChangeRequest, ch
 
 // ------------------------------------------------------------------- replies
 
-/** Whatever happened last: nothing (or deleted), sent, approved, or asked to change (an approval withdrawn counts as that). */
-export type BusinessState = "none" | "checking" | "approved" | "change";
+/**
+ * Whatever happened last: nothing (or deleted), sent, approved, or asked to
+ * change (an approval withdrawn counts as that). "waiting": sent, and the check
+ * starts once the sarraf has put USDT in the pool.
+ */
+export type BusinessState = "none" | "waiting" | "checking" | "approved" | "change";
 
-/** GET /business-details/:sarraf (read session of that sarraf or the maintainer); the POSTs answer the same. */
+/** GET /business-details/:sarraf (read session of that sarraf, the maintainer or the approver); the POSTs answer the same. */
 export interface BusinessDetailsReply {
   /** As they stand now; null: never given, or deleted. */
   details: BusinessDetails | null;
@@ -179,15 +183,15 @@ export interface BusinessDetailsReply {
   version: number;
   changedAt: number | null;
   state: BusinessState;
-  /** With state "change": what has to change, in the maintainer's words. Text only. */
+  /** With state "change": what has to change, in the words of whoever checked. Text only. */
   request: string | null;
   /** The approval in force on the chain, whatever happened since. */
   approvedAt: number | null;
   /** What the sarraf writes on its own page, to show that the page is its own. */
   mark: string;
-  /** Only to the maintainer: every version, oldest first. */
+  /** Only to the maintainer and the approver: every version, oldest first. */
   history?: { version: number; at: number; deleted: boolean; details: BusinessDetails | null }[];
 }
 
-/** The same address with the evidence collector's token. */
-export type BusinessForCollector = Pick<BusinessDetailsReply, "details" | "changedAt" | "mark">;
+/** The same address with the evidence collector's token, while a check of this sarraf is open. */
+export type BusinessForCollector = Pick<BusinessDetailsReply, "details" | "mark">;

@@ -52,7 +52,7 @@ import { initMembersSchema, registerMembersRoutes } from "./members.js";
 import { registerAdminRoutes } from "./admin-routes.js";
 import { registerShopRoutes } from "./shop.js";
 import { mountPledges } from "./pledges.js";
-import { collectorToken, registerBusinessDetails } from "./business-details.js";
+import { businessChanges, registerBusinessDetails } from "./business-details.js";
 import { registerOpsRoutes } from "./ops.js";
 import { redactErrorReplies, redactProcessOutput } from "./redact.js";
 import { paymasterViews, entryPointViews, issuanceViews } from "./ops-abi.js";
@@ -71,7 +71,6 @@ import { mountMaintainer, optional, type GasSource } from "./maintainer.js";
 import { viemMaintainerChain, viemRefusalChain } from "./maintainer-chain.js";
 import { collectorFrom } from "./maintainer-routes.js";
 import { dailyHour } from "./maintainer-alerts.js";
-import type { BusinessRechecks } from "./maintainer-decisions.js";
 import type { FindSuspicious } from "./maintainer-suspicious.js";
 import { createRecoveryAlerter, initRecoveryAlertSchema } from "./recovery-alerts.js";
 import { createCodeSender } from "./code-sender.js";
@@ -491,7 +490,6 @@ async function main() {
 
   // Donor pledge register (pledges.ts). Off unless FEATURE_DONOR_PLEDGES=1.
   mountPledges(app, process.env, { db, reader, maintainer });
-  registerBusinessDetails(app, { db, chainId: cfg.chainId, guard: cfg.protocolGuard, chain: chainClient, reader, maintainer, collector: collectorToken(process.env), key: tomanKey });
 
   // Account recovery: phone + email requests for the maintainer to review, and
   // the backup-key lookup. The sender is checked HERE so a bad setting (the dev
@@ -574,7 +572,7 @@ async function main() {
     };
   const warn = (m: string) => console.warn(`[maintainer] ${m}`);
   const part = <T>(file: string, name: string) => optional<T>(new URL(file, import.meta.url), name, warn);
-  const rechecks = await part<BusinessRechecks>("./business-details.ts", "businessRechecks");
+  const collector = collectorFrom(process.env.MAINTAINER_COLLECTOR_TOKEN, warn);
   const maintainerApp = mountMaintainer(app, {
     db,
     startBlock: cfg.startBlock,
@@ -585,15 +583,16 @@ async function main() {
     gas: () => gasSources.filter((g) => g.address !== ZERO),
     services,
     findSuspicious: await part<FindSuspicious>("./maintainer-rules.ts", "findSuspicious"),
-    businessChanges: typeof rechecks === "function" ? (events, t) => rechecks(db, events, t) : rechecks,
+    businessChanges: (events) => businessChanges(db, events),
     refusals: cfg.tomanEscrow === ZERO ? null : viemRefusalChain(chainClient, cfg.tomanEscrow, cfg.startBlock),
     nameOf: (s) => loadProfiles(profilesPath)[s]?.name,
     push: pushService,
-    collector: collectorFrom(process.env.MAINTAINER_COLLECTOR_TOKEN, warn),
+    collector,
     dailyHour: dailyHour(process.env.MAINTAINER_DAILY_HOUR_UTC),
     maxLag: Number(process.env.MAX_LAG) || undefined,
     log: (m) => console.log(`[maintainer] ${m}`),
   });
+  registerBusinessDetails(app, { db, chainId: cfg.chainId, guard: cfg.protocolGuard, chain: chainClient, reader, roles: maintainerApp.roles, collector, key: tomanKey });
   if (configured) {
     afterMaintainer = () => void maintainerApp.afterSync();
     setInterval(() => void maintainerApp.tick(), 60_000).unref();

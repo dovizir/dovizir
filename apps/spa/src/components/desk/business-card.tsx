@@ -3,14 +3,14 @@ import { useLocale, useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
 import { BUSINESS_MAX, type BusinessDetails, type BusinessDetailsReply, type BusinessField, type BusinessProblem } from "@dovizir/sdk";
 import { Card, Field, Msg, btn2Cls, btnCls, inputCls } from "@/components/v1d-ui";
-import { useSarrafState } from "@/components/v1d-ledger";
 import { useFeeDate } from "@/components/desk/issuance-fee";
-import { fmt6 } from "@/lib/v1d/use-v1d";
 import { BUSINESS_FIELDS, BusinessError, readBusiness, sendProblem, typedFrom, yearFor } from "@/lib/v1d/business";
 import { useBusinessDetails } from "@/lib/v1d/use-business";
 
 const ltr = (s: string) => `\u2066${s}\u2069`;
 const hintCls = "text-xs text-muted";
+const dangerCls = "rounded-md border border-danger px-lg py-sm text-sm font-medium text-danger disabled:opacity-50";
+const PAGES: BusinessProblem[] = ["website", "telegram", "instagram"];
 const CHIP = {
   none: "bg-surface-alt text-muted",
   waiting: "bg-primary/10 text-primary",
@@ -75,22 +75,27 @@ function BusinessForm({ r, send, onSent, onCancel }: { r: BusinessDetailsReply; 
   const form = useRef<HTMLFormElement>(null);
   const [typed, setTyped] = useState(() => typedFrom(r.details, locale));
   const [bad, setBad] = useState<BusinessProblem[]>([]);
+  const [refusals, setRefusals] = useState(0);
   const { busy, go, note } = useSend(send);
   const example: Partial<Record<BusinessField, string>> = { website: ltr("example.com"), telegram: ltr("@name"), instagram: ltr("@name") };
 
+  // To the first wrong field after a refusal, and not while it is being corrected.
   useEffect(() => {
-    if (bad.length) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-  }, [bad]);
+    if (refusals) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [refusals]);
+  const refuse = (fields: BusinessProblem[]) => {
+    setBad(fields);
+    setRefusals((n) => n + 1);
+  };
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
     const read = readBusiness(typed, locale);
-    setBad(read.bad);
-    if (read.bad.length) return;
+    if (read.bad.length) return refuse(read.bad);
     const answer = await go(read.details);
     if (answer === "sent") onSent();
-    else if (answer !== "failed") setBad(answer);
+    else if (answer !== "failed") refuse(answer);
   }
 
   const field = (k: BusinessField, props: InputHTMLAttributes<HTMLInputElement> & { hint?: string }) => {
@@ -105,7 +110,10 @@ function BusinessForm({ r, send, onSent, onCancel }: { r: BusinessDetailsReply; 
       "aria-invalid": wrong || (k === "website" && bad.includes("page")) || undefined,
       "aria-describedby": say ? `business-${k}-note` : undefined,
     };
-    const change = (v: string) => setTyped((was) => ({ ...was, [k]: v }));
+    const change = (v: string) => {
+      setTyped((was) => ({ ...was, [k]: v }));
+      setBad((was) => was.filter((b) => b !== k && !(b === "page" && PAGES.includes(k))));
+    };
     return (
       <div className="flex flex-col gap-xs">
         <Field label={t(k)}>
@@ -152,13 +160,13 @@ function DeleteDetails({ r, send }: { r: BusinessDetailsReply; send: Send }) {
   const [asking, setAsking] = useState(false);
   const { busy, go, note } = useSend(send);
   if (!asking)
-    return <button type="button" className={`${btn2Cls} text-danger`} onClick={() => setAsking(true)} data-testid="business-delete">{t("delete")}</button>;
+    return <button type="button" className={dangerCls} onClick={() => setAsking(true)} data-testid="business-delete">{t("delete")}</button>;
   return (
     <div className="flex w-full flex-col gap-sm rounded-md bg-danger/10 p-md" role="group" aria-label={t("delete")}>
       <p className="text-sm text-foreground">{t("deleteAsk")}</p>
       <p className="text-sm text-foreground">{t(r.approvedAt ? "deleteApproved" : "deleteUnapproved")}</p>
       <div className="flex flex-wrap gap-sm">
-        <button type="button" className={`${btn2Cls} border-danger text-danger`} disabled={busy} onClick={() => void go(null)} data-testid="business-delete-yes">{busy ? "…" : t("deleteYes")}</button>
+        <button type="button" className={dangerCls} disabled={busy} onClick={() => void go(null)} data-testid="business-delete-yes">{busy ? "…" : t("deleteYes")}</button>
         <button type="button" className={btn2Cls} disabled={busy} onClick={() => setAsking(false)}>{t("deleteNo")}</button>
       </div>
       {note}
@@ -192,7 +200,6 @@ function Given({ details }: { details: BusinessDetails }) {
 function DetailsCard() {
   const t = useTranslations("business");
   const date = useFeeDate();
-  const s = useSarrafState().data;
   const { reply: r, open, send } = useBusinessDetails();
   const top = useRef<HTMLDivElement>(null);
   const [opening, setOpening] = useState<"no" | "yes" | "failed">("no");
@@ -202,9 +209,8 @@ function DetailsCard() {
     if (window.location.hash === "#business") top.current?.scrollIntoView({ block: "start" });
   }, []);
 
-  // The check starts when the deposit is enough for a certification.
-  const waiting = r?.state === "checking" && !r.approvedAt && !!s && s.supply < s.entry && s.twab < s.entry;
-  const state = waiting ? "waiting" : r?.state;
+  const state = r?.state;
+  const sent = state === "waiting" || state === "checking";
   const form = !!r && (editing || r.state === "change" || (r.state === "none" && !r.details));
 
   return (
@@ -235,8 +241,8 @@ function DetailsCard() {
           ) : (
             <>
               <div role="status" className="empty:hidden" data-testid="business-standing">
-                {r.state === "checking" ? (
-                  <Msg>{t(waiting ? "sentWaiting" : r.approvedAt ? "sentAgain" : "sent", { date: date(r.changedAt!), amount: waiting ? ltr(`${fmt6(s.entry)} USDT`) : "" })}</Msg>
+                {sent ? (
+                  <Msg>{t(state === "waiting" ? "sentWaiting" : r.approvedAt ? "sentAgain" : "sent", { date: date(r.changedAt!) })}</Msg>
                 ) : r.state === "approved" ? (
                   <Msg tone="success">{t("approvedOn", { date: date(r.approvedAt!) })}</Msg>
                 ) : r.state === "change" ? (
@@ -261,7 +267,7 @@ function DetailsCard() {
                 />
               ) : r.details ? (
                 <>
-                  {r.state === "checking" ? <Mark mark={r.mark} /> : null}
+                  {sent ? <Mark mark={r.mark} /> : null}
                   <Given details={r.details} />
                 </>
               ) : (

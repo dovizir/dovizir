@@ -1,5 +1,5 @@
-// A sarraf's business details: only its own fresh signature writes them, three
-// readers see them, nothing else does, and a change after an approval is not silent.
+// A sarraf's business details: only its own fresh signature writes them, four
+// readers see them, nothing else does, and each change opens its own check.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Fastify from "fastify";
 import { mkdtempSync } from "node:fs";
@@ -19,8 +19,10 @@ import {
   type BusinessDetails,
 } from "@dovizir/sdk";
 import { registerAdminRoutes } from "../src/admin-routes.js";
-import { businessRechecks, businessState, CHANGES_PER_DAY, collectorToken, MAX_ACCOUNTS, POST_RATE, registerBusinessDetails } from "../src/business-details.js";
+import { businessChanges, businessState, CHANGES_PER_DAY, MAX_ACCOUNTS, POST_RATE, registerBusinessDetails } from "../src/business-details.js";
 import { allEvents, openDb, upsertEvents } from "../src/db.js";
+import { mountMaintainer } from "../src/maintainer.js";
+import { initMaintainerSchema, reconcile } from "../src/maintainer-store.js";
 import { registerPrivateReads } from "../src/private-reads.js";
 import { redactErrorReplies } from "../src/redact.js";
 import { loadDataKey } from "../src/toman-crypto.js";
@@ -28,9 +30,10 @@ import type { IndexedEvent } from "../src/types.js";
 
 // Nobody can find two accounts with one short name for a test, so it is faked.
 const twin = vi.hoisted(() => ({ of: "" }));
+const hashed = vi.hoisted(() => vi.fn());
 vi.mock("@dovizir/sdk", async (real) => {
   const sdk = await real<typeof import("@dovizir/sdk")>();
-  return { ...sdk, sarrafSlug: (a: string) => sdk.sarrafSlug(a.toLowerCase() === twin.of ? SARRAF : a) };
+  return { ...sdk, sarrafSlug: (a: string) => (hashed(), sdk.sarrafSlug(a.toLowerCase() === twin.of ? SARRAF : a)) };
 });
 
 const CHAIN = 31337;
@@ -40,7 +43,9 @@ const GUARD = "0x3333333333333333333333333333333333333333";
 // Anvil's public dev keys.
 const maintainer = privateKeyToAccount("0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6");
 const sarraf = privateKeyToAccount("0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a");
+const approver = privateKeyToAccount("0x4bbbf85ce3377467afe5d46f804f221813b2bb87f24d81f60f1fcdbf7cbf4356");
 const other = privateKeyToAccount("0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d");
+const stranger = privateKeyToAccount("0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba");
 const SARRAF = sarraf.address.toLowerCase();
 const KEY = loadDataKey({ TOMAN_DATA_KEY: "11".repeat(32) });
 const TOKEN = "collector-token-of-thirty-two-characters";
@@ -55,17 +60,22 @@ let n = 0;
 const event = (name: string, at: number, args: Record<string, string> = {}, contract: IndexedEvent["contract"] = "sarrafRegistry"): IndexedEvent =>
   ({ contract, event: name, args: { sarraf: SARRAF, ...args }, blockNumber: ++n, blockTime: at, logIndex: 0, txHash: `0x${n.toString(16).padStart(64, "0")}` }) as IndexedEvent;
 
-function server(change: Partial<Parameters<typeof registerBusinessDetails>[1]> = {}) {
+const reader = (req: { headers: Record<string, unknown> }) => (req.headers["x-who"] as string | undefined)?.toLowerCase() ?? null;
+const collector = (req: { headers: Record<string, unknown> }) => req.headers.authorization === `Bearer ${TOKEN}`;
+
+/** With 1 USDT of the sarraf in the pool, unless told otherwise. */
+function server(change: Partial<Parameters<typeof registerBusinessDetails>[1]> = {}, deposited = true) {
   const db = openDb(":memory:");
+  initMaintainerSchema(db);
+  if (deposited) upsertEvents(db, [event("Deposited", NOW - DAY, { amount: "1000000" }, "reservePool")]);
   const app = Fastify();
   redactErrorReplies(app);
   const clock = { t: NOW };
-  const reader = (req: { headers: Record<string, unknown> }) => (req.headers["x-who"] as string | undefined)?.toLowerCase() ?? null;
   const deps = {
     db, chainId: CHAIN, guard: GUARD, reader, key: KEY, now: () => clock.t,
     chain: { verifyTypedData: (x: any) => verifyTypedData(x) }, // eslint-disable-line @typescript-eslint/no-explicit-any
-    maintainer: async () => maintainer.address as string | null,
-    collector: (req: { headers: Record<string, unknown> }) => req.headers.authorization === `Bearer ${TOKEN}`,
+    roles: async () => ({ maintainer: maintainer.address, approver: approver.address }),
+    collector,
     ...change,
   };
   registerBusinessDetails(app, deps);
@@ -82,7 +92,7 @@ async function signed(
   const update = { ...(action === "set" ? GIVEN : NO_BUSINESS_DETAILS), ...details, sarraf: as, action, issuedAt: at };
   return { update, signature: await by.signTypedData(buildBusinessDetailsTypedData({ ...update, issuedAt: BigInt(at) }, chainId, guard) as never) };
 }
-async function asks(text: string, version = 1, at = NOW, by: PrivateKeyAccount = maintainer, as = by.address) {
+async function asks(text: string, version = 1, at = NOW, by: PrivateKeyAccount = approver, as = by.address) {
   const request = { reviewer: as, sarraf: sarraf.address, version, text, issuedAt: at };
   return { request, signature: await by.signTypedData(buildBusinessChangeRequestTypedData({ ...request, issuedAt: BigInt(at) }, CHAIN, GUARD) as never) };
 }
@@ -213,38 +223,70 @@ describe("fields", () => {
 });
 
 describe("reading", () => {
-  it("the sarraf, the maintainer and the collector, each what it needs", async () => {
-    const { clock, post, get } = server();
+  const asCollector = { authorization: `Bearer ${TOKEN}` };
+  const check = (db: ReturnType<typeof openDb>, subjects: string[]) =>
+    reconcile(db, [{ judges: () => true, wanted: subjects.map((subject) => ({ kind: "business-check", urgency: "routine", subject, ref: "", facts: {}, dueAt: null })) }], NOW, NOW);
+
+  it("the sarraf, the maintainer, the approver and the collector, each what it needs", async () => {
+    const { db, clock, post, get } = server();
     await post(await signed());
     clock.t = NOW + 60;
     await post(await signed({ phone: "+982188000000" }, { at: NOW + 60 }));
-    expect((await get()).statusCode).toBe(401);
-    expect((await get(other.address)).statusCode).toBe(403);
-    expect((await get(undefined, { authorization: "Bearer wrong" })).statusCode).toBe(401);
     const mine = await get(sarraf.address);
     expect(mine.json()).not.toHaveProperty("history");
     expect(mine.headers["cache-control"]).toBe("no-store");
-    expect((await get(maintainer.address)).json().history).toEqual([
-      { version: 1, at: NOW, deleted: false, details: GIVEN },
-      { version: 2, at: NOW + 60, deleted: false, details: { ...GIVEN, phone: "+982188000000" } },
-    ]);
-    expect((await get(undefined, { authorization: `Bearer ${TOKEN}` })).json()).toEqual({ details: { ...GIVEN, phone: "+982188000000" }, changedAt: NOW + 60, mark: sarrafSlug(SARRAF) });
+    for (const who of [maintainer, approver])
+      expect((await get(who.address)).json()).toEqual({ ...mine.json(), history: [
+        { version: 1, at: NOW, deleted: false, details: GIVEN },
+        { version: 2, at: NOW + 60, deleted: false, details: { ...GIVEN, phone: "+982188000000" } },
+      ] });
+    check(db, [SARRAF]);
+    expect((await get(undefined, asCollector)).json()).toEqual({ details: { ...GIVEN, phone: "+982188000000" }, mark: sarrafSlug(SARRAF) });
   });
 
-  it("while the chain does not say who the maintainer is, only the sarraf reads", async () => {
-    const { post, get } = server({ maintainer: async () => { throw new Error("rpc down"); } });
+  it("nobody else: not a stranger, another sarraf, a replaced approver or a wrong token", async () => {
+    let named = approver.address as string;
+    const { db, post, get } = server({ roles: async () => ({ maintainer: maintainer.address, approver: named }) });
     await post(await signed());
-    expect((await get(maintainer.address)).statusCode).toBe(403);
-    expect((await get(sarraf.address)).statusCode).toBe(200);
+    await post(await signed({ name: "صرافی دیگر" }, { by: other, as: other.address }));
+    check(db, [SARRAF]);
+    expect((await get(approver.address)).statusCode).toBe(200);
+    named = stranger.address;
+    const refused = [await get(), await get(other.address), await get(approver.address), await get(undefined, { authorization: "Bearer wrong" }), await get(undefined, { authorization: TOKEN })];
+    expect(refused.map((r) => r.statusCode)).toEqual([401, 403, 403, 401, 401]);
+    for (const r of refused) for (const s of secrets) expect(r.body).not.toContain(s);
+  });
+
+  it("the collector reads them only while a check of that sarraf is open", async () => {
+    const { db, post, get } = server();
+    await post(await signed());
+    const codes = [];
+    for (const open of [[], [other.address], [SARRAF], []]) {
+      check(db, open);
+      codes.push((await get(undefined, asCollector)).statusCode);
+    }
+    expect(codes).toEqual([404, 404, 200, 404]);
+  });
+
+  it("while the chain does not say who decides, only the sarraf reads", async () => {
+    for (const roles of [{ maintainer: null, approver: undefined }, { maintainer: maintainer.address, approver: undefined }, { maintainer: null, approver: null }]) {
+      const { post, get } = server({ roles: async () => roles });
+      await post(await signed());
+      expect((await get(approver.address)).statusCode).toBe(503);
+      expect((await get(sarraf.address)).statusCode).toBe(200);
+    }
   });
 
   it("a short name that two accounts share proves nothing: the whole address is used", async () => {
-    const { post, get, db } = server();
-    await post(await signed());
-    twin.of = other.address.toLowerCase();
-    expect((await get(sarraf.address)).json().mark).toBe(sarrafSlug(SARRAF));
-    upsertEvents(db, [event("Deposited", NOW, { sarraf: twin.of, amount: "1" }, "reservePool")]);
-    expect((await get(sarraf.address)).json().mark).toBe(SARRAF);
+    for (const appears of ["by a deposit", "by its details"]) {
+      const { post, get, db } = server();
+      await post(await signed());
+      twin.of = other.address.toLowerCase();
+      expect((await get(sarraf.address)).json().mark).toBe(sarrafSlug(SARRAF));
+      if (appears === "by a deposit") upsertEvents(db, [event("Deposited", NOW, { sarraf: twin.of, amount: "1" }, "reservePool")]);
+      else await post(await signed({}, { by: other, as: other.address }));
+      expect((await get(sarraf.address)).json().mark, appears).toBe(SARRAF);
+    }
   });
 });
 
@@ -254,8 +296,8 @@ describe("private", () => {
     for (const k of ["log", "info", "warn", "error"] as const) vi.spyOn(console, k).mockImplementation((...a) => void said.push(a.map(String).join(" ")));
     const { app, db, deps, post } = server();
     upsertEvents(db, [event("Deposited", NOW - 9, { amount: "9000000000" }, "reservePool"), event("BusinessApproved", NOW - 8, { at: String(NOW - 8) }), event("Certified", NOW - 7)]);
-    registerPrivateReads(app, { ...deps, isSarraf: () => true, partyOf: () => ({ kind: "other" }) as never });
-    registerAdminRoutes(app, { ...deps, profilesPath: join(mkdtempSync(join(tmpdir(), "business-")), "p.json") });
+    registerPrivateReads(app, { ...deps, maintainer: async () => maintainer.address, isSarraf: () => true, partyOf: () => ({ kind: "other" }) as never });
+    registerAdminRoutes(app, { ...deps, maintainer: async () => maintainer.address, profilesPath: join(mkdtempSync(join(tmpdir(), "business-")), "p.json") });
     await post(await signed());
     const answers: string[] = [];
     for (const who of [undefined, sarraf.address, maintainer.address, other.address])
@@ -309,12 +351,16 @@ describe("limits", () => {
   });
 
   it("when strangers' keys have filled the list, an account with USDT in the pool still gets in", async () => {
-    const { db, post } = server();
-    const add = db.prepare("INSERT INTO business_details (sarraf, version, issued_at, at) VALUES (?, 1, 1, 1)");
+    const { db, post, get } = server({}, false);
+    const add = db.prepare("INSERT INTO business_details (sarraf, version, slug, issued_at, at) VALUES (?, 1, '', 1, 1)");
     db.transaction(() => { for (let i = 0; i < MAX_ACCOUNTS; i++) add.run(`0x${i.toString(16).padStart(40, "0")}`); })();
     expect((await post(await signed())).statusCode).toBe(503);
     upsertEvents(db, [event("Deposited", NOW, { amount: "1" }, "reservePool")]);
     expect((await post(await signed())).statusCode).toBe(201);
+    // And a read does not hash them all.
+    hashed.mockClear();
+    expect((await get(sarraf.address)).statusCode).toBe(200);
+    expect(hashed.mock.calls.length).toBeLessThan(5);
   });
 });
 
@@ -340,48 +386,56 @@ describe("the check", () => {
     expect(businessState({ at: 7, given: false }, undefined, yes(6)).state).toBe("none");
   });
 
-  it("a change after the approval asks for a new one, each with its own ref", async () => {
+  it("waits for an answer from the first sending, and again after every change, each with its own ref", async () => {
     const { clock, db, post, get } = server();
-    const rechecks = () => businessRechecks(db, allEvents(db), clock.t);
+    const waiting = () => businessChanges(db, allEvents(db));
+    expect(waiting()).toEqual([]);
     await post(await signed());
-    expect(rechecks()).toEqual([]); // never approved: the ordinary check covers it
+    expect(waiting()).toEqual([{ sarraf: SARRAF, ref: "details-1", changedAt: NOW, deleted: false }]);
     upsertEvents(db, [event("BusinessApproved", NOW + 50, { at: at(NOW + 50) })]);
     expect((await get(sarraf.address)).json()).toMatchObject({ state: "approved", approvedAt: NOW + 50 });
-    expect(rechecks()).toEqual([]);
+    expect(waiting()).toEqual([]);
 
     clock.t = NOW + 100;
     expect((await post(await signed({ website: "https://new-site.com/" }, { at: NOW + 100 }))).json()).toMatchObject({ state: "checking", approvedAt: NOW + 50, version: 2 });
-    expect(rechecks()).toEqual([{ sarraf: SARRAF, ref: "details-2", approvedAt: NOW + 50, changedAt: NOW + 100, deleted: false }]);
+    expect(waiting()).toEqual([{ sarraf: SARRAF, ref: "details-2", changedAt: NOW + 100, deleted: false }]);
     clock.t = NOW + 200;
     await post(await signed({ website: "https://newer-site.com/" }, { at: NOW + 200 }));
-    expect(rechecks().map((r) => r.ref)).toEqual(["details-3"]);
+    expect(waiting().map((c) => c.ref)).toEqual(["details-3"]);
 
     upsertEvents(db, [event("BusinessApproved", NOW + 300, { at: at(NOW + 300) })]);
-    expect(rechecks()).toEqual([]);
+    expect(waiting()).toEqual([]);
     clock.t = NOW + 400;
     await post(await signed({}, { at: NOW + 400, action: "delete" }));
     expect((await get(sarraf.address)).json()).toMatchObject({ state: "none", details: null, approvedAt: NOW + 300 });
-    expect(rechecks()).toMatchObject([{ ref: "details-4", deleted: true }]);
+    expect(waiting()).toMatchObject([{ ref: "details-4", deleted: true }]);
 
-    // Withdrawn: the approver has answered. New details in the notice time: look again.
+    // Withdrawn: the approver has answered. New details: look again.
     upsertEvents(db, [event("BusinessApprovalWithdrawn", NOW + 500, { from: at(NOW + 9999), reason: "no details" })]);
-    expect(rechecks()).toEqual([]);
+    expect(waiting()).toEqual([]);
     expect((await get(sarraf.address)).json()).toMatchObject({ state: "change", request: "no details", approvedAt: NOW + 300 });
     clock.t = NOW + 600;
     await post(await signed({}, { at: NOW + 600 }));
-    expect(rechecks()).toMatchObject([{ ref: "details-5", deleted: false }]);
-    clock.t = NOW + 9999; // the approval has ended: the ordinary check again
-    expect(rechecks()).toEqual([]);
+    expect(waiting()).toMatchObject([{ ref: "details-5", deleted: false }]);
+  });
+
+  it("an account without USDT in the pool can send them, and its check starts with the first deposit", async () => {
+    const { db, post, get } = server({}, false);
+    expect((await post(await signed())).json().state).toBe("waiting");
+    expect(businessChanges(db, allEvents(db))).toEqual([]);
+    upsertEvents(db, [event("Deposited", NOW + 5, { amount: "1000000" }, "reservePool")]);
+    expect((await get(sarraf.address)).json().state).toBe("checking");
+    expect(businessChanges(db, allEvents(db))).toHaveLength(1);
   });
 
   it("times are the chain's: on a chain running ahead a change is still after the approval", async () => {
-    const { clock, db, post } = server();
+    const { db, post } = server();
     upsertEvents(db, [event("BusinessApproved", NOW + 30 * DAY, { at: at(NOW + 30 * DAY) })]);
     expect((await post(await signed())).json()).toMatchObject({ state: "checking", changedAt: NOW + 30 * DAY });
-    expect(businessRechecks(db, allEvents(db), clock.t)).toHaveLength(1);
+    expect(businessChanges(db, allEvents(db))).toHaveLength(1);
   });
 
-  it("deleting wipes every version and the request; the times stay for the maintainer", async () => {
+  it("deleting wipes every version and the request; the times stay for whoever decides", async () => {
     const { clock, db, post, get } = server();
     await post(await signed());
     await post(await signed({ since: 2017 }, { at: NOW + 1 }));
@@ -390,7 +444,7 @@ describe("the check", () => {
     await post(await signed({}, { at: NOW + 60, action: "delete" }));
     expect(db.prepare("SELECT COUNT(*) n FROM business_details WHERE sealed IS NOT NULL").get()).toEqual({ n: 0 });
     expect(db.prepare("SELECT COUNT(*) n FROM business_requests WHERE sealed IS NOT NULL").get()).toEqual({ n: 0 });
-    expect((await get(maintainer.address)).json()).toMatchObject({ state: "none", request: null, history: [
+    expect((await get(approver.address)).json()).toMatchObject({ state: "none", request: null, history: [
       { version: 1, at: NOW, deleted: false, details: null }, { version: 2, at: NOW, deleted: false, details: null }, { version: 3, at: NOW + 60, deleted: true, details: null },
     ] });
     expect((await post(await signed({}, { at: NOW + 61, action: "delete" }))).statusCode).toBe(409);
@@ -401,7 +455,7 @@ describe("the check", () => {
 describe("asking for a change", () => {
   const URL = "/business-details/request";
 
-  it("the maintainer's words reach the sarraf until it sends again, even unchanged", async () => {
+  it("the approver's words reach the sarraf until it sends again, even unchanged", async () => {
     const { clock, post, get } = server();
     await post(await signed());
     expect((await post(await asks("The phone number is not on your website."), URL)).statusCode).toBe(201);
@@ -422,27 +476,85 @@ describe("asking for a change", () => {
     expect((await get(sarraf.address)).json().state).toBe("checking");
   });
 
-  it("only from the maintainer, about details that exist, in plain text", async () => {
+  it("only from the one who decides, as for every business check: the maintainer while no approver is named", async () => {
+    const codes = async (roles: { maintainer: string | null; approver: string | null | undefined }) => {
+      const { post } = server({ roles: async () => roles });
+      await post(await signed());
+      const by = async (who: PrivateKeyAccount) => (await post(await asks("x", 1, NOW, who), URL)).statusCode;
+      return [await by(sarraf), await by(maintainer), await by(approver)];
+    };
+    expect(await codes({ maintainer: maintainer.address, approver: approver.address })).toEqual([403, 403, 201]);
+    expect(await codes({ maintainer: maintainer.address, approver: null })).toEqual([403, 201, 403]);
+    expect(await codes({ maintainer: maintainer.address, approver: undefined })).toEqual([503, 503, 503]);
+  });
+
+  it("only about details that exist, signed by that account, in plain text", async () => {
     const { post } = server();
     expect((await post(await asks("x"), URL)).statusCode).toBe(409);
     await post(await signed());
-    expect((await post(await asks("x", 1, NOW, sarraf), URL)).statusCode).toBe(403);
-    expect((await post(await asks("x", 1, NOW, sarraf, maintainer.address), URL)).statusCode).toBe(401);
+    expect((await post(await asks("x", 1, NOW, sarraf, approver.address), URL)).statusCode).toBe(401);
     expect((await post(await asks("x", 1, NOW - 601), URL)).statusCode).toBe(401);
     expect((await post(await asks("x".repeat(301)), URL)).statusCode).toBe(400);
     expect((await post(await asks("a\u202eb"), URL)).statusCode).toBe(400);
   });
 });
 
-describe("the collector's token", () => {
-  const is = (token: string | undefined, authorization?: string) => collectorToken({ MAINTAINER_COLLECTOR_TOKEN: token })({ headers: { authorization } });
+describe("from the form to the decision", () => {
+  it("one open check at a time, whatever the sarraf sends, deposits or deletes", async () => {
+    const clock = { t: NOW };
+    const db = openDb(":memory:");
+    const app = Fastify();
+    const service = mountMaintainer(app, {
+      db, startBlock: 0n, guard: GUARD, reader, collector, gas: () => [], now: () => clock.t,
+      maintainer: async () => maintainer.address,
+      businessChanges: (events) => businessChanges(db, events),
+      chain: { head: async () => 0n, headTime: async () => clock.t, approver: async () => approver.address, claims: null },
+    });
+    registerBusinessDetails(app, { db, chainId: CHAIN, guard: GUARD, chain: { verifyTypedData: (x: any) => verifyTypedData(x) }, reader, collector, roles: service.roles, key: KEY, now: () => clock.t }); // eslint-disable-line @typescript-eslint/no-explicit-any
+    const send = async (d: Partial<BusinessDetails>, action: "set" | "delete" = "set") =>
+      (await app.inject({ method: "POST", url: "/business-details", payload: await signed(d, { at: clock.t, action }) })).json().state;
+    const chain = (...e: Parameters<typeof event>[]) => upsertEvents(db, e.map((x) => event(...x)));
+    const as = { approver: { "x-who": approver.address }, collector: { authorization: `Bearer ${TOKEN}` } };
+    /** After the next pass of the rules. */
+    const open = async () => {
+      clock.t += 60;
+      await service.afterSync();
+      const { decisions } = (await app.inject({ url: "/maintainer/decisions", headers: as.approver })).json();
+      return decisions.map((d: { kind: string; ref: string; evidence: unknown[] }) => `${d.kind} ${d.ref} ${d.evidence.length}`.trim());
+    };
+    const evidence = (ref: string) => app.inject({
+      method: "POST", url: `/maintainer/decisions/${encodeURIComponent(`business-check:${SARRAF}:${ref}`)}/evidence`, headers: as.collector,
+      payload: { evidence: [{ check: "phone", verdict: "ok", found: "x", checkedAt: clock.t }], recommendation: null },
+    });
+    const collected = async () => (await app.inject({ url: `/business-details/${SARRAF}`, headers: as.collector })).statusCode;
 
-  it("only the whole token counts", () => {
-    expect(is(`${TOKEN}\n`, `Bearer ${TOKEN}`)).toBe(true);
-    for (const h of [undefined, "", TOKEN, "Bearer ", `Bearer ${TOKEN.slice(1)}`, `Bearer ${TOKEN}x`]) expect(is(TOKEN, h), String(h)).toBe(false);
-  });
+    expect(await send({})).toBe("waiting");
+    expect([await open(), await collected()]).toEqual([[], 404]);
+    chain(["Deposited", clock.t, { amount: "1000000" }, "reservePool"]);
+    expect([await open(), await collected()]).toEqual([["business-check details-1 0"], 200]);
+    expect((await evidence("details-1")).statusCode).toBe(200);
+    chain(["Deposited", clock.t, { amount: "9000000000" }, "reservePool"]); // now the deposit asks for one as well
+    expect(await open()).toEqual(["business-check details-1 1"]);
 
-  it("unset or too short: nobody is the collector", () => {
-    for (const t of [undefined, "", "short", TOKEN.slice(0, 31)]) expect(is(t, `Bearer ${t ?? ""}`), String(t)).toBe(false);
+    expect(await send({ since: 2015 })).toBe("checking");
+    expect(await open()).toEqual(["business-check details-2 0"]); // nothing found for other details
+    expect((await evidence("details-1")).statusCode).toBe(404);
+    await send({}, "delete");
+    expect(await open()).toEqual(["business-check  0"]); // the deposit's own
+    await send({});
+    expect(await open()).toEqual(["business-check details-4 0"]);
+
+    chain(["BusinessApproved", clock.t, { at: String(clock.t) }]);
+    expect([await open(), await collected()]).toEqual([[], 404]);
+    await send({ since: 2014 });
+    expect(await open()).toEqual(["business-recheck details-5 0"]);
+    await send({}, "delete");
+    expect(await open()).toEqual(["business-recheck details-6 0"]);
+    chain(["BusinessApprovalWithdrawn", clock.t, { from: String(clock.t + 7 * DAY), reason: "no details" }]);
+    expect(await open()).toEqual([]);
+    clock.t += 8 * DAY;
+    expect(await open()).toEqual([]); // answered, and nothing new since
+    await send({});
+    expect(await open()).toEqual(["business-check details-7 0"]);
   });
 });

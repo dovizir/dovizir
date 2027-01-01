@@ -3,25 +3,27 @@
  * needs (sdk/business.ts).
  *
  *   POST /business-details           set or delete, signed by the sarraf itself
- *   POST /business-details/request   what has to change, signed by the maintainer ("" takes it back)
- *   GET  /business-details/:sarraf   read session of that sarraf or the maintainer,
- *                                    or the evidence collector's token
+ *   POST /business-details/request   what has to change ("" takes it back), signed by whoever decides:
+ *                                    the business approver, or the maintainer while nobody is named
+ *   GET  /business-details/:sarraf   read session of that sarraf, the maintainer or the approver;
+ *                                    the evidence collector's token while a check of it is open
  *
  * Private: no other route reads these tables, nothing of it is logged or
  * pushed, and no error repeats what was sent. At rest it is encrypted
  * (toman-crypto.ts); without TOMAN_DATA_KEY nothing is taken or given.
  *
- * Every version is kept with its time, so the maintainer sees what changed
- * after an approval, and `businessRechecks` says whose business must be checked
- * again for it. Deleting wipes the contents of every version. The times stay,
- * and with them the last issuedAt: an old signature cannot bring anything back.
+ * Every version is kept with its time, so whoever decides sees what changed
+ * after an approval, and `businessChanges` says which ones still need an
+ * answer: each opens its own check (maintainer-decisions.ts). Deleting wipes
+ * the contents of every version. The times stay, and with them the last
+ * issuedAt: an old signature cannot bring anything back.
  */
-import { createHash, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import {
   buildBusinessChangeRequestTypedData,
   buildBusinessDetailsTypedData,
+  BUSINESS_DECISION_KINDS,
   BUSINESS_MAX,
   BUSINESS_TTL_SECONDS,
   NO_BUSINESS_DETAILS,
@@ -38,6 +40,9 @@ import {
 import { allEvents, type DB } from "./db.js";
 import { verifySigned } from "./auth.js";
 import { approvalOf, chainNow, knownSarrafs } from "./derive.js";
+import { checkable, type BusinessChange } from "./maintainer-decisions.js";
+import type { MaintainerRouteDeps } from "./maintainer-routes.js";
+import { listDecisions } from "./maintainer-store.js";
 import { tokenBucket } from "./rate-limit.js";
 import { open, seal, type DataKey } from "./toman-crypto.js";
 import type { IndexedEvent } from "./types.js";
@@ -54,12 +59,14 @@ export function initBusinessSchema(db: DB): void {
     CREATE TABLE IF NOT EXISTS business_details (
       sarraf    TEXT NOT NULL,
       version   INTEGER NOT NULL,            -- 1, 2, 3… per sarraf
+      slug      TEXT NOT NULL,               -- its short name: hashing everybody's on each read would stall the server
       deleted   INTEGER NOT NULL DEFAULT 0,  -- this version is a deletion
       sealed    TEXT,                        -- NULL once deleted
       issued_at INTEGER NOT NULL,
       at        INTEGER NOT NULL,            -- chain clock, to compare with approvals
       PRIMARY KEY (sarraf, version)
     );
+    CREATE INDEX IF NOT EXISTS business_details_slug ON business_details(slug);
     CREATE TABLE IF NOT EXISTS business_requests (
       sarraf    TEXT PRIMARY KEY,
       version   INTEGER NOT NULL,            -- of the details it is about
@@ -102,34 +109,16 @@ export function businessState(
 }
 
 /**
- * For the rules that open decisions: an approval is in force, but the details
- * changed or were deleted after the approver last spoke. Each change has its
- * own `ref`, so a new check starts without the old one's evidence. Gone from
- * the list once the approver has approved or withdrawn again.
+ * For the rules that open decisions: what was given, changed or deleted and not
+ * answered since by an approval or a withdrawal. Each version has its own `ref`,
+ * so a new check starts without the evidence found for the one before.
  */
-export function businessRechecks(db: DB, events: IndexedEvent[], now: number): { sarraf: string; ref: string; approvedAt: number; changedAt: number; deleted: boolean }[] {
-  const t = chainNow(events, now);
-  const ever = new Set(events.filter((e) => e.contract === "sarrafRegistry" && e.event === "BusinessApproved").map((e) => e.args.sarraf!.toLowerCase()));
-  return [...ever].flatMap((sarraf) => {
-    const approval = approvalOf(events, sarraf, t);
+export function businessChanges(db: DB, events: IndexedEvent[]): BusinessChange[] {
+  return [...checkable(events)].flatMap((sarraf) => {
     const last = lastRow(db, sarraf);
-    if (!approval || !last || last.at < lastVerdict(events, sarraf)!.at) return [];
-    return [{ sarraf, ref: `details-${last.version}`, approvedAt: approval.approvedAt, changedAt: last.at, deleted: last.deleted === 1 }];
+    if (!last || last.at < (lastVerdict(events, sarraf)?.at ?? 0)) return [];
+    return [{ sarraf, ref: `details-${last.version}`, changedAt: last.at, deleted: last.deleted === 1 }];
   });
-}
-
-type Req = { headers: Record<string, unknown> };
-
-/** Does this request carry the evidence collector's token? Unset or shorter than 32 characters: nobody is the collector. */
-export function collectorToken(env: Record<string, string | undefined>): (req: Req) => boolean {
-  const token = env.MAINTAINER_COLLECTOR_TOKEN?.trim() ?? "";
-  if (token.length < 32) return () => false;
-  const hash = (s: string) => createHash("sha256").update(s).digest();
-  const want = hash(token);
-  return (req) => {
-    const h = req.headers.authorization;
-    return typeof h === "string" && h.startsWith("Bearer ") && timingSafeEqual(hash(h.slice(7)), want);
-  };
 }
 
 export interface BusinessDeps {
@@ -139,10 +128,10 @@ export interface BusinessDeps {
   guard: string;
   chain: TypedDataVerifier;
   /** Read-session holder, or null. */
-  reader: (req: Req) => string | null;
-  /** Who may read everybody's details and ask for a change; null or a throw = nobody. */
-  maintainer: () => Promise<string | null>;
-  collector: (req: Req) => boolean;
+  reader: MaintainerRouteDeps["reader"];
+  /** The maintainer and the business approver, as the chain names them now. */
+  roles: MaintainerRouteDeps["roles"];
+  collector?: MaintainerRouteDeps["collector"];
   key: DataKey | null;
   now?: () => number; // seconds
 }
@@ -171,13 +160,7 @@ export function registerBusinessDetails(app: FastifyInstance, deps: BusinessDeps
   const spend = tokenBucket({ ...POST_RATE, now });
   initBusinessSchema(db);
 
-  const isMaintainer = async (who: string) => {
-    try {
-      return (await deps.maintainer())?.toLowerCase() === who.toLowerCase();
-    } catch {
-      return false;
-    }
-  };
+  const same = (a: string, b: string | null | undefined) => a.toLowerCase() === b?.toLowerCase();
   const fresh = (issuedAt: number) => Math.abs(now() - issuedAt) <= BUSINESS_TTL_SECONDS;
 
   const detailsOf = (sarraf: string, r: Row | undefined): BusinessDetails | null => {
@@ -192,14 +175,15 @@ export function registerBusinessDetails(app: FastifyInstance, deps: BusinessDeps
   /** The short name every sarraf has in links; its whole address if somebody else's is the same (they can be searched for). */
   const markOf = (sarraf: string, events: IndexedEvent[]) => {
     const slug = sarrafSlug(sarraf);
-    const given = (db.prepare(`SELECT DISTINCT sarraf FROM business_details`).all() as { sarraf: string }[]).map((r) => r.sarraf);
-    return [...knownSarrafs(events), ...given].some((s) => s !== sarraf && sarrafSlug(s) === slug) ? sarraf : slug;
+    const twin = db.prepare(`SELECT 1 FROM business_details WHERE slug = ? AND sarraf <> ? LIMIT 1`).get(slug, sarraf);
+    return twin || knownSarrafs(events).some((s) => s !== sarraf && sarrafSlug(s) === slug) ? sarraf : slug;
   };
 
-  const view = (sarraf: string, maintainer = false, events = allEvents(db)): BusinessDetailsReply => {
+  const view = (sarraf: string, decider = false, events = allEvents(db)): BusinessDetailsReply => {
     const last = lastRow(db, sarraf);
     const details = detailsOf(sarraf, last);
-    const history = maintainer
+    const { state, request } = businessState(last && { at: last.at, given: !!details }, askedOf(sarraf, last?.version), lastVerdict(events, sarraf));
+    const history = decider
       ? (db.prepare(`SELECT * FROM business_details WHERE sarraf = ? ORDER BY version`).all(sarraf) as Row[])
           .map((r) => ({ version: r.version, at: r.at, deleted: r.deleted === 1, details: detailsOf(sarraf, r) }))
       : undefined;
@@ -207,7 +191,8 @@ export function registerBusinessDetails(app: FastifyInstance, deps: BusinessDeps
       details,
       version: last?.version ?? 0,
       changedAt: last?.at ?? null,
-      ...businessState(last && { at: last.at, given: !!details }, askedOf(sarraf, last?.version), lastVerdict(events, sarraf)),
+      state: state === "checking" && !checkable(events).has(sarraf) ? "waiting" : state,
+      request,
       approvedAt: approvalOf(events, sarraf, chainNow(events, now()))?.approvedAt ?? null,
       mark: markOf(sarraf, events),
       ...(history ? { history } : {}),
@@ -262,7 +247,7 @@ export function registerBusinessDetails(app: FastifyInstance, deps: BusinessDeps
       db.transaction(() => {
         db.prepare(`UPDATE business_details SET sealed = NULL WHERE sarraf = ?`).run(sarraf);
         db.prepare(`UPDATE business_requests SET sealed = NULL WHERE sarraf = ?`).run(sarraf);
-        db.prepare(`INSERT INTO business_details (sarraf, version, deleted, issued_at, at) VALUES (?, ?, 1, ?, ?)`).run(sarraf, version, issuedAt, t);
+        db.prepare(`INSERT INTO business_details (sarraf, version, slug, deleted, issued_at, at) VALUES (?, ?, ?, 1, ?, ?)`).run(sarraf, version, sarrafSlug(sarraf), issuedAt, t);
       })();
       return view(sarraf, false, events);
     }
@@ -273,8 +258,8 @@ export function registerBusinessDetails(app: FastifyInstance, deps: BusinessDeps
     if (today.n >= CHANGES_PER_DAY) return reply.code(429).send({ error: "changed too often today" });
     const accounts = db.prepare(`SELECT COUNT(DISTINCT sarraf) AS n FROM business_details`).get() as { n: number };
     if (!last && accounts.n >= MAX_ACCOUNTS && !knownSarrafs(events).includes(sarraf)) return reply.code(503).send({ error: "not available" });
-    db.prepare(`INSERT INTO business_details (sarraf, version, sealed, issued_at, at) VALUES (?, ?, ?, ?, ?)`)
-      .run(sarraf, version, seal(key, JSON.stringify(given), `business|${sarraf}|${version}`), issuedAt, t);
+    db.prepare(`INSERT INTO business_details (sarraf, version, slug, sealed, issued_at, at) VALUES (?, ?, ?, ?, ?, ?)`)
+      .run(sarraf, version, sarrafSlug(sarraf), seal(key, JSON.stringify(given), `business|${sarraf}|${version}`), issuedAt, t);
     return reply.code(201).send(view(sarraf, false, events));
   });
 
@@ -284,7 +269,10 @@ export function registerBusinessDetails(app: FastifyInstance, deps: BusinessDeps
     const r = b.data!.request;
     const sarraf = r.sarraf.toLowerCase();
     if (plainLine(r.text) !== r.text || r.text.length > BUSINESS_MAX.request) return reply.code(400).send({ error: "bad request" });
-    if (!(await isMaintainer(r.reviewer))) return reply.code(403).send({ error: "not the maintainer" });
+    const { maintainer, approver } = await deps.roles();
+    const decider = approver === undefined ? null : approver ?? maintainer;
+    if (!decider) return reply.code(503).send({ error: "roles unknown" });
+    if (!same(r.reviewer, decider)) return reply.code(403).send({ error: "not the one who decides" });
     const typed = buildBusinessChangeRequestTypedData(
       { ...r, reviewer: r.reviewer as `0x${string}`, sarraf: r.sarraf as `0x${string}`, issuedAt: BigInt(r.issuedAt) }, chainId, guard);
     if (!(await verifySigned(deps.chain, r.reviewer, typed, b.data!.signature)))
@@ -306,15 +294,23 @@ export function registerBusinessDetails(app: FastifyInstance, deps: BusinessDeps
     const p = address.safeParse((req.params as { sarraf: string }).sarraf);
     if (!p.success) return reply.code(400).send({ error: "bad address" });
     const sarraf = p.data.toLowerCase();
-    const collector = deps.collector(req);
-    const who = collector ? null : deps.reader(req);
-    if (!collector && !who) return reply.code(401).send({ error: "sign in first" });
-    const maintainer = !!who && (await isMaintainer(who));
-    if (who && who !== sarraf && !maintainer) return reply.code(403).send({ error: "not yours to read" });
+    if (deps.collector?.(req)) {
+      if (!listDecisions(db, "open", BUSINESS_DECISION_KINDS).some((d) => same(sarraf, d.subject))) return reply.code(404).send({ error: "no open check" });
+      if (!key) return reply.code(503).send({ error: "not available" });
+      const { details, mark } = view(sarraf);
+      return { details, mark } satisfies BusinessForCollector;
+    }
+    const who = deps.reader(req);
+    if (!who) return reply.code(401).send({ error: "sign in first" });
+    const own = same(who, sarraf);
+    if (!own) {
+      const { maintainer, approver } = await deps.roles();
+      if (!same(who, maintainer) && !same(who, approver))
+        return maintainer && approver !== undefined
+          ? reply.code(403).send({ error: "not yours to read" })
+          : reply.code(503).send({ error: "roles unknown" });
+    }
     if (!key) return reply.code(503).send({ error: "not available" });
-    const v = view(sarraf, maintainer);
-    if (!collector) return v;
-    const { details, changedAt, mark } = v;
-    return { details, changedAt, mark } satisfies BusinessForCollector;
+    return view(sarraf, !own);
   });
 }

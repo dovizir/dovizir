@@ -43,12 +43,8 @@ export function readBusinesses(path) {
 /** An open decision about a sarraf's business. */
 const isOurs = (d) => KINDS.includes(d.kind) && !d.closedAt && ADDRESS.test(d.subject?.toLowerCase() ?? "");
 
-/** Not looked at recently, or never with the details as they are now. */
-export function isDue(decision, { details, changedAt = null }, now) {
-  if (!isOurs(decision)) return false;
-  const mine = decision.evidence.filter((e) => CHECKS.includes(e.check) && now - e.checkedAt < AGAIN_AFTER && e.checkedAt > (changedAt ?? 0));
-  return details ? !mine.some((e) => e.check !== "details-given") : mine.length === 0;
-}
+/** Not looked at in the last days. Changed details come as a new decision, so the evidence of one is about one version of them. */
+export const isDue = (decision, now) => isOurs(decision) && !decision.evidence.some((e) => CHECKS.includes(e.check) && now - e.checkedAt < AGAIN_AFTER);
 
 /** The server's two routes for this program, and the details a sarraf gave there. */
 export function connect({ base, token, fetchApi = fetch }) {
@@ -68,26 +64,13 @@ export function connect({ base, token, fetchApi = fetch }) {
   };
 }
 
-/**
- * The server keeps a result until the same check is sent again. One found for
- * earlier details (another website, say) must not stay there as if it were
- * about these.
- */
-export function forget(before, found, now) {
-  const again = new Set(found.evidence.map((e) => e.check));
-  const old = before.filter((e) => CHECKS.includes(e.check) && !again.has(e.check));
-  return { ...found, evidence: [...found.evidence, ...old.map(({ check }) => ({ check, verdict: "unknown", found: "Nothing to look up in the details as they are now. An earlier result was for other details.", checkedAt: now }))] };
-}
-
 /** @returns {{posted: number, failed: number}} */
 export async function run({ server, businesses = new Map(), get, now = () => Math.floor(Date.now() / 1000), dryRun = false, force = false, log = console.log }) {
   let posted = 0, failed = 0;
-  for (const d of (await server.open()).filter(isOurs)) {
+  for (const d of (await server.open()).filter((d) => (force ? isOurs(d) : isDue(d, now())))) {
     try {
-      const given = await server.details(d.subject);
-      given.details ??= businesses.get(d.subject.toLowerCase());
-      if (!isDue(force ? { ...d, evidence: [] } : d, given, now())) continue;
-      const found = forget(d.evidence, await gather({ subject: d.subject, ...given, get, now }), now());
+      const { details, mark } = await server.details(d.subject);
+      const found = await gather({ subject: d.subject, details: details ?? businesses.get(d.subject.toLowerCase()), mark, get, now });
       if (dryRun) log(JSON.stringify({ id: d.id, ...found }, null, 2));
       else await server.post(d.id, found);
       posted += dryRun ? 0 : 1;

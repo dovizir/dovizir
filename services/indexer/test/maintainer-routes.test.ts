@@ -383,7 +383,7 @@ describe("from the chain to a decision", () => {
       nameOf: () => "Golestan",
       businessChanges: () => {
         if (down) throw new Error("x");
-        return version ? [{ sarraf: S, ref: `details-${version}`, approvedAt: T - DAY, changedAt: T, deleted: false }] : [];
+        return version ? [{ sarraf: S, ref: `details-${version}`, changedAt: T, deleted: false }] : [];
       },
     });
     upsertEvents(w.db, [ev("sarrafRegistry", "BusinessApproved", { sarraf: S, at: String(T - DAY) }, T - DAY)]);
@@ -450,7 +450,7 @@ describe("health", () => {
     expect(await w.ids()).toEqual(["health::sync"]);
   });
   it("rules that fail or did not load are reported: silence would look like safety", async () => {
-    for (const o of [{ findSuspicious: "broken" as const }, { findSuspicious: () => { throw new Error("x"); } }, { businessChanges: "broken" as const }]) {
+    for (const o of [{ findSuspicious: "broken" as const }, { findSuspicious: () => { throw new Error("x"); } }, { businessChanges: () => { throw new Error("x"); } }]) {
       const w = setup(o);
       await minutes(w, 5);
       expect(await w.ids()).toEqual(["health::rules"]);

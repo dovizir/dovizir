@@ -21,16 +21,16 @@ Node 20 or newer, no packages to install.
 - **The token**, 32 characters or more, for example from `openssl rand -hex 32`, in a file that others cannot read
   (`chmod 600`). The indexer gets the same one as `MAINTAINER_COLLECTOR_TOKEN`. It is never a command-line option, never
   printed, and sent only to `INDEXER_URL`, which must be https or this machine.
-- **The business details.** The sarraf gives them in the app, and this program reads them from the server. For tests, a
-  sarraf that gave nothing can be described in a JSON file named in `BUSINESS_DETAILS`; with `--subject` such a sarraf
-  needs no server and no token. Every field is optional there.
+- **The business details.** The sarraf gives them in the app, and this program reads them from the server, which shows
+  them only while a check of that sarraf is open. For tests, a sarraf that gave nothing can be described in a JSON file
+  named in `BUSINESS_DETAILS`; with `--subject` such a sarraf needs no server and no token. Every field is optional there.
   ```json
   { "0x<sarraf account>": { "website": "https://…", "telegram": "@…", "instagram": "@…", "phone": "+98…", "address": "…" } }
   ```
 
-What it posts covers every check, for the details as they are now: a result that was found for earlier details is
-replaced by `unknown`. The text says what the public pages show and never repeats the phone number or address that was
-given, because it stays with the decision after the sarraf has deleted the details.
+Details that were changed come as a new decision, so what was found for earlier ones is never shown with them. The text
+says what the public pages show and never repeats the phone number or address that was given, because it stays with the
+decision after the sarraf has deleted the details.
 
 ## What it reports
 `ok`: the page itself shows it. `problem`: the page itself shows the opposite. `unknown`: anything else, which is
@@ -70,8 +70,7 @@ web archive and the domain registry see which business is looked up, and this se
 What was found is a stranger's text: plain, at most 500 characters, never to be shown as HTML.
 
 ## On a timer
-Not installed by anything here. Once an hour is enough: a decision is looked at again after 3 days, or as soon as the
-sarraf has changed its details. For example:
+Not installed by anything here. Once an hour is enough: a decision is looked at again after 3 days. For example:
 ```ini
 # dovizir-collector.service
 [Service]
