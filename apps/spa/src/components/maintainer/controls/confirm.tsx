@@ -1,62 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useAccount, usePublicClient } from "wagmi";
 import { getChainId } from "@dovizir/sdk";
 import type { Abi, Hex } from "viem";
 import { Msg, TxStatus, btnCls, btn2Cls, inputCls } from "@/components/v1d-ui";
+import { HoldButton } from "@/components/maintainer/hold-button";
 import { scrub } from "@/lib/directory";
 import { useTx } from "@/lib/v1d/use-v1d";
 import { recheck, typedRight, type Check } from "./rules";
 
 export interface Call { address: Hex; abi: Abi; functionName: string; args?: readonly unknown[]; value?: bigint }
-
-const HOLD_MS = 2_000;
-
-/** A button that acts only after being held, by finger, mouse, Space or Enter. */
-export function HoldButton({ label, disabled, onHeld }: { label: string; disabled?: boolean; onHeld: () => void }) {
-  const t = useTranslations("maintainer.controls.confirm");
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [holding, setHolding] = useState(false);
-  const [short, setShort] = useState(false);
-  const stop = () => {
-    if (timer.current) { clearTimeout(timer.current); setShort(true); }
-    timer.current = null;
-    setHolding(false);
-  };
-  const start = () => {
-    if (disabled || timer.current) return;
-    setShort(false);
-    setHolding(true);
-    timer.current = setTimeout(() => { timer.current = null; setHolding(false); onHeld(); }, HOLD_MS);
-  };
-  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
-  return (
-    <div className="flex flex-col gap-xs">
-      <button
-        type="button"
-        data-testid="confirm-hold"
-        disabled={disabled}
-        className="relative min-h-[48px] w-full touch-manipulation select-none overflow-hidden rounded-md bg-danger px-lg py-sm text-sm font-semibold text-white disabled:opacity-50"
-        style={{ WebkitTouchCallout: "none" }}
-        onPointerDown={(e) => { if (e.button === 0) start(); }}
-        onPointerUp={stop}
-        onPointerLeave={stop}
-        onPointerCancel={stop}
-        onContextMenu={(e) => e.preventDefault()}
-        onKeyDown={(e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); start(); } }}
-        onKeyUp={stop}
-        onBlur={stop}
-      >
-        <span aria-hidden className="absolute inset-y-0 start-0 bg-black/30"
-          style={{ width: holding ? "100%" : "0%", transition: holding ? `width ${HOLD_MS}ms linear` : "none" }} />
-        <span className="relative">{label}</span>
-      </button>
-      <p className={`text-center text-xs ${short ? "font-medium text-danger" : "text-muted"}`} role="status">{t(short ? "holdLonger" : "holdHint")}</p>
-    </div>
-  );
-}
 
 /** Every address in a call, whole: the sentence shortens them, and a short one can be imitated. */
 const addressesIn = (args: readonly unknown[] = []): string[] =>
@@ -153,7 +108,7 @@ export function ConfirmAction({ label, testid, disabled, secondary, check, call,
                   </button>
                 </form>
               ) : (
-                <HoldButton label={label} disabled={busy} onHeld={() => void go()} />
+                <HoldButton label={label} danger disabled={busy} onHeld={() => void go()} />
               )}
             </>
           ) : (

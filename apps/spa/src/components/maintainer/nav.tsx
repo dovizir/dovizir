@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { useRoles } from "@/lib/maintainer/api";
 
 const icon = (d: ReactNode) => (
   <svg aria-hidden viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -16,14 +17,16 @@ const items = [
   { href: "/maintainer/health", key: "health", icon: icon(<path d="M3 12h4l2.5-6 4.5 12 2.5-6H21" />) },
 ] as const;
 
-/** Bottom bar of the maintainer app. */
+/** Bottom bar of the maintainer app. Money and Health are the maintainer's only, so the business approver does not get them. */
 export function MaintainerNav() {
   const t = useTranslations("maintainer.nav");
   const pathname = usePathname();
+  const { data: roles } = useRoles();
+  const shown = roles?.approver && !roles.maintainer ? items.slice(0, 2) : items;
   return (
     <nav aria-label={t("label")} className="fixed inset-x-0 bottom-0 z-10 border-t border-border bg-background pb-[env(safe-area-inset-bottom)] shadow-top">
       <div className="mx-auto flex max-w-[40rem]">
-        {items.map((item) => {
+        {shown.map((item) => {
           const active =
             item.href === "/maintainer"
               ? pathname === item.href || pathname.startsWith("/maintainer/decision/")

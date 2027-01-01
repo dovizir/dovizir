@@ -2890,6 +2890,224 @@
       "money": "Para",
       "health": "Durum"
     },
+    "open": "Bakım uygulaması",
+    "push": {
+      "about": "Acil kararlar bu cihaza hemen bildirilir ve gördüğünüzü söyleyene kadar, en çok 2 saat boyunca, 10 dakikada bir yinelenir. Diğerleri günde bir özetle gelir.",
+      "maintainerUrgent": {
+        "title": "Acil karar",
+        "body": "Bekleyemeyecek bir konu var. Bakım uygulamasını açın."
+      },
+      "maintainerDaily": {
+        "title": "Bekleyen kararlar var",
+        "body": "Acil bir şey yok. Uygun olduğunuzda bakım uygulamasını açın."
+      }
+    },
+    "state": {
+      "loading": "Blokzincir okunuyor…",
+      "retry": "Yeniden dene",
+      "noWallet": "Bakımcının cüzdanını bağlayın",
+      "noWalletBody": "Bu uygulama iki hesap içindir: bakımcı ve işletmelere izin veren. Uygulamayı o cüzdanın bulunduğu tarayıcıda açın.",
+      "noChain": "Blokzincir okunamıyor",
+      "noChainBody": "Onsuz uygulama kim olduğunuzu bilemez ve hiçbir şey göstermez. Bağlantınızı kontrol edin.",
+      "wrong": "Bu hesabın burada kararı yok",
+      "wrongBody": "Ne bakımcı ne de izin veren. Cüzdanınızda doğru hesaba geçin.",
+      "offline": "Çevrimdışısınız.",
+      "offlineBody": "Yeniden bağlandığınızda kararlar yüklenir.",
+      "noServer": "Sunucu yanıt vermiyor.",
+      "noServerBody": "Sizi bekleyen bir karar olabilir. Kontroller bölümü blokzinciri doğrudan okur, hâlâ çalışıyor olabilir.",
+      "old": "Bu liste {time} tarihli.",
+      "signIn": "Kararları görmek için giriş yapın",
+      "signInBody": "Cüzdanınız bir imza ister. Bu imza yalnızca bu cihazın 30 dakika okumasına izin verir. Para taşımaz ve ücretsizdir.",
+      "signInButton": "Giriş yap",
+      "signInFailed": "Giriş tamamlanmadı. İmzayı reddettiyseniz bir dakika bekleyip yeniden deneyin.",
+      "denied": "Sunucu bu hesabı henüz tanımıyor",
+      "deniedBody": "Rolü az önce değiştiyse sunucu bunu birkaç dakika içinde zincirden okur.",
+      "connect": "Tarayıcı ya da donanım cüzdanı bağla"
+    },
+    "kind": {
+      "business-check": "Bir işletmeyi kontrol et",
+      "business-recheck": "İşletmenin yıllık kontrolü",
+      "order-appeal": "Bir siparişi karara bağla",
+      "cost-claim": "Bir gider talebi",
+      "gas-low": "Ağ ücreti bakiyesi düşük",
+      "suspicious": "Olağandışı hareket",
+      "health": "Bir hizmette sorun var"
+    },
+    "inbox": {
+      "title": "Kararlar",
+      "loading": "Yükleniyor…",
+      "approverOnly": "Siz işletmelere izin verirsiniz. Bu hesaba yalnızca o kararlar gösterilir.",
+      "none": "Karar bekleyen bir şey yok",
+      "noneBody": "Size ihtiyaç duyulduğunda burada görünür. Haber almak için aşağıdaki bildirimleri açın.",
+      "urgent": "Acil",
+      "seen": "Görüldü",
+      "left": {
+        "days": "{n} gün kaldı",
+        "hours": "{n} saat kaldı",
+        "soon": "2 saatten az kaldı",
+        "over": "Süre doldu"
+      },
+      "checks": "Kontroller: {ok} iyi, {problem} sorunlu, {unknown} kontrol edilemedi",
+      "closed": "Sonuçlananlar",
+      "closedNone": "Henüz sonuçlanan yok.",
+      "closedFailed": "Bu liste okunamadı."
+    },
+    "why": {
+      "businessCheck": "Bu sarrafın {backing} USDT teminatı var; onay için en az {minimum} USDT gerekir. Yalnızca işletmesinin kontrolü eksik.",
+      "businessRecheck": "İşletmeye {date} tarihinde izin verildi, üzerinden bir yıldan fazla geçti. Hâlâ gerçek ve açık mı, bakın.",
+      "orderAppeal": "<sum>{amount}</sum> tutarındaki {id} numaralı sipariş. Sarrafı alıcıya <sum>{toBuyer}</sum> verdi ve taraflardan biri itiraz etti. Son karar sizindir.",
+      "orderUnjudged": "<sum>{amount}</sum> tutarındaki {id} numaralı sipariş anlaşmazlıkta. Sarrafı karar veremedi ya da zamanında vermedi; karar sizin.",
+      "costPayable": "{amount} USDT tutarındaki {id} numaralı gider kabul edildi. Gider fonu şimdi bunun {payable} USDT kadarını ödeyebilir.",
+      "costRejected": "{amount} USDT tutarındaki {id} numaralı gider sarrafların oyuyla reddedildi. Ödenmeyecek.",
+      "gasLow": "{role}: {balance} {coin} kaldı. En az {minimum} {coin} olmalı.",
+      "gasDays": "Bugünkü kullanımla {days, plural, =0 {bir günden az} =1 {yaklaşık bir gün} other {yaklaşık {days} gün}} yeter.",
+      "role": {
+        "paymaster": "Dovizir'in ücret rezervi",
+        "executor": "Müşteri işlemlerini gönderen cüzdan",
+        "utility": "Gönderim hizmetinin yardımcı cüzdanı",
+        "keeper": "Zamanlanmış işlerin cüzdanı"
+      },
+      "redeemBurst": "{hours, plural, =1 {Bir saatte} other {{hours} saatte}} bu sarraftan <sum>{amount}</sum> bozduruldu, {holders, plural, =1 {hepsi tek hesaptan} other {{holders} hesaptan}}.",
+      "newAccounts": "Bu sarraf {hours, plural, =1 {bir saatte} other {{hours} saatte}} {accounts} yeni hesap ekledi. Olağan sayısı günde {usual}.",
+      "judgeRefusals": "Bu hesap {days} günde {deals} tümen işleminde hakemi reddetti.",
+      "judgeRefused": "{days} günde {refusers} farklı hesap bu hakemi reddetti.",
+      "sponsoredGas": "{hours, plural, =1 {Bir saatte} other {{hours} saatte}} kullanıcılar için {amount} {coin} ağ ücreti ödendi. Olağanı saatte {usual} {coin}.",
+      "otherPattern": "Bir izleme kuralı uyarı verdi: {rule}.",
+      "health": "{service} çalışmıyor ya da geride kaldı.",
+      "redeemShare": "Bu, teminatının %{share} kadarı.",
+      "gasFromOwn": "Bunu Dovizir'in ücret rezervi ödedi.",
+      "gasFromSarraf": "Bunu bu sarrafın ücret bakiyesi ödedi.",
+      "since": "{date} tarihinden beri.",
+      "service": {
+        "chain": "Sunucunun blokzincir bağlantısı",
+        "sync": "Sunucudaki blokzincir kopyası",
+        "rules": "Olağandışı hareket takibi",
+        "app": "Dovizir uygulama sayfası",
+        "bundler": "Müşteri işlemlerini gönderen hizmet",
+        "other": "“{name}” hizmeti"
+      }
+    },
+    "detail": {
+      "back": "Tüm kararlar",
+      "loading": "Yükleniyor…",
+      "gone": "Bu karar listede yok",
+      "goneBody": "Bir süre önce sonuçlandı ya da başka bir hesaba ait.",
+      "account": "İlgili hesap",
+      "shop": "Dükkânın hesabı",
+      "copy": "Adresi kopyala",
+      "copied": "Kopyalandı",
+      "deadline": "{date} tarihinden önce karar verin.",
+      "silentRuling": "Sonrasında sarrafın kararı geçerli olur.",
+      "silentRefund": "Sonrasında alıcı tutarın tamamını geri alır.",
+      "closedAt": "{date} tarihinde blokzincirde sonuçlandı.",
+      "orderText": "Sipariş",
+      "noTexts": "Tarafların yazdıkları okunamadı. Onları görmeden karar vermeyin.",
+      "decide": "Kararınız",
+      "approverSigns": "Bunu yalnızca izin verenin hesabı imzalayabilir.",
+      "noApprover": "İzin veren atanmamış, bu yüzden kimse izin veremez. Kontroller bölümünden birini atayın.",
+      "noApproval": "İzin vermiyorsanız imzalanacak bir şey yok: sarraf onaysız kalır.",
+      "topUp": "Kendi cüzdanınızdan yükleyin. Göndermeden önce adresi kendi kayıtlarınızla karşılaştırın: bu sayfa yanılıyor olabilir.",
+      "healthDo": "İmzalanacak bir şey yok. Hizmet geri gelince kendiliğinden kapanır.",
+      "suspiciousDo": "Zararsız olabilir. Önce bakın. Saldırıysa duraklatma her para hareketini durdurur.",
+      "rejectedDo": "İmzalanacak bir şey yok.",
+      "toHealth": "Durum bölümünü aç",
+      "toControls": "Bunun yerine Kontroller bölümünde tek bir sarrafı askıya al",
+      "ack": "Gördüm",
+      "ackHint": "Bunun için artık uyarı gelmez. Bu, bir karar vermek değildir.",
+      "acknowledged": "Bunu gördünüz; bildirimleri durdu.",
+      "ackFailed": "Sunucu kaydetmedi. Yeniden deneyin.",
+      "addReserve": "Para bölümünden ekleyin. Adresine yapılan düz aktarım reddedilir.",
+      "toMoney": "Para bölümünü aç"
+    },
+    "evidence": {
+      "title": "Bulunanlar",
+      "hint": "Bu herkese açık sayfaları bir program okudu. Yazılanlar sayfa sahibinin iddiasıdır; bağlantıları kendiniz açın.",
+      "none": "Henüz bir şey toplanmadı. İşletmeyi kendiniz kontrol edin ya da sonra gelin.",
+      "checkedAt": "Kontrol: {date}",
+      "open": "Bu sayfayı aç",
+      "verdict": {
+        "ok": "iyi",
+        "problem": "sorun",
+        "unknown": "bunu kontrol edemedik"
+      },
+      "suggests": {
+        "approve": "Program izin vermeyi öneriyor. Bu onun görüşü; karar sizin.",
+        "reject": "Program izin vermemeyi öneriyor. Bu onun görüşü; karar sizin.",
+        "look": "Program bir yanıt önerecek kadar kanıt bulamadı. Kendiniz bakın."
+      },
+      "check": {
+        "details-given": "İletişim bilgileri",
+        "website-live": "Web sitesinin bugünkü durumu",
+        "website-prices": "Web sitesindeki kurlar",
+        "website-history": "Web sitesinin geçmişi",
+        "price-history": "Kurların geçmişi",
+        "domain-age": "Web adresinin yaşı",
+        "telegram-history": "Telegram kanalının geçmişi",
+        "telegram-prices": "Telegram'daki kurlar",
+        "instagram-public": "Instagram sayfası",
+        "phone": "Telefon numarası",
+        "address": "Açık adres",
+        "account-shown": "Sayfaların bu hesapla bağı"
+      }
+    },
+    "act": {
+      "button": {
+        "approveBusiness": "İşletmeye izin ver",
+        "withdrawBusiness": "İzni geri çek",
+        "refundBuyer": "Alıcıya geri öde",
+        "payShop": "Dükkâna öde",
+        "splitOrder": "Aralarında paylaştır",
+        "payCosts": "Kabul edilen giderleri öde",
+        "withdrawCost": "Bu gideri geri çek",
+        "pause": "Her şeyi duraklat"
+      },
+      "part": "Alıcıya dönecek tutar (USDT)",
+      "reason": "Gerekçeniz",
+      "reasonPublic": "Blokzincirde sonsuza dek herkese açık kalır. Ad ya da kişisel bilgi yazmayın.",
+      "reasonPrivate": "Bunu alıcı, dükkân ve dükkânın sarrafı okur.",
+      "next": "Devam",
+      "reading": "Blokzincir okunuyor…",
+      "sign": "Cüzdanda imzala",
+      "holdHint": "Basılı tutun; sonra cüzdanınızda imzalayın.",
+      "back": "Geri",
+      "changed": "Siz okurken bir şey değişti. Cümleyi yeniden okuyun.",
+      "done": "Tamam: blokzincir kaydetti. Sunucu okur okumaz bu karar kapanır.",
+      "offline": "Çevrimdışıyken imzalayamazsınız.",
+      "unreadable": "Blokzincir okunamadı, hiçbir şey imzalanmadı. Geri dönüp yeniden deneyin.",
+      "noteFailed": "Sunucu gerekçenizi saklayamadı, hiçbir şey imzalanmadı. Yeniden deneyin."
+    },
+    "say": {
+      "approve": "<addr>{who}</addr> işletmesi bugün kontrol edilmiş olarak kaydedilir. Onayı ancak ortalama bakiyesi de yeterliyse alır.",
+      "renew": "<addr>{who}</addr> için izin bugünün tarihini alır; sonraki kontrol bir yıl sonradır.",
+      "keep": "<addr>{who}</addr> için duyurulan izin bitişi iptal edilir ve izin bugünün tarihini alır.",
+      "withdraw": "<addr>{who}</addr> için izin ve onunla birlikte onay {date} tarihinde biter. O zamana kadar geri alabilirsiniz.",
+      "refund": "Alıcı {id} numaralı siparişin <sum>{amount}</sum> tutarının tamamını geri alır, dükkân hiçbir şey almaz ve bu geri alınamaz.",
+      "payShop": "Dükkân {id} numaralı siparişin <sum>{amount}</sum> tutarının tamamını alır, alıcıya bir şey dönmez ve bu geri alınamaz.",
+      "split": "{id} numaralı siparişin <sum>{amount}</sum> tutarından alıcı <sum>{toBuyer}</sum>, dükkân <sum>{toShop}</sum> alır ve bu geri alınamaz.",
+      "payCosts": "Gider fonu kabul edilen tüm giderler için {total} USDT tutarını bakımcının adresine <addr>{to}</addr> öder. Borcun tamamı {due} USDT.",
+      "payCostsPart": "Gider fonu elindekinin tamamını, {due} USDT borcun {total} USDT kadarını, en eskiden başlayarak bakımcının adresine <addr>{to}</addr> öder.",
+      "withdrawCost": "Gider {id} geri çekilir: ödenmemiş {amount} USDT hiçbir zaman ödenmez ve bu geri alınamaz.",
+      "pause": "Yatırma, gönderme ve bozdurma herkes için en geç {date} tarihine kadar durur. Daha erken bitirebilirsiniz; sonraki duraklatma ancak bu bittikten 7 gün sonra mümkündür."
+    },
+    "blocked": {
+      "badDecision": "Bu karar blokzincirdekiyle uyuşmuyor; uygulama bunun için işlem hazırlamaz. Hiçbir şey imzalanmadı.",
+      "notYou": "Blokzincire göre bunun kararı başka bir hesapta.",
+      "settled": "Blokzincirde zaten sonuçlanmış. Yapılacak bir şey kalmadı.",
+      "notYet": "{date} tarihinden itibaren ödenebilir.",
+      "noFunds": "Gider fonu şu anda boş.",
+      "cooldown": "Son duraklatma biteli 7 günden az oldu. Sonraki {date} tarihinden itibaren mümkün.",
+      "alreadyPaused": "Her şey zaten {date} tarihine kadar duraklatılmış.",
+      "needReason": "Gerekçe gerekli.",
+      "badPart": "Sıfırdan büyük ve siparişin tamamından küçük bir tutar yazın.",
+      "refused": "Blokzincir bunu şu anda reddeder, bu yüzden cüzdanınıza bir şey gönderilmedi."
+    },
+    "rule": {
+      "redeem-burst": "Bozdurma akını",
+      "new-accounts": "Olağandan çok yeni hesap",
+      "judge-refusals": "Hakemleri tekrar tekrar reddediyor",
+      "judge-refused": "Birçok kişinin reddettiği hakem",
+      "sponsored-gas": "Ağ ücretlerinde olağandışı harcama"
+    },
     "controls": {
       "notYours": "Bu sayfa Dovizir'in bakımcısı içindir. Bakımcının cüzdanını bağlayın.",
       "group": {
@@ -2905,8 +3123,6 @@
         "changed": "Siz karar verirken zincirde bir şey değişti. Hiçbir şey gönderilmedi. Metni yeniden okuyun.",
         "refused": "Hiçbir şey gönderilmedi. Sözleşme bunu reddederdi:",
         "cancel": "Geri dön",
-        "holdHint": "Düğmeyi 2 saniye basılı tutun.",
-        "holdLonger": "Tam 2 saniye boyunca basılı tutun.",
         "typeWord": "Onaylamak için şunu yazın: {word}",
         "word": "onayla"
       },

@@ -126,6 +126,7 @@ export const router = createBrowserRouter([
     errorElement: <RouteError />,
     children: [
       { index: true, element: L(() => import("./components/maintainer/inbox").then((m) => ({ default: m.MaintainerInbox }))) },
+      { path: "decision/:id", element: L(() => import("./components/maintainer/inbox/decision").then((m) => ({ default: m.DecisionPage }))) },
       { path: "controls", element: L(() => import("./components/maintainer/controls").then((m) => ({ default: m.MaintainerControls }))) },
       { path: "money", element: L(() => import("./components/maintainer/money").then((m) => ({ default: m.MaintainerMoney }))) },
       { path: "health", element: L(() => import("./components/maintainer/health").then((m) => ({ default: m.MaintainerHealth }))) },

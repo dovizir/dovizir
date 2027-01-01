@@ -2890,6 +2890,224 @@
       "money": "Money",
       "health": "Health"
     },
+    "open": "Maintainer app",
+    "push": {
+      "about": "Urgent decisions alert this device at once, then every 10 minutes for up to 2 hours, until you say you have seen them. The rest come as one summary a day.",
+      "maintainerUrgent": {
+        "title": "Urgent decision",
+        "body": "Something cannot wait. Open the maintainer app."
+      },
+      "maintainerDaily": {
+        "title": "Decisions are waiting",
+        "body": "Nothing urgent. Open the maintainer app when it suits you."
+      }
+    },
+    "state": {
+      "loading": "Reading the chain…",
+      "retry": "Try again",
+      "noWallet": "Connect the maintainer's wallet",
+      "noWalletBody": "This app is for two accounts: the maintainer and the business approver. Open it in the browser where that wallet is.",
+      "noChain": "The blockchain cannot be read",
+      "noChainBody": "Without it the app cannot tell who you are, so it shows nothing. Check your connection.",
+      "wrong": "This account has no decisions here",
+      "wrongBody": "It is neither the maintainer nor the business approver. Switch to the right account in your wallet.",
+      "offline": "You are offline.",
+      "offlineBody": "The decisions load as soon as you are connected again.",
+      "noServer": "The server does not answer.",
+      "noServerBody": "Something may be waiting for you. Controls reads the blockchain directly and may still work.",
+      "old": "This is the list from {time}.",
+      "signIn": "Sign in to see the decisions",
+      "signInBody": "Your wallet asks for one signature. It only lets this device read for 30 minutes. It moves no money and costs nothing.",
+      "signInButton": "Sign in",
+      "signInFailed": "The sign-in did not finish. If you declined, wait a minute and try again.",
+      "denied": "The server does not know this account yet",
+      "deniedBody": "If its role changed a moment ago, the server reads it from the chain within a few minutes.",
+      "connect": "Connect a browser or hardware wallet"
+    },
+    "kind": {
+      "business-check": "Check a business",
+      "business-recheck": "Yearly check of a business",
+      "order-appeal": "Judge a shop order",
+      "cost-claim": "A running cost",
+      "gas-low": "Network fee balance is low",
+      "suspicious": "Unusual activity",
+      "health": "A service has a problem"
+    },
+    "inbox": {
+      "title": "Decisions",
+      "loading": "Loading…",
+      "approverOnly": "You approve businesses. Only those decisions are shown to this account.",
+      "none": "Nothing to decide",
+      "noneBody": "When something needs you, it appears here. Turn on the alerts below to hear of it.",
+      "urgent": "Urgent",
+      "seen": "Seen",
+      "left": {
+        "days": "{n} days left",
+        "hours": "{n} hours left",
+        "soon": "Less than 2 hours left",
+        "over": "The deadline has passed"
+      },
+      "checks": "Checks: {ok} fine, {problem} with a problem, {unknown} we couldn't check",
+      "closed": "Settled",
+      "closedNone": "Nothing settled yet.",
+      "closedFailed": "This list could not be read."
+    },
+    "why": {
+      "businessCheck": "This sarraf holds {backing} USDT and the minimum for a certification is {minimum} USDT. Only the check of its business is missing.",
+      "businessRecheck": "The business was approved on {date}, more than a year ago. See whether it is still real and open.",
+      "orderAppeal": "Order {id} is for <sum>{amount}</sum>. Its sarraf gave the buyer <sum>{toBuyer}</sum> and one side appealed. Your ruling is the last one.",
+      "orderUnjudged": "Order {id} is for <sum>{amount}</sum> and is in dispute. Its sarraf could not judge it, or did not in time, so the ruling is yours.",
+      "costPayable": "Cost {id} is for {amount} USDT and is accepted. The cost fund can pay {payable} USDT of it now.",
+      "costRejected": "Cost {id} is for {amount} USDT. The sarrafs voted it down, so it will not be paid.",
+      "gasLow": "{role} has {balance} {coin} left. It should hold at least {minimum} {coin}.",
+      "gasDays": "At today's use it lasts {days, plural, =0 {less than a day} =1 {about one day} other {about {days} days}}.",
+      "role": {
+        "paymaster": "Dovizir's fee reserve",
+        "executor": "The wallet that sends customers' transactions",
+        "utility": "The sending service's helper wallet",
+        "keeper": "The wallet for scheduled jobs"
+      },
+      "redeemBurst": "In {hours, plural, =1 {one hour} other {{hours} hours}}, <sum>{amount}</sum> was redeemed from this sarraf, {holders, plural, =1 {all by one account} other {by {holders} accounts}}.",
+      "newAccounts": "In {hours, plural, =1 {one hour} other {{hours} hours}} this sarraf added {accounts} new accounts. Its usual number is {usual} a day.",
+      "judgeRefusals": "This account refused the judge in {deals} toman deals in {days} days.",
+      "judgeRefused": "{refusers} different accounts refused this judge in {days} days.",
+      "sponsoredGas": "In {hours, plural, =1 {one hour} other {{hours} hours}}, {amount} {coin} of network fees were paid for users. The usual is {usual} {coin} an hour.",
+      "otherPattern": "A watch rule was triggered: {rule}.",
+      "health": "{service} is not working or has fallen behind.",
+      "redeemShare": "That is {share}% of its backing.",
+      "gasFromOwn": "Dovizir's fee reserve paid it.",
+      "gasFromSarraf": "This sarraf's fee balance paid it.",
+      "since": "Since {date}.",
+      "service": {
+        "chain": "The server's connection to the blockchain",
+        "sync": "The server's copy of the blockchain",
+        "rules": "The watch for unusual activity",
+        "app": "The Dovizir app page",
+        "bundler": "The service that sends customers' transactions",
+        "other": "The service “{name}”"
+      }
+    },
+    "detail": {
+      "back": "All decisions",
+      "loading": "Loading…",
+      "gone": "This decision is not in the list",
+      "goneBody": "It was settled some time ago, or it belongs to another account.",
+      "account": "The account it is about",
+      "shop": "The shop's account",
+      "copy": "Copy the address",
+      "copied": "Copied",
+      "deadline": "Decide before {date}.",
+      "silentRuling": "After that, the sarraf's ruling stands.",
+      "silentRefund": "After that, the buyer gets everything back.",
+      "closedAt": "Settled on the blockchain on {date}.",
+      "orderText": "The order",
+      "noTexts": "What the two sides wrote could not be read. Do not rule without it.",
+      "decide": "Your decision",
+      "approverSigns": "Only the business approver's account can sign this.",
+      "noApprover": "No business approver is named, so nobody can approve it. Name one in Controls.",
+      "noApproval": "If you do not approve it, there is nothing to sign: the sarraf simply stays without a certification.",
+      "topUp": "Top it up from your own wallet. Before you send, compare the address with your own records: this page could be wrong.",
+      "healthDo": "There is nothing to sign. This closes by itself when the service is back.",
+      "suspiciousDo": "It may be harmless. Look first. If it is an attack, a pause stops every movement of money.",
+      "rejectedDo": "There is nothing to sign.",
+      "toHealth": "Open Health",
+      "toControls": "Suspend one sarraf instead, in Controls",
+      "ack": "I have seen it",
+      "ackHint": "No more alerts about this one. It decides nothing.",
+      "acknowledged": "You have seen this; its alerts have stopped.",
+      "ackFailed": "The server did not take it. Try again.",
+      "addReserve": "Add to it in Money. A plain transfer to its address is refused.",
+      "toMoney": "Open Money"
+    },
+    "evidence": {
+      "title": "What was found",
+      "hint": "A program read these public pages. What they say is the page owner's claim, so open the links yourself.",
+      "none": "Nothing has been collected yet. Check the business yourself, or come back later.",
+      "checkedAt": "Checked {date}",
+      "open": "Open this page",
+      "verdict": {
+        "ok": "fine",
+        "problem": "problem",
+        "unknown": "we couldn't check this"
+      },
+      "suggests": {
+        "approve": "The program suggests approving. That is its opinion. You decide.",
+        "reject": "The program suggests not approving. That is its opinion. You decide.",
+        "look": "The program could not prove enough to suggest an answer. Look at it yourself."
+      },
+      "check": {
+        "details-given": "Contact details",
+        "website-live": "Website today",
+        "website-prices": "Prices on the website",
+        "website-history": "Website's history",
+        "price-history": "Price history",
+        "domain-age": "Age of the web address",
+        "telegram-history": "Telegram channel's history",
+        "telegram-prices": "Prices on Telegram",
+        "instagram-public": "Instagram page",
+        "phone": "Phone number",
+        "address": "Street address",
+        "account-shown": "Connection between the pages and this account"
+      }
+    },
+    "act": {
+      "button": {
+        "approveBusiness": "Approve the business",
+        "withdrawBusiness": "Withdraw the approval",
+        "refundBuyer": "Refund the buyer",
+        "payShop": "Pay the shop",
+        "splitOrder": "Divide it between them",
+        "payCosts": "Pay the accepted costs",
+        "withdrawCost": "Withdraw this cost",
+        "pause": "Pause everything"
+      },
+      "part": "How much goes back to the buyer (USDT)",
+      "reason": "Your reason",
+      "reasonPublic": "It stays public on the blockchain for ever. Do not write names or personal details.",
+      "reasonPrivate": "The buyer, the shop and the shop's sarraf read it.",
+      "next": "Continue",
+      "reading": "Reading the blockchain…",
+      "sign": "Sign in the wallet",
+      "holdHint": "Press and hold; then sign in your wallet.",
+      "back": "Back",
+      "changed": "Something changed while you were reading. Read the sentence again.",
+      "done": "Done: the blockchain has recorded it. This decision closes as soon as the server has read it.",
+      "offline": "You cannot sign while you are offline.",
+      "unreadable": "The blockchain could not be read, so nothing was signed. Go back and try again.",
+      "noteFailed": "The server could not keep your reason, so nothing was signed. Try again."
+    },
+    "say": {
+      "approve": "The business of <addr>{who}</addr> will be marked as checked today. Its certification comes only when its average balance is also enough.",
+      "renew": "The approval of <addr>{who}</addr> will carry today's date, and the next check comes in a year.",
+      "keep": "The announced end of the approval of <addr>{who}</addr> will be cancelled, and the approval will carry today's date.",
+      "withdraw": "The approval of <addr>{who}</addr>, and its certification with it, will end on {date}. Until then you can take this back.",
+      "refund": "The buyer gets back the whole <sum>{amount}</sum> of order {id}, the shop gets nothing, and it cannot be undone.",
+      "payShop": "The shop gets the whole <sum>{amount}</sum> of order {id}, the buyer gets nothing back, and it cannot be undone.",
+      "split": "Of order {id}, the buyer gets <sum>{toBuyer}</sum> and the shop <sum>{toShop}</sum> out of <sum>{amount}</sum>, and it cannot be undone.",
+      "payCosts": "The cost fund will pay {total} USDT, all the accepted costs, to the maintainer's address <addr>{to}</addr>. This is all of the {due} USDT due.",
+      "payCostsPart": "The cost fund will pay all it has, {total} USDT of the {due} USDT due, oldest first, to the maintainer's address <addr>{to}</addr>.",
+      "withdrawCost": "Cost {id} is taken back: its unpaid {amount} USDT will never be paid, and it cannot be undone.",
+      "pause": "Deposits, sending and redeeming stop for everyone until {date} at the latest. You can end it earlier, but the next pause is possible only 7 days after this one ends."
+    },
+    "blocked": {
+      "badDecision": "This decision does not match what the blockchain says, so the app will not build a call for it. Nothing was signed.",
+      "notYou": "The blockchain says another account decides this.",
+      "settled": "It is already settled on the blockchain. There is nothing left to do.",
+      "notYet": "It can be paid from {date}.",
+      "noFunds": "The cost fund is empty now.",
+      "cooldown": "The last pause ended less than 7 days ago. The next one is possible from {date}.",
+      "alreadyPaused": "Everything is already paused, until {date}.",
+      "needReason": "A reason is needed.",
+      "badPart": "Write an amount above zero and below the whole order.",
+      "refused": "The blockchain would refuse this now, so nothing was sent to your wallet."
+    },
+    "rule": {
+      "redeem-burst": "Rush to redeem",
+      "new-accounts": "Unusually many new accounts",
+      "judge-refusals": "Keeps refusing judges",
+      "judge-refused": "A judge many people refuse",
+      "sponsored-gas": "Unusual spending on network fees"
+    },
     "controls": {
       "notYours": "This page is for Dovizir's maintainer. Connect the maintainer's wallet.",
       "group": {
@@ -2905,8 +3123,6 @@
         "changed": "Something changed on the chain while you were deciding. Nothing was sent. Read this again.",
         "refused": "Nothing was sent. The contract would refuse it:",
         "cancel": "Go back",
-        "holdHint": "Hold the button for 2 seconds.",
-        "holdLonger": "Keep holding for the full 2 seconds.",
         "typeWord": "To confirm, type: {word}",
         "word": "confirm"
       },
