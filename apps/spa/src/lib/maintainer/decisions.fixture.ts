@@ -28,7 +28,7 @@ export const DECISIONS: MaintainerDecision[] = [
     ],
   }),
   decision("business-recheck", SARRAF, "", { facts: { approvedAt: String(NOW - 370 * D), name: "Arya Exchange" }, openedAt: NOW - 5 * D }),
-  decision("business-recheck", SHOP, "3", { facts: { approvedAt: String(NOW - 40 * D), changedAt: String(NOW - 2 * D), deleted: "0", name: "Mehr Exchange" }, openedAt: NOW - 2 * D }),
+  decision("business-recheck", SHOP, "details-3", { facts: { approvedAt: String(NOW - 40 * D), changedAt: String(NOW - 2 * D), deleted: "0", name: "Mehr Exchange" }, openedAt: NOW - 2 * D }),
   decision("order-appeal", SHOP, "41", {
     urgency: "urgent", dueAt: NOW + 30 * H,
     facts: { stage: "appealed", amount: "320000000", toBuyer: "120000000", sarraf: SARRAF },

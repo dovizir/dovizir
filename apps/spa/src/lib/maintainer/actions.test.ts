@@ -78,7 +78,8 @@ describe("business approval", () => {
     const changed = DECISIONS.find((x) => x.facts.changedAt)!;
     const at = (t: number) => plan(chain({ businessApprovedAt: BigInt(t) }), B, changed, "approveBusiness");
     expect(await at(NOW - 40 * DAY)).toMatchObject({ ok: true, say: "renew", request: { functionName: "approveBusiness", args: [changed.subject] } });
-    expect(await at(NOW - DAY)).toMatchObject({ ok: false, why: "settled" });
+    expect(await at(Number(changed.facts.changedAt))).toMatchObject({ ok: true }); // the same second: the server keeps it open
+    expect(await at(Number(changed.facts.changedAt) + 1)).toMatchObject({ ok: false, why: "settled" });
   });
   it("withdraws with the public reason and tells the day it ends", async () => {
     const on = { businessApprovedAt: BigInt(NOW - 370 * DAY) };

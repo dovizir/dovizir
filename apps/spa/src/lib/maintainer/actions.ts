@@ -171,9 +171,10 @@ async function build(pc: Reader, c: Contracts, account: Address, d: MaintainerDe
         basis: `withdraw:${who}:${at}`,
       };
     }
-    // In force, and given since whatever opened this (a change of details, or a year passing): somebody already looked.
+    // In force, and given after whatever opened this (a change of details, or a year passing): somebody already looked.
+    // A change in the very second of the approval is still open on the server, so it is here too.
     const changed = detailsChangedAt(d);
-    if (approved && ends === 0n && (changed !== null ? at >= changed : !recheckDue(Number(at), t))) return blocked("settled");
+    if (approved && ends === 0n && (changed !== null ? at > changed : !recheckDue(Number(at), t))) return blocked("settled");
     return {
       ok: true,
       request: { ...r, functionName: "approveBusiness", args: [who] },
