@@ -83,6 +83,8 @@ export default function HomePage() {
     return (
       <div className="flex flex-col gap-xl">
         <V1cRecoveryBanner />
+        {/* A removed customer too: silence still counts as receipt. */}
+        {TOMAN ? <AwaitingAnswers /> : null}
         <MigrateBanner />
         {total > 0n ? (
           <p className="rounded-md bg-surface p-lg text-sm text-foreground shadow-sm" data-testid="await-balance">
@@ -103,6 +105,7 @@ export default function HomePage() {
   return (
     <div className="flex flex-col gap-xl">
       <V1cRecoveryBanner />
+      {TOMAN ? <AwaitingAnswers /> : null}
       <MigrateBanner />
       <V1leaveSponsorWarning />
       <V1cRecoveryPrompt />
@@ -206,7 +209,6 @@ export default function HomePage() {
         </Link>
       ) : null}
 
-      {TOMAN ? <AwaitingAnswers /> : null}
       {TOMAN ? <TomanHomeLinks /> : null}
 
       {/* v1: every transfer is sponsored — no daily "friendly transfer" quota card. */}

@@ -109,7 +109,7 @@ function Waiting({ w }: { w: WaitingAnswer }) {
         <Usdt value={w.usdt} />
       </p>
       <SilenceNote silence={w} mine />
-      {w.sentBack ? <Msg tone="danger">{t("sentBack")}</Msg> : w.hasReceipt === false ? <Msg tone="danger">{t("noReceipt")}</Msg> : null}
+      {w.sentBack ? <Msg tone="danger">{t("sentBack")}</Msg> : w.hasReceipt === false && w.onSilence === "release" ? <Msg tone="danger">{t("noReceipt")}</Msg> : null}
       {w.flow && w.ref && !w.sentBack ? (
         <Link to={dealLink(w.flow, w.ref, w.as ?? "customer")} className={`${btn2Cls} text-center`} data-testid="awaiting-open">
           {t("open")}

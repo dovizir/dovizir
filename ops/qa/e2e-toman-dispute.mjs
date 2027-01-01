@@ -66,6 +66,7 @@ const abi = parseAbi([
   "function dealCount() view returns (uint256)",
   "function usedEvidence(bytes32) view returns (bool)",
   "function judgePoolSize() view returns (uint256)",
+  "function dueAt(uint256,uint256) view returns (uint256)",
   "function partOf(uint256 id, uint256 partId) view returns ((uint256 amount, uint256 toPayee, address payer, address confirmer, address payee, uint8 state, uint64 since, uint64 disputedAt, uint8 reason, uint64 drawBlock, address judge1, address judge2, address refusedByPayer, address refusedByConfirmer))",
 ]);
 const escrowEvents = parseAbi([
@@ -602,7 +603,7 @@ try {
   const s3 = await saleSent();
   const b3 = await bal(B.addr);
   await go(cust, s3.saleUrl);
-  await shotDispute(cust, "customer-not-received", "[data-testid=not-received]");
+  await shot(cust, "customer-not-received", "[data-testid=not-received]");
   await cust.route("**/_bundler/**", (r) => r.abort());
   await cust.getByTestId("not-received").click();
   await until(async () => { mine(); return (await part(s3.dealId)).state === 3; }, "the signed answer opened the dispute", 180_000);
@@ -664,14 +665,15 @@ try {
   step("5. silence: no answer for 3 days, the keeper releases the hawala");
   const s5 = await saleSent();
   const b5 = await bal(B.addr);
+  // The chain is weeks ahead of this computer by now; the server gives people their own clock's time.
   const near = (at, want) => Math.abs(Number(at) - want) < 600;
   const release = Math.floor(Date.now() / 1000) + 3 * 86400;
+  if ((await read(DEP.tomanEscrow, "dueAt", [BigInt(s5.dealId), 0n])) - (await part(s5.dealId)).since !== 259_200n) problems.push("dueAt is not 3 days after the part was marked sent");
   await go(cust, s5.saleUrl);
   const note = cust.getByTestId("silence-note").first();
   await until(async () => near(await note.getAttribute("data-release-at"), release), "the sale gives the release time");
   if ((await note.getAttribute("data-on-silence")) !== "release") problems.push("the sale does not say silence releases");
-  await shotDispute(cust, "customer-sale-silence", "[data-testid=silence-note]");
-  await go(shop, "/representative");
+  await shot(cust, "customer-sale-silence", "[data-testid=silence-note]");
   await go(cust, "/");
   await cust.locator(`[data-testid=awaiting-answer][data-deal="${s5.dealId}"]`).waitFor({ timeout: 30_000 });
   await shotDispute(cust, "customer-home-awaiting", "[data-testid=awaiting-answer]");
