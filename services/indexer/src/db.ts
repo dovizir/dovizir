@@ -133,14 +133,15 @@ export function eventsOf(db: DB, contract: IndexedEvent["contract"]): IndexedEve
 }
 
 /**
- * The log without what a payment leaves in it, which is most of it: no
- * hawala transfers, and the two gas events only after `gasSince` (unix seconds).
+ * The log without what a payment leaves in it, which is most of it: no hawala
+ * transfers, no sealed payments, and the two gas events only after `gasSince`
+ * (unix seconds).
  * For whoever asks about sarrafs, members and shops, not about balances.
  */
 export function eventsWithoutPayments(db: DB, gasSince = Infinity): IndexedEvent[] {
   const rows = db
     .prepare(
-      `SELECT * FROM events WHERE contract <> 'iouToken' AND (event NOT IN ('Sponsored', 'UserOperationEvent') OR block_time > ?)
+      `SELECT * FROM events WHERE contract NOT IN ('iouToken', 'sealedPay') AND (event NOT IN ('Sponsored', 'UserOperationEvent') OR block_time > ?)
        ORDER BY block_number ASC, log_index ASC`,
     )
     .all(gasSince) as Parameters<typeof rowToEvent>[0][];
