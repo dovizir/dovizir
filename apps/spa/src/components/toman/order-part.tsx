@@ -20,6 +20,7 @@ import { tomanCall, type OrderPartView, type OrderView } from "@/lib/toman/api";
 import { groupCard, useBankName } from "@/lib/toman/cards";
 import { TOMAN_ESCROW_ADDRESS } from "@/lib/toman/flag";
 import { ProblemLink } from "@/components/toman/problem-link";
+import { BeforeMark, NotReceived, SilenceNote, UsuallyAnswers } from "@/components/toman/answer";
 
 export function useOrderRun() {
   const errorText = useTomanErrorText();
@@ -106,6 +107,13 @@ export function PartLine({ o, p, children }: { o: OrderView; p: OrderPartView; c
         </div>
       ) : null}
       {children}
+      {/* The payer's side: what the other side's silence does. The receiver reads it beside its buttons. */}
+      {p.state === "sent" && o.role !== "sarraf" && (o.direction === "sell") === (o.role === "representative") ? (
+        <>
+          <SilenceNote silence={p.silence} mine={false} />
+          <UsuallyAnswers speed={p.usuallyAnswers} />
+        </>
+      ) : null}
       {o.escrow && (o.role === "customer" || o.role === "representative") ? <ProblemLink dealId={o.escrow.dealId} partId={p.idx} state={p.state} of={o.parts.length} /> : null}
     </li>
   );
@@ -233,6 +241,8 @@ export function PayPart({ o, p }: { o: OrderView; p: OrderPartView }) {
         </label>
       ) : null}
       <ReceiptInput value={r} onChange={setR} testId="part-receipt" hint={t("receiptHint")} />
+      <BeforeMark releases />
+      <UsuallyAnswers speed={p.usuallyAnswers} />
       <button
         type="button"
         className={btnCls}
@@ -259,6 +269,7 @@ export function PayPart({ o, p }: { o: OrderView; p: OrderPartView }) {
  */
 export function ConfirmPart({ o, p }: { o: OrderView; p: OrderPartView }) {
   const t = useTranslations("toman.large");
+  const ta = useTranslations("toman.answer");
   const tx = useTx();
   const { busy, error, run, refresh } = useOrderRun();
   const [named, setNamed] = useState(false);
@@ -277,6 +288,8 @@ export function ConfirmPart({ o, p }: { o: OrderView; p: OrderPartView }) {
   return (
     <div className="flex flex-col gap-sm" data-testid="part-confirm">
       <p className="text-sm font-medium text-foreground">{flow4 ? t("checkBank") : t("checkSms")}</p>
+      {p.state === "sent" ? <SilenceNote silence={p.silence} mine /> : null}
+      {p.state === "sent" && !p.receipt ? <Msg tone="danger">{ta("noReceipt")}</Msg> : null}
       {flow4 ? (
         <>
           {p.from ? (
@@ -307,7 +320,12 @@ export function ConfirmPart({ o, p }: { o: OrderView; p: OrderPartView }) {
       <button type="button" className={btnCls} data-testid="part-confirm-go" disabled={busy || (flow4 && !named) || tx.state.status === "pending"} onClick={() => run(confirm)}>
         {flow4 ? t("inMyAccount") : t("received")}
       </button>
-      {!flow4 ? <p className="text-xs text-muted">{t("notYet")}</p> : null}
+      {p.state === "sent" && o.escrow ? (
+        <>
+          <NotReceived parts={[{ dealId: o.escrow.dealId, partId: p.idx }]} onDone={() => syncOrder(o.id)} />
+          <p className="text-xs text-muted">{t("notYet")}</p>
+        </>
+      ) : null}
       <TxStatus state={tx.state} />
       {error ? <Msg tone="danger">{error}</Msg> : null}
     </div>

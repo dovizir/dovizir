@@ -1,6 +1,7 @@
 "use client";
 
 import { ProblemLink } from "@/components/toman/problem-link";
+import { BeforeMark, SilenceNote, UsuallyAnswers } from "@/components/toman/answer";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useQueryClient } from "@tanstack/react-query";
@@ -142,6 +143,8 @@ export function CustomerPurchase({ p }: { p: PurchaseView }) {
             {!late ? (
               <>
                 {needsReceipt ? <ReceiptInput value={receipt} onChange={setReceipt} testId="purchase-receipt" hint={p.way === "pos" ? t("receiptPos") : t("receiptTransfer")} /> : null}
+                <BeforeMark cash={!needsReceipt} releases={!!receipt.image && receipt.code.trim().length >= 3} />
+                <UsuallyAnswers speed={p.usuallyAnswers} />
                 <button
                   type="button"
                   className={btnCls}
@@ -151,7 +154,6 @@ export function CustomerPurchase({ p }: { p: PurchaseView }) {
                 >
                   {t("iPaid")}
                 </button>
-                <p className="text-xs text-muted">{t("iPaidHint")}</p>
                 <button type="button" className={btn2Cls} data-testid="purchase-give-back" disabled={busy || pending} onClick={() => run(giveBack)}>
                   {t("notPaying")}
                 </button>
@@ -179,7 +181,8 @@ export function CustomerPurchase({ p }: { p: PurchaseView }) {
         {p.state === "sent" ? (
           <>
             <Msg>{t("sent")}</Msg>
-            <p className="text-xs text-muted">{t("sentHint")}</p>
+            <SilenceNote silence={p.silence} mine={false} />
+            <UsuallyAnswers speed={p.usuallyAnswers} />
             {p.escrow ? <ProblemLink dealId={p.escrow.dealId} partId={0} state={p.escrow.part} /> : null}
           </>
         ) : null}

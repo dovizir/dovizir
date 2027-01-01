@@ -26,6 +26,7 @@ import { tomanCall, useOrder, useOrderPlan, useOrders, TomanError, type EscrowCa
 import { useBankName } from "@/lib/toman/cards";
 import { TOMAN_ESCROW_ADDRESS } from "@/lib/toman/flag";
 import { ProblemLink } from "@/components/toman/problem-link";
+import { AwaitingAnswers } from "@/components/toman/answer";
 
 const METHODS: OrderMethod[] = ["card", "pol", "paya", "satna"];
 
@@ -475,6 +476,7 @@ export default function DeskLargeOrdersPage() {
         <h1 className="font-heading text-lg font-semibold text-foreground">{t("deskTitle")}</h1>
         <p className="mt-xs text-sm text-muted">{t("deskSubtitle")}</p>
       </header>
+      <AwaitingAnswers showMine />
       {id ? <DeskOrderById id={id} /> : null}
       <OrderList orders={orders.data?.orders ?? []} current={id} />
     </div>

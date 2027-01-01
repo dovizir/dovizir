@@ -27,6 +27,7 @@ import { useIsMember, useSponsorCheck } from "@/lib/v1c/hooks";
 import { SHOP_ESCROW } from "@/lib/shop/flag";
 import { TOMAN } from "@/lib/toman/flag";
 import { TomanHomeLinks } from "@/components/toman/home-links";
+import { AwaitingAnswers } from "@/components/toman/answer";
 import { V1leaveSponsorWarning } from "@/components/v1leave-sponsor-warning";
 
 /** Home: ONE aggregated IOU number (tranches hidden) + recent activity. */
@@ -205,6 +206,7 @@ export default function HomePage() {
         </Link>
       ) : null}
 
+      {TOMAN ? <AwaitingAnswers /> : null}
       {TOMAN ? <TomanHomeLinks /> : null}
 
       {/* v1: every transfer is sponsored — no daily "friendly transfer" quota card. */}

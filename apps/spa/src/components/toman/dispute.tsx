@@ -18,10 +18,12 @@ import { toPayeeFor, tomanEscrowAbi } from "@dovizir/sdk";
 import { Msg, TxStatus, btn2Cls, btnCls, inputCls } from "@/components/v1d-ui";
 import { ReceiptImage, Toman, Usdt, useTomanErrorText } from "@/components/toman/ui";
 import { Until } from "@/components/toman/order-part";
+import { NotReceived, SilenceNote, UsuallyAnswers } from "@/components/toman/answer";
 import { parseTomanInput } from "@/lib/fiat-amount";
 import { useTx } from "@/lib/v1d/use-v1d";
 import { useRampSession } from "@/lib/ramp-auth";
 import {
+  dealLink,
   disputeLink,
   downloadEvidenceFile,
   tomanCall,
@@ -720,12 +722,19 @@ export function DisputeScreen({ dealId, partId }: { dealId: string; partId: numb
     <div className="flex flex-col gap-md" data-testid="dispute" data-state={v.state} data-role={v.role} data-deal={v.dealId} data-part={v.partId}>
       <Summary v={v} />
       {desk ? <Parties v={v} /> : null}
-      {v.state === "sent" && v.can.dispute ? <OpenDispute v={v} refresh={refresh} /> : null}
-      {v.state === "sent" && v.confirmBy ? (
-        <p className="text-xs text-muted">
-          {t("autoDisputeAt")} <Until at={localTime(v, v.confirmBy)} />
-        </p>
+      {v.state === "sent" && v.confirmBy && v.onSilence ? (
+        <SilenceNote silence={{ releaseAt: localTime(v, v.confirmBy), onSilence: v.onSilence, paused: !!v.paused }} mine={v.role === "confirmer"} />
       ) : null}
+      {v.state === "sent" ? <UsuallyAnswers speed={v.usuallyAnswers} /> : null}
+      {v.state === "sent" && v.role === "confirmer" ? (
+        <>
+          <Link to={dealLink(v.flow, v.ref, v.sides.confirmer)} className={`${btnCls} text-center`} data-testid="dispute-arrived">
+            {t("arrivedOpen")}
+          </Link>
+          <NotReceived parts={[v]} onDone={refresh} />
+        </>
+      ) : null}
+      {v.state === "sent" && v.can.dispute ? <OpenDispute v={v} refresh={refresh} /> : null}
       {v.state === "undecided" ? (
         <Msg tone="danger">
           <span data-testid="dispute-undecided">{t("undecided")}</span>

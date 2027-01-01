@@ -1050,10 +1050,6 @@
         "title": "Hesap kurtarma başladı",
         "body": "Biri hesabınızı kurtarmaya başladı. Bu siz değilseniz hemen iptal edin."
       },
-      "generic": {
-        "title": "Dovizir",
-        "body": "Bir şey değişti. Görmek için uygulamayı açın."
-      },
       "device": {
         "title": "Hesabınıza yeni bir cihaz eklendi",
         "body": "Paranızı harcayabilir. Bunu siz yapmadıysanız hemen kaldırın."
@@ -1061,6 +1057,22 @@
       "recoveryContacts": {
         "title": "Kurtarma telefonu veya e-postası değişti",
         "body": "Siz değilseniz Hesap kurtarma sayfasını açıp kapatın."
+      },
+      "tomanAnswer": {
+        "title": "Bu tümen geldi mi?",
+        "body": "{time} tarihine kadar yanıt vermezseniz tümen alınmış sayılır ve havale serbest bırakılır."
+      },
+      "tomanAnswerDispute": {
+        "title": "Bu tümen geldi mi?",
+        "body": "{time} tarihine kadar yanıt vermezseniz itiraz kendiliğinden açılır."
+      },
+      "tomanReleased": {
+        "title": "Havale serbest bırakıldı",
+        "body": "Süresinde yanıt vermediniz, bu yüzden tümen alınmış sayıldı. İşlemi görmek için uygulamayı açın."
+      },
+      "generic": {
+        "title": "Dovizir",
+        "body": "Bir şey değişti. Görmek için uygulamayı açın."
       }
     }
   },
@@ -2025,7 +2037,7 @@
       "receiptIsEvidence": "Makbuz sahte olabilir. Yalnızca kendi banka hesabınız geçerlidir.",
       "checkSms": "Bankanızın SMS'ine veya uygulamasına bakın. Yalnızca tümen hesabınızdayken dokunun.",
       "received": "Tümeni aldım",
-      "notYet": "Gelmedi mi? Dokunmayın. Havale emanette kalır; 48 saat sonra ikinci bir sarraf inceler.",
+      "notYet": "Hesabınızda yok mu? Onaylamayın. Bazı transferler birkaç saat sürer; yine de gelmezse yukarıdaki saatten önce “Gelmedi”ye dokunun.",
       "done": "Tamamlandı. Tümeni aldınız ve havale emanetten çıktı.",
       "toSarraf": "Sarrafa giden havale",
       "toRep": "Temsilciye giden havale (kendi tümeni için)",
@@ -2375,11 +2387,9 @@
       "receiptPos": "Fişin fotoğrafını çekin ya da numarasını yazın.",
       "receiptTransfer": "Transferin ekran görüntüsünü ekleyin ya da takip numarasını yazın.",
       "iPaid": "Ödedim",
-      "iPaidHint": "Bundan sonra temsilcinin onaylamak için 48 saati var. Onaylamazsa ikinci bir sarraf makbuzlara bakarak karar verir.",
       "notPaying": "Ödemeyeceğim: havale serbest kalsın",
       "sentBack": "Temsilci transferinizi geri gönderdi: kendi adınızdan değildi.",
       "sent": "Ödediğinizi söylediniz. Temsilcinin onayı bekleniyor.",
-      "sentHint": "Temsilci 48 saat içinde onaylamazsa ikinci bir sarraf iki makbuza bakarak karar verir.",
       "yourReceipt": "Makbuzunuz:",
       "done": "Tamamlandı: havale sizin.",
       "declined": "Temsilci reddetti.",
@@ -2623,7 +2633,7 @@
       "nameMatches": "Tümen hesabımda, bu doğrulanmış isme ait bir hesaptan geldi.",
       "inMyAccount": "Hesabımda",
       "received": "Bu parça geldi",
-      "notYet": "Henüz gelmedi mi? Bekleyin; erken onaylamayın.",
+      "notYet": "Hesabınızda yok mu? Onaylamayın. Bazı transferler birkaç saat sürer; yine de gelmezse yukarıdaki saatten önce “Gelmedi”ye dokunun.",
       "repTitle": "Büyük siparişler",
       "repHint": "Sarrafınızın size verdiği büyük sipariş parçaları. 30 dakika içinde yanıtlayın.",
       "repPaysTo": "{name} kişisine ödersiniz",
@@ -2735,7 +2745,7 @@
       "otherSide": "Karşı taraf:",
       "whoGets": "Tümen geldiyse havale şu tarafa geçer: {payee}; gelmediyse şu tarafa geri döner: {owner}.",
       "reason": {
-        "r0": "Kendiliğinden açıldı: 48 saat içinde yanıt gelmedi",
+        "r0": "Kendiliğinden açıldı: süresinde yanıt gelmedi",
         "r1": "Tümen gelmedi",
         "r2": "Tutar yanlış",
         "r3": "Kart yanlış",
@@ -2755,7 +2765,6 @@
       "legal": "Başlamadan önce: iki tarafın da kanıt eklemek için 24 saati var. Ardından rastgele seçilen ikinci bir sarraf 3 gün içinde karar verir; vermezse bir başkasına 3 gün verilir. Hiçbiri karar vermezse dava yasal mercilere gider: Dovizir buna karar vermez. Havale bundan sonra iki taraf aynı paylaşımı imzalayana ya da bir taraf geri adım atana kadar emanette kalır. Bir taraf ortadan kaybolursa havale kalıcı olarak kilitli kalır.",
       "understand": "Anladım",
       "openButton": "İtirazı aç",
-      "autoDisputeAt": "Onaylanmazsa itiraz kendiliğinden şu tarihte açılır:",
       "evidenceUntil": "Kanıt eklemek için son:",
       "judges": "Hakemler",
       "judgeN": "Hakem {n}",
@@ -2848,6 +2857,43 @@
         "customer": "müşteri",
         "representative": "temsilci",
         "sarraf": "sarraf"
+      },
+      "arrivedOpen": "Geldi: işlemi açıp onaylayın"
+    },
+    "answer": {
+      "title": "Bu tümen geldi mi?",
+      "hint": "Yalnızca makbuza değil, banka hesabınıza bakın: makbuz sahte olabilir. Sonra yanıt verin.",
+      "mineTitle": "Yanıtlarınız",
+      "meRelease": "{time} tarihine kadar yanıt vermezseniz tümen alınmış sayılır ve havale serbest bırakılır.",
+      "meDispute": "{time} tarihine kadar yanıt vermezseniz itiraz kendiliğinden açılır.",
+      "otherRelease": "Karşı taraf {time} tarihine kadar yanıt vermezse tümen alınmış sayılır ve havale serbest bırakılır.",
+      "otherDispute": "Karşı taraf {time} tarihine kadar yanıt vermezse itiraz kendiliğinden açılır.",
+      "paused": "Dovizir şu anda duraklatılmış durumda. Duraklama sırasında süre işlemez, bu yüzden bu saat değişebilir.",
+      "before": "Bundan sonra karşı tarafın yanıt vermek için {time} tarihine kadar 3 günü var. Bir şey demezse tümen alınmış sayılır ve havale serbest bırakılır. “Gelmedi” derse itiraz açılır.",
+      "beforeDispute": "Bundan sonra karşı tarafın yanıt vermek için {time} tarihine kadar 3 günü var. Makbuzun hem resmini hem numarasını ekleyin: ikisi birden yoksa sessizlik havaleyi serbest bırakmaz, itiraz açılır.",
+      "beforeCash": "Nakitin banka makbuzu olmadığı için sessizlik havaleyi serbest bırakmaz. Temsilci {time} tarihine kadar onaylamazsa itiraz açılır. Onaylamadan oradan ayrılmayın.",
+      "notReceived": "Gelmedi",
+      "notReceivedHint": "Tek dokunuş itiraz açar ve havalenin serbest bırakılmasını durdurur. Havale emanette kalır.",
+      "relayed": "Bu adımın ücreti her zamanki yoldan ödenemedi; imzalı yanıtınızı sunucumuz gönderdi.",
+      "noReceipt": "Bu ödeme için uygulamaya makbuz eklenmedi. Yalnızca banka hesabınıza güvenin.",
+      "sentBack": "Bu transferi geri gönderdiniz ama müşteri ödendi olarak işaretledi. “Gelmedi”ye dokunun; yoksa sessizliğiniz alındı sayılabilir.",
+      "noRecord": "Uygulamada kaydı olmayan bir işlem",
+      "open": "İşlemi açıp yanıt verin",
+      "same": "“Geldi” ve “Gelmedi” aynı sayılır.",
+      "streak": "Her biri bir günden kısa sürede, art arda {n, plural, other {#}} yanıt.",
+      "usually": {
+        "s5m": "Genellikle 5 dakika içinde yanıt verir",
+        "s15m": "Genellikle 15 dakika içinde yanıt verir",
+        "s1h": "Genellikle bir saat içinde yanıt verir",
+        "s1d": "Genellikle bir gün içinde yanıt verir",
+        "s3d": "Yanıt vermesi genellikle bir günden uzun sürer"
+      },
+      "mine": {
+        "s5m": "Genellikle 5 dakika içinde yanıt veriyorsunuz.",
+        "s15m": "Genellikle 15 dakika içinde yanıt veriyorsunuz.",
+        "s1h": "Genellikle bir saat içinde yanıt veriyorsunuz.",
+        "s1d": "Genellikle bir gün içinde yanıt veriyorsunuz.",
+        "s3d": "Yanıt vermeniz genellikle bir günden uzun sürüyor."
       }
     }
   }

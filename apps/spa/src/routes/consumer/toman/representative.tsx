@@ -38,6 +38,7 @@ import { SignEntries } from "@/components/toman/sign-entries";
 import { PosRisks, RepPurchases } from "@/components/toman/rep-purchases";
 import { RepSettle } from "@/components/toman/rep-settle";
 import { RepOrders } from "@/components/toman/rep-orders";
+import { AwaitingAnswers, BeforeMark } from "@/components/toman/answer";
 import { SaleProblems } from "@/components/toman/customer-sale";
 import { TOMAN_ESCROW_ADDRESS } from "@/lib/toman/flag";
 
@@ -291,6 +292,7 @@ function ToPay({ s }: { s: SaleView }) {
         <input inputMode="numeric" dir="ltr" data-testid="rep-code" className={inputCls} value={code} maxLength={40} onChange={(e) => setCode(e.target.value)} aria-label={t("code")} placeholder={t("code")} />
       </div>
       <p className="text-xs text-muted">{t("codeHint")}</p>
+      <BeforeMark releases />
       <button type="button" className={btnCls} data-testid="rep-mark-sent" disabled={busy || !image || code.trim().length < 3 || tx.state.status === "pending"} onClick={() => run(markSent)}>
         {t("markSent")}
       </button>
@@ -636,6 +638,7 @@ export default function RepresentativePage() {
       </p>
       <OpenSwitch rep={rep.data} />
       <PosRisks rep={rep.data} />
+      <AwaitingAnswers showMine />
       <Requests />
       <RepOrders />
       <RepPurchases />

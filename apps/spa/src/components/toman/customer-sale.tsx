@@ -12,6 +12,7 @@ import { useTx } from "@/lib/v1d/use-v1d";
 import { tomanCall, tomanImage, type SaleView } from "@/lib/toman/api";
 import { TOMAN_ESCROW_ADDRESS } from "@/lib/toman/flag";
 import { ProblemLink } from "@/components/toman/problem-link";
+import { NotReceived, SilenceNote } from "@/components/toman/answer";
 
 /** The receipt the representative attached: its tracking code and picture. */
 export function ReceiptView({ sale }: { sale: SaleView }) {
@@ -75,6 +76,7 @@ export function HawalaSplit({ sale }: { sale: SaleView }) {
 /** The customer's side of one sale, from the request to "I received the toman". */
 export function CustomerSale({ sale }: { sale: SaleView }) {
   const t = useTranslations("toman.sale");
+  const ta = useTranslations("toman.answer");
   const errorText = useTomanErrorText();
   const qc = useQueryClient();
   const { address } = useAccount();
@@ -209,10 +211,17 @@ export function CustomerSale({ sale }: { sale: SaleView }) {
           <>
             <Msg>{t("sent")}</Msg>
             <ReceiptView sale={sale} />
+            {!sale.receipt ? <Msg tone="danger">{ta("noReceipt")}</Msg> : null}
             <p className="text-sm font-medium text-foreground">{t("checkSms")}</p>
+            <SilenceNote silence={sale.silence} mine />
             <button type="button" className={btnCls} data-testid="sale-received" disabled={busy || tx.state.status === "pending"} onClick={() => run(() => eachPart("sent", "confirm"))}>
               {t("received")}
             </button>
+            {/* One payment covers every part of the sale: so does its answer. */}
+            <NotReceived
+              parts={(sale.escrow?.parts ?? []).filter((x) => x.state === "sent").map((x) => ({ dealId: sale.escrow!.dealId, partId: x.id }))}
+              onDone={() => sync()}
+            />
             <p className="text-xs text-muted">{t("notYet")}</p>
             <SaleProblems sale={sale} />
           </>

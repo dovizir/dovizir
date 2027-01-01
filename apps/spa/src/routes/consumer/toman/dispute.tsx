@@ -10,6 +10,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { Card, Msg, btn2Cls } from "@/components/v1d-ui";
 import { useTomanErrorText } from "@/components/toman/ui";
 import { DisputeList, DisputeScreen } from "@/components/toman/dispute";
+import { AwaitingAnswers } from "@/components/toman/answer";
 import { useDisputes } from "@/lib/toman/api";
 
 export default function TomanDisputePage() {
@@ -36,6 +37,7 @@ export default function TomanDisputePage() {
   return (
     <div className="flex flex-col gap-lg">
       <h1 className="text-xl font-medium text-foreground">{t("mine")}</h1>
+      <AwaitingAnswers showMine />
       {list.isError ? <Msg tone="danger">{errorText(list.error)}</Msg> : list.data ? <DisputeList items={mine} /> : <p className="text-sm text-muted">…</p>}
       <p className="text-xs text-muted">{t("mineHint")}</p>
     </div>

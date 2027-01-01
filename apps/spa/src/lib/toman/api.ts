@@ -6,15 +6,17 @@
  * amounts are base units (6 dp).
  */
 import { useQuery } from "@tanstack/react-query";
-import { useAccount, useSignTypedData } from "wagmi";
-import type { Hex } from "viem";
+import { useAccount, usePublicClient, useSignTypedData, useWriteContract } from "wagmi";
+import { zeroHash, type Hex } from "viem";
 import {
   buildNameCheckTypedData,
   buildTomanActionTypedData,
   buildTomanLedgerSignTypedData,
+  buildTomanNotReceivedTypedData,
   buildTomanSplitTypedData,
   getChainId,
   getProtocolGuard,
+  tomanEscrowAbi,
   tomanRepPayload,
   TOMAN_POS_RISKS_VERSION,
   type TomanPayWay,
@@ -22,6 +24,8 @@ import {
   type TomanRepKind,
 } from "@dovizir/sdk";
 import { INDEXER_URL } from "@/lib/indexer";
+import { isCancelled } from "@/lib/toman/cancelled";
+import { TOMAN_ESCROW_ADDRESS } from "@/lib/toman/flag";
 import { useRampSession } from "@/lib/ramp-auth";
 import { clearRampSession, rampSessionFor, rampSessionHeaders } from "@/lib/ramp-session";
 
@@ -29,6 +33,16 @@ export type SaleMethod = "card" | "pol";
 export type SaleState = "asking" | "accepted" | "funded" | "sent" | "done" | "declined" | "expired" | "returned" | "disputed";
 export type PartState = "waiting" | "sent" | "confirmed" | "disputed" | "undecided" | "closed";
 export const OPEN_SALE: SaleState[] = ["asking", "accepted", "funded", "sent", "disputed"];
+
+/** What the receiver's silence does to a part marked sent, and exactly when (unix seconds, the server's clock). */
+export interface Silence {
+  releaseAt: number;
+  onSilence: "release" | "dispute";
+  /** The protocol is paused: the time stands still, so it can still move. */
+  paused: boolean;
+}
+/** How long somebody usually takes to answer: within 5 or 15 minutes, an hour, a day, or longer. */
+export type AnswerSpeed = "5m" | "15m" | "1h" | "1d" | "3d";
 
 export interface Label {
   name: string | null;
@@ -61,6 +75,8 @@ export interface SaleView {
   receipt: { codeLabel: string; code: string; hasImage: boolean } | null;
   fund?: { escrow: Hex; data: Hex; usdt: string };
   escrow: { dealId: string; parts: { id: number; usdt: string; toRep: boolean; state: PartState }[] } | null;
+  /** While a part waits for the customer's answer. */
+  silence?: Silence | null;
 }
 
 export interface SaleTerms {
@@ -108,6 +124,10 @@ export interface PurchaseView {
   receipts: PurchaseReceipt[];
   sentBack: { at: number; codeLabel: string | null; code: string | null } | null;
   escrow: { dealId: string; part: PartState } | null;
+  /** While it waits for the representative's answer. */
+  silence?: Silence | null;
+  /** Customer only: how fast this representative usually answers. */
+  usuallyAnswers?: AnswerSpeed | null;
   /** Customer only: the code a representative scans, while no representative has it. */
   pickup?: string;
   customer?: {
@@ -460,6 +480,9 @@ export interface OrderPartView {
   representative: { handle: string | null; kind: TomanRepKind; isSarraf: boolean };
   account: { bank: string; kind: "personal" | "business" } | null;
   receipt: { codeLabel: string; code: string; hasImage: boolean } | null;
+  silence?: Silence | null;
+  /** The customer's view, when the customer pays. */
+  usuallyAnswers?: AnswerSpeed | null;
   /** The representative's and the sarraf's views. */
   offer?: "offered" | "accepted" | "declined" | "none";
   answerBy?: number | null;
@@ -599,7 +622,7 @@ export interface DisputeView {
   role: DisputeRole;
   side: DisputeSide | null;
   state: PartState;
-  /** 0: opened by itself after 48 hours. */
+  /** 0: opened by itself, nobody answered in time. */
   reason: 0 | 1 | 2 | 3 | 4 | null;
   openedBy: "me" | "other" | "auto" | null;
   usdt: string;
@@ -612,7 +635,11 @@ export interface DisputeView {
   /** The escrow's clock: deadlines below are in it. */
   chainNow: number;
   sentAt: number | null;
+  /** While sent: when silence acts, and what it does then. */
   confirmBy: number | null;
+  onSilence?: "release" | "dispute" | null;
+  paused?: boolean;
+  usuallyAnswers?: AnswerSpeed | null;
   disputedAt: number | null;
   evidenceUntil: number | null;
   judges: DisputeJudge[];
@@ -675,5 +702,87 @@ export function useSplitSigner() {
     const signature = await signTypedDataAsync(typed as never);
     await session.ensure();
     return tomanCall<DisputeView>(`/toman/disputes/${dealId}/${partId}/split`, { toPayee: toPayee.toString(), signature });
+  };
+}
+
+// ------------------------------------------------------------------ silence is receipt: who must answer
+
+export interface WaitingAnswer extends Silence {
+  dealId: string;
+  partId: number;
+  usdt: string;
+  sentAt: number;
+  /** Null: the escrow has this deal, the server has no record of it. */
+  flow: 1 | 2 | 3 | 4 | null;
+  ref?: string;
+  as?: DisputeWho;
+  toman?: string | null;
+  hasReceipt?: boolean;
+  /** I already sent this transfer back: only "Not received" stops the release. */
+  sentBack?: boolean;
+}
+export interface MyAnswers {
+  waiting: WaitingAnswer[];
+  mine: { usually: AnswerSpeed | null; streak: number };
+}
+
+/** GET /toman/answers, only when a read session already exists (the home never starts one by itself). */
+export function useAnswers() {
+  const { address } = useAccount();
+  return useQuery({
+    queryKey: ["toman", address, "answers"],
+    enabled: !!address && !!rampSessionFor(address),
+    retry: false,
+    refetchInterval: 15_000,
+    queryFn: () => tomanCall<MyAnswers>("/toman/answers"),
+  });
+}
+
+/** The deal's own screen, for the side that receives the toman. */
+export function dealLink(flow: 1 | 2 | 3 | 4, ref: string, as: DisputeWho): string {
+  const id = encodeURIComponent(ref);
+  if (as === "sarraf") return `/desk/large-orders?id=${id}`;
+  if (as === "representative") return "/representative";
+  return flow === 1 ? `/sell-toman?sale=${id}` : flow === 2 ? `/buy-toman?p=${id}` : `/large-toman?order=${id}`;
+}
+
+/** The person closed the fingerprint or wallet prompt: nothing was sent, and nothing is wrong. */
+export class AnswerCancelled extends Error {}
+
+/**
+ * "Not received": dispute() from the receiver's own account; if that step
+ * fails (an empty tank, a sarraf that removed them), the same answer signed
+ * and sent by the server's key. Returns how it went out.
+ */
+export function useNotReceived() {
+  const { writeContractAsync } = useWriteContract();
+  const publicClient = usePublicClient();
+  const { signTypedDataAsync } = useSignTypedData();
+  const session = useRampSession();
+  return async function notReceived(dealId: string, partId: number, reason: 1 | 2 | 3 | 4): Promise<"sent" | "relayed"> {
+    try {
+      const hash = await writeContractAsync({
+        address: TOMAN_ESCROW_ADDRESS,
+        abi: tomanEscrowAbi,
+        functionName: "dispute",
+        args: [BigInt(dealId), BigInt(partId), reason, zeroHash],
+      } as never);
+      const r = await publicClient!.waitForTransactionReceipt({ hash });
+      if (r.status !== "success") throw new Error("reverted");
+      await tomanCall(`/toman/disputes/${dealId}/${partId}/sync`, {}).catch(() => {});
+      return "sent";
+    } catch (e) {
+      if (isCancelled(e)) throw new AnswerCancelled();
+    }
+    const typed = buildTomanNotReceivedTypedData(BigInt(dealId), BigInt(partId), reason, getChainId(), TOMAN_ESCROW_ADDRESS);
+    let signature: Hex;
+    try {
+      signature = await signTypedDataAsync(typed as never);
+    } catch (e) {
+      throw isCancelled(e) ? new AnswerCancelled() : e;
+    }
+    await session.ensure();
+    await tomanCall(`/toman/disputes/${dealId}/${partId}/not-received`, { reason, signature });
+    return "relayed";
   };
 }
