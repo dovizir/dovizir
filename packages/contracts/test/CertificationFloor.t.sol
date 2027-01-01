@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {Business} from "./Business.sol";
 import {Test} from "forge-std/Test.sol";
 import {DeployV1} from "../script/DeployV1.s.sol";
 import {MockUsdt} from "../src/MockUsdt.sol";
@@ -43,7 +44,7 @@ contract CertificationFloorTest is Test {
         _dep(who, amount);
         vm.warp(_now() + 7 days);
         vm.prank(who);
-        v.sarrafRegistry.evaluate();
+        Business.evaluate(v.sarrafRegistry);
         assertTrue(v.sarrafRegistry.isCertified(who), "certify");
     }
 
@@ -142,7 +143,10 @@ contract CertificationFloorTest is Test {
 
     // ------------------------------------------------------- live condition
 
-    function test_belowTheLine_noNewMembers_noHandOuts_untilRestored() public {
+    /// Under the line a certified desk is as limited as a new one: it adds
+    /// members only with their consent. Every unit is still backed, so it can
+    /// go on handing out.
+    function test_belowTheLine_membersOnlyWithConsent_untilRestored() public {
         _certify(desk, 8_000e6);
         vm.startPrank(desk);
         v.memberRegistry.addMember(member);
@@ -156,12 +160,10 @@ contract CertificationFloorTest is Test {
         assertTrue(v.sarrafRegistry.isCertified(desk));
         assertFalse(v.sarrafRegistry.isLive(desk));
 
-        vm.expectRevert("MemberRegistry: backing too low");
+        vm.expectRevert("MemberRegistry: consent needed");
         v.memberRegistry.addMember(friend);
-        vm.expectRevert("ReservePool: backing too low");
         v.pool.issue(member, 1e6);
         uint256 id = uint256(uint160(desk));
-        vm.expectRevert("ReservePool: backing too low");
         v.iou.safeTransferFrom(desk, member, id, 1e6, "");
         vm.stopPrank();
 

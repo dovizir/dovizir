@@ -117,6 +117,8 @@ export interface TomanDeps {
   /** MemberRegistry sarrafOf from the indexed events; undefined = not a member. */
   homeOf: (account: string) => string | undefined;
   isSarraf: (account: string) => boolean;
+  /** Certified now: what toman deals need (TomanEscrow refuses the others). */
+  isCertified: (account: string) => boolean;
   sarrafName: (sarraf: string) => string | null;
   handleOf: (account: string) => string | null;
   /** TomanEscrow on chain (flow 1 sales); null/absent = not deployed: sales are refused. */
@@ -370,7 +372,7 @@ export function registerTomanRoutes(
     );
     if (!(await verifySigned(verifier, sarraf, typed, b.data.signature)))
       return reply.code(401).send({ error: "signature does not match the sarraf" });
-    if (!deps.isSarraf(sarraf)) return reply.code(403).send({ error: "only a sarraf appoints representatives" });
+    if (!deps.isCertified(sarraf)) return reply.code(403).send({ error: "only a certified sarraf appoints representatives" });
     const home = deps.homeOf(rep);
     if (a.kind === "shop" && home !== sarraf) return reply.code(403).send({ error: "a shop representative must be this sarraf's sponsored member" });
     // A branch is the sarraf's own: never another sarraf (who would then be locked out of

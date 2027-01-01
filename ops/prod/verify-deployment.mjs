@@ -124,6 +124,14 @@ ok(eq(await r(d.recoveryModule, "memberRegistry() view returns (address)"), d.me
 ok(eq(await r(d.memberRegistry, "recovery() view returns (address)"), d.recoveryModule), "MemberRegistry.recovery = RecoveryModule");
 ok(!eq(d.maintainer, await r(d.iouToken, "deployer() view returns (address)")), "maintainer ≠ deployer (IouToken.deployer)");
 
+// Unset, no sarraf without a certification could ever add a member.
+ok(eq(await r(d.memberRegistry, "paymaster() view returns (address)"), d.paymaster), "MemberRegistry.paymaster = paymaster");
+console.log(`  · a new sarraf needs ${Number(await r(d.memberRegistry, "newSarrafGas() view returns (uint256)")) / 1e18} ${SYM} in its tank to add a member`);
+const approver = await r(d.sarrafRegistry, "businessApprover() view returns (address)");
+if (BigInt(approver) === 0n) console.log("  · business approver unset: no sarraf can be certified until the maintainer names one");
+else if (TETHER[chainId]) ok(!eq(approver, d.maintainer), `business approver ${approver} is not the maintainer`);
+else console.log(`  · business approver ${approver}`);
+
 console.log("recovery");
 // Unwired, an account without recovery words could hold any amount.
 ok(eq(await r(d.iouToken, "holdingGate() view returns (address)"), d.recoveryModule), "IouToken.holdingGate = RecoveryModule (no words, under 1,000)");

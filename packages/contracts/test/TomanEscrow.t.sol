@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {Business} from "./Business.sol";
 import {ArmBase} from "./ArmBase.sol";
 import {WordsGate} from "./ShopEscrow.t.sol";
 import {TomanEscrow, ITomanIou, ITomanMembers, ITomanSarrafs} from "../src/TomanEscrow.sol";
@@ -96,7 +97,7 @@ abstract contract TomanBase is ArmBase {
         vm.warp(block.timestamp + 7 days);
         for (uint256 i; i < s.length; ++i) {
             vm.prank(s[i]);
-            sarrafRegistry.evaluate();
+            Business.evaluate(sarrafRegistry);
             assertTrue(sarrafRegistry.isCertified(s[i]), "certify");
         }
     }

@@ -40,7 +40,7 @@ interface IIouToken {
 interface IMemberRegistry {
     /// A member belongs to exactly one sponsoring Sarraf. Onboarding is
     /// Sarraf-initiated (KYC-lite happens off-chain; on-chain is the record).
-    function addMember(address member) external; // caller = certified Sarraf
+    function addMember(address member) external; // caller = certified Sarraf (an uncertified one needs the member's consent: outside this interface)
     function removeMember(address member) external; // caller = member's Sarraf
     function sarrafOf(address member) external view returns (address); // 0x0 if none
     function isMember(address member) external view returns (bool);
@@ -58,7 +58,7 @@ interface IReservePool {
     /// mint IOUs of their own tranche 1:1 against it. NO unfunded issuance in
     /// M1 (act-3 headroom is out of scope; CreditOracle is written but not enforced).
     function deposit(uint256 usdtAmount) external; // OPEN to any address (certification REQUIRES deposit TWAB — gating here would deadlock bootstrap; adjudicated 2026-08-13)
-    function issue(address to, uint256 amount) external; // caller = certified Sarraf; to = their member
+    function issue(address to, uint256 amount) external; // caller = any Sarraf not suspended; to = their member
     /// Redeem burns holder's IOUs of tranche `sarraf`; charges redemption fee
     /// (fee goes to InsuranceFund); releases USDT to holder.
     function redeem(address sarraf, uint256 amount) external;
@@ -94,7 +94,8 @@ interface IInsuranceFund {
 }
 
 interface ISarrafRegistry {
-    /// Certified iff 7-day TWAB of deposit >= min(totalDeposits/5, FLOOR_CAP).
+    /// Certified iff 7-day TWAB of deposit >= min(totalDeposits/5, FLOOR_CAP)
+    /// AND the business approver has approved the sarraf.
     /// FLOOR_CAP = 1_000_000e6 (mock USDT, 6 decimals). Hysteresis: enter at
     /// >=100% of floor; drop only after <90% of floor for 3 consecutive
     /// evaluations. evaluate() callable at most once per 24h period.

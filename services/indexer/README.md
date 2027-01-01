@@ -102,7 +102,7 @@ maintainer do. The chain stays public; this governs what the service hands out. 
 | ------ | -------------------- | ---------------------------------------------------------- |
 | GET    | `/health`            | liveness, chainId, last synced block, event count          |
 | GET    | `/stats`             | network totals (supply, fees, counts, floor) |
-| GET    | `/snapshot`          | stats + every sarraf's book; member lists only to that desk or the maintainer |
+| GET    | `/snapshot`          | stats + every certified sarraf's book (uncertified ones only to themselves and the maintainer); member lists only to that desk or the maintainer |
 | GET    | `/sarraf/:addr`      | supply, held, with customers, cert, TWAB, member count, P&L (`members`: same rule) |
 | GET    | `/sarraf/:addr/pnl`  | act-2 yardstick P&L only                                   |
 | GET    | `/member/:addr[/activity]` | session: balances, history. A member reads the other side by name only; its sarraf and the maintainer get addresses and hashes |
@@ -112,6 +112,8 @@ maintainer do. The chain stays public; this governs what the service hands out. 
 | POST   | `/directory/token`   | session: a 15-minute opaque pay target                     |
 | POST   | `/directory/resolve` | session of a member or sarraf, rate-limited per account and IP: `{q}` = @handle, ~token, sarraf slug, phone or email |
 | POST   | `/directory/register` | phone/email of a member, by its sarraf (session) or the operator token |
+| GET    | `/admin/sarrafs`     | certified sarrafs; with the maintainer's session all of them (`all: true`) and their business approvals |
+| POST   | `/members/join`      | a signed join request; for an uncertified sarraf with the account's `consent` (the registry checks it) |
 | GET    | `/sarraf-slug/:slug` | the sarraf behind an invite link                           |
 | GET    | `/serials/pending`   | pending offline-note serials (notes are off by default)    |
 | GET    | `/serials/:serial`   | serial status                                              |

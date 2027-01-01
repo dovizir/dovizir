@@ -30,12 +30,14 @@ interface IMembership {
     function sarrafOf(address account) external view returns (address);
     function membershipEpochOf(address account) external view returns (uint256);
     function memberCount(address sarraf) external view returns (uint256);
+    /// Whose daily budget the account's maintainer-paid ops use.
+    function budgetOf(address account, address sarraf) external view returns (address);
 }
 
 interface ICertification {
-    function isCertified(address sarraf) external view returns (bool);
-    function isAccepting(address sarraf) external view returns (bool);
-    function suspendedFrom(address sarraf) external view returns (uint64);
+    // Both answer without reading the clock (ERC-7562).
+    function holdsCertificate(address sarraf) external view returns (bool);
+    function takesMoves(address sarraf) external view returns (bool);
 }
 
 interface IRecoveryRequests {
@@ -120,6 +122,11 @@ interface ITankSwap {
 ///     One per account per MOVE_COOLDOWN, MOVES_PER_DAY per sarraf, and
 ///     MAINTAINER_MOVES_PER_ACCOUNT for good when the maintainer pays. Anyone
 ///     may always pay their own gas.
+/// Anybody can become an uncertified sarraf, so "per sarraf" would be no bound
+/// at all: whatever the maintainer pays for accounts of sarrafs that were never
+/// certified comes out of ONE daily budget for all of them together
+/// ({MemberRegistry.budgetOf}). What a sarraf's own tank pays is counted
+/// against that sarraf alone.
 ///
 /// Top-up with USDT ("fuel"). `paymasterAndData` = this address followed by
 /// abi.encode({Fuel}), with an empty executeBatch as callData. Validation takes
@@ -173,7 +180,8 @@ contract DovizirPaymaster {
     uint256 public constant CANCEL_CALL_GAS = 150_000;
     /// Maintainer-paid security ops (tank cannot pay): per account, for good.
     uint256 public constant SECURITY_OPS_PER_ACCOUNT = 6;
-    /// ...and per sarraf per day (removed members share the zero address).
+    /// ...and per sarraf per day (removed members share the zero address, all
+    /// sarrafs never certified share address(1)).
     uint256 public constant SECURITY_OPS_PER_DAY = 20;
     uint256 public constant SECURITY_CALL_GAS = 300_000;
     /// A top-up runs no calls: nothing for a sender's own code to burn.
@@ -256,7 +264,7 @@ contract DovizirPaymaster {
         uint256 usdtAmount;
         uint256 minCeloOut;
         bool move; // PAY_SECURITY / PAY_RESERVE on the move budget
-        address bucket; // whose daily move budget
+        address bucket; // whose daily move or security budget
     }
 
     IEntryPointV06 public immutable entryPoint;
@@ -409,7 +417,7 @@ contract DovizirPaymaster {
             return 0;
         }
 
-        bool certified = sarrafs.isCertified(op.sender);
+        bool certified = sarrafs.holdsCertificate(op.sender);
         if (!certified && _buyerStepNeeded(op, c)) return 0;
         // An account whose OWN tank covers the op pays for itself, member or
         // not: any certified sarraf can add a free address without its consent,
@@ -465,7 +473,8 @@ contract DovizirPaymaster {
         require(securityOpsUsed[op.sender] < SECURITY_OPS_PER_ACCOUNT, "Paymaster: tank empty");
         securityOpsUsed[op.sender] += 1;
         _fallbackPay(c, sarraf);
-        (bool deferred, uint64 day) = _reserve(securityUsageOf[sarraf], SECURITY_OPS_PER_DAY);
+        _setBucket(c, sarraf);
+        (bool deferred, uint64 day) = _reserve(securityUsageOf[c.bucket], SECURITY_OPS_PER_DAY);
         return deferred ? _notBefore(day) : 0;
     }
 
@@ -482,8 +491,8 @@ contract DovizirPaymaster {
 
     /// The move must be one that can happen: the sender holds the amount and
     /// the target takes moves. No clock is read (ERC-7562), so backing and a
-    /// suspension in force are left to the call; an announced suspension is
-    /// refused here.
+    /// suspension in force are left to the call; one announced, like
+    /// an announced end of the business approval, is refused here.
     function _checkMove(address sender, bytes calldata callData) internal view returns (address from) {
         Call memory call_ = _calls(callData)[0];
         bytes memory d = call_.data;
@@ -497,7 +506,7 @@ contract DovizirPaymaster {
         require(
             from != to && amount >= MIN_MOVE_AMOUNT
                 && IMoveToken(IMovePool(call_.target).iou()).balanceOf(sender, uint256(uint160(from))) >= amount
-                && sarrafs.isCertified(to) && sarrafs.isAccepting(to) && sarrafs.suspendedFrom(to) == 0,
+                && sarrafs.takesMoves(to),
             "Paymaster: move cannot happen"
         );
     }
@@ -517,7 +526,7 @@ contract DovizirPaymaster {
         }
         c.move = true;
         // Accounts that are nobody's member count against the sarraf they leave.
-        c.bucket = sarraf != address(0) ? sarraf : from;
+        _setBucket(c, sarraf != address(0) ? sarraf : from);
         (bool deferred, uint64 day) = _reserve(moveUsageOf[c.bucket], MOVES_PER_DAY);
         uint256 after_ = nextMoveAt[op.sender];
         if (deferred && (day + uint256(1)) * 1 days > after_) after_ = (day + uint256(1)) * 1 days;
@@ -536,6 +545,12 @@ contract DovizirPaymaster {
         c.payer = sarraf;
     }
 
+    /// The daily budget of a {_fallbackPay} op: `sarraf`'s, or when the
+    /// maintainer pays, the one {MemberRegistry.budgetOf} names.
+    function _setBucket(Context memory c, address sarraf) internal view {
+        c.bucket = c.kind == PAY_SECURITY ? members.budgetOf(c.sender, sarraf) : sarraf;
+    }
+
     /// A shop-escrow buyer must be able to report, dispute and appeal in time
     /// even when its sarraf (who may be the judge) removed it, emptied the tank
     /// or used up the day's quota. Only when the ordinary path cannot pay; the
@@ -552,6 +567,7 @@ contract DovizirPaymaster {
         if (judge == address(0)) return false;
         require(op.callGasLimit <= SECURITY_CALL_GAS, "Paymaster: gas over cap");
         _fallbackPay(c, judge);
+        c.bucket = judge;
         return true;
     }
 
@@ -617,7 +633,7 @@ contract DovizirPaymaster {
             nextMoveAt[c.sender] = block.timestamp + MOVE_COOLDOWN;
             _movePending[c.sender] = false;
         } else if (c.kind == PAY_SECURITY || c.kind == PAY_RESERVE) {
-            _roll(securityUsageOf[c.payer], today);
+            _roll(securityUsageOf[c.bucket], today);
         }
         bool tanked = c.kind == PAY_TANK || c.kind == PAY_RESERVE;
         // Read BEFORE the cost is measured, so those reads are in it.

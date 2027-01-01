@@ -13,6 +13,7 @@ export type CertDetail =
   | { kind: "short"; floor: bigint } // backing < floor: waiting will never get there
   | { kind: "waiting"; secondsLeft: number } // average still climbing
   | { kind: "cooldown"; secondsLeft: number } // eligible, but evaluated < 24h ago
+  | { kind: "notApproved" } // eligible, but the business check is missing
   | { kind: "ready" } // tap Evaluate
   | { kind: "done" };
 
@@ -31,6 +32,10 @@ export interface ChecklistInput {
   /** Recovery words are on: without them a desk cannot deposit 1,000, so cannot certify. */
   hasWords: boolean;
   certified: boolean;
+  /** Dovizir confirmed the business (SarrafRegistry.isBusinessApproved). */
+  approved: boolean;
+  /** Has what a sarraf needs to add members before certification (newSarrafNeeds). */
+  canAddMembers: boolean;
   backing: bigint;
   twab: bigint;
   floor: bigint;
@@ -76,6 +81,7 @@ export function certDetail(i: ChecklistInput): CertDetail {
   const cooldownLeft = i.lastEvaluatedAt > 0 ? i.lastEvaluatedAt + EVALUATE_COOLDOWN - i.now : 0;
   if (eta > 0 && eta >= cooldownLeft) return { kind: "waiting", secondsLeft: eta };
   if (cooldownLeft > 0) return { kind: "cooldown", secondsLeft: cooldownLeft };
+  if (!i.approved) return { kind: "notApproved" };
   return { kind: "ready" };
 }
 
@@ -92,14 +98,14 @@ export function deskChecklist(i: ChecklistInput): Step[] {
       status: (() => {
         const c = certDetail(i);
         if (c.kind === "done") return "done";
-        if (c.kind === "waiting" || c.kind === "cooldown") return "waiting";
+        if (c.kind === "waiting" || c.kind === "cooldown" || c.kind === "notApproved") return "waiting";
         if (c.kind === "noBacking") return "locked";
         return "todo";
       })(),
     },
     { id: "rates", status: i.ratesPosted ? "done" : "todo" },
     { id: "invite", status: i.inviteShared || member ? "done" : "todo" },
-    { id: "member", status: member ? "done" : i.certified ? "todo" : "locked" },
+    { id: "member", status: member ? "done" : i.certified || i.canAddMembers ? "todo" : "locked" },
   ];
   return steps;
 }

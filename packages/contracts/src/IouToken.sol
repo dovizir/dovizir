@@ -18,8 +18,8 @@ interface IERC1155Receiver {
     ) external returns (bytes4);
 }
 
-/// ReservePool's rule for a sarraf moving its own tranche: reverts unless the
-/// sarraf is certified and the recipient is its member.
+/// ReservePool's rule for a sarraf moving its own tranche: reverts if the
+/// sarraf is suspended or the recipient is not its member.
 interface IHandOutGate {
     function checkHandOut(address sarraf, address to) external view;
 }
@@ -33,7 +33,7 @@ interface IHandOutGate {
 ///    AuthLib domain (name "Dovizir IOU", version "1") and is relayable by
 ///    anyone (courier mode) with a one-time nonce per signer;
 ///  - a tranche's OWN sarraf can move it only through {ReservePool.checkHandOut}
-///    (certified, to its own member) — single, batch, operator, authorization
+///    (not suspended, to its own member) — single, batch, operator, authorization
 ///    and pool hand-out alike. Everyone else's transfers are unrestricted.
 /// ERC-1155 core is implemented self-contained (no external deps): balance /
 /// approval bookkeeping, safe transfer receiver checks, ERC-165.

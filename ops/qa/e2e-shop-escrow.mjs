@@ -221,6 +221,7 @@ try {
   await until(async () => (await read(DEP.reservePool, "backingOf", [deskAddr])) > 0n, "deposit");
   console.log("  " + sh("warp.sh", "twab"));
   await desk.reload();
+  sh("approve-business.sh", deskAddr); // the business check, done by hand in real life
   await desk.getByRole("button", { name: "Evaluate" }).click();
   await desk.getByText("Certified", { exact: true }).first().waitFor();
   await new Promise((r) => setTimeout(r, 20_000));

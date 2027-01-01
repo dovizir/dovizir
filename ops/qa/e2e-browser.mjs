@@ -363,6 +363,7 @@ try {
   console.log("  " + sh("warp.sh", "twab")); // 7 days warped on anvil and the Celo fork; Celo Sepolia's 15-min window is waited out
   await desk.reload();
   await expectChecklist(desk, { backing: "done", certified: "todo" }, "average reached: tap Evaluate");
+  sh("approve-business.sh", deskAddr); // the business check, done by hand in real life
   await desk.getByRole("button", { name: "Evaluate" }).click();
   await desk.getByText("Certified", { exact: true }).first().waitFor({ timeout: 120_000 });
   await shot(desk, "desk-certified");
@@ -627,7 +628,7 @@ try {
   const list = await (await fetch(`${BASE}/_indexer/admin/sarrafs`)).json();
   const rows = Array.isArray(list) ? list : (list.sarrafs ?? list.rows ?? []);
   const mine = rows.find((x) => String(x.address ?? x.sarraf ?? "").toLowerCase() === deskAddr.toLowerCase());
-  if (!mine) throw new Error(`desk missing from /admin/sarrafs (${rows.length} rows)`);
+  if (!mine) throw new Error(`certified desk missing from /admin/sarrafs (${rows.length} rows)`);
   console.log(`  ✓ /admin/sarrafs lists ${rows.length} sarrafs, including this desk`);
 
   step("7f. remote cash-in by bank transfer: quote → accept → desk bank → receipt → desk confirms & issues");
@@ -1340,6 +1341,7 @@ try {
     console.log("  " + sh("warp.sh", "twab"));
     await other.reload();
     await expectChecklist(other, { certified: "todo" }, "second desk: average reached");
+    sh("approve-business.sh", otherAddr); // the business check, done by hand in real life
     await other.getByRole("button", { name: "Evaluate" }).click();
     await expectChecklist(other, { certified: "done" }, "second desk: certified");
     const accept = async (page) => {

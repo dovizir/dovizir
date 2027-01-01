@@ -27,8 +27,11 @@ import {NoteVault} from "arm-a/NoteVault.sol";
 ///  3. the one-time init() calls close the circular references (IouToken's
 ///     authorized minters = pool + vault; SarrafRegistry/MemberRegistry's
 ///     pool-only hooks; InsuranceFund's pool fee source + vault claim payer).
-/// After init, no privileged role remains anywhere in the system.
+/// After init the only role left is the business approver (BUSINESS_APPROVER),
+/// whose approval certification needs.
 contract ArmADeployer is IAcceptanceDeployer {
+    address public constant BUSINESS_APPROVER = address(0xB12);
+
     function deploy() external override returns (DovizirSystem memory system) {
         MockUsdt usdt = new MockUsdt();
         IouToken iou = new IouToken();
@@ -46,6 +49,7 @@ contract ArmADeployer is IAcceptanceDeployer {
 
         iou.init(address(pool), address(vault));
         sarrafRegistry.init(address(pool));
+        sarrafRegistry.initBusinessApprover(BUSINESS_APPROVER);
         memberRegistry.init(address(pool));
         fund.init(address(pool), address(vault));
 

@@ -60,6 +60,7 @@ function setup(opts: { key?: boolean } = {}) {
     maintainer: async () => maintainer.address,
     homeOf: (x) => home.get(x.toLowerCase()),
     isSarraf: (x) => [lo(sarraf), lo(sarraf2), SMART].includes(x.toLowerCase()),
+    isCertified: (x) => [lo(sarraf), lo(sarraf2), SMART].includes(x.toLowerCase()),
     sarrafName: (x) => (x === lo(sarraf) ? "Sarafi Ferdowsi" : x === SMART ? "Sarafi Passkey" : null),
     handleOf: (x) => (x === lo(shop) ? "corner-shop" : x === lo(cust) ? "sara" : null),
     now: () => clock.t,

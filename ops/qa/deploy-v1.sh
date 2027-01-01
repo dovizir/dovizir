@@ -79,6 +79,8 @@ else
   cast send "$USDT" "approve(address,uint256)" "$POOL" 50000000000 --private-key "$SARRAF_KEY" --rpc-url "$RPC" >/dev/null
   cast send "$POOL" "deposit(uint256)" 50000000000 --private-key "$SARRAF_KEY" --rpc-url "$RPC" >/dev/null
   cast rpc evm_increaseTime 604801 --rpc-url "$RPC" >/dev/null; cast rpc evm_mine --rpc-url "$RPC" >/dev/null
+  # Dev chain: the maintainer is also the business approver (DeployV1).
+  cast send "$REG" "approveBusiness(address)" "$SARRAF" --private-key "$MAINTAINER_KEY" --rpc-url "$RPC" >/dev/null
   cast send "$REG" "evaluate()" --private-key "$SARRAF_KEY" --rpc-url "$RPC" >/dev/null
   [ "$(cast call "$REG" "isCertified(address)(bool)" "$SARRAF" --rpc-url "$RPC")" = "true" ] \
     || { echo "FAIL: sarraf not certified"; exit 1; }

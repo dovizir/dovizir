@@ -73,6 +73,9 @@ contract DeployV1 is Script {
     // Dovizir recovery's dedicated signing key (RECOVERY_SIGNER). Zero = the
     // feature is off on chain until the maintainer sets one.
     address public recoverySigner;
+    // The address that approves checked businesses (BUSINESS_APPROVER). Zero =
+    // nobody can be certified until the maintainer names one.
+    address public businessApprover;
     // TOOLING ONLY, test chains (DEV_WORDS_EXEMPT): the qa sarraf is a plain
     // key with no smart account, so it can never register words.
     address[] internal devExempt;
@@ -248,8 +251,11 @@ contract DeployV1 is Script {
         //    No insurance fund: the redeem fee goes to the CostTreasury.
         v.iou.init(address(v.pool), DEAD);
         v.sarrafRegistry.init(address(v.pool));
+        if (businessApprover != address(0)) v.sarrafRegistry.initBusinessApprover(businessApprover);
         v.memberRegistry.init(address(v.pool));
         v.memberRegistry.initRecovery(address(v.recoveryModule));
+        // A new sarraf adds members only with gas in its tank.
+        v.memberRegistry.initPaymaster(address(v.paymaster));
         v.iou.initGuard(address(v.guard));
         // No recovery words, under 1,000 hawala. The pool and the DEAD vault
         // slot are exempt inside IouToken; the shop escrow holds buyers' money
@@ -333,6 +339,16 @@ contract DeployV1 is Script {
         }
 
         recoverySigner = vm.envOr("RECOVERY_SIGNER", recoverySigner);
+        businessApprover = vm.envOr("BUSINESS_APPROVER", businessApprover);
+        if (_isPublic(block.chainid)) {
+            require(
+                businessApprover == address(0)
+                    || (businessApprover != maintainer && businessApprover != deployer && businessApprover != recoverySigner),
+                "DeployV1: BUSINESS_APPROVER must be its own wallet"
+            );
+        } else if (businessApprover == address(0)) {
+            businessApprover = maintainer; // dev chain only
+        }
         devExempt = vm.envOr("DEV_WORDS_EXEMPT", ",", devExempt);
         require(
             devExempt.length == 0 || block.chainid == 31337 || block.chainid == CELO_SEPOLIA,
@@ -397,6 +413,10 @@ contract DeployV1 is Script {
         console2.log("cbFactory      ", v.cbFactory);
         console2.log("maintainer     ", v.maintainer);
         console2.log("recoverySigner ", recoverySigner);
+        console2.log("businessApprover", businessApprover);
+        if (businessApprover == address(0)) {
+            console2.log("  ! nobody can be certified until the maintainer calls SarrafRegistry.setBusinessApprover");
+        }
     }
 
     function _write(V1 memory v) internal {

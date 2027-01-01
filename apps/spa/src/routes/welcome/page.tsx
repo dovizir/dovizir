@@ -129,7 +129,7 @@ export default function WelcomePage() {
   const [accepted, setAccepted] = useState(false);
   const [failed, setFailed] = useState(false);
   const tSec = useTranslations("v1sec");
-  const tHelp = useTranslations("v1help.welcome");
+  const tNew = useTranslations("newSarraf");
   const derived: LocalStep = deriveOnboardingStep({
     hasWallet: hasStoredWallet(),
     isConnected: isReady,
@@ -220,9 +220,10 @@ export default function WelcomePage() {
               </div>
             ) : null}
             {joinedSarraf && (sarrafInfo.isError || (sarrafInfo.isSuccess && sarrafInfo.data?.certifiedOnChain !== true)) ? (
-              <div role="alert" data-testid="welcome-uncertified" className="rounded-lg border border-danger/40 bg-danger/10 p-lg">
-                <p className="text-sm font-semibold text-danger">{tHelp("uncertifiedTitle")}</p>
-                <p className="mt-xs text-sm text-foreground">{tHelp("uncertifiedBody")}</p>
+              <div role="alert" data-testid="welcome-uncertified" className="rounded-lg border border-warning/40 bg-warning/10 p-lg">
+                <p className="text-sm font-semibold text-foreground">
+                  {tNew(!sarrafInfo.data ? "joinUnknown" : sarrafInfo.data.everCertified ? "joinLost" : "joinNotice")}
+                </p>
               </div>
             ) : null}
             {joinedSarraf ? null : (
@@ -276,7 +277,7 @@ export default function WelcomePage() {
             </div>
 
             {/* Another sarraf may have added this address before the invited
-                one did (joining needs no consent on chain): say so here. */}
+                one did (joining a certified sarraf needs no consent on chain): say so here. */}
             <V1leaveSponsorWarning />
 
             <div className="flex items-center gap-md rounded-lg border border-border bg-surface p-lg shadow-sm">

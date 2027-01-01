@@ -73,6 +73,7 @@ MAINTAINER_KEY=0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365
 EXECUTOR_KEY=0xdbda1821b80551c9d65939329250298aa3472ba22feea921c0cf5d620ea67b97
 UTILITY_KEY=0x2a871d0798f97d79848a013d4936a73bf4cc922c825d33c1cf7073dff6d409c6
 MAINTAINER=$(cast wallet address "$MAINTAINER_KEY")
+APPROVER=0x14dC79964da2C08b23698B3D3cc7Ca32193d9955   # anvil #7: approves businesses, fork only
 BASE_FEE=200000000000   # Celo mainnet's base fee (measured 2026-12: 200 gwei)
 
 cleanup() {
@@ -112,7 +113,7 @@ done
 echo "== 2. deploy-mainnet.sh (throwaway keystore; typed confirmation piped in)"
 PW="$T/keystore/password"; ( umask 077; openssl rand -hex 16 > "$PW" )
 cast wallet import deployer --private-key "$DEPLOYER_KEY" --keystore-dir "$T/keystore" --unsafe-password "$(cat "$PW")" >/dev/null
-echo "DEPLOY 42220" | RPC_URL="$RPC" MAINTAINER="$MAINTAINER" \
+echo "DEPLOY 42220" | RPC_URL="$RPC" MAINTAINER="$MAINTAINER" BUSINESS_APPROVER="$APPROVER" \
   DEPLOYER="--keystore $T/keystore/deployer --password-file $PW" \
   "$REPO/ops/prod/deploy-mainnet.sh" > "$T/deploy.log" 2>&1 || { tail -40 "$T/deploy.log"; fail "deploy-mainnet.sh failed"; }
 grep -E "^  [✓!✗]|deploy block|wrote" "$T/deploy.log" | sed 's/^/   /' | tail -12

@@ -2,6 +2,12 @@ import { parseAbi } from "viem";
 
 export const memberAbi = parseAbi([
   "function addMember(address member)",
+  // A sarraf without a live certification: with the account's signed consent.
+  "function addMemberWithConsent(address member, uint256 deadline, bytes signature)",
+  "function consentNonceOf(address account) view returns (uint256)",
+  "function newSarrafGas() view returns (uint256)",
+  "function setNewSarrafGas(uint256 amount)",
+  "function MIN_NEW_SARRAF_BACKING() view returns (uint256)",
   "function isMember(address member) view returns (bool)",
   "function sarrafOf(address member) view returns (address)",
 ]);
@@ -76,6 +82,13 @@ export const registryAbi = parseAbi([
   "function suspend(address sarraf, string reason)",
   "function unsuspend(address sarraf)",
   "function evaluate()",
+  // The business check
+  "function businessApprover() view returns (address)",
+  "function setBusinessApprover(address approver)",
+  "function businessApprovedAt(address sarraf) view returns (uint64)",
+  "function approvalEndsAt(address sarraf) view returns (uint64)",
+  "function approveBusiness(address sarraf)",
+  "function withdrawBusinessApproval(address sarraf, string reason)",
   // Audit D-B
   "function evaluateFor(address sarraf)",
   "function lowStreak(address sarraf) view returns (uint8)",
@@ -88,7 +101,10 @@ export const erc20Abi = parseAbi([
   "function approve(address spender, uint256 amount) returns (bool)",
   "function balanceOf(address who) view returns (uint256)",
 ]);
-export const paymasterAbi = parseAbi(["function maintainerFund() view returns (uint256)"]);
+export const paymasterAbi = parseAbi([
+  "function maintainerFund() view returns (uint256)",
+  "function maxCostPerOp() view returns (uint256)",
+]);
 
 /** CostTreasury: deposit charges and donations, run at cost. */
 export const costTreasuryAbi = parseAbi([

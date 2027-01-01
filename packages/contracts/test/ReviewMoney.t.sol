@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {Business} from "./Business.sol";
 import {ArmBase} from "./ArmBase.sol";
 import {ProtocolGuard} from "../src/ProtocolGuard.sol";
 import {DeployV1} from "../script/DeployV1.s.sol";
@@ -79,7 +80,7 @@ contract DeployV1RedeemFeeTest is ArmBase {
         vm.stopPrank();
         vm.warp(vm.getBlockTimestamp() + 7 days);
         vm.startPrank(s);
-        v.sarrafRegistry.evaluate();
+        Business.evaluate(v.sarrafRegistry);
         v.memberRegistry.addMember(m);
         v.pool.issue(m, 2_000e6);
         vm.stopPrank();

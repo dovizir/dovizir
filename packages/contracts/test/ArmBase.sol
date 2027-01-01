@@ -10,6 +10,7 @@ import {InsuranceFund, IUsdtLike} from "../src/InsuranceFund.sol";
 import {SarrafRegistry} from "../src/SarrafRegistry.sol";
 import {NoteVault} from "../src/NoteVault.sol";
 import {IIouToken} from "dovizir-acceptance/interfaces/IDovizir.sol";
+import {Business} from "./Business.sol";
 import {TranscriptLib} from "dovizir-acceptance/TranscriptLib.sol";
 
 /// @title ArmBase — Arm A's own test fixture over the CONCRETE contracts
@@ -55,6 +56,7 @@ abstract contract ArmBase is Test {
         vault = new NoteVault(iou, registry, fund);
         iou.init(address(pool), address(vault));
         sarrafRegistry.init(address(pool));
+        sarrafRegistry.initBusinessApprover(address(0xB12));
         registry.init(address(pool));
         fund.init(address(pool), address(vault));
 
@@ -86,7 +88,7 @@ abstract contract ArmBase is Test {
         _deposit(sarraf, 100_000e6);
         vm.warp(block.timestamp + 7 days);
         vm.prank(sarraf);
-        sarrafRegistry.evaluate();
+        Business.evaluate(sarrafRegistry);
         assertTrue(sarrafRegistry.isCertified(sarraf), "ArmBase: certify failed");
     }
 

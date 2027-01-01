@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {Business} from "./Business.sol";
 import {Test} from "forge-std/Test.sol";
 import {DeployV1} from "../script/DeployV1.s.sol";
 import {MockUsdt} from "../src/MockUsdt.sol";
@@ -34,7 +35,7 @@ contract CostVotingSwitchTest is Test {
         vm.stopPrank();
         vm.warp(vm.getBlockTimestamp() + 8 days);
         vm.prank(a);
-        v.sarrafRegistry.evaluate();
+        Business.evaluate(v.sarrafRegistry);
         usdt.mint(address(costs), 50_000e6);
     }
 

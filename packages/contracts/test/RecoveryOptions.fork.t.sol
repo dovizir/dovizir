@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {Business} from "./Business.sol";
 import {Test, console2} from "forge-std/Test.sol";
 import {DeployV1} from "../script/DeployV1.s.sol";
 import {MockUsdt} from "../src/MockUsdt.sol";
@@ -92,7 +93,7 @@ contract RecoveryOptionsForkTest is Test {
         usdt.approve(address(v.pool), type(uint256).max);
         v.pool.deposit(100_000e6);
         vm.warp(block.timestamp + 7 days);
-        v.sarrafRegistry.evaluate();
+        Business.evaluate(v.sarrafRegistry);
         v.memberRegistry.addMember(acct);
         vm.expectRevert(bytes("IouToken: recovery words needed"));
         v.pool.issue(acct, 1_000e6);

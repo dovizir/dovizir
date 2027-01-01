@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {Business} from "../Business.sol";
 import {Test} from "forge-std/Test.sol";
 import {DeployV1} from "../../script/DeployV1.s.sol";
 import {MockUsdt} from "../../src/MockUsdt.sol";
@@ -61,7 +62,7 @@ abstract contract RedTeamBase is Test {
         _deposit(who, amount);
         vm.warp(vm.getBlockTimestamp() + 7 days);
         vm.prank(who);
-        v.sarrafRegistry.evaluate();
+        Business.evaluate(v.sarrafRegistry);
         assertTrue(v.sarrafRegistry.isCertified(who), "certify");
     }
 

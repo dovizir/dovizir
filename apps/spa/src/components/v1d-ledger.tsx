@@ -9,7 +9,9 @@ import { useTranslations } from "next-intl";
 import { useAccount, usePublicClient } from "wagmi";
 import { parseUnits } from "viem";
 import { Card, Row, TxStatus, Msg, inputCls, btnCls } from "./v1d-ui";
-import { costTreasuryAbi, erc20Abi, guardAbi, iouAbi, poolAbi, registryAbi, trancheIdOf } from "@/lib/v1d/abi";
+import { tankAbi } from "@dovizir/sdk";
+import type { NewSarrafInput } from "@/lib/v1d/new-sarraf";
+import { costTreasuryAbi, erc20Abi, guardAbi, iouAbi, memberAbi, paymasterAbi, poolAbi, registryAbi, trancheIdOf } from "@/lib/v1d/abi";
 import { DepositCostSummary } from "@/components/desk/issuance-fee";
 import { fmt6, useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { useTank } from "@/lib/tank/use-tank";
@@ -27,7 +29,7 @@ export function useSarrafState() {
     refetchInterval: 15_000,
     queryFn: async () => {
       const me = address!;
-      const [certified, supply, held, lastDeposit, cap, twab, floor, last, usdt, lowStreak, accepting, block, certifiedFloor, exit, scheduled, raisedAt, suspendedFrom] = await Promise.all([
+      const [certified, supply, held, lastDeposit, cap, twab, floor, last, usdt, lowStreak, accepting, block, certifiedFloor, exit, scheduled, raisedAt, suspendedFrom, approvedAt, approvalEnds, tank, gas, perOp, minBacking] = await Promise.all([
         pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "isCertified", args: [me] }),
         pc!.readContract({ address: a.reservePool, abi: poolAbi, functionName: "backingOf", args: [me] }),
         pc!.readContract({ address: a.iouToken, abi: iouAbi, functionName: "balanceOf", args: [me, trancheIdOf(me)] }),
@@ -45,6 +47,12 @@ export function useSarrafState() {
         pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "scheduledFloor" }),
         pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "floorRaisedAt" }),
         pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "suspendedFrom", args: [me] }),
+        pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "businessApprovedAt", args: [me] }),
+        pc!.readContract({ address: a.sarrafRegistry, abi: registryAbi, functionName: "approvalEndsAt", args: [me] }),
+        pc!.readContract({ address: a.paymaster, abi: tankAbi, functionName: "tankOf", args: [me] }),
+        pc!.readContract({ address: a.memberRegistry, abi: memberAbi, functionName: "newSarrafGas" }),
+        pc!.readContract({ address: a.paymaster, abi: paymasterAbi, functionName: "maxCostPerOp" }),
+        pc!.readContract({ address: a.memberRegistry, abi: memberAbi, functionName: "MIN_NEW_SARRAF_BACKING" }),
       ]);
       // The redeem lock is judged on chain time (a warped dev chain runs ahead).
       const now = Math.max(Math.floor(Date.now() / 1000), Number(block.timestamp));
@@ -52,7 +60,12 @@ export function useSarrafState() {
       const suspended = suspendedAt !== 0 && Number(block.timestamp) >= suspendedAt;
       // `entry`: what evaluate() needs of a newcomer. `live`: SarrafRegistry.isLive.
       const pendingFloor = pendingFloorRise(scheduled, Number(raisedAt), certified, Number(block.timestamp));
-      return { certified, supply, held, lastDepositAt: Number(lastDeposit), now, cap, twab, floor, entry: floor, certifiedFloor, exit, live: certified && !suspended && supply >= exit, suspendedAt, suspended, pendingFloor, last: Number(last), usdt, lowStreak: Number(lowStreak), accepting };
+      const live = certified && !suspended && supply >= exit;
+      // Business approval: in force now, and when a withdrawal ends it (0 = never).
+      const endsAt = Number(approvalEnds);
+      const approved = approvedAt !== 0n && (endsAt === 0 || Number(block.timestamp) < endsAt);
+      const newcomer: NewSarrafInput = { live, suspended, backing: supply, minBacking, tank, gas, perOp };
+      return { approved, approvalEndsAt: approved ? endsAt : 0, newcomer, chainNow: Number(block.timestamp), certified, supply, held, lastDepositAt: Number(lastDeposit), now, cap, twab, floor, entry: floor, certifiedFloor, exit, live, suspendedAt, suspended, pendingFloor, last: Number(last), usdt, lowStreak: Number(lowStreak), accepting };
     },
   });
 }
@@ -67,7 +80,7 @@ export function LedgerPanel() {
   const room = s.cap > s.supply ? s.cap - s.supply : 0n;
   return (
     <>
-      <CertNotice />
+      {s.certified ? <CertNotice /> : null /* SignupPanel, above, shows it otherwise */}
       <Card title={t("ledgerTitle")} hint={t("ledgerHint")} help={<HelpLink audience="desk" article="backing" />}>
         <Row label={t("yourHawala")} value={<span data-testid="desk-held">{fmt6(s.held)} USDT</span>} />
         <Row label={t("withCustomers")} value={<span data-testid="desk-with-customers">{fmt6(withCustomers)} USDT</span>} />
@@ -196,6 +209,7 @@ export function SignupPanel() {
   const qc = useQueryClient();
   const s = useSarrafState().data;
   const ev = useTx();
+  const tn = useTranslations("newSarraf");
   const tank = useTank(useAccount().address).data;
   if (!s || s.certified) return null;
 
@@ -229,7 +243,7 @@ export function SignupPanel() {
         <div className="mt-md">
           <button
             className={btnCls}
-            disabled={s.twab < s.entry || cooldownLeft > 0 || ev.state.status === "pending"}
+            disabled={s.twab < s.entry || !s.approved || s.approvalEndsAt > 0 || cooldownLeft > 0 || ev.state.status === "pending"}
             onClick={async () => {
               await ev.send({ address: a.sarrafRegistry, abi: registryAbi, functionName: "evaluate" });
               done();
@@ -238,6 +252,7 @@ export function SignupPanel() {
             {t("evaluate")}
           </button>
           {s.twab < s.entry ? <p className="mt-xs text-xs text-muted">{t("notYetEligible")}</p> : null}
+          {!s.approved ? <p className="mt-xs text-xs text-muted" data-testid="desk-not-approved">{tn("notApproved")}</p> : null}
           {cooldownLeft > 0 ? <p className="mt-xs text-xs text-muted">{t("evalCooldown")}</p> : null}
           <TxStatus state={ev.state} />
         </div>

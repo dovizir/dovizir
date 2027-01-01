@@ -206,6 +206,7 @@ async function nameDesk(addr, name) {
 async function certify(d, name, buy, sell) {
   await nameDesk(d.addr, name);
   await d.desk.goto(`${BASE}/desk`);
+  sh("approve-business.sh", d.addr); // the business check, done by hand in real life
   await d.desk.getByRole("button", { name: "Evaluate" }).click();
   await d.desk.getByText("Certified", { exact: true }).first().waitFor();
   await until(async () => (await (await fetch(`${BASE}/_indexer/sarraf/${d.addr}`)).json()).certifiedOnChain === true, `${name} indexed certification`);

@@ -17,7 +17,10 @@ if [ "$(Cb $POOL 'backingOf(address)(uint256)' $SARRAF_ADDR)" = "0" ]; then
 fi
 echo "  backing=$(Cb $POOL 'backingOf(address)(uint256)' $SARRAF_ADDR)"
 echo "== TWAB wait ${TWAB_WINDOW}s =="; sleep $((TWAB_WINDOW+20))
-[ "$(Cb $SARREG 'isCertified(address)(bool)' $SARRAF_ADDR)" = "true" ] || S $SARRAF_KEY $SARREG 'evaluate()'
+[ "$(Cb $SARREG 'isCertified(address)(bool)' $SARRAF_ADDR)" = "true" ] || {
+  S $DEPLOYER_KEY $SARREG 'approveBusiness(address)' $SARRAF_ADDR
+  S $SARRAF_KEY $SARREG 'evaluate()'
+}
 echo "  certified=$(Cb $SARREG 'isCertified(address)(bool)' $SARRAF_ADDR)"
 echo "== onboard + issue 1,000 IOU to your wallet + demo customer =="
 for M in $USER_WALLET $CUSTOMER_ADDR; do

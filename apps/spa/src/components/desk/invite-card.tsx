@@ -60,7 +60,7 @@ export function InviteCard() {
             </button>
           ) : null}
         </div>
-        {s && !s.certified ? <Msg>{t("notCertified")}</Msg> : null}
+        {s && !s.live && !s.suspended ? <Msg>{t("notCertified")}</Msg> : null}
       </div>
     </Card>
   );

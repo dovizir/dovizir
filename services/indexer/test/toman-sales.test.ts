@@ -82,6 +82,7 @@ function setup() {
     maintainer: async () => null,
     homeOf: (x) => home.get(x.toLowerCase()),
     isSarraf: (x) => [lo(sarrafA), lo(sarrafB)].includes(x.toLowerCase()),
+    isCertified: (x) => [lo(sarrafA), lo(sarrafB)].includes(x.toLowerCase()),
     sarrafName: (x) => (x === lo(sarrafA) ? "Sarafi Ferdowsi" : x === lo(sarrafB) ? "Sarafi Golestan" : null),
     handleOf: (x) => (x === lo(shop) ? "corner-shop" : x === lo(cust) ? "sara" : null),
     escrow,

@@ -7,6 +7,9 @@
 #   MAINTAINER   the maintainer address (hardware wallet / Safe) — NOT the deployer
 #   DEPLOYER     how forge signs: e.g. "--ledger" or "--account deployer" (a cast
 #                keystore). Raw private keys are refused for mainnet.
+# Optional: BUSINESS_APPROVER (the wallet that approves checked businesses, which certification
+# needs; its own wallet too, and the maintainer can name or replace it later with
+# SarrafRegistry.setBusinessApprover).
 # Optional: RECOVERY_SIGNER (the dedicated wallet that signs Dovizir's phone + email
 #           recoveries; NOT the maintainer or deployer. Unset = that recovery is off
 #           until the maintainer calls RecoveryModule.setDovizirRecoverer),
@@ -66,6 +69,15 @@ if [ -n "${RECOVERY_SIGNER:-}" ]; then
   echo "  ✓ recovery signer $RECOVERY_SIGNER"
 else
   echo "  ! RECOVERY_SIGNER unset: phone + email recovery is off until the maintainer sets a key"
+fi
+if [ -n "${BUSINESS_APPROVER:-}" ]; then
+  for other in "$MAINTAINER" "$DEPLOYER_ADDR" "${RECOVERY_SIGNER:-}"; do
+    [ "${BUSINESS_APPROVER,,}" != "${other,,}" ] || fail "BUSINESS_APPROVER must be its own wallet (not the maintainer, deployer or recovery signer)"
+  done
+  export BUSINESS_APPROVER
+  echo "  ✓ business approver $BUSINESS_APPROVER"
+else
+  echo "  ! BUSINESS_APPROVER unset: no sarraf can be certified until the maintainer names one"
 fi
 BAL=$(cast balance "$DEPLOYER_ADDR" --rpc-url "$RPC_URL")
 echo "  ✓ deployer $DEPLOYER_ADDR balance $(cast from-wei "$BAL") $SYM; maintainer $MAINTAINER"

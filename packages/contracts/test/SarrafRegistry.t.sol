@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {Business} from "./Business.sol";
 import {ArmBase} from "./ArmBase.sol";
 
 /// Arm A unit tests for SarrafRegistry beyond the referee suite: TWAB window
@@ -47,7 +48,7 @@ contract SarrafRegistryArmTest is ArmBase {
 
         // Drain nearly all backing via issue+redeem, then wait a full window.
         vm.prank(sarrafA);
-        sarrafRegistry.evaluate(); // certify sarrafA (TWAB 1M >= floor 5k)
+        Business.evaluate(sarrafRegistry); // certify sarrafA (TWAB 1M >= floor 5k)
         assertTrue(sarrafRegistry.isCertified(sarrafA));
         _addMember(sarrafA, memberA1);
         vm.prank(sarrafA);
@@ -68,7 +69,7 @@ contract SarrafRegistryArmTest is ArmBase {
 
         vm.warp(last + 24 hours); // >= 24h spacing is allowed
         vm.prank(sarrafA);
-        sarrafRegistry.evaluate();
+        Business.evaluate(sarrafRegistry);
         assertTrue(sarrafRegistry.isCertified(sarrafA));
     }
 
@@ -81,13 +82,13 @@ contract SarrafRegistryArmTest is ArmBase {
         _deposit(sarrafA, 3_800e6);
         vm.warp(block.timestamp + 7 days);
         vm.prank(sarrafA);
-        sarrafRegistry.evaluate();
+        Business.evaluate(sarrafRegistry);
         assertFalse(sarrafRegistry.isCertified(sarrafA), "hysteresis: re-entry needs 100% of floor");
 
         _deposit(sarrafA, 200e6); // balance 5k
         vm.warp(block.timestamp + 7 days);
         vm.prank(sarrafA);
-        sarrafRegistry.evaluate();
+        Business.evaluate(sarrafRegistry);
         assertTrue(sarrafRegistry.isCertified(sarrafA), "full floor re-certifies");
     }
 
@@ -100,7 +101,7 @@ contract SarrafRegistryArmTest is ArmBase {
         _deposit(sarrafA, 9_000e6); // balance 10k => TWAB 10k after a window
         vm.warp(block.timestamp + 7 days);
         vm.prank(sarrafA);
-        sarrafRegistry.evaluate();
+        Business.evaluate(sarrafRegistry);
         assertTrue(sarrafRegistry.isCertified(sarrafA));
         assertEq(sarrafRegistry.lowStreak(sarrafA), 0, "fresh certification, fresh streak");
     }

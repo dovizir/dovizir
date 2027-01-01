@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {Business} from "./Business.sol";
 import {Test} from "forge-std/Test.sol";
 import {DeployV1} from "../script/DeployV1.s.sol";
 
@@ -50,7 +51,7 @@ contract AuditMoney2026ForkTest is Test {
         vm.stopPrank();
         vm.warp(block.timestamp + 7 days);
         vm.startPrank(sarraf);
-        v.sarrafRegistry.evaluate();
+        Business.evaluate(v.sarrafRegistry);
         v.memberRegistry.addMember(member);
         v.pool.issue(member, 2_000e6);
         vm.stopPrank();

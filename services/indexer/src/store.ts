@@ -24,6 +24,10 @@ export interface SarrafView {
   live: boolean;
   /** A suspension announced or in force (public, with its reason). */
   suspension?: d.Suspension;
+  /** Ever certified: a sarraf that never was is new. */
+  everCertified: boolean;
+  /** The business check in force (public, with the reason of a withdrawal). */
+  business?: d.BusinessApproval;
   /** An announced rise of the minimum, if certified desks are not yet held to it. */
   pendingFloor?: { floor: string; newcomersAt: number; certifiedAt: number };
   certBand: d.CertBand;
@@ -43,12 +47,13 @@ export function sarrafView(events: IndexedEvent[], sarraf: string, now: number):
   // balance forward (correct decay behaviour).
   const twabNow = d.chainNow(events, now);
   const floors = d.certificationFloors(events, twabNow);
-  const certified = d.certStatus(events, sarraf);
+  const certified = d.certStatus(events, sarraf, now);
   const floor = certified ? floors.certified : floors.entry;
   const exit = d.exitFloor(floors.certified);
   const twabValue = d.twab(d.supplyCheckpoints(events, sarraf), twabNow);
   const members = d.membersOf(events, sarraf);
   const suspension = d.suspensionOf(events, sarraf);
+  const business = d.approvalOf(events, sarraf, twabNow);
   const lastBlock = events.length ? events[events.length - 1].blockNumber : 0;
   return {
     sarraf: sarraf.toLowerCase(),
@@ -62,6 +67,8 @@ export function sarrafView(events: IndexedEvent[], sarraf: string, now: number):
     exitFloor: exit.toString(),
     live: certified && supply >= exit && !(suspension && twabNow >= suspension.from),
     ...(suspension ? { suspension } : {}),
+    everCertified: d.everCertified(events, sarraf),
+    ...(business ? { business } : {}),
     pendingFloor: floors.pending && { ...floors.pending, floor: floors.pending.floor.toString() },
     certBand: d.certBand(twabValue, floor),
     memberCount: members.length,

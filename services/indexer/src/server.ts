@@ -297,6 +297,7 @@ async function main() {
     profilesPath,
     guard: cfg.protocolGuard,
     maintainer,
+    reader,
   });
 
   // Per-person history and member lists (private-reads.ts).
@@ -410,6 +411,7 @@ async function main() {
       return sponsorOf(certCache!.events, account);
     },
     isSarraf,
+    isCertified,
     sarrafName,
     handleOf: (account) => handleOfAccount(db, account),
   });

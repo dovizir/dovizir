@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {Business} from "./Business.sol";
 import {Test} from "forge-std/Test.sol";
 import {DeployV1} from "../script/DeployV1.s.sol";
 import {MockEntryPoint} from "./PaymasterBase.sol";
@@ -63,7 +64,7 @@ contract VetoAppShapeTest is Test {
         vm.stopPrank();
         vm.warp(block.timestamp + 7 days);
         vm.prank(sarraf);
-        v.sarrafRegistry.evaluate();
+        Business.evaluate(v.sarrafRegistry);
         assertTrue(v.sarrafRegistry.isCertified(sarraf), "certify");
         vm.prank(sarraf);
         v.memberRegistry.addMember(member);

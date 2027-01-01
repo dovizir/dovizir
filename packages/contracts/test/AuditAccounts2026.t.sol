@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {Business} from "./Business.sol";
 import {Test} from "forge-std/Test.sol";
 import {ArmBase} from "./ArmBase.sol";
 import {MockEntryPoint} from "./PaymasterBase.sol";
@@ -239,7 +240,7 @@ contract AuditAccountsForkTest is Test {
         vm.stopPrank();
         vm.warp(vm.getBlockTimestamp() + 7 days);
         vm.prank(sarraf);
-        v.sarrafRegistry.evaluate();
+        Business.evaluate(v.sarrafRegistry);
     }
 
     function _op(address acct, uint256 pk, uint256 nonce, bytes memory callData, uint256 callGas)

@@ -23,8 +23,8 @@ const issueAbi = parseAbi(["function issue(address member, uint256 amount)"]);
 
 /**
  * Counter cash-in: the customer hands over cash, the desk sends the same
- * amount of the hawala it holds to them (ReservePool.issue — needs a certified
- * desk and its own member; a wallet cap only if the maintainer has set one).
+ * amount of the hawala it holds to them (ReservePool.issue — to the
+ * desk's own member, certified or not; a wallet cap only if the maintainer has set one).
  * Cash-out is the mirror: the customer pays the desk (its QR / @handle) and
  * takes cash; the hawala stays with the desk, to send again or redeem.
  */

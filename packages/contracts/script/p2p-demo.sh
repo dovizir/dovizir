@@ -79,6 +79,7 @@ S "$SARRAF_KEY" "$USDT" 'approve(address,uint256)' "$POOL" "$DEPOSIT"
 S "$SARRAF_KEY" "$POOL" 'deposit(uint256)' "$DEPOSIT"
 cast rpc --rpc-url "$RPC" evm_increaseTime 604801 >/dev/null
 cast rpc --rpc-url "$RPC" evm_mine >/dev/null
+S "$BACKSTOP_KEY" "$SARREG" 'approveBusiness(address)' "$SARRAF"
 S "$SARRAF_KEY" "$SARREG" 'evaluate()'
 eq "sarraf certified" "$(Cb "$SARREG" 'isCertified(address)(bool)' "$SARRAF")" "true"
 S "$SARRAF_KEY" "$MEMREG" 'addMember(address)' "$MAKER"
