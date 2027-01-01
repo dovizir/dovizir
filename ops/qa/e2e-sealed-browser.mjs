@@ -236,7 +236,7 @@ try {
   });
   const confirm = ali.getByTestId("confirm-payment");
   const review = async (amount) => {
-    await go(ali, `/pay?to=@${SARA}&amount=${amount}`);
+    await ali.goto(`${BASE}/pay?to=@${SARA}&amount=${amount}`);
     await ali.getByRole("button", { name: "Pay now" }).click();
     await confirm.waitFor();
   };
