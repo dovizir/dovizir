@@ -1,6 +1,6 @@
 /**
  * One part of a large order (flows 3 and 4), for each side of it:
- *   PartLine       what every side sees: toman and rial, the way, the day, its state, the receipt
+ *   PartLine       what every side sees: toman, the way, the day, its state, the receipt
  *   AnswerPart     flow 3, the representative: accept or decline in 30 minutes
  *   PayPart        the payer: the account to pay (only to it), the receipt + tracking number, markSent
  *   ConfirmPart    the confirmer: the customer (flow 3) or the representative (flow 4, name checked)
@@ -17,6 +17,7 @@ import { Countdown, ReceiptImage, ReceiptInput, Toman, emptyReceipt, useTomanErr
 import { useTx } from "@/lib/v1d/use-v1d";
 import { useRampSession } from "@/lib/ramp-auth";
 import { tomanCall, type OrderPartView, type OrderView } from "@/lib/toman/api";
+import { bankAppRial } from "@/lib/fiat-amount";
 import { groupCard, useBankName } from "@/lib/toman/cards";
 import { TOMAN_ESCROW_ADDRESS } from "@/lib/toman/flag";
 import { ProblemLink } from "@/components/toman/problem-link";
@@ -45,17 +46,11 @@ export async function syncOrder(id: string, txHash?: string) {
   return tomanCall<{ order: OrderView }>(`/toman/orders/${encodeURIComponent(id)}/sync`, txHash ? { txHash } : {});
 }
 
-/** Rial beside toman, as the bank app shows it. */
-export function TomanAndRial({ toman }: { toman: string }) {
-  const t = useTranslations("toman.large");
-  const locale = useLocale();
-  const nf = new Intl.NumberFormat([locale, "en-US"]);
+/** A part's toman, the only unit here; PayPart adds the rial to type, for a customer only. */
+function PartToman({ toman }: { toman: string }) {
   return (
-    <span className="inline-flex flex-col items-end">
-      <span className="font-bold text-foreground">
-        <Toman value={toman} />
-      </span>
-      <span className="text-xs text-muted">{t("rial", { n: nf.format(BigInt(toman) * 10n) })}</span>
+    <span className="font-bold text-foreground">
+      <Toman value={toman} />
     </span>
   );
 }
@@ -90,7 +85,7 @@ export function PartLine({ o, p, children }: { o: OrderView; p: OrderPartView; c
             {p.account ? ` · ${bankName(p.account.bank)}` : ""} · {new Date(p.payOn * 1000).toLocaleDateString(locale, { weekday: "short", day: "numeric", month: "short" })}
           </span>
         </span>
-        <TomanAndRial toman={p.toman} />
+        <PartToman toman={p.toman} />
       </div>
       <span className={`self-start rounded-full px-sm py-xs text-xs ${tone}`}>{t(`partState.${st}`)}</span>
       {p.method === "paya" && (st === "sent" || st === "waiting") ? <p className="text-xs text-muted">{t("payaNote")}</p> : null}
@@ -140,6 +135,7 @@ export function AnswerPart({ o, p }: { o: OrderView; p: OrderPartView }) {
 /** The payer of a part: where to pay (released only to it), then the receipt and tracking number, then markSent on chain. */
 export function PayPart({ o, p }: { o: OrderView; p: OrderPartView }) {
   const t = useTranslations("toman.large");
+  const locale = useLocale();
   const session = useRampSession();
   const bankName = useBankName();
   const tx = useTx();
@@ -217,8 +213,13 @@ export function PayPart({ o, p }: { o: OrderView; p: OrderPartView }) {
           </p>
           <p className="flex flex-wrap justify-between gap-sm text-sm">
             <span className="text-muted">{t("exactly")}</span>
-            <TomanAndRial toman={to.data.toman} />
+            <PartToman toman={to.data.toman} />
           </p>
+          {o.direction === "buy" ? (
+            <p className="text-end text-sm font-semibold text-foreground" data-testid="part-pay-bank-amount">
+              {t("bankAppRial", { n: bankAppRial(to.data.toman, locale) ?? "—" })}
+            </p>
+          ) : null}
           <Msg tone="danger">{t("checkName")}</Msg>
         </div>
       ) : to.isError ? (

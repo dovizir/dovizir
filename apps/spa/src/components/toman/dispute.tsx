@@ -5,11 +5,12 @@
  *   the judge       (a sarraf's desk) the evidence and the decision with its
  *                   written reason, in its turn.
  * The escrow decides every step; its deadlines run on its own clock
- * (`chainNow`), shown here as local time. Members never see an address.
+ * (`chainNow`), shown here as local time. Members never see an address:
+ * a judge's is drawn only by `judgeAddress`, which the desk page alone passes.
  */
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -58,6 +59,9 @@ function useRun() {
   }
   return { busy, error, run };
 }
+
+/** Draws a judge's address (the desk page only). */
+type JudgeAddress = (address: string) => ReactNode;
 
 /** An escrow deadline as local time: the escrow's clock may differ from the phone's. */
 const localTime = (v: DisputeView, at: number) => Math.floor(Date.now() / 1000) + (at - v.chainNow);
@@ -288,7 +292,7 @@ function PhotoPick({ value, onChange, testId }: { value: string | null; onChange
 }
 
 /** Deadlines and the judges: who decides now, who next; a side may refuse one judge in the first 24 hours. */
-function Judges({ v, refresh }: { v: DisputeView; refresh: () => Promise<unknown> }) {
+function Judges({ v, refresh, judgeAddress }: { v: DisputeView; refresh: () => Promise<unknown>; judgeAddress?: JudgeAddress }) {
   const t = useTranslations("toman.dispute");
   const tx = useTx();
   const { busy, error, run } = useRun();
@@ -323,11 +327,7 @@ function Judges({ v, refresh }: { v: DisputeView; refresh: () => Promise<unknown
               <bdi dir="auto" className="font-semibold">
                 {j.isMe ? t("you") : (j.name ?? "—")}
               </bdi>
-              {j.address ? (
-                <bdi dir="ltr" className="block break-all font-mono text-xs text-muted">
-                  {j.address}
-                </bdi>
-              ) : null}
+              {j.address ? judgeAddress?.(j.address) : null}
             </span>
             <span className="text-xs text-muted">
               {j.turn === "now" ? (
@@ -703,7 +703,7 @@ function PdfButton({ v }: { v: DisputeView }) {
 }
 
 /** One part's dispute, for whichever side (or judge) is looking. */
-export function DisputeScreen({ dealId, partId }: { dealId: string; partId: number }) {
+export function DisputeScreen({ dealId, partId, judgeAddress }: { dealId: string; partId: number; judgeAddress?: JudgeAddress }) {
   const t = useTranslations("toman.dispute");
   const q = useDispute(dealId, partId);
   const qc = useQueryClient();
@@ -731,7 +731,7 @@ export function DisputeScreen({ dealId, partId }: { dealId: string; partId: numb
           <span data-testid="dispute-undecided">{t("undecided")}</span>
         </Msg>
       ) : null}
-      {v.state === "disputed" ? <Judges v={v} refresh={refresh} /> : null}
+      {v.state === "disputed" ? <Judges v={v} refresh={refresh} judgeAddress={judgeAddress} /> : null}
       {v.result ? <Result v={v} /> : null}
       <Decide v={v} refresh={refresh} />
       {inDispute || v.disputedAt || desk ? <Evidence v={v} refresh={refresh} /> : null}

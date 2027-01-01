@@ -18,6 +18,13 @@ import { useTx } from "@/lib/v1d/use-v1d";
 import { useDisputes } from "@/lib/toman/api";
 import { TOMAN_ESCROW_ADDRESS } from "@/lib/toman/flag";
 
+/** Desks may see addresses; the member's screen of the same dispute never does. */
+const judgeAddress = (address: string) => (
+  <bdi dir="ltr" className="block break-all font-mono text-xs text-muted">
+    {address}
+  </bdi>
+);
+
 function Judging({ on, pool }: { on: boolean; pool: number }) {
   const t = useTranslations("toman.dispute");
   const qc = useQueryClient();
@@ -53,7 +60,7 @@ export default function DeskJudgePage() {
       <div className="flex flex-col gap-lg">
         <h1 className="text-xl font-medium text-foreground">{t("deskTitle")}</h1>
         <Card>
-          <DisputeScreen dealId={deal} partId={Number(part)} />
+          <DisputeScreen dealId={deal} partId={Number(part)} judgeAddress={judgeAddress} />
         </Card>
         <Link to="/desk/judge" className={`${btn2Cls} text-center`} data-testid="dispute-back">
           {t("allToJudge")}
