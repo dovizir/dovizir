@@ -2610,6 +2610,7 @@
       "copied": "Kopyalandı",
       "holder": "Hesap sahibi",
       "exactly": "Tam olarak",
+      "bankAppRial": "Banka uygulamasında: {n} riyal",
       "checkName": "Göndermeden önce bankanızın aynı ismi gösterdiğini kontrol edin.",
       "noAccountToShow": "Hesap şu an gösterilemiyor.",
       "fromMine": "Kendi adıma olan {name} hesabımdan ödüyorum.",

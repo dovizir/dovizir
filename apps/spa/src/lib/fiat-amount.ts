@@ -5,7 +5,8 @@
  * Iranians count in toman (1 toman = 10 rials). Everything stored, signed, sent
  * to the API or written on-chain stays in rial (ISO `IRR`); only this module
  * converts, in both directions. Do not multiply or divide by 10 anywhere else
- * (lib/fiat-amount.guard.test.ts enforces it). Other currencies pass through.
+ * (lib/fiat-amount.guard.test.ts enforces it). One exception shows rial:
+ * `bankAppRial` below. Other currencies pass through.
  *
  * "stored" = the value as signed/stored (rial for IRR).
  * "typed"  = what a person types or reads (toman for IRR).
@@ -121,6 +122,17 @@ export function formatFiatAmount(
 export function tomanToStored(toman: string | bigint): string {
   const s = String(toman);
   return /^\d+$/.test(s) ? String(BigInt(s) * RIALS_PER_TOMAN) : "";
+}
+
+/**
+ * THE one place a person reads rial: a customer about to pay a large order's
+ * part from an Iranian bank app, which takes rial. Whole toman from the toman
+ * API → the rial figure to type there, in the locale's digits (no unit: the
+ * message toman.large.bankAppRial carries it). null when it is not a whole number.
+ */
+export function bankAppRial(toman: string | bigint, locale: string): string | null {
+  const rial = tomanToStored(toman);
+  return rial ? tomanNumber(BigInt(rial), "", locale) : null;
 }
 
 /** What was typed as toman → whole toman for the toman API (null: not a whole positive number). */

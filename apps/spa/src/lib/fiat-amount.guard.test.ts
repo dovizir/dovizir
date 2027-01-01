@@ -1,6 +1,7 @@
 /**
  * Guard: IRR reaches people only as toman, and only through lib/fiat-amount.ts.
  * A second conversion (or a forgotten one) is a factor-of-10 money error.
+ * One named exception (BANK_APP_RIAL): the rial a customer types in a bank app.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -9,6 +10,17 @@ import { describe, expect, it } from "vitest";
 const SRC = join(__dirname, "..");
 const INDEXER = join(SRC, "../../../services/indexer/src");
 const HELPER = "lib/fiat-amount.ts";
+
+/**
+ * The only place rial is shown (founder's decision, 2027-01-01): a customer
+ * about to pay a large order's part from a bank app, which takes rial. One
+ * message, one helper, one line of one component. Do not add a second.
+ */
+const BANK_APP_RIAL = {
+  message: ".toman.large.bankAppRial",
+  file: "components/toman/order-part.tsx",
+  line: '{t("bankAppRial", { n: bankAppRial(to.data.toman, locale) ?? "—" })}',
+};
 
 function walk(dir: string, match: RegExp): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -38,7 +50,7 @@ describe("IRR is shown as toman", () => {
     const bad: string[] = [];
     const visit = (file: string, key: string, v: unknown) => {
       if (typeof v === "string") {
-        if (saysRial(v) || /\bIRR\b/.test(v)) bad.push(`${file} ${key}`);
+        if (key !== BANK_APP_RIAL.message && (saysRial(v) || /\bIRR\b/.test(v))) bad.push(`${file} ${key}`);
       } else for (const [k, x] of Object.entries(v as object)) visit(file, `${key}.${k}`, x);
     };
     for (const p of walk(join(SRC, "messages"), /\.json$/)) visit(relative(SRC, p), "", JSON.parse(readFileSync(p, "utf8")));
@@ -53,6 +65,17 @@ describe("IRR is shown as toman", () => {
         .map((m) => `${name}: ${m[0]}`),
     );
     expect(bad).toEqual([]);
+  });
+
+  it("the bank-app rial is used once, only where a customer pays", () => {
+    const uses = sources
+      .filter((s) => s.name !== HELPER)
+      .flatMap((s) => s.text.split("\n").filter((l) => /bankAppRial/.test(l) && !/^import /.test(l)).map((l) => `${s.name}: ${l.trim()}`));
+    expect(uses).toEqual([`${BANK_APP_RIAL.file}: ${BANK_APP_RIAL.line}`]);
+    // Inside PayPart, behind the check that the payer is a customer buying (a representative pays when it sells).
+    const text = sources.find((s) => s.name === BANK_APP_RIAL.file)!.text;
+    const payPart = text.slice(text.indexOf("export function PayPart("), text.indexOf("export function ConfirmPart("));
+    expect(payPart).toMatch(/\{o\.direction === "buy" \? \(\s*<p [^>]*data-testid="part-pay-bank-amount">\s*\{t\("bankAppRial"/);
   });
 
   it("only the helper formats a fiat amount or a rate", () => {

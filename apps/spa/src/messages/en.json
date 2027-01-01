@@ -2610,6 +2610,7 @@
       "copied": "Copied",
       "holder": "In the name of",
       "exactly": "Exactly",
+      "bankAppRial": "In the bank app: {n} rial",
       "checkName": "Check that your bank shows this same name before you send.",
       "noAccountToShow": "The account cannot be shown now.",
       "fromMine": "I pay from my account {name}, in my own name.",

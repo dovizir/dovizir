@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 import { recoverTypedDataAddress, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { buildFirmQuoteTypedData, buildIndicativeRateTypedData } from "@dovizir/sdk";
-import { fiatKeystroke, fiatUnit, formatFiatAmount, parseFiatInput, toTypedAmount } from "./fiat-amount";
+import { bankAppRial, fiatKeystroke, fiatUnit, formatFiatAmount, parseFiatInput, toTypedAmount } from "./fiat-amount";
 import { deskSuggestedFiat } from "./ramp";
+import { createTranslator } from "use-intl";
 import { locales } from "@/i18n/config";
+import { messagesFor } from "@/i18n/messages";
+import { toAsciiDigits } from "./ascii-digits";
 
 describe("typed toman → signed rial", () => {
   it("102,000 toman is 1,020,000 rial, in every digit script", () => {
@@ -97,5 +100,26 @@ describe("display", () => {
     expect(formatFiatAmount("70500", "AFN", "fa-AF")).toBe("70,500 AFN");
     expect(formatFiatAmount("40", "TRY", "fa")).toBe("40 TRY");
     expect(formatFiatAmount("", "IRR", "en")).toBe("— Toman");
+  });
+});
+
+describe("the rial to type in a bank app", () => {
+  it("is exactly ten times the toman, in every locale", () => {
+    for (const toman of ["1", "9", "10", "999", "15000000", "292000000", "900719925474099301"]) {
+      for (const locale of locales) {
+        const shown = bankAppRial(toman, locale)!;
+        expect(toAsciiDigits(shown).replace(/\D/g, ""), `${locale} ${toman}`).toBe(`${toman}0`);
+      }
+    }
+    expect(bankAppRial("292000000", "en")).toBe("2,920,000,000");
+    expect(bankAppRial("292000000", "fa")).toBe("۲٬۹۲۰٬۰۰۰٬۰۰۰");
+  });
+
+  it("reaches the message whole, and never invents a figure", () => {
+    for (const locale of locales) {
+      const t = createTranslator({ locale, messages: messagesFor(locale) as never }) as unknown as (k: string, v: object) => string;
+      expect(toAsciiDigits(t("toman.large.bankAppRial", { n: bankAppRial("292000000", locale) })).replace(/\D/g, ""), locale).toBe("2920000000");
+    }
+    for (const bad of ["", "1.5", "-3", "abc"]) expect(bankAppRial(bad, "en")).toBeNull();
   });
 });

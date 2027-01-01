@@ -17,6 +17,7 @@ import { Countdown, ReceiptImage, ReceiptInput, Toman, emptyReceipt, useTomanErr
 import { useTx } from "@/lib/v1d/use-v1d";
 import { useRampSession } from "@/lib/ramp-auth";
 import { tomanCall, type OrderPartView, type OrderView } from "@/lib/toman/api";
+import { bankAppRial } from "@/lib/fiat-amount";
 import { groupCard, useBankName } from "@/lib/toman/cards";
 import { TOMAN_ESCROW_ADDRESS } from "@/lib/toman/flag";
 import { ProblemLink } from "@/components/toman/problem-link";
@@ -45,7 +46,7 @@ export async function syncOrder(id: string, txHash?: string) {
   return tomanCall<{ order: OrderView }>(`/toman/orders/${encodeURIComponent(id)}/sync`, txHash ? { txHash } : {});
 }
 
-/** A part's toman. Never rial beside it: people read one unit (lib/fiat-amount.ts). */
+/** A part's toman, the only unit here; PayPart adds the rial to type, for a customer only. */
 function PartToman({ toman }: { toman: string }) {
   return (
     <span className="font-bold text-foreground">
@@ -134,6 +135,7 @@ export function AnswerPart({ o, p }: { o: OrderView; p: OrderPartView }) {
 /** The payer of a part: where to pay (released only to it), then the receipt and tracking number, then markSent on chain. */
 export function PayPart({ o, p }: { o: OrderView; p: OrderPartView }) {
   const t = useTranslations("toman.large");
+  const locale = useLocale();
   const session = useRampSession();
   const bankName = useBankName();
   const tx = useTx();
@@ -213,6 +215,11 @@ export function PayPart({ o, p }: { o: OrderView; p: OrderPartView }) {
             <span className="text-muted">{t("exactly")}</span>
             <PartToman toman={to.data.toman} />
           </p>
+          {o.direction === "buy" ? (
+            <p className="text-end text-sm font-semibold text-foreground" data-testid="part-pay-bank-amount">
+              {t("bankAppRial", { n: bankAppRial(to.data.toman, locale) ?? "—" })}
+            </p>
+          ) : null}
           <Msg tone="danger">{t("checkName")}</Msg>
         </div>
       ) : to.isError ? (
