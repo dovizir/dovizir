@@ -95,3 +95,6 @@ export function timeLeft(dueAt: number, now: number): { key: "days" | "hours" | 
 
 /** A whole non-negative number from the server, or null. */
 export const digits = (v: string | undefined): bigint | null => (v && /^\d{1,78}$/.test(v) ? BigInt(v) : null);
+
+/** When an approved business changed its details (unix seconds). Null: this recheck is the yearly one. */
+export const detailsChangedAt = (d: MaintainerDecision): bigint | null => (d.kind === "business-recheck" ? digits(d.facts.changedAt) : null);

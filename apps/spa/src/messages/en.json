@@ -2931,7 +2931,8 @@
       "cost-claim": "A running cost",
       "gas-low": "Network fee balance is low",
       "suspicious": "Unusual activity",
-      "health": "A service has a problem"
+      "health": "A service has a problem",
+      "business-changed": "A business changed its details"
     },
     "inbox": {
       "title": "Decisions",
@@ -2985,7 +2986,9 @@
         "app": "The Dovizir app page",
         "bundler": "The service that sends customers' transactions",
         "other": "The service “{name}”"
-      }
+      },
+      "businessChanged": "The business was approved on {date}, but it changed its details on {changed}. Check the new details.",
+      "businessDeleted": "The business was approved on {date}, but it deleted its details on {changed}. Decide whether the approval can stay."
     },
     "detail": {
       "back": "All decisions",

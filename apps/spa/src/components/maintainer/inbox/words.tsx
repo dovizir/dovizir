@@ -6,7 +6,7 @@ import { getChain, MAINTAINER_DECISION_KINDS, type MaintainerDecision } from "@d
 import { UnitMark } from "@/components/unit-mark";
 import { groupUsdt } from "@/lib/v1d/desk-math";
 import { short } from "@/lib/v1d/use-v1d";
-import { digits, isReserve, known, PAYERS, plainText, RULES, SERVICES, timeLeft } from "@/lib/maintainer/decisions";
+import { detailsChangedAt, digits, isReserve, known, PAYERS, plainText, RULES, SERVICES, timeLeft } from "@/lib/maintainer/decisions";
 
 const COIN = getChain().nativeCurrency.symbol;
 const DASH = "—";
@@ -18,16 +18,19 @@ export const hawala = (chunks: ReactNode) => (
   </span>
 );
 
+/** Prints unix seconds. A time no clock reaches prints as a dash: the formatter would throw and take the page with it. */
 export function useWhen() {
   const locale = useLocale();
-  return (at: number) => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(at * 1000));
+  return (at: number) => {
+    const date = new Date(at * 1000);
+    return Number.isNaN(date.getTime()) ? DASH : new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(date);
+  };
 }
 
 const usdt = (v?: string) => { const n = digits(v); return n === null ? DASH : groupUsdt(n); };
 const coin = (v?: string) => { const n = digits(v); return n === null ? DASH : Number(formatEther(n)).toLocaleString("en-US", { maximumFractionDigits: 2 }); };
 const count = (v?: string) => { const n = digits(v); return n === null ? DASH : n.toLocaleString("en-US"); };
-/** Unix seconds; a number no clock reaches would make the date formatter throw. */
-const time = (v?: string) => { const n = digits(v); return n !== null && n < 10n ** 11n ? Number(n) : null; };
+const time = (v?: string) => Number(digits(v) ?? NaN);
 const span = (v?: string) => { const n = digits(v); return n === null ? DASH : String(n / 3600n || 1n); };
 
 /** A machine name this app has no words for yet. */
@@ -38,6 +41,7 @@ export function Title({ d }: { d: MaintainerDecision }) {
   const t = useTranslations("maintainer");
   const kind = known(MAINTAINER_DECISION_KINDS, d.kind);
   if (!kind) return <Code>{d.kind}</Code>;
+  if (detailsChangedAt(d) !== null) return <>{t("kind.business-changed")}</>;
   if (kind !== "suspicious") return <>{t(`kind.${kind}`)}</>;
   const rule = known(RULES, d.ref);
   return rule ? <>{t(`rule.${rule}`)}</> : <>{t("kind.suspicious")}: <Code>{d.ref}</Code></>;
@@ -53,8 +57,9 @@ export function Why({ d }: { d: MaintainerDecision }) {
     case "business-check":
       return <>{t("businessCheck", { backing: usdt(f.backing), minimum: usdt(f.minimum) })}</>;
     case "business-recheck": {
-      const at = time(f.approvedAt);
-      return <>{t("businessRecheck", { date: at ? when(at) : DASH })}</>;
+      const date = when(time(f.approvedAt));
+      if (detailsChangedAt(d) === null) return <>{t("businessRecheck", { date })}</>;
+      return <>{t(f.deleted === "1" ? "businessDeleted" : "businessChanged", { date, changed: when(time(f.changedAt)) })}</>;
     }
     case "order-appeal":
       return (
@@ -108,11 +113,10 @@ export function Why({ d }: { d: MaintainerDecision }) {
     }
     case "health": {
       const service = known(SERVICES, d.ref);
-      const since = time(f.since);
       return (
         <>
           {t("health", { service: service ? t(`service.${service}`) : t("service.other", { name: ref || DASH }) })}
-          {since ? <> {t("since", { date: when(since) })}</> : null}
+          {digits(f.since) ? <> {t("since", { date: when(time(f.since)) })}</> : null}
         </>
       );
     }

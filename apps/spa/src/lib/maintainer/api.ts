@@ -62,6 +62,7 @@ export function useRoles() {
     queryKey: ["maintainer-roles", address],
     enabled: !!address && !!pc,
     refetchInterval: 60_000,
+    refetchOnReconnect: true, // off by default with networkMode "always"
     retry: 1,
     networkMode: "always",
     queryFn: async () => {
@@ -84,6 +85,7 @@ export function useDecisions(state: "open" | "closed", enabled: boolean) {
     queryKey: ["maintainer-decisions", state, address],
     enabled: enabled && !!address,
     refetchInterval: 20_000,
+    refetchOnReconnect: true,
     retry: false,
     networkMode: "always",
     queryFn: async () => {

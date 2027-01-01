@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { useAccount, useConnect, useDisconnect } from "wagmi";
 import { Msg, btnCls, btn2Cls } from "@/components/v1d-ui";
-import { useRoles } from "@/lib/maintainer/api";
+import { useOnline, useRoles } from "@/lib/maintainer/api";
 import type { Roles } from "@/lib/maintainer/decisions";
 
 /** The maintainer's key lives in a browser or hardware wallet, not in a passkey. */
@@ -43,6 +43,7 @@ export function Gate({ children }: { children: (roles: Roles) => ReactNode }) {
   const t = useTranslations("maintainer.state");
   const { address } = useAccount();
   const roles = useRoles();
+  const online = useOnline();
   if (!address)
     return (
       <State title={t("noWallet")} testid="maintainer-no-wallet">
@@ -51,15 +52,16 @@ export function Gate({ children }: { children: (roles: Roles) => ReactNode }) {
       </State>
     );
   // Roles already read stay good while the network is away.
-  if (!roles.data)
-    return roles.isError ? (
-      <State title={t("noChain")} testid="maintainer-no-chain">
-        <p className="text-sm text-muted">{t("noChainBody")}</p>
-        <button type="button" className={`${btn2Cls} min-h-[44px] self-start`} onClick={() => void roles.refetch()}>{t("retry")}</button>
+  if (!roles.data) {
+    if (online && !roles.isError) return <Msg>{t("loading")}</Msg>;
+    const why = online ? "noChain" : "offline";
+    return (
+      <State title={t(why)} testid={online ? "maintainer-no-chain" : "maintainer-offline"}>
+        <p className="text-sm text-muted">{t(`${why}Body`)}</p>
+        <button type="button" className={`${btn2Cls} min-h-[44px] self-start`} disabled={roles.isFetching} onClick={() => void roles.refetch()}>{t("retry")}</button>
       </State>
-    ) : (
-      <Msg>{t("loading")}</Msg>
     );
+  }
   if (!roles.data.maintainer && !roles.data.approver)
     return (
       <State title={t("wrong")} testid="maintainer-wrong-account">

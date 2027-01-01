@@ -2931,7 +2931,8 @@
       "cost-claim": "Bir gider talebi",
       "gas-low": "Ağ ücreti bakiyesi düşük",
       "suspicious": "Olağandışı hareket",
-      "health": "Bir hizmette sorun var"
+      "health": "Bir hizmette sorun var",
+      "business-changed": "Bir işletme bilgilerini değiştirdi"
     },
     "inbox": {
       "title": "Kararlar",
@@ -2985,7 +2986,9 @@
         "app": "Dovizir uygulama sayfası",
         "bundler": "Müşteri işlemlerini gönderen hizmet",
         "other": "“{name}” hizmeti"
-      }
+      },
+      "businessChanged": "İşletmeye {date} tarihinde izin verildi, ama {changed} tarihinde bilgilerini değiştirdi. Yeni bilgileri kontrol edin.",
+      "businessDeleted": "İşletmeye {date} tarihinde izin verildi, ama {changed} tarihinde bilgilerini sildi. İzin kalsın mı, karar verin."
     },
     "detail": {
       "back": "Tüm kararlar",
