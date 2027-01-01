@@ -6,6 +6,7 @@ import {Script, console2} from "forge-std/Script.sol";
 import {MockUsdt} from "../src/MockUsdt.sol";
 import {IouToken} from "../src/IouToken.sol";
 import {SarrafRegistry} from "../src/SarrafRegistry.sol";
+import {KycRegistry} from "../src/KycRegistry.sol";
 import {MemberRegistry} from "../src/MemberRegistry.sol";
 import {InsuranceFund, IUsdtLike} from "../src/InsuranceFund.sol";
 import {ReservePool, IUsdt} from "../src/ReservePool.sol";
@@ -94,6 +95,8 @@ contract Deploy is Script {
         // Testnet demo: the deployer also approves businesses.
         sys.sarrafRegistry.initBusinessApprover(deployer);
         sys.memberRegistry.init(address(sys.pool));
+        // Read it back with memberRegistry.kyc().
+        sys.memberRegistry.initKyc(address(new KycRegistry(sys.memberRegistry, sys.sarrafRegistry)));
         sys.fund.init(address(sys.pool), address(sys.vault));
 
         // 4. P2P escrow (fiat-ramp Part B). Permissionless: it holds no

@@ -7,9 +7,13 @@ import {SarrafRegistry} from "./SarrafRegistry.sol";
 /// @title KycRegistry — attestation levels, never documents
 /// @notice The on-chain footprint of the KYC tier model (mvp.md):
 ///
-///   0  registration    OTP-verified contact          every consumer
-///   1  legal identity  ID + selfie, local provider   above a threshold
-///   2  shop            + address & business checks   sellers
+///   1  person          who they are (ID)              every member
+///   2  shop            + address & business checks    online shops
+///
+/// Every member has one: {MemberRegistry} records it in the step that adds the
+/// account, so nobody is a member before its sarraf checked it. 0 means
+/// "nobody's member". After a move the old sarraf's word no longer counts and
+/// the new one gives its own.
 ///
 /// What is stored is WHO vouched, at WHAT level, WHEN — three words. The
 /// documents behind an attestation stay with the sarraf and their chosen
@@ -51,21 +55,35 @@ contract KycRegistry {
     /// attestations — KYC expires, re-checks fail, fraud emerges — and a
     /// re-attestation at the same tier refreshes the timestamp (annual
     /// re-verification leaves a visible trail).
+    ///
+    /// Level 0 cannot be set: a member always has a level, so a sarraf that no
+    /// longer stands behind one removes it (MemberRegistry.removeMember).
     function attest(address member, uint8 tier) external {
-        require(tier <= MAX_TIER, "Kyc: bad tier");
         require(memberRegistry.sarrafOf(member) == msg.sender, "Kyc: not their sarraf");
         require(tier <= tierOf(member) || !sarrafRegistry.isSuspended(msg.sender), "Kyc: suspended");
+        _record(member, tier, msg.sender);
+    }
+
+    /// @notice The level a sarraf gives an account while adding it: part of
+    /// that same step, so only the member registry calls this.
+    function record(address member, uint8 tier) external {
+        require(msg.sender == address(memberRegistry), "Kyc: only the member registry");
+        _record(member, tier, memberRegistry.sarrafOf(member));
+    }
+
+    function _record(address member, uint8 tier, address by) internal {
+        require(tier != 0 && tier <= MAX_TIER, "Kyc: bad tier");
         _attestations[member] = Attestation({
             tier: tier,
-            by: msg.sender,
+            by: by,
             at: uint64(block.timestamp),
             epoch: uint32(memberRegistry.membershipEpochOf(member))
         });
-        emit Attested(member, tier, msg.sender);
+        emit Attested(member, tier, by);
     }
 
-    /// @notice A member's current tier. Unattested == 0: registration-only,
-    /// which is exactly what OTP-verified onboarding grants.
+    /// @notice A member's current tier: 1 or 2. 0: nobody's member, so not
+    /// checked by anyone.
     /// Only the CURRENT sponsor's vouch counts (audit 2026-12 A3): after a
     /// removal or a migration the old voucher's word lapses, and a sarraf that
     /// picks the member up starts from 0 until it attests itself.

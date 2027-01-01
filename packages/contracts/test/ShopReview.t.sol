@@ -36,6 +36,7 @@ contract ShopBuyerStepSponsorTest is PaymasterBase {
         pm.deposit{value: 1 ether}();
         pm.depositFor{value: 1 ether}(sarrafA);
         _addMember(sarrafA, memberA2); // the sarraf's own puppet shop
+        _checkShop(sarrafA, memberA2);
         vm.prank(sarrafA);
         escrow.setShop(memberA2, true);
         vm.prank(sarrafA);

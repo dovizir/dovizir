@@ -243,6 +243,7 @@ async function member(browser, d, name, handle) {
   await d.desk.goto(`${BASE}/desk/members`);
   await d.desk.getByRole("button", { name: /Show/ }).first().click();
   await d.desk.getByText(name, { exact: true }).waitFor();
+  await d.desk.getByTestId("join-level").first().selectOption("1"); // checked the ID
   await d.desk.getByRole("button", { name: "Approve" }).first().click();
   await d.desk.getByText(name, { exact: true }).waitFor({ state: "detached" });
   await page.goto(`${BASE}/`);

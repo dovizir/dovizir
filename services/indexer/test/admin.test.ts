@@ -145,11 +145,11 @@ describe("POST /admin/sarraf-profile", () => {
 });
 
 describe("shop marks", () => {
-  function members(home: string | null = sarraf.address) {
+  function members(home: string | null = sarraf.address, level = () => 2) {
     const db = openDb(":memory:");
     initMembersSchema(db);
     const app = Fastify();
-    registerMembersRoutes(app, { db, chainId: CHAIN, guard: GUARD, chain, now: () => NOW, sarrafOf: async () => home,
+    registerMembersRoutes(app, { db, chainId: CHAIN, guard: GUARD, chain, now: () => NOW, sarrafOf: async () => home, kycLevelOf: async () => level(),
       reader: (req) => (req.headers["x-who"] as string | undefined)?.toLowerCase() ?? null,
       maintainer: async () => maintainer.address });
     return app;
@@ -174,6 +174,20 @@ describe("shop marks", () => {
     const app = members();
     expect((await app.inject({ method: "POST", url: "/members/shop", payload: await mark(other, true, NOW, other.address) })).statusCode).toBe(403);
     expect((await app.inject({ method: "POST", url: "/members/shop", payload: await mark(other) })).statusCode).toBe(401);
+  });
+
+  it("a shop needs KYC level 2: no mark below it, and the mark stops counting when the level drops", async () => {
+    let level = 1;
+    const app = members(sarraf.address, () => level);
+    const send = async (shop: boolean, at: number) => app.inject({ method: "POST", url: "/members/shop", payload: await mark(sarraf, shop, at) });
+    expect((await send(true, NOW)).statusCode).toBe(403);
+    expect((await send(false, NOW)).statusCode).toBe(201); // clearing needs no level
+    level = 2;
+    expect((await send(true, NOW + 1)).statusCode).toBe(201);
+    const shop = async () => (await app.inject({ method: "GET", url: `/members/${MEMBER}/shop`, headers: { "x-who": MEMBER } })).json().shop;
+    expect(await shop()).toBe(true);
+    level = 1;
+    expect(await shop()).toBe(false);
   });
 
   it("replays and stale marks are refused; unknown membership fails closed", async () => {

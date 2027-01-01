@@ -2,8 +2,10 @@
 # backup.sh <sqlite-db> <backup-dir> [keep-days=14] [extra path...]: consistent
 # online backup of the indexer DB (sqlite .backup is safe while the indexer
 # writes), gzip, prune old copies. Cron daily. The chain is the source of truth
-# for balances; the DB holds what the chain does not: join requests, rates, ramp
-# orders and their receipts.
+# for balances; the DB holds what the chain does not: rates, ramp orders and their
+# receipts. Waiting join requests are left out: the names in them are deleted when
+# the sarraf answers, and a copy would keep them. After a restore people send
+# theirs again.
 # Extra paths (files or dirs, e.g. the sarraf profile store
 # ~/dovizir-prod/sarraf-profiles.json and its ~/dovizir-prod/sarraf-logos/) are
 # NOT in the DB: they go into files-<ts>.tar.gz, with paths relative to the
@@ -22,7 +24,15 @@ OUT="$DIR/indexer-$TS.db"
 node -e '
   const Database = require(process.argv[3]);
   const db = new Database(process.argv[1], { readonly: true });
-  db.backup(process.argv[2]).then(() => db.close()).catch((e) => { console.error(e); process.exit(1); });
+  db.backup(process.argv[2]).then(() => {
+    db.close();
+    const copy = new Database(process.argv[2]);
+    copy.pragma("journal_mode = DELETE"); // one file, nothing left in a WAL
+    if (copy.prepare("SELECT 1 FROM sqlite_master WHERE type = ? AND name = ?").get("table", "join_requests")) {
+      copy.exec("DELETE FROM join_requests; VACUUM");
+    }
+    copy.close();
+  }).catch((e) => { console.error(e); process.exit(1); });
 ' "$DB" "$OUT" "$(dirname "$0")/../../services/indexer/node_modules/better-sqlite3"
 gzip -9 "$OUT"
 echo "backup: $OUT.gz ($(du -h "$OUT.gz" | cut -f1))"

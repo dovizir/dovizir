@@ -37,7 +37,7 @@ contract MemberLeaveTest is ArmBase {
         super.setUp();
         rec = new RecoveryModule(registry, address(this), address(0));
         registry.initRecovery(address(rec));
-        kyc = new KycRegistry(registry, sarrafRegistry);
+        kyc = kycRegistry;
         address[] memory targets = new address[](2);
         targets[0] = address(rec);
         targets[1] = address(registry);
@@ -105,6 +105,7 @@ contract MemberLeaveTest is ArmBase {
 
     function test_leave_unwired_failsClosed() public {
         MemberRegistry bare = new MemberRegistry(sarrafRegistry);
+        bare.initKyc(address(new KycRegistry(bare, sarrafRegistry)));
         vm.prank(sarrafA);
         bare.addMember(memberA1);
         vm.prank(memberA1);
@@ -236,32 +237,30 @@ contract MemberLeaveTest is ArmBase {
         registry.removeMember(address(acct));
         vm.prank(sarrafA);
         registry.addMember(address(acct));
-        assertEq(kyc.tierOf(address(acct)), 0, "new membership, no old vouch");
-        vm.prank(sarrafA);
-        kyc.attest(address(acct), 1);
-        assertEq(kyc.tierOf(address(acct)), 1, "re-attested");
+        assertEq(kyc.tierOf(address(acct)), 1, "the level given now, not the old 2");
     }
 
     function test_kyc_leaveAndRejoin_sameSarraf_doesNotRevive() public {
         vm.prank(sarrafA);
-        kyc.attest(address(acct), 1);
+        kyc.attest(address(acct), 2);
         _leave(sarrafA);
+        assertEq(kyc.tierOf(address(acct)), 0);
         vm.prank(sarrafA);
         registry.addMember(address(acct));
-        assertEq(kyc.tierOf(address(acct)), 0);
+        assertEq(kyc.tierOf(address(acct)), 1);
     }
 
     // -------------------------------------------------- kyc, handle, iou
 
     function test_leave_kycLapses() public {
         vm.prank(sarrafA);
-        kyc.attest(address(acct), 1);
-        assertEq(kyc.tierOf(address(acct)), 1);
+        kyc.attest(address(acct), 2);
+        assertEq(kyc.tierOf(address(acct)), 2);
         _leave(sarrafB);
         assertEq(kyc.tierOf(address(acct)), 0, "vouch lapses with sponsorship");
         vm.prank(sarrafB);
         registry.addMember(address(acct));
-        assertEq(kyc.tierOf(address(acct)), 0, "new sarraf starts from 0");
+        assertEq(kyc.tierOf(address(acct)), 1, "the new sarraf gives its own level");
     }
 
     function test_leave_iouStaysRedeemableAtIssuer() public {

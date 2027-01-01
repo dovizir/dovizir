@@ -36,9 +36,8 @@ else
   (cd "$C" && DEPLOYER_KEY="$DEPLOYER_KEY" forge script script/DeployPurchaseInsurance.s.sol:DeployPurchaseInsurance \
      --rpc-url "$ANVIL_RPC" --broadcast >>"$QA_LOGS/deploy.log" 2>&1)
   PI="$(addr_from_broadcast DeployPurchaseInsurance.s.sol)"
-  (cd "$C" && DEPLOYER_KEY="$DEPLOYER_KEY" forge script script/DeployKycRegistry.s.sol:DeployKycRegistry \
-     --rpc-url "$ANVIL_RPC" --broadcast >>"$QA_LOGS/deploy.log" 2>&1)
-  KYC="$(addr_from_broadcast DeployKycRegistry.s.sol)"
+  # Deploy.s.sol wired it: adding a member records a KYC level.
+  KYC="$(cast call "$(jq -r .memberRegistry "$C/deployments/$CHAIN_ID.json")" "kyc()(address)" --rpc-url "$ANVIL_RPC")"
 
   jq --arg pi "$PI" --arg kyc "$KYC" '. + {purchaseInsurance: $pi, kycRegistry: $kyc}' \
     "$C/deployments/$CHAIN_ID.json" > "$QA_DEPLOYMENTS/$CHAIN_ID.json"

@@ -1,9 +1,12 @@
 import { parseAbi } from "viem";
 
 export const memberAbi = parseAbi([
-  "function addMember(address member)",
+  // `level`: what the sarraf checked (1 the person, 2 also the shop).
+  "function addMemberWithLevel(address member, uint8 level)",
   // A sarraf without a live certification: with the account's signed consent.
-  "function addMemberWithConsent(address member, uint256 deadline, bytes signature)",
+  "function addMemberWithConsent(address member, uint8 level, uint256 deadline, bytes signature)",
+  "function removeMember(address member)",
+  "function kycLevelOf(address member) view returns (uint8)",
   "function consentNonceOf(address account) view returns (uint256)",
   "function newSarrafGas() view returns (uint256)",
   "function setNewSarrafGas(uint256 amount)",

@@ -67,7 +67,7 @@ contract NewSarrafTest is PaymasterBase {
         uint256 deadline = block.timestamp + 1 days;
         bytes memory sig = _sign(key, account, sarraf, deadline);
         vm.prank(sarraf);
-        registry.addMemberWithConsent(account, deadline, sig);
+        registry.addMemberWithConsent(account, 1, deadline, sig);
     }
 
     // --------------------------------------------------- what it can do
@@ -127,24 +127,24 @@ contract NewSarrafTest is PaymasterBase {
         bytes memory sig = _sign(aliceKey, alice, poor, deadline);
         vm.startPrank(poor);
         vm.expectRevert("MemberRegistry: no USDT in the pool");
-        registry.addMemberWithConsent(alice, deadline, sig);
+        registry.addMemberWithConsent(alice, 1, deadline, sig);
         vm.stopPrank();
         _deposit(poor, 1e6 - 1);
         vm.prank(poor);
         vm.expectRevert("MemberRegistry: no USDT in the pool");
-        registry.addMemberWithConsent(alice, deadline, sig);
+        registry.addMemberWithConsent(alice, 1, deadline, sig);
         _deposit(poor, 1);
         vm.prank(poor);
         vm.expectRevert("MemberRegistry: not enough gas");
-        registry.addMemberWithConsent(alice, deadline, sig);
+        registry.addMemberWithConsent(alice, 1, deadline, sig);
         uint256 need = registry.newSarrafGas();
         pm.depositFor{value: need - 1}(poor);
         vm.prank(poor);
         vm.expectRevert("MemberRegistry: not enough gas");
-        registry.addMemberWithConsent(alice, deadline, sig);
+        registry.addMemberWithConsent(alice, 1, deadline, sig);
         pm.depositFor{value: 1}(poor);
         vm.prank(poor);
-        registry.addMemberWithConsent(alice, deadline, sig);
+        registry.addMemberWithConsent(alice, 1, deadline, sig);
     }
 
     function test_cannotHandOutToAStranger_onAnyPath() public {
@@ -189,12 +189,12 @@ contract NewSarrafTest is PaymasterBase {
         for (uint256 i; i < bad.length; ++i) {
             vm.prank(desk);
             vm.expectRevert("MemberRegistry: bad consent");
-            registry.addMemberWithConsent(alice, deadline, bad[i]);
+            registry.addMemberWithConsent(alice, 1, deadline, bad[i]);
         }
         // The address whose signature recovers to zero cannot be added either.
         vm.prank(desk);
         vm.expectRevert("MemberRegistry: bad consent");
-        registry.addMemberWithConsent(address(0), deadline, new bytes(65));
+        registry.addMemberWithConsent(address(0), 1, deadline, new bytes(65));
     }
 
     function test_consent_notForAnotherChainOrDeployment() public {
@@ -203,7 +203,7 @@ contract NewSarrafTest is PaymasterBase {
         vm.chainId(block.chainid + 1);
         vm.prank(desk);
         vm.expectRevert("MemberRegistry: bad consent");
-        registry.addMemberWithConsent(alice, deadline, sig);
+        registry.addMemberWithConsent(alice, 1, deadline, sig);
         MemberRegistry other = new MemberRegistry(sarrafRegistry);
         assertTrue(other.consentDigest(alice, desk, deadline) != registry.consentDigest(alice, desk, deadline));
     }
@@ -216,7 +216,7 @@ contract NewSarrafTest is PaymasterBase {
         bytes memory sig = _sign(aliceKey, alice, desk, deadline);
         vm.prank(thief);
         vm.expectRevert("MemberRegistry: bad consent");
-        registry.addMemberWithConsent(alice, deadline, sig);
+        registry.addMemberWithConsent(alice, 1, deadline, sig);
     }
 
     function test_consent_expires_andCannotBeOpenForLong() public {
@@ -225,34 +225,34 @@ contract NewSarrafTest is PaymasterBase {
         vm.warp(deadline + 1);
         vm.prank(desk);
         vm.expectRevert("MemberRegistry: consent expired");
-        registry.addMemberWithConsent(alice, deadline, sig);
+        registry.addMemberWithConsent(alice, 1, deadline, sig);
         deadline = block.timestamp + 30 days + 1;
         sig = _sign(aliceKey, alice, desk, deadline);
         vm.prank(desk);
         vm.expectRevert("MemberRegistry: consent expired");
-        registry.addMemberWithConsent(alice, deadline, sig);
+        registry.addMemberWithConsent(alice, 1, deadline, sig);
     }
 
     function test_consent_cannotBeReplayed_afterLeavingOrRemoval() public {
         uint256 deadline = block.timestamp + 20 days;
         bytes memory sig = _sign(aliceKey, alice, desk, deadline);
         vm.prank(desk);
-        registry.addMemberWithConsent(alice, deadline, sig);
+        registry.addMemberWithConsent(alice, 1, deadline, sig);
         vm.prank(alice);
         registry.leave(address(0));
         vm.warp(block.timestamp + 4 days); // the 72 hours are over
         vm.prank(desk);
         vm.expectRevert("MemberRegistry: bad consent");
-        registry.addMemberWithConsent(alice, deadline, sig);
+        registry.addMemberWithConsent(alice, 1, deadline, sig);
 
         sig = _sign(aliceKey, alice, desk, deadline);
         vm.prank(desk);
-        registry.addMemberWithConsent(alice, deadline, sig);
+        registry.addMemberWithConsent(alice, 1, deadline, sig);
         vm.prank(desk);
         registry.removeMember(alice);
         vm.prank(desk);
         vm.expectRevert("MemberRegistry: bad consent");
-        registry.addMemberWithConsent(alice, deadline, sig);
+        registry.addMemberWithConsent(alice, 1, deadline, sig);
     }
 
     function test_consent_canBeTakenBack() public {
@@ -262,7 +262,7 @@ contract NewSarrafTest is PaymasterBase {
         registry.cancelConsents();
         vm.prank(desk);
         vm.expectRevert("MemberRegistry: bad consent");
-        registry.addMemberWithConsent(alice, deadline, sig);
+        registry.addMemberWithConsent(alice, 1, deadline, sig);
     }
 
     /// A consent does not take a member away from its sarraf.
@@ -272,7 +272,7 @@ contract NewSarrafTest is PaymasterBase {
         bytes memory sig = _sign(aliceKey, alice, desk, deadline);
         vm.prank(desk);
         vm.expectRevert("MemberRegistry: already sponsored");
-        registry.addMemberWithConsent(alice, deadline, sig);
+        registry.addMemberWithConsent(alice, 1, deadline, sig);
     }
 
     // --------------------------------------------------- smart accounts
@@ -283,7 +283,7 @@ contract NewSarrafTest is PaymasterBase {
         bytes memory forged = _sign(uint256(keccak256("x")), address(account), desk, deadline);
         vm.prank(desk);
         vm.expectRevert("MemberRegistry: bad consent");
-        registry.addMemberWithConsent(address(account), deadline, forged);
+        registry.addMemberWithConsent(address(account), 1, deadline, forged);
         _join(desk, address(account), aliceKey);
         assertEq(registry.sarrafOf(address(account)), desk);
     }
@@ -303,7 +303,7 @@ contract NewSarrafTest is PaymasterBase {
         bytes memory sig = _sign(aliceKey, account, desk, deadline);
         vm.prank(desk);
         registry.addMemberWithConsent(
-            account, deadline, _undeployed(address(f), abi.encodeCall(f.create, (alice)), sig)
+            account, 1, deadline, _undeployed(address(f), abi.encodeCall(f.create, (alice)), sig)
         );
         assertEq(registry.sarrafOf(account), desk);
         assertEq(KeyAccount(account).owner(), alice);
@@ -318,7 +318,7 @@ contract NewSarrafTest is PaymasterBase {
             vm.prank(desk);
             vm.expectRevert("MemberRegistry: unknown factory");
             registry.addMemberWithConsent(
-                alice, deadline, _undeployed(targets[i], abi.encodeWithSignature("onLeave(address)", memberA1), "")
+                alice, 1, deadline, _undeployed(targets[i], abi.encodeWithSignature("onLeave(address)", memberA1), "")
             );
         }
     }

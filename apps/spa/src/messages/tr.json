@@ -674,7 +674,8 @@
     "advancedBody": "Yalnızca bu hesabı başka bir telefonda kullanmak için gerekir: o telefonu ekledikten ya da sarrafınız kurtardıktan sonra. Para almak için @kullanıcı adınızı paylaşın. Bunu yayımlamayın: bakiyenizi ve geçmişinizi herkese gösterir.",
     "advancedCopy": "Adresi kopyala",
     "haveHandle": "Zaten kullanıcı adım var",
-    "handleRetry": "Kullanıcı adı şu anda alınamadı. Yeniden deneyin."
+    "handleRetry": "Kullanıcı adı şu anda alınamadı. Yeniden deneyin.",
+    "awaitPrivacy": "Sarrafınız sizi onaylamadan önce kim olduğunuzu kontrol eder. Buraya yazdığınız ad, yanıt verdiğinde ya da 30 gün sonra sunucumuzdan silinir."
   },
   "v1d": {
     "nav": {
@@ -713,7 +714,6 @@
     "depositBacking": "USDT yatır",
     "evalCooldown": "Son 24 saat içinde değerlendirme yaptınız. Daha sonra tekrar deneyin.",
     "evaluate": "Değerlendir",
-    "idChecked": "Kimlik kontrol edildi",
     "ledgerHint": "Rezervdeki her USDT bir havaledir: ya sizde ya da bir müşteride.",
     "ledgerTitle": "Havaleniz",
     "loading": "Yükleniyor…",
@@ -754,7 +754,6 @@
     "scanStop": "Taramayı durdur",
     "scanTitle": "Kodla onayla",
     "set": "Ayarla",
-    "shopTag": "Dükkân",
     "showRequests": "İstekleri göster (imza ister)",
     "startedBy": "Başlatan",
     "startRecovery": "Kurtarmayı başlat (72 saat bekleme)",
@@ -857,20 +856,23 @@
     "resolvesTo": "Hesap",
     "currentTier": "Mevcut seviye",
     "setTier": "Seviyeyi ayarla",
-    "tier0": "0 · Kayıt",
     "tier1": "1 · Yasal kimlik",
     "tier2": "2 · Dükkân",
     "membersListTitle": "Üyeleriniz",
     "noMembersYet": "Henüz üye yok.",
     "orderFee": "Geri alırken komisyon ({fee})",
     "orderNet": "Size net USDT",
-    "manualKyc": "Belgeler doğrulandı (seviye 1)",
     "sentTotal": "Müşterilere toplam gönderilen",
     "returnedTotal": "Size toplam geri dönen",
     "afterRedeem": "Sonrasında havaleniz",
     "redeemLocked": "24 saatten kısa süre önce yatırdınız. {time} tarihinden itibaren çevirebilirsiniz.",
     "kindSent": "Müşteriye gönderildi",
-    "kindReturned": "Size geri döndü"
+    "kindReturned": "Size geri döndü",
+    "pick": "Neyi kontrol ettiniz?",
+    "check1": "Kişi: kimliğini kontrol ettim",
+    "check2": "Dükkân: kimliğini, adresini ve işletmesini kontrol ettim",
+    "remove": "Üyeyi çıkar",
+    "removeAsk": "Bu üye çıkarılsın mı? Havalesi onda kalır; yine gönderebilir, bozdurabilir ya da taşıyabilir. Ama ağ ücretlerini artık siz ödemezsiniz."
   },
   "v1g3": {
     "allTitle": "Tüm sarraflar",
@@ -1235,7 +1237,7 @@
       "invite": {
         "title": "İlk müşterilerinizi davet etmek",
         "summary": "Bağlantınızı paylaşın, kişiyi kontrol edin, onaylayın.",
-        "body": "Müşteriler masanız üzerinden katılır. Onay almadan önce de sizi tanıyan kişileri ekleyebilirsiniz. Bunun için en az 1 USDT yatırmış olmanız ve ağ ücreti bakiyenizin yeterli olması gerekir; ne kadar gerektiğini Üyeler sayfası gösterir.\n\n1. **Üyeler** sayfasını açın ve davet bağlantınızı paylaşın ya da müşterinin davet QR kodunuzu taramasına izin verin.\n2. Müşteri bağlantıyı açar, Bu sarrafla katıl düğmesine dokunur ve telefonunda bir cüzdan oluşturur. Birkaç saniye sürer, şifre gerekmez.\n3. Müşteri adını yazar ve size bir katılım isteği gönderir.\n4. Üyeler sayfasında **İstekleri göster** düğmesine dokunun. Telefonunuz imza ister: bu, sunucuya masanın siz olduğunuzu kanıtlar.\n5. Müşterinin kimliğini kontrol edin. Kontrol ettiyseniz **Kimlik kontrol edildi** kutusunu, müşteri bir işletmeyse **Dükkân** kutusunu işaretleyin. Sonra **Onayla** düğmesine dokunun.\n\nMüşteri gişenizdeyse isteği beklemenize gerek yok: **Adresle onayla** bölümünde müşterinin telefonundaki kodu tarayın. Onay almadan önce bu mümkün değildir: müşteri kendi telefonunda kabul etmelidir.\n\nOnaydan sonra müşteri bir **@kullanıcı adı** seçebilir: uzun bir adres yerine insanların ödeme yapabileceği @sara-shop gibi kısa bir ad."
+        "body": "Müşteriler masanız üzerinden katılır. Onay almadan önce de sizi tanıyan kişileri ekleyebilirsiniz. Bunun için en az 1 USDT yatırmış olmanız ve ağ ücreti bakiyenizin yeterli olması gerekir; ne kadar gerektiğini Üyeler sayfası gösterir.\n\n1. **Üyeler** sayfasını açın ve davet bağlantınızı paylaşın ya da müşterinin davet QR kodunuzu taramasına izin verin.\n2. Müşteri bağlantıyı açar, Bu sarrafla katıl düğmesine dokunur ve telefonunda bir cüzdan oluşturur. Birkaç saniye sürer, şifre gerekmez.\n3. Müşteri adını yazar ve size bir katılım isteği gönderir.\n4. Üyeler sayfasında **İstekleri göster** düğmesine dokunun. Telefonunuz imza ister: bu, sunucuya masanın siz olduğunuzu kanıtlar.\n5. Müşterinin kimliğini kontrol edin. Dükkânsa adresini ve işletmesini de kontrol edin. Neyi kontrol ettiğinizi seçin, sonra **Onayla** düğmesine dokunun. Kontrol etmediğiniz kimseyi onaylayamazsınız.\n\nMüşteri gişenizdeyse isteği beklemenize gerek yok: **Adresle onayla** bölümünde müşterinin telefonundaki kodu tarayın. Onay almadan önce bu mümkün değildir: müşteri kendi telefonunda kabul etmelidir.\n\nOnaydan sonra müşteri bir **@kullanıcı adı** seçebilir: uzun bir adres yerine insanların ödeme yapabileceği @sara-shop gibi kısa bir ad."
       },
       "counter": {
         "title": "Gişede para yatırma ve para çekme",
@@ -1255,7 +1257,7 @@
       "kyc": {
         "title": "Kimlik doğrulama seviyeleri",
         "summary": "Her seviye ne anlama gelir ve kim belirleyebilir.",
-        "body": "Kimlik doğrulama, müşterinizin kim olduğunu kontrol etmek demektir. Her üyenin, neyi kontrol ettiğinizi kaydeden bir kimlik doğrulama seviyesi vardır. Belgelerin kendisi asla blokzincire veya Dovizir'e gitmez: sizde kalır.\n\n- **0 · Kayıt:** onayladığınız ama henüz belgesi kontrol edilmemiş üye.\n- **1 · Yasal kimlik:** kimlik belgesini kontrol ettiniz. Onaylarken Kimlik kontrol edildi kutusunu işaretlemek bu seviyeyi verir.\n- **2 · Dükkân:** adresini ve işletmesini de kontrol ettiniz.\n\nSeviyeyi değiştirmek için **Üyeler** sayfasını açın, üyeyi Üyelerin kimlik doğrulama seviyesi bölümünde bulun, seviyeyi seçin ve **Seviyeyi ayarla** düğmesine dokunun. Seviyeyi düşürebilirsiniz de; örneğin bir belgenin süresi dolduğunda.\n\nÜyenin seviyesini yalnızca siz, üyenin masası olarak belirleyebilirsiniz. Masanız askıdayken seviyeyi düşürebilir ama yükseltemezsiniz. Belirlediğiniz her seviyenin arkasında masanız durur, bu yüzden seviyeyi yalnızca gerçek bir kontrolden sonra belirleyin."
+        "body": "Kimlik doğrulama, müşterinizin kim olduğunu kontrol etmek demektir. Her üyenin, neyi kontrol ettiğinizi kaydeden bir kimlik doğrulama seviyesi vardır. Belgelerin kendisi asla blokzincire veya Dovizir'e gitmez: sizde kalır.\n\n- **1 · Yasal kimlik:** kimlik belgesini kontrol ettiniz. Her üye için en az bu gerekir.\n- **2 · Dükkân:** adresini ve işletmesini de kontrol ettiniz. İnternet dükkânı için bu gerekir.\n\nSeviyeyi üyeyi onaylarken seçersiniz. Bir üyeye artık kefil değilseniz **Üyeyi çıkar** düğmesine dokunun: havalesi onda kalır; yine gönderebilir, bozdurabilir ya da taşıyabilir.\n\nSeviyeyi değiştirmek için **Üyeler** sayfasını açın, üyeyi Üyelerin kimlik doğrulama seviyesi bölümünde bulun, seviyeyi seçin ve **Seviyeyi ayarla** düğmesine dokunun. Seviyeyi düşürebilirsiniz de; örneğin bir belgenin süresi dolduğunda.\n\nÜyenin seviyesini yalnızca siz, üyenin masası olarak belirleyebilirsiniz. Masanız askıdayken seviyeyi düşürebilir ama yükseltemezsiniz. Belirlediğiniz her seviyenin arkasında masanız durur, bu yüzden seviyeyi yalnızca gerçek bir kontrolden sonra belirleyin."
       },
       "recovery": {
         "title": "Bir müşteri telefonunu kaybederse",
@@ -1895,7 +1897,8 @@
       "sarraf": "Sarraf",
       "maintainer": "Dovizir"
     },
-    "claimAmount": "Şimdi alınacak tutar"
+    "claimAmount": "Şimdi alınacak tutar",
+    "needShopLevel": "Önce bu üyenin adresini ve işletmesini kontrol edin, Üyeler sayfasında seviyesini 2 · Dükkân yapın."
   },
   "toman": {
     "nav": {

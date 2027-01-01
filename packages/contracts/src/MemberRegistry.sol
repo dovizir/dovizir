@@ -20,6 +20,12 @@ interface IGasTank {
     function accountFactory() external view returns (address);
 }
 
+/// The {KycRegistry}: what its sarraf checked about each member.
+interface IKyc {
+    function record(address member, uint8 level) external;
+    function tierOf(address member) external view returns (uint8);
+}
+
 interface IERC1271 {
     function isValidSignature(bytes32 digest, bytes calldata signature) external view returns (bytes4);
 }
@@ -84,6 +90,9 @@ contract MemberRegistry is IMemberRegistry {
 
     /// The paymaster (set once): tanks and the account factory.
     address public paymaster;
+
+    /// The KYC registry (set once): every membership has a level in it.
+    address public kyc;
     /// CELO a sarraf without a live certification must have in its tank when it
     /// adds a member: about $5, so its members' network fees are paid. Checked
     /// then only, never when it hands out. The maintainer may move it with the
@@ -144,6 +153,19 @@ contract MemberRegistry is IMemberRegistry {
         paymaster = paymaster_;
     }
 
+    function initKyc(address kyc_) external {
+        require(msg.sender == deployer, "MemberRegistry: only deployer");
+        require(kyc == address(0), "MemberRegistry: already initialized");
+        require(kyc_ != address(0), "MemberRegistry: zero address");
+        kyc = kyc_;
+    }
+
+    /// @notice What the current sarraf checked about `member`: 1 the person,
+    /// 2 also the shop; 0 when it is nobody's member.
+    function kycLevelOf(address member) external view returns (uint8) {
+        return kyc == address(0) ? 0 : IKyc(kyc).tierOf(member);
+    }
+
     /// @notice The maintainer sets {newSarrafGas}.
     function setNewSarrafGas(uint256 amount) external {
         require(msg.sender == _status().maintainer(), "MemberRegistry: not maintainer");
@@ -161,9 +183,18 @@ contract MemberRegistry is IMemberRegistry {
     /// @inheritdoc IMemberRegistry
     /// @dev For a certified sarraf backed above the line. A departed member,
     /// during its REJOIN_COOLDOWN, may only be added by the sarraf it named.
+    /// Adding somebody records that the sarraf checked who they are: level 1
+    /// here, or the level given to {addMemberWithLevel}. There is no
+    /// membership without a level.
     function addMember(address member) external {
+        addMemberWithLevel(member, 1);
+    }
+
+    /// @notice {addMember}, saying what the sarraf checked: 1 the person,
+    /// 2 also the shop (its address and business).
+    function addMemberWithLevel(address member, uint8 level) public {
         require(_status().isLive(msg.sender), "MemberRegistry: consent needed");
-        _add(member);
+        _add(member, level);
     }
 
     /// @notice Add an account that signed {consentDigest} for the caller before
@@ -171,7 +202,8 @@ contract MemberRegistry is IMemberRegistry {
     /// live certification also needs {MIN_NEW_SARRAF_BACKING} in the pool and
     /// {newSarrafGas} in its tank. `signature`: a plain key's, a smart account's
     /// (ERC-1271), or that of one not deployed yet (ERC-6492), which this deploys.
-    function addMemberWithConsent(address member, uint256 deadline, bytes calldata signature) external {
+    /// `level` is the sarraf's own statement ({addMemberWithLevel}).
+    function addMemberWithConsent(address member, uint8 level, uint256 deadline, bytes calldata signature) external {
         ISarrafStatus status = _status();
         require(!status.isSuspended(msg.sender), "MemberRegistry: suspended");
         if (!status.isLive(msg.sender)) {
@@ -188,7 +220,7 @@ contract MemberRegistry is IMemberRegistry {
         require(
             _signed(member, consentDigest(member, msg.sender, deadline), signature), "MemberRegistry: bad consent"
         );
-        _add(member);
+        _add(member, level);
     }
 
     /// @notice The EIP-712 digest `account` signs to join `sarraf`. It works
@@ -246,7 +278,7 @@ contract MemberRegistry is IMemberRegistry {
             && abi.decode(ret, (bytes32)) == bytes32(IERC1271.isValidSignature.selector);
     }
 
-    function _add(address member) internal {
+    function _add(address member, uint8 level) internal {
         require(member != address(0), "MemberRegistry: zero member");
         require(_sarrafOf[member] == address(0), "MemberRegistry: already sponsored");
         Exit memory e = exitOf[member];
@@ -258,6 +290,8 @@ contract MemberRegistry is IMemberRegistry {
         lastSarrafOf[member] = msg.sender;
         ++memberCount[msg.sender];
         emit MemberAdded(member, msg.sender);
+        require(kyc != address(0), "MemberRegistry: KYC not wired");
+        IKyc(kyc).record(member, level);
     }
 
     /// @inheritdoc IMemberRegistry

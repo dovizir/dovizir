@@ -49,7 +49,7 @@ import { initRampSchema } from "./ramp-store.js";
 import { initP2pSchema } from "./p2p-store.js";
 import { registerTradeRoutes } from "./trade-routes.js";
 import { findTransfers } from "./activity.js";
-import { initMembersSchema, registerMembersRoutes } from "./members.js";
+import { initMembersSchema, purgeJoinRequests, registerMembersRoutes } from "./members.js";
 import { registerAdminRoutes } from "./admin-routes.js";
 import { registerShopRoutes } from "./shop.js";
 import { mountPledges } from "./pledges.js";
@@ -80,7 +80,10 @@ import { createWalletClient, defineChain, http } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
 const guardAbi = parseAbi(["function maintainer() view returns (address)"]);
-const memberRegistryAbi = parseAbi(["function sarrafOf(address member) view returns (address)"]);
+const memberRegistryAbi = parseAbi([
+  "function sarrafOf(address member) view returns (address)",
+  "function kycLevelOf(address member) view returns (uint8)",
+]);
 const ZERO = "0x0000000000000000000000000000000000000000";
 const iouTransferAbi = parseAbi([
   "event TransferSingle(address indexed operator, address indexed from, address indexed to, uint256 id, uint256 value)",
@@ -281,6 +284,13 @@ async function main() {
         args: [member as `0x${string}`],
       });
     },
+    kycLevelOf: (member) =>
+      chainClient.readContract({
+        address: cfg.addresses.memberRegistry,
+        abi: memberRegistryAbi,
+        functionName: "kycLevelOf",
+        args: [member as `0x${string}`],
+      }),
   });
 
   // Maintainer console. maintainer() is immutable on ProtocolGuard, so the
@@ -418,6 +428,14 @@ async function main() {
     sarrafName,
     handleOf: (account) => handleOfAccount(db, account),
   });
+  // Names typed in join requests go as soon as the sarraf answered, or after 30 days.
+  setInterval(() => {
+    try {
+      purgeJoinRequests(db, Math.floor(Date.now() / 1000));
+    } catch (e) {
+      console.log(`[members] purge: ${(e as Error).name}`);
+    }
+  }, 60_000).unref();
   setInterval(() => {
     try {
       toman.purge();
