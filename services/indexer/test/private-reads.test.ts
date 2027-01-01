@@ -11,6 +11,7 @@ import { registerRampRoutes } from "../src/ramp-routes.js";
 import { registerPrivateReads } from "../src/private-reads.js";
 import { claimHandle, initDirectorySchema } from "../src/directory.js";
 import { partyOf } from "../src/labels.js";
+import { createSeal, initSealedPaySchema } from "../src/sealed-pay.js";
 import { membersOf } from "../src/derive.js";
 import { allEvents, type DB } from "../src/db.js";
 import type { IndexedEvent } from "../src/types.js";
@@ -188,8 +189,12 @@ describe("a @handle or an account, both only for who may link them", () => {
   const other = BigInt(otherSarraf.address).toString();
   const move = (from: string, to: string, id: string, value: string, block: number) =>
     ev("iouToken", "TransferSingle", { operator: lc(from), from: lc(from), to: lc(to), id, value }, block);
-  const sealedPayment = (payer: string, id: string, value: string, block: number) => {
-    const seal = `0x${block.toString(16).padStart(64, "0")}`;
+  /** `ours`: this server made the seal; otherwise somebody made it from an account they know. */
+  const sealedPayment = (db: DB, payer: string, id: string, value: string, block: number, ours = true) => {
+    initSealedPaySchema(db);
+    const seal = ours
+      ? createSeal(db, { chainId: CHAIN, contract: SEALED }, { payer, recipient: sara.address, id: BigInt(id), amount: BigInt(value) }, NOW)!
+      : `0x${block.toString(16).padStart(64, "0")}`;
     return [
       move(payer, SEALED, id, value, block),
       ev("sealedPay", "Paid", { payer: lc(payer), seal, id, amount: value, refundAt: "9" }, block),
@@ -207,12 +212,14 @@ describe("a @handle or an account, both only for who may link them", () => {
       ev("memberRegistry", "MemberAdded", { member: lc(sara.address), sarraf: lc(otherSarraf.address) }, 1),
       move(ZERO, member.address, tranche, "9000000", 2),
       move(member.address, sara.address, tranche, "1000000", 3),
-      ...sealedPayment(member.address, tranche, "2000000", 4),
+      ...sealedPayment(db, member.address, tranche, "2000000", 4),
       move(sara.address, member.address, tranche, "500000", 6),
       move(sarraf.address, sara.address, tranche, "3000000", 7),
-      ...sealedPayment(sarraf.address, other, "4000000", 8),
+      ...sealedPayment(db, sarraf.address, other, "4000000", 8),
       ev("reservePool", "Redeemed", { sarraf: lc(sarraf.address), holder: lc(sara.address), amount: "700000", fee: "1" }, 10),
       move(otherSarraf.address, sara.address, other, "800000", 11),
+      ...sealedPayment(db, member.address, tranche, "600000", 12, false),
+      ...sealedPayment(db, sarraf.address, other, "900000", 14, false),
     ]);
     const app = Fastify();
     const chain = { verifyTypedData: (x: any) => verifyTypedData(x) }; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -236,6 +243,7 @@ describe("a @handle or an account, both only for who may link them", () => {
         500000: [null, null, false], // straight, in
         2000000: ["sara-k", null, false], // sealed
         1000000: [null, null, false], // straight, out
+        600000: [null, null, false], // through a seal this server did not make
         9000000: [null, null, false], // issued
       });
       expect(rows.map((r) => r.party!.kind)).toContain("member");
@@ -243,19 +251,20 @@ describe("a @handle or an account, both only for who may link them", () => {
     }
   });
 
-  it("the member's desk reads no more than that", async () => {
+  it("the member's desk: of somebody else's customer, only that it is a member", async () => {
     const read = dealings();
     const rows = (await read(sarraf, `/member/${member.address}/activity`)).transfers as Row[];
-    expect(sides(rows)).toMatchObject({ 500000: [null, null, false], 2000000: ["sara-k", null, false], 1000000: [null, null, false] });
+    expect(sides(rows)).toMatchObject({ 500000: [null, null, false], 2000000: [null, null, false], 1000000: [null, null, false], 600000: [null, null, false] });
     expect(JSON.stringify(rows)).not.toContain(her);
+    expect(JSON.stringify(rows)).not.toContain("sara-k");
   });
 
   it("a desk: the account of whom it dealt with directly, the name of whom it paid by name, neither of who redeemed", async () => {
     const read = dealings();
     const ledger = (await read(sarraf, `/sarraf/${sarraf.address}/activity`)).history as Row[];
-    expect(sides(ledger)).toEqual({ 3000000: [null, her, true], 700000: [null, null, false] });
+    expect(sides(ledger)).toEqual({ 3000000: [null, her, true], 700000: [null, null, false] }); // its own hawala only
     for (const [url, list] of [[`/member/${sarraf.address}`, "history"], [`/member/${sarraf.address}/activity`, "transfers"]] as const)
-      expect(sides((await read(sarraf, url))[list])).toEqual({ 3000000: [null, her, true], 4000000: ["sara-k", null, false] });
+      expect(sides((await read(sarraf, url))[list])).toEqual({ 3000000: [null, her, true], 4000000: ["sara-k", null, false], 900000: [null, her, true] });
   });
 
   it("her own sarraf and the maintainer: both", async () => {

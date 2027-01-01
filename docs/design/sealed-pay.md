@@ -30,13 +30,14 @@ network-fee tank, through `StepRouter`, as it does for the payment itself. The
 payer's own "Take the money back" is sponsored the same way. The account holds
 no money.
 
-Whose tank:
+Whose tank, in this order:
 
+- the payer's own, if it has one that covers the step;
+- a certified sarraf that pays somebody: always its own, also when another
+  sarraf has added it as a customer;
 - the sarraf whose customer the payer is now;
 - if the payer has left since, the sarraf whose customer it was when it paid
   (the contract keeps that with the payment);
-- a sarraf that pays somebody, or an account without a sarraf that has a tank:
-  its own;
 - for anybody else the steps are not sponsored. The payment can still be
   returned after 10 minutes, by whoever pays the network fee.
 
@@ -44,16 +45,26 @@ Limits:
 
 - 3 tries per payment for the server's account, and 3 for the payer's;
 - per payer and day, twice the paymaster's daily number of member operations;
-- per sarraf and day, 20 steps for payers who are no longer its customers. For
-  its customers there is no such limit;
+- for payers who are no longer customers of the sarraf, 3 steps a day each and
+  20 a day for all of that sarraf's together. For its customers there is no such
+  limit;
 - a step is charged like an ordinary operation. What a tank holds back for
   account security is never used for it;
-- when the rest of a tank does not cover a step the maintainer pays, at most 20
-  steps a day per sarraf and 200 a day for all sarrafs together;
+- when the rest of a tank does not cover a step the maintainer pays: 20 steps a
+  day for the customers of one sarraf, the 20 above for former ones, and 200 a
+  day for everybody together. All sarrafs that were never certified count as one
+  here;
+- if the server's account has CELO in a tank of its own, that pays until the
+  paymaster's daily number for one tank is used up, then the above applies;
 - these counters are for sealed payments only. Toman deals have their own;
 - the server lets each payer make 30 sealed payments a day, of 0.10 USDT or
-  more, and hands out at most 100 seals a day. A seal that is not paid counts
-  towards the second number only.
+  more, and hands out at most 100 seals a day. A seal can be paid for 20 minutes
+  and counts as a payment that long; if it is not paid, it then counts towards
+  the second number only. What is paid later is not opened and comes back.
+
+The server sends up to four steps at a time. New payments go first, two of the
+four places are kept for them, and payers take turns. A payment that cannot move
+for now is looked at less and less often, at last once a minute.
 
 ## When something goes wrong
 
@@ -84,10 +95,17 @@ Limits:
   chain. The seal protects people from being looked up, not from someone who has
   paid them.
 - The recipient can see the payer's account on the chain.
-- **Histories keep the two apart.** A payment made by name shows the @handle and
-  no account. A transfer made straight to an account shows no @handle: a member
-  reads "A Dovizir member", a sarraf the account it dealt with. Only the other
-  person's own sarraf and the maintainer see both.
+- **Histories keep the two apart.** In a payment made by name, the two people in
+  it read each other's @handle and no account. A transfer made straight to an
+  account shows no @handle: a member reads "A Dovizir member", a sarraf the
+  account it dealt with. So does a payment through a seal this server did not
+  make: anybody can make one to an account they know. The server keeps the hash
+  of every seal of its own that was delivered, and nothing else about it after 7
+  days.
+- **A sarraf reading its customer's history** sees no @handle of somebody else's
+  customer. It knows its customer's account, and with that the payment can be
+  found on the chain. Only the other person's own sarraf and the maintainer see
+  both.
 - A sarraf sees its own customers' addresses. The maintainer's server knows all.
 - The RPC provider and our bundler see the recipient just before the opening.
 - **Shops.** An order carries the shop's address in its call data, so

@@ -13,7 +13,7 @@ import { openDb, type DB } from "../src/db.js";
 import { claimHandle, createPayToken, initDirectorySchema, LOOKUP_LIMITS, registerContact, retireHandle } from "../src/directory.js";
 import { registerDirectoryRoutes } from "../src/directory-routes.js";
 import {
-  createSeal, initSealedPaySchema, liveSeals, OPEN_MARGIN_S, openerCheck, SealKeeper, SEALS_ASKED_PER_DAY, SEALS_PER_DAY,
+  createSeal, ENDED_KEEP_S, initSealedPaySchema, liveSeals, madeHere, OPEN_MARGIN_S, openerCheck, SealKeeper, SEALS_ASKED_PER_DAY, SEALS_PER_DAY, UNPAID_KEEP_S,
   type Answer, type Openers, type SealChain, type SealRow, type SealStep,
 } from "../src/sealed-pay.js";
 
@@ -177,13 +177,14 @@ describe("POST /pay/seal", () => {
     expect(liveSeals(s.db)).toHaveLength(0);
   });
 
-  /** Asks for one more seal, five seconds later; `paid`: and pays it. */
+  /** Asks for one more seal, five seconds later; `paid`: and pays it; otherwise the prompt is closed, and the seal dropped in time. */
   const asking = async (s: ReturnType<typeof setup>) => {
     const { ref } = (await s.post("/directory/resolve", s.p.payer, { q: "@sara-k" })).json();
     return async (paid: boolean) => {
       s.clock.t += 5;
       const r = await s.post("/pay/seal", s.p.payer, { q: "@sara-k", ref, id: s.tranche, amount: "5000000" });
-      if (r.statusCode === 201 && paid) s.db.prepare("UPDATE sealed_payments SET paid = 1 WHERE seal = ?").run(r.json().seal); // as the keeper does
+      if (r.statusCode === 201) // as the keeper does
+        s.db.prepare(`UPDATE sealed_payments SET ${paid ? "paid = 1" : "outcome = 'expired'"} WHERE seal = ?`).run(r.json().seal);
       return r.statusCode;
     };
   };
@@ -198,6 +199,18 @@ describe("POST /pay/seal", () => {
     expect(await ask(true)).toBe(429);
     s.clock.t += 86_400;
     expect(await ask(true)).toBe(201);
+  });
+
+  it("seals that can still be paid count as payments", async () => {
+    const s = setup();
+    const { ref } = (await s.post("/directory/resolve", s.p.payer, { q: "@sara-k" })).json();
+    const ask = async () => (s.clock.t += 5, (await s.post("/pay/seal", s.p.payer, { q: "@sara-k", ref, id: s.tranche, amount: "5000000" })).statusCode);
+    for (let i = 0; i < SEALS_PER_DAY; i++) expect(await ask()).toBe(201);
+    expect(await ask()).toBe(429);
+    // The server drops them; nothing was paid.
+    const keeper = new SealKeeper({ db: s.db, chain: Object.assign(new FakeChain(), { time: s.clock.t + UNPAID_KEEP_S + 1 }), now: () => s.clock.t + UNPAID_KEEP_S + 1 });
+    await keeper.tick();
+    expect(await ask()).toBe(201);
   });
 
   it("asking has a limit of its own, and spends the lookup budget", async () => {
@@ -438,11 +451,132 @@ describe("the keeper", () => {
     expect(rows.every((r) => t.outcome(r).outcome === "delivered")).toBe(true);
   });
 
-  it("an unpaid seal is dropped after two hours, recipient and all", async () => {
+  it("keeps lanes for new payments while those tried before are on their way", async () => {
+    const t = keeper();
+    const old = Array.from({ length: 6 }, (_, i) => t.add(1_000_000n + BigInt(i)));
+    old.forEach((r) => t.chain.pay(r));
+    t.chain.ok = "no"; // paused
+    await t.run(3);
+    t.chain.ok = "yes";
+    t.chain.lands = false;
+    await t.run(6);
+    expect(t.chain.sent.map((x) => x.lane).sort()).toEqual([0, 1]);
+    const fresh = t.add(9_000_000n);
+    t.chain.pay(fresh);
+    await t.run(1);
+    expect(t.chain.sent[2]).toMatchObject({ seal: fresh.seal, lane: 2 });
+  });
+
+  it("knows the seals it made, for as long as there are histories", async () => {
+    const t = keeper();
+    const [done, back] = [t.add(1n), t.add(2n)];
+    t.chain.pay(done);
+    await t.run(2);
+    t.chain.pay(back);
+    t.chain.answer = "no";
+    await t.run(2);
+    expect([t.outcome(done).outcome, t.outcome(back).outcome]).toEqual(["delivered", "returned"]);
+    expect([done.seal, done.seal.toUpperCase().replace("0X", "0x"), back.seal].map(madeHere(t.db))).toEqual([true, true, true]);
+    t.chain.time += ENDED_KEEP_S + 5;
+    await t.run(1);
+    expect(t.db.prepare("SELECT COUNT(*) AS n FROM sealed_payments").get()).toEqual({ n: 0 });
+    expect(t.db.prepare("SELECT * FROM delivered_seals").all()).toEqual([{ seal: done.seal }]); // the hash, nothing else
+    expect([done.seal, back.seal, `0x${"12".repeat(32)}`].map(madeHere(t.db))).toEqual([true, false, false]);
+  });
+
+  it("a seal is not dropped while the chain stands still", async () => {
     const t = keeper();
     const r = t.add();
-    t.chain.time += 2 * 3600 + 61;
+    const frozen = t.chain.time;
+    const k = new SealKeeper({ db: t.db, chain: t.chain, now: () => frozen + 3600 });
+    await k.tick();
+    expect(t.outcome(r).outcome).toBeNull();
+  });
+
+  it("an unpaid seal is dropped when it can no longer be paid, recipient and all", async () => {
+    const t = keeper();
+    const r = t.add();
+    t.chain.time += UNPAID_KEEP_S - 1;
+    await t.run(1);
+    expect(t.outcome(r).outcome).toBeNull();
     await t.run(61);
     expect(t.outcome(r)).toEqual({ outcome: "expired", recipient: null, salt: null });
   });
+});
+
+describe("one person's payments and everybody else's", () => {
+  /** Some payers' money cannot move for now; each look takes `look` seconds. */
+  class BusyChain extends FakeChain {
+    stuck = new Set<string>();
+    /** payer → steps the bundler still takes today. */
+    budget = new Map<string, number>();
+    look = 0;
+    override async states(keys: Hex[]) {
+      this.time += this.look;
+      return { states: keys.map((k) => this.state.get(k) ?? 0n), time: Math.floor(this.time), block: 1n };
+    }
+    override accepts = async (r: SealRow) => (this.stuck.has(r.payer) ? "no" as const : "yes" as const);
+    override works = async (_s: SealStep, r: SealRow) => (this.stuck.has(r.payer) ? "no" as const : "yes" as const);
+    override async send(step: SealStep, r: SealRow) {
+      const left = this.budget.get(r.payer);
+      if (left === 0) throw new Error("Sealed: day budget");
+      if (left !== undefined) this.budget.set(r.payer, left - 1);
+      this.state.set(r.key, step === "open" ? 1n : 2n);
+    }
+  }
+  const who = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as Hex;
+
+  function stage() {
+    const db = openDb(":memory:");
+    initSealedPaySchema(db);
+    const chain = new BusyChain();
+    const keeper = new SealKeeper({ db, chain, now: () => Math.floor(chain.time), ms: () => chain.time * 1000 });
+    const pay = (payer: Hex) => {
+      const seal = createSeal(db, { chainId: CHAIN, contract: SEALED }, { payer, recipient: who(9), id: ID, amount: 100_000n }, Math.floor(chain.time))!;
+      const key = (db.prepare("SELECT pay_key AS k FROM sealed_payments WHERE seal = ?").get(seal) as { k: string }).k;
+      chain.state.set(key, BigInt(Math.floor(chain.time) + 600));
+      return key;
+    };
+    /** Seconds until somebody else's payment is delivered. */
+    const another = async () => {
+      chain.time += 1;
+      const key = pay(who(0xbeef));
+      const start = chain.time;
+      while (chain.time < start + 600) {
+        const before = chain.time;
+        await keeper.tick();
+        chain.time = Math.max(chain.time, before + 1);
+        if (chain.state.get(key)! <= 2n) return { seconds: chain.time - start, delivered: chain.state.get(key) === 1n };
+      }
+      return { seconds: Infinity, delivered: false };
+    };
+    return { chain, keeper, pay, another };
+  }
+
+  for (const [waiting, look] of [[99, 0], [199, 0], [199, 1.5], [199, 2], [599, 0.7]] as const)
+    it(`${waiting} payments that cannot move yet, a look of ${look} s: the next person's arrives within half a minute`, async () => {
+      const t = stage();
+      for (let i = 0; i < waiting; i++) {
+        const payer = who(0xa000 + Math.floor(i / SEALS_PER_DAY));
+        t.chain.stuck.add(payer);
+        t.pay(payer);
+      }
+      t.chain.look = look;
+      for (let round = 0; round < 3; round++) {
+        const r = await t.another();
+        expect(r.delivered).toBe(true);
+        expect(r.seconds).toBeLessThanOrEqual(30);
+      }
+    }, 60_000);
+
+  it("the same beside payments whose steps of the day are used up", async () => {
+    const t = stage();
+    for (let p = 0; p < 12; p++) {
+      t.chain.budget.set(who(0xa000 + p), 5);
+      for (let i = 0; i < SEALS_PER_DAY; i++) t.pay(who(0xa000 + p));
+    }
+    const r = await t.another();
+    expect(r.delivered).toBe(true);
+    expect(r.seconds).toBeLessThanOrEqual(30);
+  }, 60_000);
 });

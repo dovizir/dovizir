@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { foldSealed } from "../src/sealed-activity.js";
+import { foldSealed as fold } from "../src/sealed-activity.js";
 import { holderActivity, sarrafActivity } from "../src/activity.js";
 import { memberView } from "../src/store.js";
 import type { IndexedEvent } from "../src/types.js";
@@ -17,6 +17,8 @@ const delivered = (b: number, seal: string, amount: string) =>
   [move(b, SEALED, PAYEE, amount), e("sealedPay", "Delivered", b, { payer: PAYER, seal, to: PAYEE })];
 const returned = (b: number, seal: string, amount: string) =>
   [e("sealedPay", "Returned", b, { payer: PAYER, seal }), move(b, SEALED, PAYER, amount)];
+/** All seals but 0xdd are this server's. */
+const foldSealed = (events: IndexedEvent[]) => fold(events, (seal) => seal !== "0xdd");
 const start = () => move(1, ZERO, PAYER, "100");
 
 describe("a sealed payment in a history", () => {
@@ -31,6 +33,13 @@ describe("a sealed payment in a history", () => {
     expect(holderActivity(f.events, PAYER).map((t) => !!t.sealed)).toEqual([true, false]);
     expect(memberView(f.events, PAYEE).history.map((t) => !!t.sealed)).toEqual([true]);
     expect(sarrafActivity(f.events, S).history.some((t) => t.sealed)).toBe(false); // none of its own
+  });
+
+  it("a seal made elsewhere: one transfer too, and not a payment to a name", () => {
+    const f = foldSealed([start(), ...paid(2, "0xdd", "30"), ...delivered(3, "0xdd", "30")]);
+    const [row] = holderActivity(f.events, PAYER);
+    expect(row).toMatchObject({ direction: "out", counterparty: PAYEE, amount: "30" });
+    expect(row!.sealed).toBeUndefined();
   });
 
   it("returned: nothing happened; waiting: still shown, to the contract", () => {

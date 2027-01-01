@@ -10,7 +10,9 @@
  * to a reader who may link the two (that person's sarraf, the maintainer);
  * anybody else reads "a member", and a desk, whose screens show accounts, the
  * account of whoever it dealt with. A sealed payment (sealed-activity.ts) is
- * the other way round: the @handle, and no account.
+ * the other way round: the two people in it read each other's @handle, and no
+ * account. Their sarrafs, who know their own customer's account and so can find
+ * the payment on the chain, read "a member" for somebody else's customer.
  *
  *   GET /member/:addr            balance, sponsor, tx history
  *   GET /member/:addr/activity   recent IOU transfers (consumer home)
@@ -34,6 +36,7 @@ import { holderActivity, sarrafActivity } from "./activity.js";
 import { membersOf, sponsorOf } from "./derive.js";
 import type { Party } from "./labels.js";
 import { foldSealed } from "./sealed-activity.js";
+import { initSealedPaySchema, madeHere } from "./sealed-pay.js";
 import { memberView, sarrafView, snapshot, type SarrafView } from "./store.js";
 
 const ZERO = "0x0000000000000000000000000000000000000000";
@@ -57,6 +60,8 @@ const ref = (txHash: string, i: number) => createHash("sha256").update(`${txHash
 
 export function registerPrivateReads(app: FastifyInstance, deps: PrivateReadsDeps): void {
   const unauth = { error: "sign in to read: POST /session/challenge, then /session" };
+  initSealedPaySchema(deps.db);
+  const made = madeHere(deps.db);
   const now = deps.now ?? (() => Math.floor(Date.now() / 1000));
   const isMaintainer = async (who: string) => {
     try {
@@ -90,15 +95,16 @@ export function registerPrivateReads(app: FastifyInstance, deps: PrivateReadsDep
       const o = other.toLowerCase();
       return maintainer || (desk && (o === ZERO || o === who || customers!.has(o) || deps.isSarraf(o)));
     };
-    const sealed = foldSealed(events);
+    const sealed = foldSealed(events, made);
     /** The other side of one row: its name, and whether its account goes with it. `own`: the target's own transfer. */
     const side = (other: string, row: { sealed?: boolean }, own = true): { party: Party; account: boolean } => {
       const linked = shows(other);
       if (sealed.contracts.has(other.toLowerCase())) return { party: { kind: "waiting" }, account: linked };
       const p = deps.partyOf(other);
+      const mine = who === target && own;
       return {
-        party: p.kind !== "member" || linked || row.sealed ? p : { kind: "member", handle: null },
-        account: linked || (desk && who === target && own && !row.sealed),
+        party: p.kind !== "member" || linked || (mine && row.sealed) ? p : { kind: "member", handle: null },
+        account: linked || (desk && mine && !row.sealed),
       };
     };
     return { target: parsed.data, events, told: sealed.events, shows, side };

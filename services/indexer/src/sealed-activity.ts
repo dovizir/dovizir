@@ -4,8 +4,9 @@
  *   delivered → payer → recipient, at the time it arrived;
  *   returned  → nothing happened;
  *   waiting   → stays as it is, payer → contract ({@link Folded}.contracts).
- * A delivered one carries `args.sealed`, so a history can tell it from a
- * transfer made straight to an account (private-reads.ts).
+ * A delivered one whose seal this server made carries `args.sealed`: it was a
+ * payment to a name. Any other is, to a history, a transfer made straight to an
+ * account (private-reads.ts).
  * Only for histories: balances must keep using the raw events.
  */
 import type { IndexedEvent } from "./types.js";
@@ -19,7 +20,8 @@ export interface Folded {
   contracts: Set<string>;
 }
 
-export function foldSealed(events: IndexedEvent[]): Folded {
+/** `made`: is this seal one of this server's (sealed-pay.ts madeHere)? */
+export function foldSealed(events: IndexedEvent[], made: (seal: string) => boolean): Folded {
   if (!events.some((e) => e.contract === "sealedPay")) return { events, contracts: new Set() };
   // Chain order matters here: the token's event comes right before Paid and Delivered, right after Returned.
   const ordered = events
@@ -49,7 +51,7 @@ export function foldSealed(events: IndexedEvent[]): Folded {
       open.delete(id);
       drop.add(paid);
       if (e.event === "Returned") drop.add(near);
-      else swap.set(near, { ...near, args: { ...near.args, from: lc(e.args.payer), sealed: "1" } });
+      else swap.set(near, { ...near, args: { ...near.args, from: lc(e.args.payer), ...(made(e.args.seal!) ? { sealed: "1" } : {}) } });
     }
   });
   return { events: events.filter((e) => !drop.has(e)).map((e) => swap.get(e) ?? e), contracts };
