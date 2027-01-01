@@ -262,6 +262,10 @@ contract DeployV1Test is Test {
     // ------------------------------------------------------------ toman escrow
 
     function test_tomanEscrow_wired() public view {
+        assertTrue(v.paymaster.isTarget(address(v.sealedPay)), "sealed pay target");
+        assertTrue(v.iou.holdingExempt(address(v.sealedPay)), "sealed pay holds for others");
+        assertEq(v.stepRouter.sealedPay(), address(v.sealedPay), "router -> sealed pay");
+        assertEq(v.sealedPay.maintainer(), maintainer, "sealed pay maintainer");
         assertTrue(v.paymaster.isTarget(address(v.tomanEscrow)), "toman target");
         assertTrue(v.paymaster.isTarget(address(v.shopEscrow)), "shop target");
         assertTrue(v.iou.holdingExempt(address(v.tomanEscrow)), "toman holds others' hawala");

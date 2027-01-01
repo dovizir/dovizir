@@ -22,6 +22,7 @@ import {ProtocolGuard} from "../src/ProtocolGuard.sol";
 import {ShopEscrow, IShopIou, IShopMembers, IShopSarrafs} from "../src/ShopEscrow.sol";
 import {TomanEscrow, ITomanIou, ITomanMembers, ITomanSarrafs} from "../src/TomanEscrow.sol";
 import {StepRouter} from "../src/StepRouter.sol";
+import {SealedPay, ISealedIou, ISealedMembers, ISealedSarrafs} from "../src/SealedPay.sol";
 import {DovizirPaymaster, IEntryPointV06, IMembership, ICertification, IRecoveryRequests} from "../src/DovizirPaymaster.sol";
 import {IIouToken} from "dovizir-acceptance/interfaces/IDovizir.sol";
 
@@ -73,6 +74,9 @@ contract DeployV1 is Script {
     // Dovizir recovery's dedicated signing key (RECOVERY_SIGNER). Zero = the
     // feature is off on chain until the maintainer sets one.
     address public recoverySigner;
+    // The server's smart account that opens sealed payments (SEAL_OPENER). Zero =
+    // none until the maintainer sets one: then no seal is made or opened.
+    address public sealOpener;
     // TOOLING ONLY, test chains (DEV_WORDS_EXEMPT): the qa sarraf is a plain
     // key with no smart account, so it can never register words.
     address[] internal devExempt;
@@ -161,7 +165,8 @@ contract DeployV1 is Script {
         CostTreasury costs; // deposit charges, redeem fees and donations
         ShopEscrow shopEscrow; // buyer protection for online shopping
         TomanEscrow tomanEscrow; // hawala held while toman is on its way
-        StepRouter stepRouter; // the paymaster's one escrow slot, for both escrows
+        StepRouter stepRouter; // the paymaster's one escrow slot, for the escrows and sealed payments
+        SealedPay sealedPay; // payments to a handle, without its address
     }
 
     // ------------------------------------------------------------------ deploy
@@ -209,9 +214,16 @@ contract DeployV1 is Script {
             ITomanSarrafs(address(v.sarrafRegistry))
         );
         v.stepRouter = new StepRouter(address(v.shopEscrow), address(v.tomanEscrow));
+        v.sealedPay = new SealedPay(
+            ISealedIou(address(v.iou)),
+            ISealedMembers(address(v.memberRegistry)),
+            ISealedSarrafs(address(v.sarrafRegistry)),
+            maintainer,
+            sealOpener
+        );
 
         // 4. Paymaster: the maintainer each sarraf pays its members' gas, for these targets only.
-        address[] memory targets = new address[](9);
+        address[] memory targets = new address[](10);
         targets[0] = address(v.iou);
         targets[1] = address(v.pool);
         targets[2] = address(v.memberRegistry);
@@ -221,6 +233,7 @@ contract DeployV1 is Script {
         targets[6] = address(v.costs);
         targets[7] = address(v.shopEscrow);
         targets[8] = address(v.tomanEscrow);
+        targets[9] = address(v.sealedPay);
         v.paymaster = new DovizirPaymaster(
             DovizirPaymaster.Config({
                 entryPoint: IEntryPointV06(entryPoint),
@@ -252,13 +265,13 @@ contract DeployV1 is Script {
         v.memberRegistry.initRecovery(address(v.recoveryModule));
         v.iou.initGuard(address(v.guard));
         // No recovery words, under 1,000 hawala. The pool and the DEAD vault
-        // slot are exempt inside IouToken; the shop escrow holds buyers' money
-        // and the toman escrow hold others' money and must be listed here, once
-        // and for good.
-        address[] memory exempt = new address[](devExempt.length + 2);
+        // slot are exempt inside IouToken; the escrows and the sealed payments
+        // hold others' money and must be listed here, once and for good.
+        address[] memory exempt = new address[](devExempt.length + 3);
         for (uint256 i; i < devExempt.length; ++i) exempt[i] = devExempt[i];
         exempt[devExempt.length] = address(v.shopEscrow);
         exempt[devExempt.length + 1] = address(v.tomanEscrow);
+        exempt[devExempt.length + 2] = address(v.sealedPay);
         v.iou.initHoldingGate(address(v.recoveryModule), exempt);
         // A buyer's report, dispute and appeal, and a toman party's due steps,
         // are sponsored whatever its sarraf does: the paymaster's one escrow
@@ -266,6 +279,7 @@ contract DeployV1 is Script {
         v.paymaster.initShopEscrow(address(v.stepRouter));
         v.shopEscrow.initPaymaster(address(v.stepRouter));
         v.stepRouter.initPaymaster(address(v.paymaster));
+        v.stepRouter.initSealedPay(address(v.sealedPay));
         // A sarraf may put its own hawala in the toman escrow (flows 2 and 4).
         v.pool.initHandOutEscrow(address(v.tomanEscrow));
         v.pool.initGuard(address(v.guard));
@@ -333,6 +347,7 @@ contract DeployV1 is Script {
         }
 
         recoverySigner = vm.envOr("RECOVERY_SIGNER", recoverySigner);
+        sealOpener = vm.envOr("SEAL_OPENER", sealOpener);
         devExempt = vm.envOr("DEV_WORDS_EXEMPT", ",", devExempt);
         require(
             devExempt.length == 0 || block.chainid == 31337 || block.chainid == CELO_SEPOLIA,
@@ -393,6 +408,8 @@ contract DeployV1 is Script {
         console2.log("shopEscrow     ", address(v.shopEscrow));
         console2.log("tomanEscrow    ", address(v.tomanEscrow));
         console2.log("stepRouter     ", address(v.stepRouter));
+        console2.log("sealedPay      ", address(v.sealedPay));
+        console2.log("sealOpener     ", sealOpener);
         console2.log("entryPoint     ", v.entryPoint);
         console2.log("cbFactory      ", v.cbFactory);
         console2.log("maintainer     ", v.maintainer);
@@ -420,6 +437,7 @@ contract DeployV1 is Script {
         vm.serializeAddress(obj, "shopEscrow", address(v.shopEscrow));
         vm.serializeAddress(obj, "tomanEscrow", address(v.tomanEscrow));
         vm.serializeAddress(obj, "stepRouter", address(v.stepRouter));
+        vm.serializeAddress(obj, "sealedPay", address(v.sealedPay));
         vm.serializeAddress(obj, "entryPoint", v.entryPoint);
         vm.serializeAddress(obj, "cbFactory", v.cbFactory);
         string memory json = vm.serializeAddress(obj, "maintainer", v.maintainer);
@@ -443,6 +461,7 @@ contract DeployV1 is Script {
         env = string.concat(env, _line("SHOP_ESCROW", address(v.shopEscrow)));
         env = string.concat(env, _line("TOMAN_ESCROW", address(v.tomanEscrow)));
         env = string.concat(env, _line("STEP_ROUTER", address(v.stepRouter)));
+        env = string.concat(env, _line("SEALED_PAY", address(v.sealedPay)));
         env = string.concat(env, _line("ENTRYPOINT", v.entryPoint));
         env = string.concat(env, _line("CB_FACTORY", v.cbFactory));
         env = string.concat(env, _line("MAINTAINER", v.maintainer));

@@ -14,6 +14,19 @@ interface IStepTanks {
 
 import {TomanEscrow} from "./TomanEscrow.sol";
 
+/// {SealedPay.stepOf}: which payment a call moves, and whose tank should pay.
+interface ISealedSteps {
+    function stepOf(address who, bytes calldata data)
+        external
+        view
+        returns (bytes32 key, address payer, address sarraf);
+}
+
+interface ISpendable {
+    function spendable(address sarraf) external view returns (uint256);
+    function opsPerDay() external view returns (uint256);
+}
+
 /// @title StepRouter — one address for the paymaster's sponsored escrow steps
 /// @notice The paymaster knows ONE escrow ({DovizirPaymaster.shopEscrow}, set
 /// once). This router stands in that slot and sends each question to the
@@ -25,6 +38,12 @@ import {TomanEscrow} from "./TomanEscrow.sol";
 ///    while the sarraf's tank might not cover a step (the maintainer pays
 ///    then), those steps also share a daily budget per paying sarraf, so
 ///    the maintainer's balance cannot be drained through one sarraf's deals.
+///  - {SealedPay}: the server opening or returning a payment, or the payer
+///    taking back one that is due; paid by the payer's sarraf, at most
+///    {SEALED_TRIES} per payment and {SEALED_STEPS_PER_OP} × the paymaster's
+///    daily ops per payer. Steps that sarraf's tank may not cover share the
+///    per-sarraf budget above and one for everybody
+///    ({MAINTAINER_SEALED_PER_DAY}), so many empty sarrafs cannot add up.
 ///  - anything else: zero (not a protected step).
 /// It holds no money and makes no other calls.
 contract StepRouter {
@@ -36,6 +55,12 @@ contract StepRouter {
     /// (the maintainer pays): as {DovizirPaymaster.SECURITY_OPS_PER_DAY} and
     /// {ShopEscrow.BUYER_STEPS_PER_DAY}.
     uint256 public constant MAINTAINER_STEPS_PER_DAY = 20;
+    /// Sealed payments: sponsored tries per payment; steps per payer and day,
+    /// as a multiple of the ops the paymaster gives one account; and all the
+    /// steps a day the maintainer may end up paying, over every sarraf.
+    uint256 public constant SEALED_TRIES = 3;
+    uint256 public constant SEALED_STEPS_PER_OP = 2;
+    uint256 public constant MAINTAINER_SEALED_PER_DAY = 200;
 
     bytes4 internal constant EXECUTE = 0xb61d27f6;
     bytes4 internal constant EXECUTE_BATCH = 0x34fcd5be;
@@ -58,12 +83,17 @@ contract StepRouter {
     address public immutable tomanEscrow;
     address private immutable _deployer;
     address public paymaster;
+    /// Set once; zero = no sealed payments.
+    address public sealedPay;
 
     mapping(bytes32 => uint256) public stepTries;
     /// paying sarraf => account => day => steps.
     mapping(address => mapping(address => mapping(uint256 => uint256))) public stepsOn;
     /// paying sarraf => day => steps taken while its tank might not cover one.
     mapping(address => mapping(uint256 => uint256)) public maintainerStepsOn;
+    /// payer => day => sealed steps, and day => sealed steps of uncovered tanks.
+    mapping(address => mapping(uint256 => uint256)) public sealedStepsOn;
+    mapping(uint256 => uint256) public maintainerSealedOn;
 
     constructor(address shopEscrow_, address tomanEscrow_) {
         require(shopEscrow_ != address(0) && tomanEscrow_ != address(0), "Router: zero address");
@@ -78,12 +108,19 @@ contract StepRouter {
         paymaster = paymaster_;
     }
 
+    /// One-time wiring by the deployer.
+    function initSealedPay(address sealedPay_) external {
+        require(msg.sender == _deployer && sealedPay == address(0) && sealedPay_ != address(0), "Router: not allowed");
+        sealedPay = sealedPay_;
+    }
+
     /// @notice The paymaster's question: is `who`'s `callData` a protected
     /// escrow step, still inside its budget, and which sarraf pays (zero: not one).
     function takeBuyerStep(address who, bytes calldata callData) external returns (address payer) {
         require(msg.sender == paymaster, "Router: not the paymaster");
         (address target, uint256 value, bytes memory data) = _singleCall(callData);
         if (target == shopEscrow) return IRoutedBuyerSteps(shopEscrow).takeBuyerStep(who, callData);
+        if (target != address(0) && target == sealedPay && value == 0) return _sealedStep(who, data);
         if (target != tomanEscrow || value != 0) return address(0);
         (bytes4 step, uint256 id, uint256 partId) = _tomanStep(data);
         if (step == 0) return address(0);
@@ -102,6 +139,31 @@ contract StepRouter {
             require(maintainerStepsOn[payer][day] < MAINTAINER_STEPS_PER_DAY, "Toman: maintainer budget");
             maintainerStepsOn[payer][day] += 1;
         }
+    }
+
+    /// A sealed payment's step, inside its budgets; zero = not one.
+    function _sealedStep(address who, bytes memory data) internal returns (address) {
+        (bytes32 key, address payer, address sarraf) = ISealedSteps(sealedPay).stepOf(who, data);
+        if (sarraf == address(0)) return address(0);
+        uint256 day = block.timestamp / 1 days;
+        require(stepTries[key] < SEALED_TRIES, "Sealed: step budget");
+        stepTries[key] += 1;
+        require(
+            sealedStepsOn[payer][day] < SEALED_STEPS_PER_OP * ISpendable(paymaster).opsPerDay(), "Sealed: day budget"
+        );
+        sealedStepsOn[payer][day] += 1;
+        // `spendable`, not the whole tank: what is held back for account
+        // security counts as not covered.
+        if (ISpendable(paymaster).spendable(sarraf) < IStepTanks(paymaster).maxCostPerOp()) {
+            require(
+                maintainerStepsOn[sarraf][day] < MAINTAINER_STEPS_PER_DAY
+                    && maintainerSealedOn[day] < MAINTAINER_SEALED_PER_DAY,
+                "Sealed: maintainer budget"
+            );
+            maintainerStepsOn[sarraf][day] += 1;
+            maintainerSealedOn[day] += 1;
+        }
+        return sarraf;
     }
 
     /// The one call of an account's `execute`, or of a one-call `executeBatch`.

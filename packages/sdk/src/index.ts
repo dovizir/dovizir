@@ -15,3 +15,4 @@ export * from "./recovery";
 export * from "./tank";
 export * from "./shop";
 export * from "./toman";
+export * from "./sealed-pay";
