@@ -12,7 +12,7 @@ import { costTreasuryAbi, guardAbi, registryAbi } from "@/lib/v1d/abi";
 import { claimStatus } from "@/lib/v1d/claims";
 import { groupUsdt } from "@/lib/v1d/desk-math";
 import { recheckDue } from "@/lib/v1d/new-sarraf";
-import { digits, isConsistent } from "./decisions";
+import { detailsChangedAt, digits, isConsistent } from "./decisions";
 
 export type ActionName =
   | "approveBusiness"
@@ -171,8 +171,9 @@ async function build(pc: Reader, c: Contracts, account: Address, d: MaintainerDe
         basis: `withdraw:${who}:${at}`,
       };
     }
-    // In force and less than a year old: somebody already looked.
-    if (approved && ends === 0n && !recheckDue(Number(at), t)) return blocked("settled");
+    // In force, and given since whatever opened this (a change of details, or a year passing): somebody already looked.
+    const changed = detailsChangedAt(d);
+    if (approved && ends === 0n && (changed !== null ? at >= changed : !recheckDue(Number(at), t))) return blocked("settled");
     return {
       ok: true,
       request: { ...r, functionName: "approveBusiness", args: [who] },

@@ -16,6 +16,7 @@ const render = (locale: (typeof locales)[number], node: ReactElement) =>
 const evidence = (...list: Partial<MaintainerEvidence>[]) =>
   createElement(Evidence, { d: decision("business-check", SARRAF, "", { evidence: list.map((e) => ({ check: "phone", verdict: "ok", found: "x", checkedAt: NOW, ...e }) as MaintainerEvidence) }) });
 const suspicious = (ref: string) => decision("suspicious", SARRAF, ref, { facts: { windowS: "3600", holders: "1", amount: "5000000000" } });
+const recheck = (facts: Record<string, string>) => decision("business-recheck", SARRAF, "", { facts: { approvedAt: String(NOW - 40 * 86_400), ...facts } });
 const line = (d: MaintainerDecision) => createElement("p", null, createElement(Title, { d }), ": ", createElement(Subject, { d }), createElement(Why, { d }));
 
 describe("words for the server's codes", () => {
@@ -30,7 +31,7 @@ describe("words for the server's codes", () => {
     // All of them on a page, with no message missing and none left unfilled.
     const html = render(locale, evidence(...CHECKS.flatMap((check) => VERDICTS.map((verdict) => ({ check, verdict })))));
     expect(html).not.toMatch(/maintainer\.|[{}]/);
-    for (const d of [...RULES.map(suspicious), ...PAYERS.map((p) => decision("gas-low", SARRAF, p)), ...SERVICES.map((s) => decision("health", null, s))])
+    for (const d of [...RULES.map(suspicious), ...PAYERS.map((p) => decision("gas-low", SARRAF, p)), ...SERVICES.map((s) => decision("health", null, s)), recheck({}), recheck({ changedAt: "1", deleted: "0" }), recheck({ changedAt: "1", deleted: "1" })])
       expect(render(locale, line(d))).not.toMatch(/maintainer\.|[{}]|redeem-burst|new-accounts|judge-refus|sponsored-gas/);
   });
 
@@ -53,10 +54,31 @@ it("never shows the fee reserve's address: a plain transfer to it is refused", (
   expect(render("en", line(decision("gas-low", SARRAF, "keeper")))).toContain("0x1111");
 });
 
+it("says why a business is checked again: a year passed, or its details changed or went away", () => {
+  const say = (facts: Record<string, string>) => render("en", line(recheck(facts))).replace(/<[^>]+>/g, "");
+  expect(say({})).toMatch(/^Yearly check of a business: .* more than a year ago\./);
+  const changed = say({ changedAt: String(NOW), deleted: "0" });
+  expect(changed).toMatch(/^A business changed its details: .* it changed its details on Jan 1, 2027/);
+  expect(changed).not.toMatch(/year/);
+  expect(say({ changedAt: String(NOW), deleted: "1" })).toMatch(/it deleted its details on Jan 1, 2027/);
+});
+
+it("prints a time no clock reaches as a dash", () => {
+  for (const at of [Number.NaN, 1e20]) expect(render("fa", evidence({ checkedAt: at }))).toContain("—");
+  for (const v of ["9".repeat(30), "soon"]) expect(render("fa", line(decision("business-recheck", SARRAF, "", { facts: { approvedAt: v } })))).toContain("—");
+  expect(render("fa", line(decision("health", null, "app", { facts: { since: "9".repeat(30) } })))).toContain("—");
+});
+
 it("counts in words where one is not many", () => {
   const say = (facts: Record<string, string>) => render("en", createElement(Why, { d: decision("suspicious", SARRAF, "redeem-burst", { facts: { amount: "48000000000", ...facts } }) })).replace(/<[^>]+>/g, "");
   expect(say({ windowS: "3600", holders: "1" })).toMatch(/^In one hour, 48,000 USDT was redeemed from this sarraf, all by one account\.$/);
   expect(say({ windowS: "7200", holders: "1200", sharePct: "61" })).toMatch(/^In 2 hours, .* by 1,200 accounts\. That is 61% of its backing\.$/);
+});
+
+it("says that nothing was collected only while there is something to decide", () => {
+  const none = (closedAt: number | null) => render("en", createElement(Evidence, { d: decision("business-check", SARRAF, "", { closedAt }) }));
+  expect(none(null)).toContain("Nothing has been collected yet");
+  expect(none(NOW)).toBe("");
 });
 
 describe("text from strangers' pages", () => {

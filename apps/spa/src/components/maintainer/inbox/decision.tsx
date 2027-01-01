@@ -52,7 +52,7 @@ function Decision({ id, roles }: { id: string; roles: Roles }) {
         <>
           <Head d={d} now={now} />
           <Evidence d={d} />
-          {d.kind === "order-appeal" && roles.maintainer ? <OrderTexts id={d.ref} /> : null}
+          {d.kind === "order-appeal" && roles.maintainer ? <OrderTexts d={d} /> : null}
           {d.closedAt === null ? <Decide key={address} d={d} roles={roles} online={online} /> : null}
         </>
       ) : null}
@@ -102,12 +102,13 @@ function Head({ d, now }: { d: MaintainerDecision; now: number }) {
 }
 
 /** What the buyer, the shop and the sarraf wrote: kept off the decision itself, read with the same session. */
-function OrderTexts({ id }: { id: string }) {
+function OrderTexts({ d }: { d: MaintainerDecision }) {
   const t = useTranslations("maintainer.detail");
   const me = useShopMe();
-  const order = me.data?.orders.find((o) => o.role === "maintainer" && String(o.id) === id);
+  const order = me.data?.orders.find((o) => String(o.id) === d.ref);
   if (me.isLoading) return <Msg>{t("loading")}</Msg>;
-  if (!order) return <Msg tone="danger">{t("noTexts")}</Msg>;
+  // The warning is for whoever is about to rule, not for an order already settled.
+  if (!order) return d.closedAt === null ? <Msg tone="danger">{t("noTexts")}</Msg> : null;
   return (
     <>
       {order.details ? (

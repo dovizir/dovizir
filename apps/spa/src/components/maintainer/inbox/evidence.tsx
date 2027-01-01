@@ -10,7 +10,7 @@ const SUGGESTS = ["approve", "reject", "look"] as const;
 
 export function Evidence({ d }: { d: MaintainerDecision }) {
   const t = useTranslations("maintainer.evidence");
-  if (!d.evidence.length) return isBusiness(d.kind) ? <Card title={t("title")}><p className="text-sm text-muted">{t("none")}</p></Card> : null;
+  if (!d.evidence.length) return isBusiness(d.kind) && d.closedAt === null ? <Card title={t("title")}><p className="text-sm text-muted">{t("none")}</p></Card> : null;
   const rank = (e: MaintainerEvidence) => VERDICTS.indexOf(verdictOf(e));
   const suggests = known(SUGGESTS, d.recommendation);
   return (
