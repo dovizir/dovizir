@@ -24,6 +24,8 @@ export interface ActivityRow {
   blockTime: number;
   /** Who it was sent to / returned by, who redeemed, or the migrating holder. */
   counterparty?: string;
+  /** Came through a seal (sealed-activity.ts). */
+  sealed?: boolean;
   amount: string;
   /** Redeem: the 90 bps sent to the InsuranceFund.
    *  Deposit: the charge sent to the CostTreasury (absent when zero). */
@@ -104,6 +106,7 @@ export function sarrafActivity(events: IndexedEvent[], sarraf: string, limit = 2
           blockTime: e.blockTime,
           counterparty: own.counterparty,
           amount: own.amount.toString(),
+          ...(e.args.sealed ? { sealed: true } : {}),
         });
     }
   }
@@ -142,6 +145,8 @@ export interface HolderTransfer {
   txHash: string;
   blockNumber: number;
   blockTime: number;
+  /** Came through a seal (sealed-activity.ts). */
+  sealed?: boolean;
 }
 
 /**
@@ -167,6 +172,7 @@ export function holderActivity(events: IndexedEvent[], holder: string, limit = 2
       txHash: e.txHash,
       blockNumber: e.blockNumber,
       blockTime: e.blockTime,
+      ...(e.args.sealed ? { sealed: true } : {}),
     });
   }
   rows.sort((a, b) => b.blockNumber - a.blockNumber || 0);

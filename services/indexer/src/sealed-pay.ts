@@ -24,8 +24,10 @@ import type { DB } from "./db.js";
 type Hex = `0x${string}`;
 const lc = (a: string) => a.toLowerCase();
 
-/** Seals one payer may ask for per day; the router sponsors twice the paymaster's daily ops. */
+/** Payments through a seal per payer and day; the router sponsors twice the paymaster's daily ops in steps. */
 export const SEALS_PER_DAY = 30;
+/** Seals one payer may ask for per day. Most that are never paid are a prompt the person closed. */
+export const SEALS_ASKED_PER_DAY = 100;
 /** The app pays right after asking; a seal older than this is not meant to be paid. */
 export const SEAL_PAY_WITHIN_S = 15 * 60;
 /** An unpaid seal is kept (and its state looked at, rarely) this long. */
@@ -100,7 +102,7 @@ export interface SealRow {
   paid: boolean;
 }
 
-/** Makes and STORES a seal; null = this payer's daily share is used up. */
+/** Makes and STORES a seal; null = this payer's daily share (of payments, or of asking) is used up. */
 export function createSeal(
   db: DB,
   where: { chainId: number; contract: Hex },
@@ -112,8 +114,10 @@ export function createSeal(
   const salt = `0x${randomBytes(32).toString("hex")}` as Hex;
   const seal = sealOf(where.chainId, where.contract, { ...pay, to, salt });
   return db.transaction(() => {
-    const { n } = db.prepare(`SELECT COUNT(*) AS n FROM sealed_payments WHERE payer = ? AND created_at > ?`).get(pay.payer, now - 86_400) as { n: number };
-    if (n >= SEALS_PER_DAY) return null;
+    const { asked, paid } = db
+      .prepare(`SELECT COUNT(*) AS asked, COALESCE(SUM(paid), 0) AS paid FROM sealed_payments WHERE payer = ? AND created_at > ?`)
+      .get(pay.payer, now - 86_400) as { asked: number; paid: number };
+    if (paid >= SEALS_PER_DAY || asked >= SEALS_ASKED_PER_DAY) return null;
     db.prepare(
       `INSERT INTO sealed_payments (seal, pay_key, payer, tranche, amount, recipient, salt, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(seal, sealKeyOf(pay, seal), pay.payer, p.id.toString(), p.amount.toString(), to, salt, now);
@@ -134,18 +138,62 @@ function endSeal(db: DB, seal: string, outcome: "delivered" | "returned" | "expi
   db.prepare(`UPDATE sealed_payments SET outcome = ?, ended_at = ?, recipient = NULL, salt = NULL WHERE seal = ?`).run(outcome, now, seal);
 }
 
+// ---------------------------------------------------------------- opener
+
+/** The account the contract lets open (and lets a sarraf pay for), and the one this server sends from. */
+export interface Openers {
+  named: string;
+  ours: string;
+}
+const OPENER_KNOWN_MS = 60_000;
+const OPENER_RETRY_MS = 2_000;
+
+/**
+ * May seals be handed out? Only while the two are the same: what nobody opens
+ * only comes back, ten minutes later. Asked when the server starts, then when
+ * somebody pays, at most once a minute. Not before the chain has answered once;
+ * when it does not answer later, its last answer stands.
+ */
+export function openerCheck(
+  read: () => Promise<Openers>,
+  o: { ms?: () => number; log?: (m: string) => void } = {},
+): () => Promise<boolean> {
+  const ms = o.ms ?? Date.now;
+  let same: boolean | null = null;
+  let until = 0;
+  return async () => {
+    if (ms() < until) return same === true;
+    try {
+      const { named, ours } = await read();
+      const now = lc(named) === lc(ours);
+      if (now !== same)
+        o.log?.(now
+          ? `[sealed-pay] on, opening from ${ours}`
+          : `[sealed-pay] OFF: the contract's opener is ${named} and this server's account is ${ours} (SealedPay.setOpener, or the right SEAL_OPENER_KEY)`);
+      same = now;
+      until = ms() + OPENER_KNOWN_MS;
+    } catch (e) {
+      until = ms() + OPENER_RETRY_MS;
+      if (same === null) o.log?.(`[sealed-pay] off until the chain names the opener: ${namesOf(e)}`);
+    }
+    return same === true;
+  };
+}
+
 // ---------------------------------------------------------------- keeper
 
 /** yes / no = the chain said so; unknown = we could not ask. */
 export type Answer = "yes" | "no" | "unknown";
 
 export interface SealChain {
-  /** SealedPay.statesOf, and the time of the block it was read at. */
-  states(keys: Hex[]): Promise<{ states: bigint[]; time: number }>;
+  /** SealedPay.statesOf, and the time and number of the block it was read at.
+   *  The two questions below are asked about that same block: an RPC address
+   *  may have several nodes behind it, and one of them may not have the payment yet. */
+  states(keys: Hex[]): Promise<{ states: bigint[]; time: number; block: bigint }>;
   /** Would the sealed account take the money? */
-  accepts(row: SealRow): Promise<Answer>;
-  /** Would this call go through now (false while paused, for one)? */
-  works(step: SealStep, row: SealRow): Promise<Answer>;
+  accepts(row: SealRow, block: bigint): Promise<Answer>;
+  /** Would this call go through (not while paused, for one)? */
+  works(step: SealStep, row: SealRow, block: bigint): Promise<Answer>;
   /** Hand it to the bundler. Resolves once accepted, not once included. */
   send(step: SealStep, row: SealRow, lane: number): Promise<void>;
 }
@@ -202,12 +250,12 @@ export class SealKeeper {
     db.prepare(`DELETE FROM sealed_payments WHERE ended_at < ?`).run(now - ENDED_KEEP_S);
     for (let i = 0; i < rows.length; i += CHUNK) {
       const part = rows.slice(i, i + CHUNK);
-      const { states, time } = await chain.states(part.map((r) => r.key));
-      await Promise.all(part.map((r, j) => this.step(r, states[j]!, time, now)));
+      const { states, ...at } = await chain.states(part.map((r) => r.key));
+      await Promise.all(part.map((r, j) => this.step(r, states[j]!, at, now)));
     }
   }
 
-  private async step(r: SealRow, state: bigint, time: number, now: number): Promise<void> {
+  private async step(r: SealRow, state: bigint, at: { time: number; block: bigint }, now: number): Promise<void> {
     const { db, chain } = this.d;
     if (state === 0n) {
       if (now - r.createdAt > UNPAID_KEEP_S) endSeal(db, r.seal, "expired", now);
@@ -227,8 +275,8 @@ export class SealKeeper {
     if (lane === null) return; // next second
     let sent = false;
     try {
-      const step = await this.choose(r, state, time);
-      if (step && (await chain.works(step, r)) === "yes") {
+      const step = await this.choose(r, state, at);
+      if (step && (await chain.works(step, r, at.block)) === "yes") {
         await chain.send(step, r, lane);
         sent = true;
       }
@@ -242,9 +290,9 @@ export class SealKeeper {
   }
 
   /** Open it, send it back, or (null) ask again later. */
-  private async choose(r: SealRow, refundAt: bigint, time: number): Promise<SealStep | null> {
-    if (BigInt(time + OPEN_MARGIN_S) >= refundAt) return "refund";
-    const a = await this.d.chain.accepts(r);
+  private async choose(r: SealRow, refundAt: bigint, at: { time: number; block: bigint }): Promise<SealStep | null> {
+    if (BigInt(at.time + OPEN_MARGIN_S) >= refundAt) return "refund";
+    const a = await this.d.chain.accepts(r, at.block);
     return a === "yes" ? "open" : a === "no" ? "refund" : null;
   }
 

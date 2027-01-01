@@ -7,19 +7,22 @@ import { BaseError, encodeFunctionData, http, type PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { createBundlerClient, formatUserOperationRequest, toCoinbaseSmartAccount } from "viem/account-abstraction";
 import { iouTokenAbi, openSealData, PAYMASTER_VALIDATION_OVERHEAD, readPaymasterCaps, refundSealData, sealedPayAbi, sponsoredGasFields, type PaymasterCaps } from "@dovizir/sdk";
-import type { Answer, SealChain, SealRow, SealStep } from "./sealed-pay.js";
+import type { Answer, Openers, SealChain, SealRow, SealStep } from "./sealed-pay.js";
 
 type Hex = `0x${string}`;
 
 /** With sponsoredGasFields' 15% on top: 299,999, just inside the 300,000 the
- *  paymaster allows such a step. The contract insists on ~230k being left when
- *  it delivers, so an estimate would be too low. */
+ *  paymaster allows such a step. An estimate would be too low: the contract
+ *  insists on 160,000 being left when it delivers, and returning the money in
+ *  the same call, if the account refuses it after all, takes 244,000 in all. */
 const STEP_CALL_GAS = 260_869n;
+/** What the step is tried with first. The transaction's own cost comes out of it, the real one's does not. */
+const STEP_DRY_GAS = 300_000n;
 /** StepRouter + SealedPay.stepOf reads and first-of-the-day counters, cold, on
  *  top of what every sponsored op gets. */
 const STEP_VALIDATION_GAS = 300_000n;
 /** What a delivery gets (SealedPay.DELIVER_GAS) plus a transaction's own cost. */
-const DELIVERY_CALL_GAS = 175_000n;
+const DELIVERY_CALL_GAS = 180_000n;
 /** Nonce lanes start here (any 192-bit key but the wallet's reserved 8453). */
 const LANE_BASE = 1_000n;
 /** An op that has not been answered is simply tried again; never hang on one. */
@@ -41,8 +44,7 @@ export function viemSealChain(o: {
   paymaster: Hex;
   bundlerUrl: string;
   key: Hex;
-  onReady?: (opener: Hex) => void;
-}): SealChain {
+}): SealChain & { openers(): Promise<Openers> } {
   const { client } = o;
   // Needs the chain, which may be down when the server starts: made on first use, kept once it worked.
   let made: Awaited<ReturnType<typeof make>> | null = null;
@@ -50,15 +52,15 @@ export function viemSealChain(o: {
     const account = await sealOpenerAccount(client, o.key);
     const bundler = createBundlerClient({ account, client, transport: http(o.bundlerUrl, { timeout: TIMEOUT_MS }) });
     const caps: PaymasterCaps = await readPaymasterCaps(client, o.paymaster);
-    o.onReady?.(account.address);
     return { account, bundler, caps };
   }
   const ready = async () => (made ??= await make());
 
-  /** An eth_call: did it go through, was it refused, or could we not ask? */
-  async function dry(from: Hex, to: Hex, data: Hex, gas?: bigint): Promise<Answer> {
+  /** An eth_call at `blockNumber`: did it go through, was it refused, or could
+   *  we not ask (a node that has not got that block yet, for one)? */
+  async function dry(from: Hex, to: Hex, data: Hex, gas: bigint, blockNumber: bigint): Promise<Answer> {
     try {
-      await client.call({ account: from, to, data, gas });
+      await client.call({ account: from, to, data, gas, blockNumber });
       return "yes";
     } catch (e) {
       const refused =
@@ -69,14 +71,18 @@ export function viemSealChain(o: {
   }
 
   return {
-    async states(keys) {
-      const block = await client.getBlock();
-      const states = await client.readContract({ address: o.sealedPay, abi: sealedPayAbi, functionName: "statesOf", args: [keys] });
-      return { states: [...states], time: Number(block.timestamp) };
+    async openers() {
+      const named = await client.readContract({ address: o.sealedPay, abi: sealedPayAbi, functionName: "opener" });
+      return { named, ours: (await ready()).account.address };
     },
-    accepts: (r) =>
-      dry(o.sealedPay, o.iou, encodeFunctionData({ abi: iouTokenAbi, functionName: "safeTransferFrom", args: [o.sealedPay, r.recipient, r.id, r.amount, "0x"] }), DELIVERY_CALL_GAS),
-    works: async (step, r) => dry((await ready()).account.address, o.sealedPay, stepData(step, r)),
+    async states(keys) {
+      const { number, timestamp } = await client.getBlock();
+      const states = await client.readContract({ address: o.sealedPay, abi: sealedPayAbi, functionName: "statesOf", args: [keys], blockNumber: number });
+      return { states: [...states], time: Number(timestamp), block: number };
+    },
+    accepts: (r, block) =>
+      dry(o.sealedPay, o.iou, encodeFunctionData({ abi: iouTokenAbi, functionName: "safeTransferFrom", args: [o.sealedPay, r.recipient, r.id, r.amount, "0x"] }), DELIVERY_CALL_GAS, block),
+    works: async (step, r, block) => dry((await ready()).account.address, o.sealedPay, stepData(step, r), STEP_DRY_GAS, block),
     async send(step, r, lane) {
       const { account, bundler, caps } = await ready();
       const block = await client.getBlock();

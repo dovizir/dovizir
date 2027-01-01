@@ -3,7 +3,9 @@
  * SealedPay → recipient (or back to the payer). In a history it is one:
  *   delivered → payer → recipient, at the time it arrived;
  *   returned  → nothing happened;
- *   waiting   → stays as it is, payer → contract ({@link foldSealed}.waiting).
+ *   waiting   → stays as it is, payer → contract ({@link Folded}.contracts).
+ * A delivered one carries `args.sealed`, so a history can tell it from a
+ * transfer made straight to an account (private-reads.ts).
  * Only for histories: balances must keep using the raw events.
  */
 import type { IndexedEvent } from "./types.js";
@@ -47,7 +49,7 @@ export function foldSealed(events: IndexedEvent[]): Folded {
       open.delete(id);
       drop.add(paid);
       if (e.event === "Returned") drop.add(near);
-      else swap.set(near, { ...near, args: { ...near.args, from: lc(e.args.payer) } });
+      else swap.set(near, { ...near, args: { ...near.args, from: lc(e.args.payer), sealed: "1" } });
     }
   });
   return { events: events.filter((e) => !drop.has(e)).map((e) => swap.get(e) ?? e), contracts };

@@ -84,6 +84,8 @@ export interface MemberView {
     counterparty: string;
     trancheId: string;
     amount: string;
+    /** Came through a seal (sealed-activity.ts). */
+    sealed?: boolean;
   }>;
 }
 
@@ -107,6 +109,7 @@ export function memberView(events: IndexedEvent[], member: string, told = events
       counterparty: to === m ? from : to,
       trancheId: e.args.id,
       amount: e.args.value,
+      ...(e.args.sealed ? { sealed: true } : {}),
     });
   }
   return {

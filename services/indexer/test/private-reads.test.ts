@@ -181,3 +181,88 @@ describe("addresses and transactions are for the sarraf and the maintainer only"
     expect((await app.inject({ url: `/sarraf/${sarraf.address}` })).json().memberCount).toBe(1);
   });
 });
+
+describe("a @handle or an account, both only for who may link them", () => {
+  const sara = privateKeyToAccount("0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba");
+  const SEALED = "0x5ea1ed0000000000000000000000000000005ea1";
+  const other = BigInt(otherSarraf.address).toString();
+  const move = (from: string, to: string, id: string, value: string, block: number) =>
+    ev("iouToken", "TransferSingle", { operator: lc(from), from: lc(from), to: lc(to), id, value }, block);
+  const sealedPayment = (payer: string, id: string, value: string, block: number) => {
+    const seal = `0x${block.toString(16).padStart(64, "0")}`;
+    return [
+      move(payer, SEALED, id, value, block),
+      ev("sealedPay", "Paid", { payer: lc(payer), seal, id, amount: value, refundAt: "9" }, block),
+      move(SEALED, sara.address, id, value, block + 1),
+      ev("sealedPay", "Delivered", { payer: lc(payer), seal, to: lc(sara.address) }, block + 1),
+    ];
+  };
+
+  /** @sara-k is otherSarraf's customer. The member and its desk both dealt with her: straight, and by her name. */
+  function dealings() {
+    const db = openDb(":memory:");
+    initRampSchema(db);
+    upsertEvents(db, [
+      ev("memberRegistry", "MemberAdded", { member: lc(member.address), sarraf: lc(sarraf.address) }, 1),
+      ev("memberRegistry", "MemberAdded", { member: lc(sara.address), sarraf: lc(otherSarraf.address) }, 1),
+      move(ZERO, member.address, tranche, "9000000", 2),
+      move(member.address, sara.address, tranche, "1000000", 3),
+      ...sealedPayment(member.address, tranche, "2000000", 4),
+      move(sara.address, member.address, tranche, "500000", 6),
+      move(sarraf.address, sara.address, tranche, "3000000", 7),
+      ...sealedPayment(sarraf.address, other, "4000000", 8),
+      ev("reservePool", "Redeemed", { sarraf: lc(sarraf.address), holder: lc(sara.address), amount: "700000", fee: "1" }, 10),
+      move(otherSarraf.address, sara.address, other, "800000", 11),
+    ]);
+    const app = Fastify();
+    const chain = { verifyTypedData: (x: any) => verifyTypedData(x) }; // eslint-disable-line @typescript-eslint/no-explicit-any
+    const { reader } = registerRampRoutes(app, { db, chainId: CHAIN, guard: GUARD, chain, now: () => NOW, isCertified: () => true });
+    registerPrivateReads(app, { db, reader, ...deps(db), maintainer: async () => maintainer.address });
+    claimHandle(db, sara.address, "sara-k", NOW);
+    const read = async (who: PrivateKeyAccount, url: string) => (await app.inject({ url, headers: await login(app, who) })).json();
+    return read;
+  }
+  type Row = { amount: string; party?: { kind: string; handle?: string | null }; counterparty?: string; txHash?: string };
+  /** amount → what the row says about the other side. */
+  const sides = (rows: Row[]) =>
+    Object.fromEntries(rows.map((r) => [r.amount, [r.party?.handle ?? null, r.counterparty ?? null, !!r.txHash]]));
+  const her = lc(sara.address);
+
+  it("a member: the name of whom it paid by name; of anybody else, that it is a member", async () => {
+    const read = dealings();
+    for (const [url, list] of [[`/member/${member.address}`, "history"], [`/member/${member.address}/activity`, "transfers"]] as const) {
+      const rows = (await read(member, url))[list] as Row[];
+      expect(sides(rows), url).toEqual({
+        500000: [null, null, false], // straight, in
+        2000000: ["sara-k", null, false], // sealed
+        1000000: [null, null, false], // straight, out
+        9000000: [null, null, false], // issued
+      });
+      expect(rows.map((r) => r.party!.kind)).toContain("member");
+      expect(JSON.stringify(rows)).not.toContain(her);
+    }
+  });
+
+  it("the member's desk reads no more than that", async () => {
+    const read = dealings();
+    const rows = (await read(sarraf, `/member/${member.address}/activity`)).transfers as Row[];
+    expect(sides(rows)).toMatchObject({ 500000: [null, null, false], 2000000: ["sara-k", null, false], 1000000: [null, null, false] });
+    expect(JSON.stringify(rows)).not.toContain(her);
+  });
+
+  it("a desk: the account of whom it dealt with directly, the name of whom it paid by name, neither of who redeemed", async () => {
+    const read = dealings();
+    const ledger = (await read(sarraf, `/sarraf/${sarraf.address}/activity`)).history as Row[];
+    expect(sides(ledger)).toEqual({ 3000000: [null, her, true], 700000: [null, null, false] });
+    for (const [url, list] of [[`/member/${sarraf.address}`, "history"], [`/member/${sarraf.address}/activity`, "transfers"]] as const)
+      expect(sides((await read(sarraf, url))[list])).toEqual({ 3000000: [null, her, true], 4000000: ["sara-k", null, false] });
+  });
+
+  it("her own sarraf and the maintainer: both", async () => {
+    const read = dealings();
+    const hers = (await read(otherSarraf, `/sarraf/${otherSarraf.address}/activity`)).history as Row[];
+    expect(sides(hers)).toEqual({ 800000: ["sara-k", her, true] });
+    const all = (await read(maintainer, `/member/${member.address}/activity`)).transfers as Row[];
+    expect(sides(all)).toMatchObject({ 500000: ["sara-k", her, true], 2000000: ["sara-k", her, true], 1000000: ["sara-k", her, true] });
+  });
+});

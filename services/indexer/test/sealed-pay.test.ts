@@ -13,8 +13,8 @@ import { openDb, type DB } from "../src/db.js";
 import { claimHandle, createPayToken, initDirectorySchema, LOOKUP_LIMITS, registerContact, retireHandle } from "../src/directory.js";
 import { registerDirectoryRoutes } from "../src/directory-routes.js";
 import {
-  createSeal, initSealedPaySchema, liveSeals, OPEN_MARGIN_S, SealKeeper, SEALS_PER_DAY,
-  type Answer, type SealChain, type SealRow, type SealStep,
+  createSeal, initSealedPaySchema, liveSeals, OPEN_MARGIN_S, openerCheck, SealKeeper, SEALS_ASKED_PER_DAY, SEALS_PER_DAY,
+  type Answer, type Openers, type SealChain, type SealRow, type SealStep,
 } from "../src/sealed-pay.js";
 
 type Hex = `0x${string}`;
@@ -32,6 +32,7 @@ function setup() {
   const home = new Map<string, string>([[p.payer, p.sarraf], [p.payee, p.other], [p.shop, p.other]]);
   const clock = { t: NOW };
   const down = { chain: false };
+  const opener = { named: "0xAB", ours: "0xab" };
   const app = Fastify();
   registerDirectoryRoutes(app, {
     db, chainId: CHAIN, guard: ZERO, chain: {} as never,
@@ -46,7 +47,13 @@ function setup() {
     sarrafs: () => [p.sarraf, p.other],
     sarrafName: () => "Golestan",
     pepper: PEPPER,
-    sealed: { contract: SEALED },
+    sealed: {
+      contract: SEALED,
+      ready: openerCheck(async () => {
+        if (down.chain) throw new Error("rpc failed");
+        return opener;
+      }, { ms: () => clock.t * 1000 }),
+    },
     shopInfo: async (a) => ({ open: a === p.shop, shipDays: 5 }),
   });
   claimHandle(db, p.payee, "sara-k", NOW);
@@ -60,7 +67,7 @@ function setup() {
     const r = (await post("/directory/resolve", who, { q })).json();
     return post("/pay/seal", who, { q, ref: r.ref ?? "0".repeat(32), id: tranche, amount: "5000000", ...o });
   };
-  return { app, db, p, home, clock, down, post, seal, tranche };
+  return { app, db, p, home, clock, down, opener, post, seal, tranche };
 }
 
 /** Everything a client can see of a response. */
@@ -170,21 +177,98 @@ describe("POST /pay/seal", () => {
     expect(liveSeals(s.db)).toHaveLength(0);
   });
 
-  it("has a daily share per payer, and spends the lookup budget", async () => {
-    const s = setup();
+  /** Asks for one more seal, five seconds later; `paid`: and pays it. */
+  const asking = async (s: ReturnType<typeof setup>) => {
     const { ref } = (await s.post("/directory/resolve", s.p.payer, { q: "@sara-k" })).json();
-    const body = { q: "@sara-k", ref, id: s.tranche, amount: "5000000" };
-    for (let i = 0; i < SEALS_PER_DAY; i++) {
+    return async (paid: boolean) => {
       s.clock.t += 5;
-      expect((await s.post("/pay/seal", s.p.payer, body)).statusCode).toBe(201);
+      const r = await s.post("/pay/seal", s.p.payer, { q: "@sara-k", ref, id: s.tranche, amount: "5000000" });
+      if (r.statusCode === 201 && paid) s.db.prepare("UPDATE sealed_payments SET paid = 1 WHERE seal = ?").run(r.json().seal); // as the keeper does
+      return r.statusCode;
+    };
+  };
+
+  it("counts payments towards the payer's daily share, not prompts that were closed", async () => {
+    const s = setup();
+    const ask = await asking(s);
+    for (let i = 0; i < SEALS_PER_DAY; i++) {
+      expect(await ask(false)).toBe(201);
+      expect(await ask(true)).toBe(201);
     }
-    s.clock.t += 5;
-    expect((await s.post("/pay/seal", s.p.payer, body)).statusCode).toBe(429);
+    expect(await ask(true)).toBe(429);
     s.clock.t += 86_400;
-    expect((await s.post("/pay/seal", s.p.payer, body)).statusCode).toBe(201);
+    expect(await ask(true)).toBe(201);
+  });
+
+  it("asking has a limit of its own, and spends the lookup budget", async () => {
+    const s = setup();
+    const ask = await asking(s);
+    for (let i = 0; i < SEALS_ASKED_PER_DAY; i++) expect(await ask(false)).toBe(201);
+    expect(await ask(false)).toBe(429);
+    s.clock.t += 86_400;
+    expect(await ask(false)).toBe(201);
     let last = 0;
-    for (let i = 0; i <= LOOKUP_LIMITS.account.minute; i++) last = (await s.post("/pay/seal", s.p.shop, body)).statusCode;
+    for (let i = 0; i <= LOOKUP_LIMITS.account.minute; i++) last = (await s.seal(s.p.shop, "@sara-k")).statusCode;
     expect(last).toBe(429);
+  });
+
+  it("hands out nothing while the contract names another opener than this server, or none", async () => {
+    const s = setup();
+    s.opener.named = ZERO;
+    expect((await s.seal(s.p.payer, "@sara-k")).statusCode).toBe(503);
+    s.clock.t += 60;
+    s.opener.named = s.opener.ours;
+    expect((await s.seal(s.p.payer, "@sara-k")).statusCode).toBe(201);
+    s.opener.named = "0xcd"; // replaced: noticed within a minute
+    s.clock.t += 60;
+    expect((await s.seal(s.p.payer, "@sara-k")).statusCode).toBe(503);
+    expect(liveSeals(s.db)).toHaveLength(1);
+  });
+});
+
+describe("whether this server is the contract's opener", () => {
+  function check() {
+    const t = { ms: 0, reads: 0, logs: [] as string[], now: { named: "0xAB", ours: "0xab" } as Openers | null };
+    const ready = openerCheck(async () => {
+      t.reads++;
+      if (!t.now) throw new Error("rpc down at https://secret.example");
+      return t.now;
+    }, { ms: () => t.ms, log: (m) => t.logs.push(m) });
+    return { t, ready };
+  }
+
+  it("not before the chain has answered; later its last answer stands while it does not", async () => {
+    const { t, ready } = check();
+    const same = t.now;
+    t.now = null;
+    expect(await ready()).toBe(false);
+    t.now = same;
+    t.ms += 2_000;
+    expect(await ready()).toBe(true);
+    t.now = null;
+    t.ms += 60_000;
+    expect(await ready()).toBe(true);
+    t.now = { named: "0xcd", ours: "0xab" };
+    t.ms += 2_000;
+    expect(await ready()).toBe(false);
+    t.now = null;
+    t.ms += 60_000;
+    expect(await ready()).toBe(false);
+    expect(t.logs).toHaveLength(3);
+    expect(t.logs[2]).toContain("0xcd");
+    for (const l of t.logs) expect(l).not.toContain("secret");
+  });
+
+  it("asks the chain at most once a minute", async () => {
+    const { t, ready } = check();
+    for (let i = 0; i < 59; i++) {
+      await ready();
+      t.ms += 1_000;
+    }
+    expect(t.reads).toBe(1);
+    t.ms += 1_000;
+    await ready();
+    expect(t.reads).toBe(2);
   });
 });
 
@@ -203,10 +287,14 @@ class FakeChain implements SealChain {
   sent: { step: SealStep; seal: string; lane: number }[] = [];
   async states(keys: Hex[]) {
     if (this.failStates) throw new Error("rpc down");
-    return { states: keys.map((k) => this.state.get(k) ?? 0n), time: this.time };
+    return { states: keys.map((k) => this.state.get(k) ?? 0n), time: this.time, block: BigInt(this.time) };
   }
-  accepts = async () => this.answer;
-  works = async () => this.ok;
+  accepts = async (_r: SealRow, block: bigint) => this.at(block, this.answer);
+  works = async (_s: SealStep, _r: SealRow, block: bigint) => this.at(block, this.ok);
+  private at(block: bigint, a: Answer) {
+    expect(block).toBe(BigInt(this.time)); // the block the payment was seen in
+    return a;
+  }
   async send(step: SealStep, r: SealRow, lane: number) {
     if (this.failSend) throw new Error("bundler down");
     this.sent.push({ step, seal: r.seal, lane });

@@ -81,8 +81,8 @@ export interface DirectoryDeps {
   /** DIRECTORY_PEPPER: keys contact hashes. "" = contacts off. */
   pepper: string;
   adminToken?: string;
-  /** SealedPay, and whether somebody will open what is paid; null = sealed payments are off. */
-  sealed?: { contract: `0x${string}` } | null;
+  /** SealedPay, and whether this server may open what is paid to it (openerCheck); null = sealed payments are off. */
+  sealed?: { contract: `0x${string}`; ready: () => Promise<boolean> } | null;
   /** ShopEscrow's word on a shop, or null without the contract. Throw = unknown. */
   shopInfo?: (account: string) => Promise<{ open: boolean; shipDays: number } | null>;
 }
@@ -224,7 +224,7 @@ export function registerDirectoryRoutes(app: FastifyInstance, deps: DirectoryDep
 
   app.post("/pay/seal", async (req, reply) => {
     if (!deps.reader(req)) return reply.code(401).send(signIn);
-    if (!deps.sealed) return reply.code(503).send({ error: "sealed payments are off" });
+    if (!deps.sealed || !(await deps.sealed.ready())) return reply.code(503).send({ error: "sealed payments are off" });
     const b = sealBody.safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: "bad request" });
     const id = BigInt(b.data.id);

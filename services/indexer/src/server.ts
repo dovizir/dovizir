@@ -53,7 +53,7 @@ import { registerAdminRoutes } from "./admin-routes.js";
 import { registerShopRoutes } from "./shop.js";
 import { mountPledges } from "./pledges.js";
 import { registerOpsRoutes } from "./ops.js";
-import { initSealedPaySchema, SealKeeper } from "./sealed-pay.js";
+import { initSealedPaySchema, openerCheck, SealKeeper } from "./sealed-pay.js";
 import { viemSealChain } from "./sealed-pay-chain.js";
 import { redactErrorReplies, redactProcessOutput } from "./redact.js";
 import { paymasterViews, entryPointViews, issuanceViews } from "./ops-abi.js";
@@ -313,10 +313,11 @@ async function main() {
 
   // Sealed payments (sealed-pay.ts). SEAL_OPENER_KEY owns the account that
   // opens them, through BUNDLER_URL; the payer's sarraf pays its gas. Without
-  // all three no seal is handed out: a payment nobody opens only comes back.
+  // all three, or while the contract names another opener, no seal is handed
+  // out: a payment nobody opens only comes back.
   const openerKey = process.env.SEAL_OPENER_KEY?.trim();
   const bundlerUrl = process.env.BUNDLER_URL?.trim();
-  let sealKeeper: SealKeeper | null = null;
+  let sealsReady: (() => Promise<boolean>) | null = null;
   if (cfg.addresses.sealedPay !== ZERO && bundlerUrl && openerKey && /^0x[0-9a-fA-F]{64}$/.test(openerKey)) {
     const sealChain = viemSealChain({
       client: chainClient,
@@ -326,13 +327,12 @@ async function main() {
       paymaster: cfg.addresses.paymaster,
       bundlerUrl,
       key: openerKey as `0x${string}`,
-      onReady: (opener) => console.log(`[sealed-pay] opening from ${opener}`),
     });
     initSealedPaySchema(db);
     const keeper = new SealKeeper({ db, chain: sealChain, log: (m) => console.log(m) });
-    sealKeeper = keeper;
     setInterval(() => void keeper.tick(), 1_000).unref();
-    console.log("[sealed-pay] on");
+    sealsReady = openerCheck(() => sealChain.openers(), { log: (m) => console.log(m) });
+    void sealsReady();
   } else {
     console.warn("[sealed-pay] off: needs SEALED_PAY_ADDRESS, BUNDLER_URL and SEAL_OPENER_KEY (members then cannot pay each other)");
   }
@@ -354,7 +354,7 @@ async function main() {
     sarrafs: () => [...knownSarrafs(allEvents(db)), ...Object.keys(loadProfiles(profilesPath))],
     pepper,
     adminToken: process.env.DIRECTORY_ADMIN_TOKEN,
-    sealed: sealKeeper ? { contract: cfg.addresses.sealedPay } : null,
+    sealed: sealsReady ? { contract: cfg.addresses.sealedPay, ready: sealsReady } : null,
     shopInfo: async (account) => {
       if (cfg.addresses.shopEscrow === ZERO) return null;
       const shop = { address: cfg.addresses.shopEscrow, abi: shopEscrowAbi, args: [account as `0x${string}`] } as const;

@@ -5,6 +5,13 @@
  * transaction hash. A sarraf gets them for its own customers and for other
  * sarrafs (public), not for the strangers its customers trade with.
  *
+ * A transfer made straight to an account names both accounts on the public
+ * chain, so a @handle beside it tells whose the other one is. It is given only
+ * to a reader who may link the two (that person's sarraf, the maintainer);
+ * anybody else reads "a member", and a desk, whose screens show accounts, the
+ * account of whoever it dealt with. A sealed payment (sealed-activity.ts) is
+ * the other way round: the @handle, and no account.
+ *
  *   GET /member/:addr            balance, sponsor, tx history
  *   GET /member/:addr/activity   recent IOU transfers (consumer home)
  *   GET /sarraf/:addr/activity   desk ledger: history + every holder's balance
@@ -78,34 +85,43 @@ export function registerPrivateReads(app: FastifyInstance, deps: PrivateReadsDep
       return { done: reply.code(403).send({ error: "you can only read your own activity (or your members')" }) };
     const desk = home || deps.isSarraf(who);
     const customers = desk && !maintainer ? new Set(membersOf(events, who)) : null;
-    /** May this reader have the other side's address (and with it the transaction)? */
+    /** May this reader know whose account this is (and so have both the name and the address)? */
     const shows = (other: string) => {
       const o = other.toLowerCase();
       return maintainer || (desk && (o === ZERO || o === who || customers!.has(o) || deps.isSarraf(o)));
     };
-    return { target: parsed.data, events, shows };
+    const sealed = foldSealed(events);
+    /** The other side of one row: its name, and whether its account goes with it. `own`: the target's own transfer. */
+    const side = (other: string, row: { sealed?: boolean }, own = true): { party: Party; account: boolean } => {
+      const linked = shows(other);
+      if (sealed.contracts.has(other.toLowerCase())) return { party: { kind: "waiting" }, account: linked };
+      const p = deps.partyOf(other);
+      return {
+        party: p.kind !== "member" || linked || row.sealed ? p : { kind: "member", handle: null },
+        account: linked || (desk && who === target && own && !row.sealed),
+      };
+    };
+    return { target: parsed.data, events, told: sealed.events, shows, side };
   }
-
-  const partyIn = (contracts: Set<string>) => (other: string): Party =>
-    contracts.has(other.toLowerCase()) ? { kind: "waiting" } : deps.partyOf(other);
 
   app.get("/member/:addr", async (req, reply) => {
     const g = await gate(req, reply, true);
     if ("done" in g) return g.done;
-    const sealed = foldSealed(g.events);
-    const party = partyIn(sealed.contracts);
-    const view = memberView(g.events, g.target, sealed.events);
+    const view = memberView(g.events, g.target, g.told);
     return {
       ...view,
-      history: view.history.map((h, i) => ({
-        ref: ref(h.txHash, i),
-        direction: h.direction,
-        amount: h.amount,
-        blockNumber: h.blockNumber,
-        blockTime: h.blockTime,
-        party: party(h.counterparty),
-        ...(g.shows(h.counterparty) ? { counterparty: h.counterparty, txHash: h.txHash, trancheId: h.trancheId } : {}),
-      })),
+      history: view.history.map((h, i) => {
+        const { party, account } = g.side(h.counterparty, h);
+        return {
+          ref: ref(h.txHash, i),
+          direction: h.direction,
+          amount: h.amount,
+          blockNumber: h.blockNumber,
+          blockTime: h.blockTime,
+          party,
+          ...(account ? { counterparty: h.counterparty, txHash: h.txHash, trancheId: h.trancheId } : {}),
+        };
+      }),
     };
   });
 
@@ -113,37 +129,35 @@ export function registerPrivateReads(app: FastifyInstance, deps: PrivateReadsDep
     const g = await gate(req, reply, true);
     if ("done" in g) return g.done;
     const limit = Number((req.query as { limit?: string }).limit ?? 20) || 20;
-    const sealed = foldSealed(g.events);
-    const party = partyIn(sealed.contracts);
-    const rows = holderActivity(sealed.events, g.target, limit);
+    const rows = holderActivity(g.told, g.target, limit);
     return {
       holder: g.target,
-      transfers: rows.map((t, i) => ({
-        ref: ref(t.txHash, i),
-        direction: t.direction,
-        amount: t.amount,
-        blockNumber: t.blockNumber,
-        party: party(t.counterparty),
-        ...(g.shows(t.counterparty) ? { counterparty: t.counterparty, txHash: t.txHash, id: t.id, blockTime: t.blockTime } : {}),
-      })),
+      transfers: rows.map((t, i) => {
+        const { party, account } = g.side(t.counterparty, t);
+        return {
+          ref: ref(t.txHash, i),
+          direction: t.direction,
+          amount: t.amount,
+          blockNumber: t.blockNumber,
+          party,
+          ...(account ? { counterparty: t.counterparty, txHash: t.txHash, id: t.id, blockTime: t.blockTime } : {}),
+        };
+      }),
     };
   });
 
   app.get("/sarraf/:addr/activity", async (req, reply) => {
     const g = await gate(req, reply, false);
     if ("done" in g) return g.done;
-    const sealed = foldSealed(g.events);
-    const party = partyIn(sealed.contracts);
-    const a = sarrafActivity(g.events, g.target, 200, sealed.events);
+    const a = sarrafActivity(g.events, g.target, 200, g.told);
     return {
       ...a,
-      history: a.history.map(({ counterparty, txHash, ...row }, i) => ({
-        ref: ref(txHash, i),
-        ...row,
-        ...(counterparty === undefined
-          ? { txHash }
-          : { party: party(counterparty), ...(g.shows(counterparty) ? { counterparty, txHash } : {}) }),
-      })),
+      history: a.history.map(({ counterparty, txHash, sealed, ...row }, i) => {
+        const head = { ref: ref(txHash, i), ...row };
+        if (counterparty === undefined) return { ...head, txHash };
+        const { party, account } = g.side(counterparty, { sealed }, row.kind === "sent" || row.kind === "returned");
+        return { ...head, party, ...(account ? { counterparty, txHash } : {}) };
+      }),
       // No handle either: a handle next to a balance finds the account on chain.
       circulation: a.circulation.map(({ holder, ...row }) => (g.shows(holder) ? { holder, ...row } : row)),
     };

@@ -27,6 +27,10 @@ describe("a sealed payment in a history", () => {
       { direction: "in", counterparty: ZERO },
     ]);
     expect(holderActivity(f.events, PAYEE)).toMatchObject([{ direction: "in", counterparty: PAYER, amount: "30" }]);
+    // Told apart from a transfer made straight to an account.
+    expect(holderActivity(f.events, PAYER).map((t) => !!t.sealed)).toEqual([true, false]);
+    expect(memberView(f.events, PAYEE).history.map((t) => !!t.sealed)).toEqual([true]);
+    expect(sarrafActivity(f.events, S).history.some((t) => t.sealed)).toBe(false); // none of its own
   });
 
   it("returned: nothing happened; waiting: still shown, to the contract", () => {
