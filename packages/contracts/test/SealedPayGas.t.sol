@@ -204,6 +204,14 @@ contract SealedPayGasTest is PaymasterBase {
             pay.refund(holders[i], tid, 1e6, s.seal);
             assertEq(iou.balanceOf(holders[i], tid), had + 1e6);
         }
+        // With an empty tank too, and nobody else's budget is touched.
+        vm.prank(sarrafA);
+        pm.withdraw(payable(sarrafA), type(uint256).max);
+        for (uint256 i; i < 2; ++i) _refused(_op(opener, _openCall(_paid(holders[i]))), "Paymaster: not a member");
+        assertEq(router.maintainerSealedOn(_today()), 0);
+        _run(_op(opener, _openCall(_paid(memberA1))));
+        assertEq(router.uncoveredSealedOn(sarrafA, _today()), 1);
+        assertEq(router.formerSealedOn(sarrafA, _today()), 0);
     }
 
     /// An account that is nobody's customer but has a tank pays from that.
