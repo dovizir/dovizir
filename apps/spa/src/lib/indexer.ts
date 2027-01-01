@@ -19,6 +19,13 @@ export interface SarrafPnl {
   redemptionCount: number;
 }
 
+/** The business check in force; a withdrawal ends it at `endsAt` (unix seconds). */
+export interface BusinessApproval {
+  approvedAt: number;
+  endsAt?: number;
+  reason?: string;
+}
+
 export interface SarrafView {
   sarraf: string;
   trancheId: string;
@@ -32,6 +39,9 @@ export interface SarrafView {
   live: boolean;
   /** A suspension announced or in force; `from` in unix seconds. */
   suspension?: { from: number; reason: string };
+  /** False: the sarraf is new. */
+  everCertified?: boolean;
+  business?: BusinessApproval;
   pendingFloor?: { floor: string; newcomersAt: number; certifiedAt: number };
   certBand: CertBand;
   memberCount: number;
@@ -98,6 +108,8 @@ export interface SarrafProfile {
 export async function joinRequest(body: {
   request: { account: string; sarraf: string; name: string; issuedAt: string };
   signature: string;
+  /** JoinSarraf, for a sarraf that is not certified (MemberRegistry checks it). */
+  consent?: { deadline: string; signature: string };
 }) {
   const res = await fetch(`${INDEXER_URL}/members/join`, {
     method: "POST",
@@ -134,6 +146,7 @@ export interface AdminSarrafRow {
   supply: string;
   memberCount: number;
   feesGenerated: string;
+  business?: BusinessApproval;
   profile: { name: string; logo?: string; listed: boolean; issuedAt: number } | null;
 }
 
@@ -180,7 +193,9 @@ export function setShopMark(body: {
 }
 
 export const indexerAdmin = {
-  sarrafs: (signal?: AbortSignal) => get<{ sarrafs: AdminSarrafRow[] }>("/admin/sarrafs", signal),
+  /** All of them with the maintainer's read session (`all`), else the certified ones. */
+  sarrafs: (signal?: AbortSignal) =>
+    get<{ all: boolean; sarrafs: AdminSarrafRow[] }>("/admin/sarrafs", signal, rampSessionHeaders()),
   /** Read session required: the member, its sarraf or the maintainer. */
   shopMark: (member: string, signal?: AbortSignal) =>
     privateGet<{ member: string; shop: boolean; sarraf: string | null }>(`/members/${member}/shop`, signal),

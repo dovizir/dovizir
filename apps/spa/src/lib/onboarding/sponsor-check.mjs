@@ -1,7 +1,7 @@
 /**
  * Sponsor check (pure; tested in sponsor-check.test.mjs).
  *
- * Joining needs no consent on chain: any certified sarraf can addMember any
+ * Joining a certified sarraf needs no consent on chain: it can addMember any
  * unsponsored address, including a brand-new user's counterfactual account.
  * So the app compares the ON-CHAIN sponsor (MemberRegistry.sarrafOf) with the
  * sarraf whose invite the user actually accepted, and never treats a

@@ -106,8 +106,14 @@ review under PROTOCOL.md §5:
 - **`deposit()` is NOT certification-gated.** The interface comment says
   "caller = certified Sarraf", but certification *requires* a 7-day deposit
   TWAB ≥ floor — a certification-gated deposit deadlocks every later entrant
-  once floor > 0. Encoded: any sarraf may deposit; only `issue()` (and
-  member onboarding) require certification.
+  once floor > 0. Encoded: any sarraf may deposit. Amended 2027-01:
+  `issue()` needs no certification either, and `addMember(address)` still
+  does (an uncertified sarraf adds a member only with the member's signed
+  consent, which is outside the frozen interface).
+- **Certification needs a business approval** (amended 2027-01) besides the
+  7-day average. The system under test exposes `businessApprover()` and
+  `approveBusiness(address)` on its sarraf registry (`IBusinessCheck` in
+  `test/AcceptanceBase.sol`).
 - **`evaluate()` evaluates `msg.sender`**, and the 24h rate limit is per
   sarraf. "Consecutive evaluations" = successive `evaluate()` calls (any
   spacing ≥ 24h), not calendar days.

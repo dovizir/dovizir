@@ -3,9 +3,25 @@ pragma solidity ^0.8.24;
 
 import {IMemberRegistry, ISarrafRegistry} from "dovizir-acceptance/interfaces/IDovizir.sol";
 
-/// {SarrafRegistry.isLive}: certified and backed above the line right now.
-interface ILiveSarraf {
+/// What {SarrafRegistry} adds to the frozen interface and is needed here.
+interface ISarrafStatus {
+    /// Certified, not suspended and backed above the line right now.
     function isLive(address sarraf) external view returns (bool);
+    function isSuspended(address sarraf) external view returns (bool);
+    function backingNow(address sarraf) external view returns (uint256);
+    function firstCertifiedAt(address sarraf) external view returns (uint64);
+    function maintainer() external view returns (address);
+}
+
+/// The {DovizirPaymaster}: each sarraf's gas balance, and the one factory that
+/// deploys the app's accounts.
+interface IGasTank {
+    function tankOf(address sarraf) external view returns (uint256);
+    function accountFactory() external view returns (address);
+}
+
+interface IERC1271 {
+    function isValidSignature(bytes32 digest, bytes calldata signature) external view returns (bytes4);
 }
 
 /// Called on {MemberRegistry.leave}: the recovery module clears the account's
@@ -19,8 +35,12 @@ interface IRecoveryOnLeave {
 
 /// @title MemberRegistry — single-sponsor membership records
 /// @notice Implements the frozen IMemberRegistry:
-///  - onboarding is Sarraf-initiated and requires the caller to be CERTIFIED
-///    and backed above the line right now;
+///  - onboarding is Sarraf-initiated. {addMember} requires the caller to be
+///    CERTIFIED and backed above the line right now. Any other sarraf that is
+///    not suspended uses {addMemberWithConsent}: by personal invitation only,
+///    so the account signs (else a fake sarraf could capture free addresses),
+///    and the sarraf needs some USDT in the pool and gas for its members in
+///    its tank. There is no limit on the number of members;
 ///  - a member belongs to exactly one sponsoring Sarraf at a time;
 ///  - removal only by the current sponsor;
 ///  - a member who moves hawala away from its sponsor ({onMove}, from the
@@ -29,8 +49,8 @@ interface IRecoveryOnLeave {
 ///  - {rehome} stays in the frozen interface (pool-only); the pool no longer
 ///    calls it.
 /// Extension (not in the frozen interface): a member may {leave} its sarraf.
-/// Joining needs no consent (frozen addMember), so leaving is the member's
-/// way out of a sponsor it did not choose. After leaving, for REJOIN_COOLDOWN
+/// Joining a certified sarraf needs no consent (frozen addMember), so leaving
+/// is the member's way out of a sponsor it did not choose. After leaving, for REJOIN_COOLDOWN
 /// only the sarraf the member named may add it again, so the sarraf it left
 /// (or any other) cannot grab the address back the moment it is free.
 contract MemberRegistry is IMemberRegistry {
@@ -59,6 +79,38 @@ contract MemberRegistry is IMemberRegistry {
     /// even with the same sarraf.
     mapping(address => uint256) public membershipEpochOf;
 
+    /// The sarraf of an account's current or last membership.
+    mapping(address => address) public lastSarrafOf;
+
+    /// The paymaster (set once): tanks and the account factory.
+    address public paymaster;
+    /// CELO a sarraf without a live certification must have in its tank when it
+    /// adds a member: about $5, so its members' network fees are paid. Checked
+    /// then only, never when it hands out. The maintainer may move it with the
+    /// price of CELO, within these bounds.
+    uint256 public newSarrafGas = 100 ether;
+    uint256 public constant MIN_NEW_SARRAF_GAS = 1 ether;
+    uint256 public constant MAX_NEW_SARRAF_GAS = 1_000 ether;
+    /// "Some USDT in the pool": 1 USDT.
+    uint256 public constant MIN_NEW_SARRAF_BACKING = 1e6;
+    /// A consent may not be open for longer than this.
+    uint256 public constant MAX_CONSENT_TIME = 30 days;
+    /// Whose daily budget of maintainer-paid gas sarrafs that were never
+    /// certified share, all together (see {budgetOf}).
+    address public constant NEW_SARRAFS = address(1);
+
+    bytes32 private constant DOMAIN_TYPEHASH =
+        keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
+    bytes32 private constant JOIN_TYPEHASH =
+        keccak256("JoinSarraf(address account,address sarraf,uint256 nonce,uint256 deadline)");
+    /// ERC-6492: marks the signature of an account that is not deployed yet.
+    bytes32 private constant UNDEPLOYED = 0x6492649264926492649264926492649264926492649264926492649264926492;
+    uint256 private constant SECP256K1_HALF_N = 0x7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF5D576E7357A4501DDFE92F46681B20A0;
+    mapping(address => uint256) internal _consentsCancelled;
+
+    event NewSarrafGasSet(uint256 amount);
+    event ConsentsCancelled(address indexed account);
+
     event MemberLeft(address indexed member, address indexed sarraf, address indexed nextSarraf);
 
     /// @notice Emitted on sponsor-initiated removal (extension event; not part
@@ -85,12 +137,116 @@ contract MemberRegistry is IMemberRegistry {
         recovery = recovery_;
     }
 
+    function initPaymaster(address paymaster_) external {
+        require(msg.sender == deployer, "MemberRegistry: only deployer");
+        require(paymaster == address(0), "MemberRegistry: already initialized");
+        require(paymaster_ != address(0), "MemberRegistry: zero address");
+        paymaster = paymaster_;
+    }
+
+    /// @notice The maintainer sets {newSarrafGas}.
+    function setNewSarrafGas(uint256 amount) external {
+        require(msg.sender == _status().maintainer(), "MemberRegistry: not maintainer");
+        require(amount >= MIN_NEW_SARRAF_GAS && amount <= MAX_NEW_SARRAF_GAS, "MemberRegistry: gas out of range");
+        newSarrafGas = amount;
+        emit NewSarrafGasSet(amount);
+    }
+
+    function _status() internal view returns (ISarrafStatus) {
+        return ISarrafStatus(address(sarrafRegistry));
+    }
+
+    // ---------------------------------------------------------------- joining
+
     /// @inheritdoc IMemberRegistry
-    /// @dev Unchanged for an address that never left. A departed member, during
-    /// its REJOIN_COOLDOWN, may only be added by the sarraf it named.
+    /// @dev For a certified sarraf backed above the line. A departed member,
+    /// during its REJOIN_COOLDOWN, may only be added by the sarraf it named.
     function addMember(address member) external {
-        require(sarrafRegistry.isCertified(msg.sender), "MemberRegistry: caller not certified");
-        require(ILiveSarraf(address(sarrafRegistry)).isLive(msg.sender), "MemberRegistry: backing too low");
+        require(_status().isLive(msg.sender), "MemberRegistry: consent needed");
+        _add(member);
+    }
+
+    /// @notice Add an account that signed {consentDigest} for the caller before
+    /// `deadline`. Open to every sarraf that is not suspended; one without a
+    /// live certification also needs {MIN_NEW_SARRAF_BACKING} in the pool and
+    /// {newSarrafGas} in its tank. `signature`: a plain key's, a smart account's
+    /// (ERC-1271), or that of one not deployed yet (ERC-6492), which this deploys.
+    function addMemberWithConsent(address member, uint256 deadline, bytes calldata signature) external {
+        ISarrafStatus status = _status();
+        require(!status.isSuspended(msg.sender), "MemberRegistry: suspended");
+        if (!status.isLive(msg.sender)) {
+            require(status.backingNow(msg.sender) >= MIN_NEW_SARRAF_BACKING, "MemberRegistry: no USDT in the pool");
+            require(
+                paymaster != address(0) && IGasTank(paymaster).tankOf(msg.sender) >= newSarrafGas,
+                "MemberRegistry: not enough gas"
+            );
+        }
+        require(
+            block.timestamp <= deadline && deadline <= block.timestamp + MAX_CONSENT_TIME,
+            "MemberRegistry: consent expired"
+        );
+        require(
+            _signed(member, consentDigest(member, msg.sender, deadline), signature), "MemberRegistry: bad consent"
+        );
+        _add(member);
+    }
+
+    /// @notice The EIP-712 digest `account` signs to join `sarraf`. It works
+    /// once: the nonce moves on when a membership ends or the account cancels.
+    function consentDigest(address account, address sarraf, uint256 deadline) public view returns (bytes32) {
+        bytes32 domain = keccak256(
+            abi.encode(
+                DOMAIN_TYPEHASH, keccak256("Dovizir Member Registry"), keccak256("1"), block.chainid, address(this)
+            )
+        );
+        bytes32 message = keccak256(abi.encode(JOIN_TYPEHASH, account, sarraf, consentNonceOf(account), deadline));
+        return keccak256(abi.encodePacked("\x19\x01", domain, message));
+    }
+
+    /// Both parts only ever grow, so a past value never comes back.
+    function consentNonceOf(address account) public view returns (uint256) {
+        return membershipEpochOf[account] + _consentsCancelled[account];
+    }
+
+    /// @notice The caller takes back every consent it signed and nobody used.
+    function cancelConsents() external {
+        ++_consentsCancelled[msg.sender];
+        emit ConsentsCancelled(msg.sender);
+    }
+
+    /// Whether `account` signed `digest`. The only call made with data from the
+    /// signature goes to the app's account factory: this contract is trusted by
+    /// the recovery module, so it must never call an address a stranger picked.
+    function _signed(address account, bytes32 digest, bytes calldata signature) internal returns (bool) {
+        uint256 n = signature.length;
+        if (n >= 32 && bytes32(signature[n - 32:]) == UNDEPLOYED) {
+            (address factory, bytes memory create, bytes memory inner) =
+                abi.decode(signature[:n - 32], (address, bytes, bytes));
+            if (account.code.length == 0) {
+                require(
+                    paymaster != address(0) && factory == IGasTank(paymaster).accountFactory(),
+                    "MemberRegistry: unknown factory"
+                );
+                (bool made,) = factory.call(create);
+                if (!made) return false;
+            }
+            return _contractSigned(account, digest, inner);
+        }
+        if (account.code.length != 0) return _contractSigned(account, digest, signature);
+        if (n != 65) return false;
+        bytes32 s = bytes32(signature[32:64]);
+        if (uint256(s) > SECP256K1_HALF_N) return false;
+        address signer = ecrecover(digest, uint8(signature[64]), bytes32(signature[0:32]), s);
+        return signer != address(0) && signer == account;
+    }
+
+    function _contractSigned(address account, bytes32 digest, bytes memory signature) internal view returns (bool) {
+        (bool ok, bytes memory ret) = account.staticcall(abi.encodeCall(IERC1271.isValidSignature, (digest, signature)));
+        return account.code.length != 0 && ok && ret.length == 32
+            && abi.decode(ret, (bytes32)) == bytes32(IERC1271.isValidSignature.selector);
+    }
+
+    function _add(address member) internal {
         require(member != address(0), "MemberRegistry: zero member");
         require(_sarrafOf[member] == address(0), "MemberRegistry: already sponsored");
         Exit memory e = exitOf[member];
@@ -99,6 +255,7 @@ contract MemberRegistry is IMemberRegistry {
             delete exitOf[member];
         }
         _sarrafOf[member] = msg.sender;
+        lastSarrafOf[member] = msg.sender;
         ++memberCount[msg.sender];
         emit MemberAdded(member, msg.sender);
     }
@@ -142,6 +299,7 @@ contract MemberRegistry is IMemberRegistry {
         require(fromSarraf != address(0), "MemberRegistry: not a member");
         require(newSarraf != address(0), "MemberRegistry: zero sarraf");
         _sarrafOf[member] = newSarraf;
+        lastSarrafOf[member] = newSarraf;
         --memberCount[fromSarraf];
         ++memberCount[newSarraf];
         ++membershipEpochOf[member];
@@ -167,6 +325,18 @@ contract MemberRegistry is IMemberRegistry {
             return; // another sarraf's member, or never anyone's
         }
         exitOf[holder] = Exit(toSarraf, uint64(block.timestamp + REJOIN_COOLDOWN));
+    }
+
+    /// @notice Whose daily budget an op of `account` uses when the MAINTAINER
+    /// pays its gas: `sarraf`'s own (zero: that of all departed members), if it
+    /// and the account's last sarraf were ever certified. Becoming a sarraf
+    /// costs almost nothing, so all others share ONE budget: a thousand fake
+    /// sarrafs, or members they added and dropped, get no more than one. Reads
+    /// no clock (ERC-7562).
+    function budgetOf(address account, address sarraf) external view returns (address) {
+        ISarrafStatus status = _status();
+        return status.firstCertifiedAt(lastSarrafOf[account]) != 0
+            && (sarraf == address(0) || status.firstCertifiedAt(sarraf) != 0) ? sarraf : NEW_SARRAFS;
     }
 
     /// @inheritdoc IMemberRegistry

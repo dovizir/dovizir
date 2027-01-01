@@ -20,6 +20,8 @@ const fresh: ChecklistInput = {
   payments: 0,
   hasWords: false,
   certified: false,
+  approved: true,
+  canAddMembers: false,
   backing: 0n,
   twab: 0n,
   floor: 0n,
@@ -76,6 +78,16 @@ describe("desk checklist", () => {
     const i = { ...fresh, backing: 50_000n * U, floor: 10_000n * U, twab: 10_000n * U };
     expect(certDetail(i)).toEqual({ kind: "ready" });
     expect(status(i).certified).toBe("todo");
+  });
+
+  it("average reached the floor but the business is not checked yet: waiting, nothing to tap", () => {
+    const i = { ...fresh, approved: false, backing: 50_000n * U, floor: 10_000n * U, twab: 10_000n * U };
+    expect(certDetail(i)).toEqual({ kind: "notApproved" });
+    expect(status(i).certified).toBe("waiting");
+  });
+
+  it("before certification the first member opens with USDT and network fees in place", () => {
+    expect(status({ ...fresh, canAddMembers: true })).toMatchObject({ certified: "locked", member: "todo" });
   });
 
   it("eligible but evaluated 10h ago: cooldown countdown to the next evaluation", () => {

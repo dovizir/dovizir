@@ -8,7 +8,10 @@
  *   GET /member/:addr/activity   recent IOU transfers (consumer home)
  *   GET /sarraf/:addr/activity   desk ledger: history + every holder's balance
  *   GET /sarraf/:addr            public figures; `members` only to the desk itself
- *   GET /snapshot                public figures; `members` likewise
+ *   GET /snapshot                the certified sarrafs' public figures; `members`
+ *                                likewise. A sarraf that is not certified is by
+ *                                invitation only: listed to itself and the
+ *                                maintainer, never to strangers
  *
  * Who may read the per-person ones:
  *   - the account itself (redacted unless it is a sarraf);
@@ -137,6 +140,6 @@ export function registerPrivateReads(app: FastifyInstance, deps: PrivateReadsDep
     const who = deps.reader(req);
     const maintainer = !!who && (await isMaintainer(who));
     const s = snapshot(deps.db, now());
-    return { ...s, sarrafs: s.sarrafs.map((v) => strip(v, who, maintainer)) };
+    return { ...s, sarrafs: s.sarrafs.filter((v) => v.certifiedOnChain || maintainer || who === v.sarraf).map((v) => strip(v, who, maintainer)) };
   });
 }

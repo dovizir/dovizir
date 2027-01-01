@@ -167,4 +167,13 @@ describe("addresses and transactions are for the sarraf and the maintainer only"
     }
     expect((await app.inject({ url: `/sarraf/${sarraf.address}` })).json().memberCount).toBe(1);
   });
+
+  it("a sarraf that is not certified is listed to itself and the maintainer only", async () => {
+    const app = setup();
+    const listed = async (headers = {}) => (await app.inject({ url: "/snapshot", headers })).json().sarrafs.map((s: { sarraf: string }) => s.sarraf);
+    expect(await listed()).toEqual([]);
+    expect(await listed(await login(app, member))).toEqual([]);
+    expect(await listed(await login(app, sarraf))).toEqual([lc(sarraf.address)]);
+    expect(await listed(await login(app, maintainer))).toEqual([lc(sarraf.address)]);
+  });
 });

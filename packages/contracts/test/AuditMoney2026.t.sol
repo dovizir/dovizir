@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {Business} from "./Business.sol";
 import {Test} from "forge-std/Test.sol";
 import {DeployV1} from "../script/DeployV1.s.sol";
 import {MockUsdt} from "../src/MockUsdt.sol";
@@ -53,7 +54,7 @@ contract AuditMoney2026Test is Test {
         _deposit(who, amount);
         vm.warp(block.timestamp + 7 days);
         vm.prank(who);
-        v.sarrafRegistry.evaluate();
+        Business.evaluate(v.sarrafRegistry);
         assertTrue(v.sarrafRegistry.isCertified(who), "certify");
     }
 
@@ -69,7 +70,7 @@ contract AuditMoney2026Test is Test {
     function test_A1_zeroBacking_cannotCertify_onFreshDeploy() public {
         assertEq(v.sarrafRegistry.floor(), 5_000e6, "fixed floor before any deposit");
         vm.prank(attacker);
-        v.sarrafRegistry.evaluate();
+        Business.evaluate(v.sarrafRegistry);
         assertFalse(v.sarrafRegistry.isCertified(attacker), "zero-backing address certified");
     }
 
@@ -81,7 +82,7 @@ contract AuditMoney2026Test is Test {
         vm.prank(m);
         v.guard.setDefaultWalletCap(2_000e6); // unlimited at deploy
         vm.prank(attacker);
-        v.sarrafRegistry.evaluate();
+        Business.evaluate(v.sarrafRegistry);
         _certify(sarraf, 100_000e6);
         vm.prank(sarraf);
         v.memberRegistry.addMember(sarraf);
@@ -100,7 +101,7 @@ contract AuditMoney2026Test is Test {
         _deposit(attacker, 1); // 1 micro-USDT
         _certify(sarraf, 10_000e6);
         vm.prank(attacker);
-        v.sarrafRegistry.evaluate();
+        Business.evaluate(v.sarrafRegistry);
         assertFalse(v.sarrafRegistry.isCertified(attacker), "dust depositor");
     }
 
@@ -145,7 +146,7 @@ contract AuditMoney2026Test is Test {
         _deposit(makeAddr("whale"), 1_000_000e6);
         vm.warp(block.timestamp + 7 days);
         vm.prank(sarraf);
-        v.sarrafRegistry.evaluate();
+        Business.evaluate(v.sarrafRegistry);
         assertFalse(v.sarrafRegistry.isCertified(sarraf));
         assertEq(v.iou.balanceOf(sarraf, uint256(uint160(sarraf))), 4_000e6);
 

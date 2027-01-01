@@ -12,6 +12,9 @@
  *    revocation: a printed sticker may stop working, but can never start
  *    paying someone else.
  *  - Lookups are rate-limited per account and per IP, and misses count.
+ *  - Anybody can become a sarraf and add members. Until a sarraf has been
+ *    certified once, it and its members ("newcomers") get small limits of their
+ *    own on lookups and new handles.
  */
 import { createHmac, randomBytes } from "node:crypto";
 import { PAY_TOKEN_TTL_SECONDS } from "@dovizir/sdk";
@@ -22,6 +25,24 @@ export const LOOKUP_LIMITS = {
   account: { minute: 30, day: 500 },
   ip: { minute: 60, day: 2_000 },
 };
+/** On top, for newcomers, when what they look up could be guessed (a handle, a phone number, an email). */
+export const NEWCOMER_LOOKUPS = {
+  member: { minute: 10, day: 40 },
+  /** The sarraf and all its members together. */
+  sarraf: { minute: 30, day: 300 },
+  /** Phone numbers and emails, all newcomers together. */
+  contacts: { day: 1_000 },
+};
+/** New handles. A handle is gone for good once used, so nobody may use up many. */
+export const HANDLE_CLAIMS = {
+  accountYear: 3,
+  newcomers: {
+    /** The members of one sarraf together. */
+    sarraf: { day: 20 },
+    /** All newcomers together: becoming a sarraf costs next to nothing. */
+    all: { day: 200 },
+  },
+};
 
 export function initDirectorySchema(db: DB): void {
   db.exec(`
@@ -31,7 +52,7 @@ export function initDirectorySchema(db: DB): void {
       updated_at INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS directory_lookups (
-      requester  TEXT NOT NULL,
+      requester  TEXT NOT NULL,      -- whose limit (also counts newcomers' handles); kept a day
       at         INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS directory_lookups_by_requester
@@ -119,13 +140,31 @@ export function activeHandles(db: DB): Map<string, string> {
   return new Map(rows.map((r) => [r.account, r.handle]));
 }
 
-/** The caller has checked validity, membership and the signature. */
-export function claimHandle(db: DB, account: string, handle: string, now: number): "ok" | "has-handle" | "unavailable" {
-  if (handleOfAccount(db, account)) return "has-handle";
-  const r = db
-    .prepare(`INSERT OR IGNORE INTO handles (handle, account, claimed_at) VALUES (?, ?, ?)`)
-    .run(handle, account.toLowerCase(), now);
-  return r.changes === 1 ? "ok" : "unavailable";
+/**
+ * The caller has checked validity, membership and the signature. `newSarraf`:
+ * the account's sarraf, if it has never been certified.
+ */
+export function claimHandle(
+  db: DB,
+  account: string,
+  handle: string,
+  now: number,
+  newSarraf: string | null = null,
+): "ok" | "has-handle" | "unavailable" | "too-many" | "too-many-today" {
+  const who = account.toLowerCase();
+  return db.transaction(() => {
+    if (handleOfAccount(db, who)) return "has-handle";
+    const year = db.prepare(`SELECT COUNT(*) AS n FROM handles WHERE account = ? AND claimed_at > ?`).get(who, now - 365 * 86_400) as { n: number };
+    if (year.n >= HANDLE_CLAIMS.accountYear) return "too-many";
+    const uses: Use[] = newSarraf
+      ? [[`c:${newSarraf.toLowerCase()}`, HANDLE_CLAIMS.newcomers.sarraf], ["c:all", HANDLE_CLAIMS.newcomers.all]]
+      : [];
+    if (!hasRoom(db, uses, now)) return "too-many-today";
+    const r = db.prepare(`INSERT OR IGNORE INTO handles (handle, account, claimed_at) VALUES (?, ?, ?)`).run(handle, who, now);
+    if (r.changes !== 1) return "unavailable";
+    count(db, uses, now);
+    return "ok";
+  })();
 }
 
 export function retireHandle(db: DB, account: string, handle: string, by: string, now: number): boolean {
@@ -161,22 +200,44 @@ export function accountOfToken(db: DB, token: string, now: number): string | nul
 
 // ------------------------------------------------------------------ rate limit
 
-/** Spend one lookup for (account, ip); false once any window is used up. */
-export function spendLookup(db: DB, account: string, ip: string, now: number): boolean {
-  const count = db.prepare(`SELECT COUNT(*) AS n FROM directory_lookups WHERE requester = ? AND at > ?`);
+type Use = [whose: string, limit: { minute?: number; day: number }];
+
+function hasRoom(db: DB, uses: Use[], now: number): boolean {
+  const n = db.prepare(`SELECT COUNT(*) AS n FROM directory_lookups WHERE requester = ? AND at > ?`);
+  const since = (whose: string, seconds: number) => (n.get(whose, now - seconds) as { n: number }).n;
+  return uses.every(([whose, { minute, day }]) => (minute === undefined || since(whose, 60) < minute) && since(whose, 86_400) < day);
+}
+
+function count(db: DB, uses: Use[], now: number): void {
+  db.prepare(`DELETE FROM directory_lookups WHERE at <= ?`).run(now - 86_400);
   const add = db.prepare(`INSERT INTO directory_lookups (requester, at) VALUES (?, ?)`);
-  const keys = [
-    [`a:${account.toLowerCase()}`, LOOKUP_LIMITS.account],
-    [`i:${ip}`, LOOKUP_LIMITS.ip],
-  ] as const;
+  for (const [whose] of uses) add.run(whose, now);
+}
+
+/**
+ * Spend one lookup for (account, ip); false once any window is used up.
+ * `newcomer`: for a guessable lookup by a newcomer, its sarraf and whether it
+ * asks for a phone number or email.
+ */
+export function spendLookup(
+  db: DB,
+  account: string,
+  ip: string,
+  now: number,
+  newcomer: { sarraf: string; contact: boolean } | null = null,
+): boolean {
+  const who = account.toLowerCase();
+  const uses: Use[] = [[`a:${who}`, LOOKUP_LIMITS.account], [`i:${ip}`, LOOKUP_LIMITS.ip]];
+  if (newcomer) {
+    const sarraf = newcomer.sarraf.toLowerCase();
+    // The desk itself looks up customers all day: only the shared limit.
+    if (who !== sarraf) uses.push([`n:${who}`, NEWCOMER_LOOKUPS.member]);
+    uses.push([`s:${sarraf}`, NEWCOMER_LOOKUPS.sarraf]);
+    if (newcomer.contact) uses.push(["s:contacts", NEWCOMER_LOOKUPS.contacts]);
+  }
   return db.transaction(() => {
-    db.prepare(`DELETE FROM directory_lookups WHERE at <= ?`).run(now - 86_400);
-    for (const [key, limit] of keys) {
-      const minute = (count.get(key, now - 60) as { n: number }).n;
-      const day = (count.get(key, now - 86_400) as { n: number }).n;
-      if (minute >= limit.minute || day >= limit.day) return false;
-    }
-    for (const [key] of keys) add.run(key, now);
+    if (!hasRoom(db, uses, now)) return false;
+    count(db, uses, now);
     return true;
   })();
 }

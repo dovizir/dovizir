@@ -72,6 +72,8 @@ async function main() {
     await send(A.sarraf, dep.reservePool, poolAbi, "deposit", [DEPOSIT]);
     await testc.increaseTime({ seconds: 7 * 86400 + 1 });
     await testc.mine({ blocks: 1 });
+    // Dev chain: the maintainer (anvil #2, the same key as A.carver) is the business approver.
+    await send(A.carver, dep.sarrafRegistry, sarregAbi, "approveBusiness", [A.sarraf.address]);
     await send(A.sarraf, dep.sarrafRegistry, sarregAbi, "evaluate");
     console.log("   ✓ صرافی گلستان certified");
   } else console.log("   · sarraf already certified");

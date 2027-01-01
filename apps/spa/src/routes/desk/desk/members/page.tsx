@@ -14,6 +14,9 @@ import { useShopMark } from "@/lib/ramp-auth";
 import { short, useDeskQueue, useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { useAccountInput } from "@/lib/v1d/use-account-input";
 import { MemberKycPanel } from "@/components/desk/member-kyc";
+import { NewSarrafCard } from "@/components/desk/new-sarraf-card";
+import { useSarrafState } from "@/components/v1d-ledger";
+import { consentUsable, newSarrafNeeds } from "@/lib/v1d/new-sarraf";
 import { InviteCard } from "@/components/desk/invite-card";
 import { RevokeHandle } from "@/components/desk/revoke-handle";
 import { CheckCode } from "@/components/check-code";
@@ -30,12 +33,22 @@ function RequestRow({ r, onDone, dismiss }: { r: Req; onDone: () => void; dismis
   const a = useV1();
   const tx = useTx();
   const markShop = useShopMark();
+  const s = useSarrafState().data;
+  const tn = useTranslations("newSarraf");
+  // Without a live certification the registry wants the account's own consent.
+  const needsConsent = !!s && !s.live;
+  const consented = consentUsable(r.consent, s?.chainNow ?? 0);
+  const ready = !!s && !s.suspended && (s.live || (consented && newSarrafNeeds(s.newcomer).length === 0));
   const [idChecked, setIdChecked] = useState(false);
   const [shop, setShop] = useState(() => localStorage.getItem(`v1d-shop-${r.account}`) === "1");
 
   async function approve() {
-    if (!r.verified) return;
-    const h = await tx.send({ address: a.memberRegistry, abi: memberAbi, functionName: "addMember", args: [r.account] });
+    if (!r.verified || !ready) return;
+    const h = await tx.send(
+      needsConsent
+        ? { address: a.memberRegistry, abi: memberAbi, functionName: "addMemberWithConsent", args: [r.account, BigInt(r.consent!.deadline), r.consent!.signature] }
+        : { address: a.memberRegistry, abi: memberAbi, functionName: "addMember", args: [r.account] },
+    );
     if (!h) return;
     if (shop) localStorage.setItem(`v1d-shop-${r.account}`, "1");
     if (idChecked) await tx.send({ address: a.kycRegistry, abi: kycAbi, functionName: "attest", args: [r.account, 1] });
@@ -60,7 +73,7 @@ function RequestRow({ r, onDone, dismiss }: { r: Req; onDone: () => void; dismis
           <label className="flex items-center gap-xs">
             <input type="checkbox" checked={shop} onChange={(e) => setShop(e.target.checked)} /> {t("shopTag")}
           </label>
-          <button className={btnCls} disabled={!r.verified || tx.state.status === "pending"} onClick={approve}>{t("approve")}</button>
+          <button className={btnCls} disabled={!r.verified || !ready || tx.state.status === "pending"} onClick={approve}>{t("approve")}</button>
           <button className={btn2Cls} disabled={tx.state.status === "pending"} onClick={() => dismiss(r.account).then(onDone)}>{t("dismiss")}</button>
         </div>
       </div>
@@ -73,6 +86,7 @@ function RequestRow({ r, onDone, dismiss }: { r: Req; onDone: () => void; dismis
       ) : (
         <p role="alert" data-testid="join-unverified" className="mt-xs rounded-md bg-danger/10 p-md text-xs font-semibold text-danger">{th("unverified")}</p>
       )}
+      {needsConsent && !consented ? <p className="mt-xs text-xs text-danger" data-testid="join-no-consent">{tn("noConsent")}</p> : null}
       <TxStatus state={tx.state} />
     </li>
   );
@@ -84,6 +98,8 @@ export default function MembersPage() {
   const tg = useTranslations("v1g2");
   const { address } = useAccount();
   const pc = usePublicClient();
+  const tn = useTranslations("newSarraf");
+  const s = useSarrafState().data;
   const a = useV1();
   const qc = useQueryClient();
   const queue = useDeskQueue();
@@ -146,6 +162,7 @@ export default function MembersPage() {
   return (
     <div className="flex flex-col gap-xl">
       <CertNotice />
+      <NewSarrafCard />
       <InviteCard />
       <Card title={t("membersTitle")} hint={t("membersHint")} help={<HelpLink audience="desk" article="invite" />}>
         {memberCount.data !== undefined ? <p className="mb-md text-xs text-muted">{t("memberCount")}: <span dir="ltr">{memberCount.data}</span></p> : null}
@@ -180,13 +197,14 @@ export default function MembersPage() {
             </label>
             <button
               className={btnCls}
-              disabled={!account || manual.state.status === "pending"}
+              disabled={!account || !s?.live || manual.state.status === "pending"}
               onClick={approveManual}
             >
               {t("approve")}
             </button>
           </div>
         </div>
+        {s && !s.live ? <p className="mt-sm text-xs text-muted" data-testid="manual-needs-invite">{tn("inviteOnly")}</p> : null}
         {target.state === "invalid" ? <p className="mt-sm text-xs text-danger">{t("badAddress")}</p> : null}
         {target.state === "notFound" ? <p className="mt-sm text-xs text-danger">{tg("handleNotFound")}</p> : null}
         {account && target.handle ? (

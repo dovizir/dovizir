@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {Business} from "./Business.sol";
 import {ArmBase} from "./ArmBase.sol";
 import {DeployV1} from "../script/DeployV1.s.sol";
 import {ProtocolGuard} from "../src/ProtocolGuard.sol";
@@ -149,7 +150,7 @@ contract FinalReviewInvariant is Test {
         vm.warp(block.timestamp + 7 days);
         for (uint256 i; i < 3; ++i) {
             vm.prank(s[i]);
-            reg.evaluate();
+            Business.evaluate(reg);
         }
         h = new FRHandler(pool, iou, reg, mr, f, s, m);
         targetContract(address(h));
@@ -212,7 +213,7 @@ contract FinalReviewDesk is Test {
         usdt.approve(address(v.pool), 5_000e6);
         v.pool.deposit(5_000e6);
         vm.warp(block.timestamp + 7 days);
-        v.sarrafRegistry.evaluate();
+        Business.evaluate(v.sarrafRegistry);
         vm.stopPrank();
 
         UserOperation memory op;

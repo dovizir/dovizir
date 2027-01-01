@@ -4,8 +4,9 @@
 // the rehearsals never deleting a real deploy's gitignored receipts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -71,4 +72,59 @@ test("stack.sh keeps the paid RPC key out of bundler.log (Alto logs viem errors 
   const out = execFileSync("bash", ["-c", `${fn}\nredact_urls`], { input: log, encoding: "utf8" });
   assert.ok(!out.includes("SECRETKEY123"), out);
   assert.ok(out.includes("https://celo.example-rpc.com/…") && out.includes("Request body"), out);
+});
+
+test("deploy-mainnet.sh does not start without a business approver", () => {
+  const { BUSINESS_APPROVER: _, ...env } = process.env;
+  const r = spawnSync("bash", [join(HERE, "deploy-mainnet.sh")], {
+    env: { ...env, RPC_URL: "http://127.0.0.1:9", MAINTAINER: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8", DEPLOYER: "--ledger" },
+    encoding: "utf8",
+    timeout: 20_000,
+  });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /BUSINESS_APPROVER: set BUSINESS_APPROVER/);
+});
+
+test("verify-deployment.mjs: the business approver is set, and is neither the maintainer nor the deployer", async () => {
+  const require = createRequire(join(REPO, "services/indexer/package.json"));
+  const { pad, toFunctionSelector, toHex } = require("viem");
+  const at = (n) => pad(toHex(n), { size: 20 });
+  const [maintainer, deployer, approver] = [at(1), at(2), at(3)];
+  // A chain that answers zeros, but for the two roles: every other check fails or
+  // passes as it may, and only the approver's lines are read.
+  const run = async (chainId, businessApprover) => {
+    const roles = { [toFunctionSelector("businessApprover()")]: businessApprover, [toFunctionSelector("deployer()")]: deployer };
+    const answer = ({ method, params }) =>
+      method === "eth_chainId" ? toHex(chainId)
+      : method === "eth_getCode" ? "0x6001"
+      : method === "eth_call" ? pad(roles[params[0].data.slice(0, 10)] ?? "0x") + "00".repeat(32 * 9)
+      : null;
+    const server = createServer((req, res) => {
+      let body = "";
+      req.on("data", (c) => (body += c)).on("end", () => {
+        const q = JSON.parse(body);
+        const one = (x) => ({ jsonrpc: "2.0", id: x.id, result: answer(x) });
+        res.setHeader("content-type", "application/json").end(JSON.stringify(Array.isArray(q) ? q.map(one) : one(q)));
+      });
+    });
+    await new Promise((r) => server.listen(0, "127.0.0.1", r));
+    const dir = mkdtempSync(join(tmpdir(), "verify-"));
+    const contracts = ["usdt", "iouToken", "sarrafRegistry", "memberRegistry", "reservePool", "kycRegistry", "recoveryModule", "protocolGuard",
+      "paymaster", "entryPoint", "cbFactory", "costTreasury", "tankSwap", "shopEscrow", "tomanEscrow", "stepRouter"];
+    writeFileSync(join(dir, "d.json"), JSON.stringify({ chainId, maintainer, ...Object.fromEntries(contracts.map((k, i) => [k, at(100 + i)])) }));
+    const out = await new Promise((done) => {
+      const p = spawn("node", [join(HERE, "verify-deployment.mjs"), join(dir, "d.json"), `http://127.0.0.1:${server.address().port}`]);
+      let text = "";
+      for (const s of [p.stdout, p.stderr]) s.on("data", (c) => (text += c));
+      p.on("close", () => done(text));
+    });
+    server.close();
+    return out.split("\n").filter((l) => l.includes("business approver")).map((l) => l.trim()[0]).join("");
+  };
+  assert.equal(await run(42220, approver), "✓✓✓");
+  assert.equal(await run(42220, at(0)), "✗✓✓", "unset");
+  assert.equal(await run(42220, maintainer), "✓✗✓", "the maintainer");
+  assert.equal(await run(42220, deployer), "✓✓✗", "the deployer");
+  assert.equal(await run(11142220, at(0)), "✗✓✓", "a testnet too");
+  assert.equal(await run(31337, maintainer), "·", "the dev chain's is the maintainer");
 });

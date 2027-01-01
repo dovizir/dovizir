@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {Business} from "./Business.sol";
 import {ArmBase} from "./ArmBase.sol";
 import {ProtocolGuard} from "../src/ProtocolGuard.sol";
 
@@ -83,7 +84,7 @@ contract ProtocolGuardTest is ArmBase {
         _deposit(sarrafB, 200_000e6);
         vm.warp(vm.getBlockTimestamp() + 7 days + 1);
         vm.prank(sarrafB);
-        sarrafRegistry.evaluate();
+        Business.evaluate(sarrafRegistry);
         assertTrue(sarrafRegistry.isCertified(sarrafB), "B certified");
         address m = makeAddr("dual");
         _addMember(sarrafA, m);
@@ -284,7 +285,7 @@ contract ProtocolGuardTest is ArmBase {
         _deposit(sarrafB, 200_000e6);
         vm.warp(vm.getBlockTimestamp() + 7 days + 1);
         vm.prank(sarrafB);
-        sarrafRegistry.evaluate();
+        Business.evaluate(sarrafRegistry);
         _addMember(sarrafB, recipient1);
 
         address[3] memory who = [memberA1, memberA2, recipient1];

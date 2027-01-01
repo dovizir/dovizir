@@ -20,6 +20,7 @@ S "$SARRAF_KEY" "$POOL" 'deposit(uint256)' "$DEPOSIT"
 echo "  backing=$(Cb $POOL 'backingOf(address)(uint256)' $SARRAF_ADDR)"
 echo "== wait TWAB ${TWAB_WINDOW}s then certify =="
 sleep $((TWAB_WINDOW + 20))
+S "$DEPLOYER_KEY" "$SARREG" 'approveBusiness(address)' "$SARRAF_ADDR"
 S "$SARRAF_KEY" "$SARREG" 'evaluate()'
 echo "  certified=$(Cb $SARREG 'isCertified(address)(bool)' $SARRAF_ADDR)"
 echo "== onboard customer + issue 1,000 IOU =="

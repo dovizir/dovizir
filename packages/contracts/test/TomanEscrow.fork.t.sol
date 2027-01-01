@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {Business} from "./Business.sol";
 import {Test} from "forge-std/Test.sol";
 import {DeployV1} from "../script/DeployV1.s.sol";
 import {MockUsdt} from "../src/MockUsdt.sol";
@@ -67,7 +68,7 @@ contract TomanEscrowForkTest is Test {
         vm.stopPrank();
         vm.warp(vm.getBlockTimestamp() + 7 days);
         vm.prank(sarraf);
-        v.sarrafRegistry.evaluate();
+        Business.evaluate(v.sarrafRegistry);
         vm.deal(address(this), 100 ether);
         v.paymaster.depositFor{value: 100 ether}(sarraf);
     }

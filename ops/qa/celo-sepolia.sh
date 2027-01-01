@@ -112,7 +112,7 @@ deploy)
     echo "== 4. DeployV1 (test USDT, ${TWAB_WINDOW}s backing window)"
     cast block-number --rpc-url "$RPC" > "$QA_DEPLOYMENTS/$CHAIN_ID.startblock"
     export DEV_WORDS_EXEMPT="$SARRAF" # a plain key can never register words (test chain only)
-    (cd "$C" && PRIVATE_KEY="$DEPLOYER_KEY" MAINTAINER="$MAINTAINER" TWAB_WINDOW="$TWAB_WINDOW" \
+    (cd "$C" && PRIVATE_KEY="$DEPLOYER_KEY" MAINTAINER="$MAINTAINER" BUSINESS_APPROVER="$SARRAF" TWAB_WINDOW="$TWAB_WINDOW" \
        forge script script/DeployV1.s.sol:DeployV1 --rpc-url "$RPC" --broadcast --slow \
        >"$QA_LOGS/deploy-celo-sepolia.log" 2>&1) || { tail -25 "$QA_LOGS/deploy-celo-sepolia.log"; exit 1; }
     mv "$C/deployments/$CHAIN_ID.json" "$C/deployments/$CHAIN_ID.env" "$QA_DEPLOYMENTS/"
@@ -149,6 +149,8 @@ certify)
   need_keys
   SARRAF=$(addr "$SARRAF_KEY"); REG=$(dep sarrafRegistry)
   if [ "$(cast call "$REG" 'isCertified(address)(bool)' "$SARRAF" --rpc-url "$RPC")" != true ]; then
+    # Testnet only: the qa sarraf's key is the business approver.
+    qa_send "$REG" "approveBusiness(address)" "$SARRAF" --private-key "$SARRAF_KEY"
     qa_send "$REG" "evaluate()" --private-key "$SARRAF_KEY" || true
   fi
   echo "qa sarraf $SARRAF certified: $(cast call "$REG" 'isCertified(address)(bool)' "$SARRAF" --rpc-url "$RPC")"

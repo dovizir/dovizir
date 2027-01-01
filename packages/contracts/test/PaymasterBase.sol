@@ -136,6 +136,7 @@ abstract contract PaymasterBase is ArmBase {
             }),
             targets
         );
+        registry.initPaymaster(address(pm));
         swap = new MockTankSwap(usdt, address(pm));
         pm.initTopUpSwap(address(swap));
         swap.stock{value: 1_000 ether}(); // as the dev chains fill it

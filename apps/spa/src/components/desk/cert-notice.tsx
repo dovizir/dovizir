@@ -10,12 +10,14 @@ import { fmt6 } from "@/lib/v1d/use-v1d";
 
 /**
  * What a desk must know about the certification minimum: it is below the line
- * right now (SarrafRegistry.isLive: no new members, hand-outs or recoveries),
- * a suspension is announced or in force, or a higher minimum has been announced.
+ * right now (SarrafRegistry.isLive: members only by invitation, no recoveries),
+ * its business approval is being withdrawn, a suspension is announced or in
+ * force, or a higher minimum has been announced.
  */
 export function CertNotice() {
   const t = useTranslations("cert");
   const ts = useTranslations("suspend");
+  const tn = useTranslations("newSarraf");
   const date = useFeeDate();
   const s = useSarrafState().data;
   const { address } = useAccount();
@@ -26,6 +28,11 @@ export function CertNotice() {
       {s.suspendedAt ? (
         <div data-testid="desk-suspension">
           <Msg tone="danger">{ts(s.suspended ? "deskNow" : "deskAnnounced", { date: date(s.suspendedAt) })} {ts("deskRecovery")}</Msg>
+        </div>
+      ) : null}
+      {s.approvalEndsAt ? (
+        <div data-testid="desk-approval-ends">
+          <Msg tone="danger">{tn("approvalEnds", { date: date(s.approvalEndsAt) })}</Msg>
         </div>
       ) : null}
       {low ? (

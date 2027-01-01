@@ -6,6 +6,8 @@ export interface JoinRow {
   name: string;
   issuedAt?: number;
   signature?: Hex;
+  /** The account's JoinSarraf consent; MemberRegistry checks it when used. */
+  consent?: { deadline: number; signature: Hex };
 }
 
 /**

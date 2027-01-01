@@ -322,14 +322,56 @@ export function certBand(twabValue: bigint, floor: bigint): CertBand {
  * The migrate picker reads isAccepting live on top of this list; the
  * accepting flag emits no event.
  */
-export function certifiedSarrafs(events: IndexedEvent[]): string[] {
-  const state = new Map<string, boolean>();
+export function certifiedSarrafs(events: IndexedEvent[], now = Math.floor(Date.now() / 1000)): string[] {
+  const seen = new Set<string>();
+  for (const e of events)
+    if (e.contract === "sarrafRegistry" && e.event === "Certified") seen.add(lc(e.args.sarraf));
+  return [...seen].filter((s) => certStatus(events, s, now));
+}
+
+/** The business check behind a certification; times in unix seconds. */
+export interface BusinessApproval {
+  /** When the business was last checked. */
+  approvedAt: number;
+  /** A withdrawal: the approval (and the certification) ends at `endsAt`. */
+  endsAt?: number;
+  reason?: string;
+}
+
+/** From BusinessApproved / BusinessApprovalWithdrawn: the approval in force at `now`, if any. */
+export function approvalOf(events: IndexedEvent[], sarraf: string, now: number): BusinessApproval | undefined {
+  const s = lc(sarraf);
+  let a: BusinessApproval | undefined;
   for (const e of events) {
     if (e.contract !== "sarrafRegistry") continue;
-    if (e.event === "Certified") state.set(lc(e.args.sarraf), true);
-    else if (e.event === "Decertified") state.set(lc(e.args.sarraf), false);
+    if (e.event !== "BusinessApproved" && e.event !== "BusinessApprovalWithdrawn") continue;
+    if (lc(e.args.sarraf) !== s) continue;
+    if (e.event === "BusinessApproved") a = { approvedAt: Number(e.args.at) };
+    else if (a) a = { ...a, endsAt: Number(e.args.from), reason: String(e.args.reason) };
   }
-  return [...state.entries()].filter(([, c]) => c).map(([s]) => s);
+  return a && a.endsAt !== undefined && now >= a.endsAt ? undefined : a;
+}
+
+/** Whether the sarraf was ever certified: one that never was is NEW. */
+export function everCertified(events: IndexedEvent[], sarraf: string): boolean {
+  const s = lc(sarraf);
+  return events.some((e) => e.contract === "sarrafRegistry" && e.event === "Certified" && lc(e.args.sarraf) === s);
+}
+
+/**
+ * Whose small limits `account` shares: its sarraf (the last one, if it left;
+ * itself, if it never had one) when that has never been certified. Null = the
+ * normal limits. Anybody can become a sarraf and add members.
+ */
+export function newSarrafOf(events: IndexedEvent[], account: string): string | null {
+  const m = lc(account);
+  let sarraf = m;
+  for (const e of events) {
+    if (e.contract !== "memberRegistry") continue;
+    if (e.event === "MemberAdded" && lc(e.args.member) === m) sarraf = lc(e.args.sarraf);
+    else if (e.event === "MemberRehomed" && lc(e.args.member) === m) sarraf = lc(e.args.toSarraf);
+  }
+  return everCertified(events, m) || everCertified(events, sarraf) ? null : sarraf;
 }
 
 /** A suspension that is announced or in force; `from` in unix seconds. */
@@ -351,17 +393,24 @@ export function suspensionOf(events: IndexedEvent[], sarraf: string): Suspension
   return standing;
 }
 
-/** Latest on-chain cert status from Certified/Decertified events. */
-export function certStatus(events: IndexedEvent[], sarraf: string): boolean {
+/**
+ * SarrafRegistry.isCertified at the later of `now` and the latest block, from
+ * Certified/Decertified events. A withdrawn business approval ends the
+ * certification at its date, before any event says so.
+ */
+export function certStatus(events: IndexedEvent[], sarraf: string, now = Math.floor(Date.now() / 1000)): boolean {
   const s = lc(sarraf);
   let certified = false;
+  let endsAt = 0;
   for (const e of events) {
     if (e.contract !== "sarrafRegistry") continue;
     if (lc(e.args.sarraf) !== s) continue;
     if (e.event === "Certified") certified = true;
     else if (e.event === "Decertified") certified = false;
+    else if (e.event === "BusinessApproved") endsAt = 0;
+    else if (e.event === "BusinessApprovalWithdrawn") endsAt = Number(e.args.from);
   }
-  return certified;
+  return certified && (endsAt === 0 || chainNow(events, now) < endsAt);
 }
 
 // ------------------------------------------------------------- network stats

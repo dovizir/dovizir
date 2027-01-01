@@ -58,6 +58,7 @@ function setup() {
     [lo(cust), lo(sarrafA)],
   ]);
   const clock = { t: T };
+  const certified = new Set([lo(sarrafA), lo(sarrafB)]);
   const app = Fastify({ bodyLimit: 12 * 1024 * 1024 });
   const dataKey = loadDataKey({ TOMAN_DATA_KEY: "ab".repeat(32) });
   // The fake escrow: deals opened by "transactions", parts moved by the test.
@@ -81,7 +82,8 @@ function setup() {
     reader: (req) => (typeof req.headers["x-who"] === "string" ? req.headers["x-who"] : null),
     maintainer: async () => null,
     homeOf: (x) => home.get(x.toLowerCase()),
-    isSarraf: (x) => [lo(sarrafA), lo(sarrafB)].includes(x.toLowerCase()),
+    isSarraf: (x) => certified.has(x.toLowerCase()) || [...home.values()].includes(x.toLowerCase()),
+    isCertified: (x) => certified.has(x.toLowerCase()),
     sarrafName: (x) => (x === lo(sarrafA) ? "Sarafi Ferdowsi" : x === lo(sarrafB) ? "Sarafi Golestan" : null),
     handleOf: (x) => (x === lo(shop) ? "corner-shop" : x === lo(cust) ? "sara" : null),
     escrow,
@@ -99,10 +101,10 @@ function setup() {
       .run(lo(sarraf), buyRial, String(BigInt(buyRial) + 20_000n));
 
   let n = 0;
-  const nameCheck = async () => {
-    const check = { sarraf: lo(sarrafA), member: lo(cust), name: "Sara Karimi", method: "in-person" as const, issuedAt: clock.t - n++ };
-    const signature = await sarrafA.signTypedData(
-      buildNameCheckTypedData({ ...check, sarraf: sarrafA.address, member: cust.address, issuedAt: BigInt(check.issuedAt) }, CHAIN, GUARD) as never,
+  const nameCheck = async (member: PrivateKeyAccount = cust, by: PrivateKeyAccount = sarrafA) => {
+    const check = { sarraf: lo(by), member: lo(member), name: "Sara Karimi", method: "in-person" as const, issuedAt: clock.t - n++ };
+    const signature = await by.signTypedData(
+      buildNameCheckTypedData({ ...check, sarraf: by.address, member: member.address, issuedAt: BigInt(check.issuedAt) }, CHAIN, GUARD) as never,
     );
     return post("/toman/names", undefined, { check, signature });
   };
@@ -152,11 +154,11 @@ function setup() {
     return { tx, id };
   };
   const setParts = (id: bigint, f: (p: PartNow) => Partial<PartNow>) => chain.parts.set(id, chain.parts.get(id)!.map((p) => ({ ...p, ...f(p) })));
-  return { db, app, home, clock, chain, get, post, rate, nameCheck, appoint, ready, fund, setParts, signAll, routes };
+  return { db, app, home, certified, clock, chain, get, post, rate, nameCheck, appoint, ready, fund, setParts, signAll, routes };
 }
 
-const sell = (s: ReturnType<typeof setup>, code: string, usdt: string, over: object = {}) =>
-  s.post("/toman/sales", cust, { rep: `https://app.example/sell-toman?rep=${code}`, usdt, method: "card", card: { card: CARD, holder: "Sara Karimi" }, ...over });
+const sell = (s: ReturnType<typeof setup>, code: string, usdt: string, over: object = {}, who: PrivateKeyAccount = cust) =>
+  s.post("/toman/sales", who, { rep: `https://app.example/sell-toman?rep=${code}`, usdt, method: "card", card: { card: CARD, holder: "Sara Karimi" }, ...over });
 
 describe("terms before the customer confirms", () => {
   it("own sarraf's rate, then the representative's sarraf's rate and most once scanned", async () => {
@@ -183,6 +185,33 @@ describe("the decision table", () => {
     const r = await sell(s, code, "5000000");
     expect(r.statusCode).toBe(422);
     expect(r.json().code).toBe("name-not-checked");
+  });
+
+  it("no toman deal for the customer of a sarraf that is not certified: it cannot check a name, and an earlier check waits", async () => {
+    const s = setup();
+    s.rate(sarrafB, "2900000");
+    const { code } = await s.ready("20000000");
+    const newSarraf = key(50);
+    const friend = key(51);
+    s.home.set(lo(friend), lo(newSarraf));
+    const refused = await s.nameCheck(friend, newSarraf);
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json().code).toBe("sarraf-not-certified");
+    expect((await s.get("/toman/names/me", friend)).json()).toMatchObject({ checked: false, sarrafNotCertified: true });
+    const terms = async () => (await s.get(`/toman/sale/terms?rep=${code}`, friend)).json().name;
+    expect(await terms()).toEqual({ checked: false, void: false, sarrafNotCertified: true });
+    expect((await sell(s, code, "5000000", {}, friend)).json().code).toBe("sarraf-not-certified");
+    // Certified: the name can be checked, and the deal goes.
+    s.certified.add(lo(newSarraf));
+    expect((await sell(s, code, "5000000", {}, friend)).json().code).toBe("name-not-checked");
+    expect((await s.nameCheck(friend, newSarraf)).statusCode).toBe(201);
+    expect((await sell(s, code, "1000000", {}, friend)).statusCode).toBe(201);
+    // Not certified any more: no new deal, until it is again.
+    s.certified.delete(lo(newSarraf));
+    const r = await sell(s, code, "1000000", {}, friend);
+    expect(r.statusCode).toBe(422);
+    expect(r.json().code).toBe("sarraf-not-certified");
+    expect(await terms()).toEqual({ checked: true, void: false, sarrafNotCertified: true });
   });
 
   it("enough sarraf toman and the first card payment today: accepted at once; the second the same day: the representative decides", async () => {

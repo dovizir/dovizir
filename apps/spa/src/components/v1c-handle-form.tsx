@@ -3,9 +3,18 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
-import { isValidHandle } from "@dovizir/sdk";
+import { isReservedHandle, isValidHandle } from "@dovizir/sdk";
 import { useAddresses } from "@/lib/hooks/use-addresses";
 import { DirectoryError, scrub, useHandleAction, useMe } from "@/lib/directory";
+
+/** The server's refusals that another try, now, does not change. */
+const REFUSED = {
+  unavailable: "handleFailed",
+  reserved: "handleReserved",
+  "too-many": "handleTooMany",
+  "too-many-today": "handleTooManyToday",
+} as const;
+type Refused = (typeof REFUSED)[keyof typeof REFUSED];
 
 /** "@handle" once set; otherwise the claim form (signed by the wallet, kept off chain). */
 export function V1cHandleCard() {
@@ -16,7 +25,7 @@ export function V1cHandleCard() {
   const act = useHandleAction();
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<"" | "handleFailed" | "handleRetry">("");
+  const [error, setError] = useState<"" | "handleRetry" | Refused>("");
 
   if (!deployed || !address) return null;
   if (me.handle) {
@@ -29,6 +38,7 @@ export function V1cHandleCard() {
   }
 
   const v = value.trim().toLowerCase();
+  const reserved = isValidHandle(v) && isReservedHandle(v);
   async function claim() {
     setBusy(true);
     setError("");
@@ -38,8 +48,8 @@ export function V1cHandleCard() {
       console.error("handle claim failed:", scrub((e as Error)?.message ?? String(e)));
       // Already has one (claimed on another device): learn it, else say so.
       const got = await me.show().catch(() => null);
-      const taken = e instanceof DirectoryError && e.detail === "unavailable";
-      setError(got?.handle ? "" : taken ? "handleFailed" : "handleRetry");
+      const refused = e instanceof DirectoryError ? REFUSED[e.detail as keyof typeof REFUSED] : undefined;
+      setError(got?.handle ? "" : (refused ?? "handleRetry"));
     } finally {
       setBusy(false);
     }
@@ -53,17 +63,20 @@ export function V1cHandleCard() {
         <input
           value={value}
           maxLength={32}
-          onChange={(e) => setValue(e.target.value)}
+          onChange={(e) => {
+            setValue(e.target.value);
+            setError("");
+          }}
           className="w-full bg-transparent text-sm text-foreground outline-none"
           aria-label={t("handle")}
         />
       </div>
-      <p className={`text-xs ${v && !isValidHandle(v) ? "text-danger" : "text-muted"}`}>{t("handleRules")}</p>
+      <p className={`text-xs ${reserved || (v && !isValidHandle(v)) ? "text-danger" : "text-muted"}`}>{t(reserved ? "handleReserved" : "handleRules")}</p>
       {error && <p className="text-xs text-danger">{t(error)}</p>}
       <button
         type="button"
         onClick={claim}
-        disabled={!isValidHandle(v) || busy}
+        disabled={!isValidHandle(v) || reserved || busy}
         className="rounded-pill bg-primary py-sm text-sm font-bold text-primary-foreground disabled:opacity-50"
       >
         {busy ? "…" : t("claimHandle")}

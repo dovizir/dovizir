@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {Business} from "./Business.sol";
 import {Test} from "forge-std/Test.sol";
 import {DeployV1} from "../script/DeployV1.s.sol";
 import {MockUsdt} from "../src/MockUsdt.sol";
@@ -87,7 +88,7 @@ contract DeployV1Test is Test {
         // One full TWAB window later, the sarraf certifies.
         vm.warp(vm.getBlockTimestamp() + 7 days + 1);
         vm.prank(sarraf);
-        v.sarrafRegistry.evaluate();
+        Business.evaluate(v.sarrafRegistry);
         assertTrue(v.sarrafRegistry.isCertified(sarraf), "sarraf certified");
 
         // Sponsor a member and issue to them.
@@ -119,7 +120,7 @@ contract DeployV1Test is Test {
         _back(sarraf, 200_000e6);
         vm.warp(vm.getBlockTimestamp() + 7 days + 1);
         vm.prank(sarraf);
-        v.sarrafRegistry.evaluate();
+        Business.evaluate(v.sarrafRegistry);
     }
 
     /// A member and a shop both receive far above the old $2,000, by issue and
@@ -194,9 +195,9 @@ contract DeployV1Test is Test {
         _back(b, 2_000_000e6);
         vm.warp(vm.getBlockTimestamp() + 7 days + 1);
         vm.prank(a);
-        v.sarrafRegistry.evaluate();
+        Business.evaluate(v.sarrafRegistry);
         vm.prank(b);
-        v.sarrafRegistry.evaluate();
+        Business.evaluate(v.sarrafRegistry);
 
         vm.startPrank(a);
         v.memberRegistry.addMember(member);

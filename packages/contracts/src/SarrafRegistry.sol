@@ -21,15 +21,25 @@ interface IGuardMaintainer {
 ///  - hysteresis: enter at TWAB >= {floor}; once certified, drop only after TWAB
 ///    < 90% of {certifiedFloor} on 3 CONSECUTIVE evaluations (a recovered
 ///    evaluation resets the streak);
+///  - certification ALSO needs a business check: {businessApprover}, an address
+///    that can do nothing else, approves a sarraf whose business was checked
+///    off chain (evidence stays off chain). Without an approver nobody can be
+///    certified. Withdrawing an approval is public, applies {SUSPEND_NOTICE}
+///    later, can be cancelled by approving again, and ends the certification;
+///    to get it back a sarraf needs a new approval and a new evaluation. An
+///    approval has a date and never lapses by itself;
 ///  - live condition ({isLive}): because removal takes days, a certified sarraf
-///    whose backing NOW is below that 90% line cannot add members, hand out
-///    hawala or start a recovery until it is restored. Nothing a member does
-///    depends on it;
-///  - the maintainer may SUSPEND a sarraf after {SUSPEND_NOTICE} of public
-///    notice, and cancel or lift it at once. A suspended sarraf is not live: it
-///    cannot add members, hand out hawala, start a recovery or receive a
-///    migration (a recovery it filed before can still be executed). No member
-///    or holder loses anything by it, and no funds are touched;
+///    whose backing NOW is below that 90% line cannot add members without their
+///    consent, start a recovery or receive a migration until it is restored.
+///    Nothing a member does depends on it;
+///  - an UNCERTIFIED sarraf may hand out its hawala and add members who signed
+///    their consent ({MemberRegistry.addMemberWithConsent}). Everything else a
+///    sarraf does needs certification;
+///  - the maintainer may SUSPEND a sarraf, certified or not, after
+///    {SUSPEND_NOTICE} of public notice, and cancel or lift it at once. A
+///    suspended sarraf cannot add members, hand out hawala, start a recovery or
+///    receive a migration (a recovery it filed before can still be executed).
+///    No member or holder loses anything by it, and no funds are touched;
 ///  - the maintainer (the ProtocolGuard's) may change the minimum between 1,000
 ///    and 50,000 USDT. Lowering applies at once. A rise is announced, applies to
 ///    newcomers after 30 days and to certified sarrafs after 60;
@@ -53,7 +63,7 @@ contract SarrafRegistry is ISarrafRegistry {
     uint256 public constant NEWCOMER_NOTICE = 30 days;
     /// ...and to sarrafs that must keep their certification after this.
     uint256 public constant CERTIFIED_NOTICE = 60 days;
-    /// Notice before a suspension applies.
+    /// Notice before a suspension, or a withdrawn business approval, applies.
     uint256 public constant SUSPEND_NOTICE = 7 days;
     /// @dev 7 days on mainnet/tests. Made immutable (default-preserving: a 0
     /// constructor arg keeps 7 days) so a TESTNET deploy can pass a short window
@@ -79,6 +89,13 @@ contract SarrafRegistry is ISarrafRegistry {
     event SuspensionAnnounced(address indexed sarraf, uint64 from, string reason);
     /// An announced suspension was cancelled, or one in force was lifted.
     event SuspensionLifted(address indexed sarraf);
+
+    event BusinessApproverSet(address indexed approver);
+    /// The business was checked; `at` is the date of the check. Also cancels a
+    /// withdrawal that has not applied yet.
+    event BusinessApproved(address indexed sarraf, uint64 at);
+    /// The approval is withdrawn; it ends at `from`.
+    event BusinessApprovalWithdrawn(address indexed sarraf, uint64 from, string reason);
 
     // --------------------------------------------------------------- storage
     struct Checkpoint {
@@ -108,9 +125,17 @@ contract SarrafRegistry is ISarrafRegistry {
 
     /// When the sarraf's announced suspension applies (0 = none).
     mapping(address => uint64) public suspendedFrom;
-    /// Every sarraf with an announced suspension (only the maintainer adds).
-    address[] internal _suspensions;
-    mapping(address => uint256) internal _suspensionAt; // index + 1
+    /// Every sarraf with an announced suspension, and every certified one with
+    /// a withdrawn approval (only the maintainer and the approver add).
+    address[] internal _noticed;
+    mapping(address => uint256) internal _noticedAt; // index + 1
+
+    /// May approve businesses and withdraw approvals, nothing else.
+    address public businessApprover;
+    /// When the sarraf's business was last approved (0 = not approved).
+    mapping(address => uint64) public businessApprovedAt;
+    /// When a withdrawn approval ends (0 = not withdrawn).
+    mapping(address => uint64) public approvalEndsAt;
 
     /// A stretch during which a sarraf stood: certified, and backed by at least
     /// {exitThreshold} apart from short dips (see {STANDING_GRACE}). `id` orders
@@ -154,6 +179,13 @@ contract SarrafRegistry is ISarrafRegistry {
         require(reservePool == address(0), "SarrafRegistry: already initialized");
         require(reservePool_ != address(0), "SarrafRegistry: zero address");
         reservePool = reservePool_;
+    }
+
+    /// One-time wiring by the deployer; afterwards {setBusinessApprover}.
+    function initBusinessApprover(address approver) external {
+        require(msg.sender == deployer, "SarrafRegistry: only deployer");
+        require(businessApprover == address(0), "SarrafRegistry: already initialized");
+        _setApprover(approver);
     }
 
     // -------------------------------------------------------- pool checkpoint
@@ -213,10 +245,10 @@ contract SarrafRegistry is ISarrafRegistry {
     }
 
     /// @notice Certified, backed now by at least {exitThreshold} and not
-    /// suspended: what a sarraf needs to add members, hand out hawala, start a
-    /// recovery or receive a migration.
+    /// suspended: what a sarraf needs to add members without their consent,
+    /// start a recovery or receive a migration.
     function isLive(address sarraf) external view returns (bool) {
-        return _certified[sarraf] && !isSuspended(sarraf) && backingNow(sarraf) >= exitThreshold();
+        return isCertified(sarraf) && !isSuspended(sarraf) && backingNow(sarraf) >= exitThreshold();
     }
 
     /// @notice Whether a suspension is in force (announced and past its notice).
@@ -248,8 +280,31 @@ contract SarrafRegistry is ISarrafRegistry {
     }
 
     /// @inheritdoc ISarrafRegistry
-    function isCertified(address sarraf) external view returns (bool) {
+    /// @dev Ends the moment a withdrawn approval does, before anyone calls in.
+    function isCertified(address sarraf) public view returns (bool) {
+        uint64 end = approvalEndsAt[sarraf];
+        return _certified[sarraf] && (end == 0 || block.timestamp < end);
+    }
+
+    /// @notice Whether the sarraf's business check is in force.
+    function isBusinessApproved(address sarraf) external view returns (bool) {
+        uint64 end = approvalEndsAt[sarraf];
+        return businessApprovedAt[sarraf] != 0 && (end == 0 || block.timestamp < end);
+    }
+
+    // Two views for the paymaster, which may not read the clock in validation
+    // (ERC-7562): they answer without it.
+
+    /// @notice Certified as recorded. An approval that ended may still show
+    /// here until {sync}; use {isCertified} everywhere else.
+    function holdsCertificate(address sarraf) external view returns (bool) {
         return _certified[sarraf];
+    }
+
+    /// @notice Certified, accepting moves, and with no suspension or withdrawal
+    /// of its approval in force or announced.
+    function takesMoves(address sarraf) external view returns (bool) {
+        return _certified[sarraf] && _accepting[sarraf] && suspendedFrom[sarraf] == 0 && approvalEndsAt[sarraf] == 0;
     }
 
     /// @inheritdoc ISarrafRegistry
@@ -277,20 +332,20 @@ contract SarrafRegistry is ISarrafRegistry {
             Standing storage d = _last(_dipped[i]);
             if (d.start <= since && _expired(d, block.timestamp)) --n;
         }
-        for (uint256 i; i < _suspensions.length; ++i) {
-            address s = _suspensions[i];
-            if (!isSuspended(s) || _standing[s].length == 0) continue;
+        for (uint256 i; i < _noticed.length; ++i) {
+            address s = _noticed[i];
+            if (!_barredAt(s, block.timestamp) || _standing[s].length == 0) continue;
             Standing storage st = _last(s);
             if (st.end == 0 && st.start <= since && !_expired(st, block.timestamp)) --n;
         }
     }
 
     /// @notice Whether `sarraf`, at time `at`, had been standing since `since`
-    /// or earlier and was not suspended. What happened after `at` does not
-    /// change the answer (except that a suspension may have been lifted).
+    /// or earlier, was not suspended and had its business approval. What
+    /// happened after `at` does not change the answer (except that a suspension
+    /// may have been lifted).
     function wasStanding(address sarraf, uint256 at, uint256 since) external view returns (bool) {
-        uint64 from = suspendedFrom[sarraf];
-        if (from != 0 && from <= at) return false;
+        if (_barredAt(sarraf, at)) return false;
         Standing[] storage st = _standing[sarraf];
         // The last stretch that had started by `at`.
         uint256 lo = 0;
@@ -310,12 +365,39 @@ contract SarrafRegistry is ISarrafRegistry {
     }
 
     /// @notice Bring `sarraf`'s standing up to date (after the minimum changed;
-    /// every backing change and evaluation already does). Anyone.
+    /// or its business approval ended; every backing change and evaluation
+    /// already does). Anyone.
     function sync(address sarraf) external {
         _sync(sarraf);
     }
 
+    /// Suspended, or past the end of a withdrawn approval, at `at`.
+    function _barredAt(address sarraf, uint256 at) internal view returns (bool) {
+        uint64 from = suspendedFrom[sarraf];
+        uint64 end = approvalEndsAt[sarraf];
+        return (from != 0 && from <= at) || (end != 0 && end <= at);
+    }
+
+    /// Records that a withdrawn approval has ended: the certificate goes, and
+    /// the sarraf's standing ended at that moment, not now.
+    function _endApproval(address sarraf) internal {
+        uint64 end = approvalEndsAt[sarraf];
+        if (end == 0 || block.timestamp < end) return;
+        delete approvalEndsAt[sarraf];
+        delete businessApprovedAt[sarraf];
+        _dropNotice(sarraf);
+        if (!_certified[sarraf]) return;
+        _certified[sarraf] = false;
+        lowStreak[sarraf] = 0;
+        emit Decertified(sarraf);
+        if (_standing[sarraf].length == 0) return;
+        Standing storage st = _last(sarraf);
+        // A dip is only ever recorded through {_sync}, so before `end`.
+        if (st.end == 0) _close(sarraf, st, _expired(st, end) ? st.downAt + uint64(STANDING_GRACE) : end);
+    }
+
     function _sync(address sarraf) internal {
+        _endApproval(sarraf);
         bool certified = _certified[sarraf];
         bool up = certified && backingNow(sarraf) >= exitThreshold();
         Standing[] storage all = _standing[sarraf];
@@ -392,7 +474,10 @@ contract SarrafRegistry is ISarrafRegistry {
     // -------------------------------------------------------------- mutations
 
     /// @inheritdoc ISarrafRegistry
+    /// @dev Without a business approval there is nothing to win, so the call
+    /// reverts instead of using up the day's evaluation.
     function evaluate() external {
+        require(_certified[msg.sender] || _approvedForGood(msg.sender), "SarrafRegistry: business not approved");
         _evaluate(msg.sender);
     }
 
@@ -406,13 +491,14 @@ contract SarrafRegistry is ISarrafRegistry {
     /// Maintainer only. The maintainer is the ProtocolGuard's, reached through
     /// the pool; an unguarded pool has none, so the call reverts.
     function evaluateFor(address sarraf) external {
-        require(msg.sender == _maintainer(), "SarrafRegistry: not maintainer");
-        require(_certified[sarraf], "SarrafRegistry: not certified");
+        require(msg.sender == maintainer(), "SarrafRegistry: not maintainer");
+        require(isCertified(sarraf), "SarrafRegistry: not certified");
         _evaluate(sarraf);
         emit EvaluatedFor(sarraf, msg.sender, lowStreak[sarraf]);
     }
 
-    function _maintainer() internal view returns (address) {
+    /// @notice The ProtocolGuard's maintainer (zero on an unguarded pool).
+    function maintainer() public view returns (address) {
         address g = IPoolGuard(reservePool).guard();
         return g == address(0) ? address(0) : IGuardMaintainer(g).maintainer();
     }
@@ -428,7 +514,7 @@ contract SarrafRegistry is ISarrafRegistry {
     /// Above it: announced, see {NEWCOMER_NOTICE} and {CERTIFIED_NOTICE}. While
     /// a rise is under way, set the current minimum first to replace it.
     function setFloor(uint256 newFloor) external {
-        require(msg.sender == _maintainer(), "SarrafRegistry: not maintainer");
+        require(msg.sender == maintainer(), "SarrafRegistry: not maintainer");
         require(newFloor >= MIN_ENTRY_TWAB && newFloor <= MAX_FLOOR, "SarrafRegistry: floor out of range");
         uint256 held = certifiedFloor();
         uint64 nowTs = uint64(block.timestamp);
@@ -452,39 +538,102 @@ contract SarrafRegistry is ISarrafRegistry {
     /// @notice Announce a suspension of `sarraf`, with the public `reason`. It
     /// applies {SUSPEND_NOTICE} from now. To change it, {unsuspend} first.
     function suspend(address sarraf, string calldata reason) external {
-        require(msg.sender == _maintainer(), "SarrafRegistry: not maintainer");
+        require(msg.sender == maintainer(), "SarrafRegistry: not maintainer");
         require(sarraf != address(0) && bytes(reason).length != 0, "SarrafRegistry: bad suspension");
         require(suspendedFrom[sarraf] == 0, "SarrafRegistry: already announced");
         uint64 from = uint64(block.timestamp + SUSPEND_NOTICE);
         suspendedFrom[sarraf] = from;
-        _suspensions.push(sarraf);
-        _suspensionAt[sarraf] = _suspensions.length;
+        _addNotice(sarraf);
         emit SuspensionAnnounced(sarraf, from, reason);
     }
 
     /// @notice Cancel an announced suspension, or lift one in force, at once.
     function unsuspend(address sarraf) external {
-        require(msg.sender == _maintainer(), "SarrafRegistry: not maintainer");
+        require(msg.sender == maintainer(), "SarrafRegistry: not maintainer");
         require(suspendedFrom[sarraf] != 0, "SarrafRegistry: not suspended");
         delete suspendedFrom[sarraf];
-        uint256 at = _suspensionAt[sarraf];
-        address moved = _suspensions[_suspensions.length - 1];
-        _suspensions[at - 1] = moved;
-        _suspensionAt[moved] = at;
-        _suspensions.pop();
-        delete _suspensionAt[sarraf];
+        _dropNotice(sarraf);
         emit SuspensionLifted(sarraf);
+    }
+
+    function _addNotice(address sarraf) internal {
+        if (_noticedAt[sarraf] != 0) return;
+        _noticed.push(sarraf);
+        _noticedAt[sarraf] = _noticed.length;
+    }
+
+    /// Only once neither a suspension nor a withdrawal is left.
+    function _dropNotice(address sarraf) internal {
+        if (suspendedFrom[sarraf] != 0 || approvalEndsAt[sarraf] != 0) return;
+        uint256 at = _noticedAt[sarraf];
+        if (at == 0) return;
+        address moved = _noticed[_noticed.length - 1];
+        _noticed[at - 1] = moved;
+        _noticedAt[moved] = at;
+        _noticed.pop();
+        delete _noticedAt[sarraf];
+    }
+
+    // ------------------------------------------------------- business check
+
+    /// @notice The maintainer names the address that approves businesses. What
+    /// the last one approved stays approved.
+    function setBusinessApprover(address approver) external {
+        require(msg.sender == maintainer(), "SarrafRegistry: not maintainer");
+        require(approver != msg.sender, "SarrafRegistry: approver is the maintainer");
+        _setApprover(approver);
+    }
+
+    function _setApprover(address approver) internal {
+        require(approver != address(0), "SarrafRegistry: zero address");
+        businessApprover = approver;
+        emit BusinessApproverSet(approver);
+    }
+
+    /// @notice `sarraf` was checked today and is a real business. It does not
+    /// certify: the sarraf still needs its average and calls {evaluate}. Calling
+    /// again renews the date, and cancels a withdrawal still in its notice.
+    function approveBusiness(address sarraf) external {
+        require(msg.sender == businessApprover, "SarrafRegistry: not approver");
+        require(sarraf != address(0), "SarrafRegistry: zero address");
+        // An approval that already ended cost the certificate; this is a new one.
+        _endApproval(sarraf);
+        delete approvalEndsAt[sarraf];
+        _dropNotice(sarraf);
+        businessApprovedAt[sarraf] = uint64(block.timestamp);
+        emit BusinessApproved(sarraf, uint64(block.timestamp));
+    }
+
+    /// @notice Withdraw an approval, with the public `reason`. It ends, and the
+    /// certification with it, {SUSPEND_NOTICE} from now. Members and their
+    /// hawala are not touched.
+    function withdrawBusinessApproval(address sarraf, string calldata reason) external {
+        require(msg.sender == businessApprover, "SarrafRegistry: not approver");
+        require(bytes(reason).length != 0, "SarrafRegistry: no reason");
+        require(_approvedForGood(sarraf), "SarrafRegistry: not approved");
+        uint64 from = uint64(block.timestamp + SUSPEND_NOTICE);
+        approvalEndsAt[sarraf] = from;
+        // Only a certified sarraf has a standing to end (and none can be certified
+        // meanwhile), so the list cannot be filled with made-up sarrafs.
+        if (_certified[sarraf]) _addNotice(sarraf);
+        emit BusinessApprovalWithdrawn(sarraf, from, reason);
+    }
+
+    /// Approved, and no withdrawal announced: what a new certification needs.
+    function _approvedForGood(address sarraf) internal view returns (bool) {
+        return businessApprovedAt[sarraf] != 0 && approvalEndsAt[sarraf] == 0;
     }
 
     function _evaluate(address sarraf) internal {
         uint64 last = lastEvaluatedAt[sarraf];
         require(last == 0 || block.timestamp >= uint256(last) + EVALUATE_COOLDOWN, "SarrafRegistry: cooldown");
         lastEvaluatedAt[sarraf] = uint64(block.timestamp);
+        _endApproval(sarraf);
 
         uint256 twab = twabOf(sarraf);
 
         if (!_certified[sarraf]) {
-            if (twab >= floor()) {
+            if (twab >= floor() && _approvedForGood(sarraf)) {
                 _certified[sarraf] = true;
                 if (firstCertifiedAt[sarraf] == 0) firstCertifiedAt[sarraf] = uint64(block.timestamp);
                 lowStreak[sarraf] = 0;

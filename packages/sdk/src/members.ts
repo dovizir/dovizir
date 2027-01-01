@@ -5,6 +5,9 @@
  *  - JoinRequest: a new account asks a sarraf to approve it. Signed by the
  *    ACCOUNT (passkey smart account → ERC-1271/6492), so nobody can queue an
  *    account they don't control.
+ *  - JoinSarraf: the account's consent to be added by ONE sarraf. Checked by
+ *    the MemberRegistry itself (so its domain is that contract, not the guard):
+ *    a sarraf that is not certified cannot add an account without it.
  *  - DeskAccess: a short-lived (10 min) proof that the caller IS the sarraf;
  *    required to read or dismiss its queue (names are personal data).
  */
@@ -46,6 +49,35 @@ export function buildJoinRequestTypedData(r: JoinRequest, chainId: number, guard
     },
     primaryType: "JoinRequest" as const,
     message: r,
+  };
+}
+
+export interface JoinConsent {
+  account: Address;
+  sarraf: Address;
+  /** MemberRegistry.consentNonceOf(account) at signing time. */
+  nonce: bigint;
+  /** Unix seconds; at most {@link JOIN_CONSENT_MAX_SECONDS} ahead. */
+  deadline: bigint;
+}
+
+/** MemberRegistry.MAX_CONSENT_TIME. */
+export const JOIN_CONSENT_MAX_SECONDS = 30 * 86400;
+
+/** What MemberRegistry.addMemberWithConsent verifies (see consentDigest there). */
+export function buildJoinConsentTypedData(c: JoinConsent, chainId: number, memberRegistry: Address) {
+  return {
+    domain: { name: "Dovizir Member Registry", version: "1", chainId, verifyingContract: memberRegistry },
+    types: {
+      JoinSarraf: [
+        { name: "account", type: "address" },
+        { name: "sarraf", type: "address" },
+        { name: "nonce", type: "uint256" },
+        { name: "deadline", type: "uint256" },
+      ],
+    },
+    primaryType: "JoinSarraf" as const,
+    message: c,
   };
 }
 

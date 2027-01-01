@@ -72,6 +72,7 @@ echo "  info  certification floor = $FLOOR (fixed; 5,000 USDT unless the maintai
 cast rpc --rpc-url "$RPC" evm_increaseTime 604801 >/dev/null
 cast rpc --rpc-url "$RPC" evm_mine >/dev/null
 echo "  info  sarraf 7d TWAB = $(Cb "$SARREG" 'twabOf(address)(uint256)' "$SARRAF")"
+S 0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80 "$SARREG" 'approveBusiness(address)' "$SARRAF" # anvil #0, the deployer
 S "$SARRAF_KEY" "$SARREG" 'evaluate()'
 eq "sarraf isCertified"             "$(Cb "$SARREG" 'isCertified(address)(bool)' "$SARRAF")" "true"
 

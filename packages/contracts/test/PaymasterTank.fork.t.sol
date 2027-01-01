@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {Business} from "./Business.sol";
 import {Test} from "forge-std/Test.sol";
 import {DeployV1} from "../script/DeployV1.s.sol";
 import {DovizirPaymaster, UserOperation} from "../src/DovizirPaymaster.sol";
@@ -89,7 +90,7 @@ contract PaymasterTankForkTest is Test {
         USDT.approve(address(v.pool), 6_000e6);
         v.pool.deposit(6_000e6);
         vm.warp(block.timestamp + 7 days);
-        v.sarrafRegistry.evaluate();
+        Business.evaluate(v.sarrafRegistry);
         vm.stopPrank();
         assertTrue(v.sarrafRegistry.isCertified(sarraf), "certified");
 

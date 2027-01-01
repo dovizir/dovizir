@@ -43,8 +43,9 @@ import {IIouToken} from "dovizir-acceptance/interfaces/IDovizir.sol";
 ///   Local simulation (chain 31337, no broadcast):
 ///     PRIVATE_KEY=<key> forge script script/DeployV1.s.sol:DeployV1
 ///
-///   Live broadcast (public chains require MAINTAINER; production = Celo 42220):
-///     PRIVATE_KEY=$PK MAINTAINER=$MAINT \
+///   Live broadcast (public chains require MAINTAINER and BUSINESS_APPROVER,
+///   two wallets that are not the deployer's; production = Celo 42220):
+///     PRIVATE_KEY=$PK MAINTAINER=$MAINT BUSINESS_APPROVER=$APPROVER \
 ///       forge script script/DeployV1.s.sol:DeployV1 --rpc-url $RPC --broadcast
 contract DeployV1 is Script {
     address internal constant DEAD = 0x000000000000000000000000000000000000dEaD;
@@ -73,6 +74,10 @@ contract DeployV1 is Script {
     // Dovizir recovery's dedicated signing key (RECOVERY_SIGNER). Zero = the
     // feature is off on chain until the maintainer sets one.
     address public recoverySigner;
+    // The address that approves checked businesses (BUSINESS_APPROVER). Required
+    // on a public chain: its first value is the deployer's to set, so it is set
+    // here, in the deployment itself. Zero = nobody can be certified.
+    address public businessApprover;
     // TOOLING ONLY, test chains (DEV_WORDS_EXEMPT): the qa sarraf is a plain
     // key with no smart account, so it can never register words.
     address[] internal devExempt;
@@ -248,8 +253,11 @@ contract DeployV1 is Script {
         //    No insurance fund: the redeem fee goes to the CostTreasury.
         v.iou.init(address(v.pool), DEAD);
         v.sarrafRegistry.init(address(v.pool));
+        if (businessApprover != address(0)) v.sarrafRegistry.initBusinessApprover(businessApprover);
         v.memberRegistry.init(address(v.pool));
         v.memberRegistry.initRecovery(address(v.recoveryModule));
+        // A new sarraf adds members only with gas in its tank.
+        v.memberRegistry.initPaymaster(address(v.paymaster));
         v.iou.initGuard(address(v.guard));
         // No recovery words, under 1,000 hawala. The pool and the DEAD vault
         // slot are exempt inside IouToken; the shop escrow holds buyers' money
@@ -333,6 +341,16 @@ contract DeployV1 is Script {
         }
 
         recoverySigner = vm.envOr("RECOVERY_SIGNER", recoverySigner);
+        businessApprover = vm.envOr("BUSINESS_APPROVER", businessApprover);
+        if (_isPublic(block.chainid)) {
+            require(
+                businessApprover != address(0) && businessApprover != maintainer && businessApprover != deployer
+                    && businessApprover != recoverySigner,
+                "DeployV1: BUSINESS_APPROVER must be set and be its own wallet"
+            );
+        } else if (businessApprover == address(0)) {
+            businessApprover = maintainer; // dev chain only
+        }
         devExempt = vm.envOr("DEV_WORDS_EXEMPT", ",", devExempt);
         require(
             devExempt.length == 0 || block.chainid == 31337 || block.chainid == CELO_SEPOLIA,
@@ -397,6 +415,7 @@ contract DeployV1 is Script {
         console2.log("cbFactory      ", v.cbFactory);
         console2.log("maintainer     ", v.maintainer);
         console2.log("recoverySigner ", recoverySigner);
+        console2.log("businessApprover", businessApprover);
     }
 
     function _write(V1 memory v) internal {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {Business} from "./Business.sol";
 import {Test} from "forge-std/Test.sol";
 import {DeployV1} from "../script/DeployV1.s.sol";
 import {MockUsdt} from "../src/MockUsdt.sol";
@@ -84,7 +85,7 @@ contract IssuanceFeeTest is Test {
         _deposit(who, amount);
         vm.warp(vm.getBlockTimestamp() + 7 days);
         vm.startPrank(who);
-        v.sarrafRegistry.evaluate();
+        Business.evaluate(v.sarrafRegistry);
         v.memberRegistry.addMember(mem);
         vm.stopPrank();
     }

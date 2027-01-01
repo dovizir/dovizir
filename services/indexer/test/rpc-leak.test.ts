@@ -261,6 +261,7 @@ describe("the paid RPC URL never leaves the process", () => {
       await call("POST", "/directory/token", {}, C);
       await call("POST", "/directory/resolve", { q: "+989120000000" }, C);
       await call("GET", "/sarraf-slug/s-000000000000");
+      await call("GET", "/directory/handle/someone", undefined, maintainer.address);
       {
         const msg = { signer: C as `0x${string}`, account: C as `0x${string}`, handle: "leak-test", action: "claim" as const, issuedAt: BigInt(now()) };
         const signature = await customer.signTypedData(buildHandleActionTypedData(msg, CHAIN_ID, GUARD) as never);

@@ -5,6 +5,7 @@ import {Test, console2} from "forge-std/Test.sol";
 import {DeployV1} from "../../script/DeployV1.s.sol";
 import {AuthLib} from "dovizir-acceptance/AuthLib.sol";
 import {RedTeamBase, IUsdtT} from "./RedTeamBase.sol";
+import {Business} from "../Business.sol";
 
 /// A holder / sarraf that re-enters the protocol from its ERC-1155 receive hook.
 contract Reenterer {
@@ -397,6 +398,7 @@ contract ReserveInvariantTest is RedTeamBase {
         }
         vm.warp(vm.getBlockTimestamp() + 7 days);
         for (uint256 i; i < 3; ++i) {
+            Business.approve(v.sarrafRegistry, h.actors(i));
             h.evaluate(i);
             h.setAccepting(i, true);
         }
