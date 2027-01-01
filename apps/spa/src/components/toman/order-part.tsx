@@ -21,6 +21,7 @@ import { bankAppRial } from "@/lib/fiat-amount";
 import { groupCard, useBankName } from "@/lib/toman/cards";
 import { TOMAN_ESCROW_ADDRESS } from "@/lib/toman/flag";
 import { ProblemLink } from "@/components/toman/problem-link";
+import { BeforeMark, NotReceived, ReleaseNow, SilenceNote, UsuallyAnswers } from "@/components/toman/answer";
 
 export function useOrderRun() {
   const errorText = useTomanErrorText();
@@ -63,14 +64,24 @@ export function Until({ at }: { at: number }) {
   return <span className="font-semibold">{new Date(at * 1000).toLocaleString(locale, { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}</span>;
 }
 
-const partState = (p: OrderPartView): "paid" | "returned" | "divided" | "confirmed" | "sent" | "disputed" | "waiting" | "declined" =>
-  p.outcome ?? (p.state === "confirmed" ? "confirmed" : p.state === "sent" ? "sent" : p.state === "disputed" || p.state === "undecided" ? "disputed" : p.offer === "declined" ? "declined" : "waiting");
+const partState = (p: OrderPartView): "paid" | "returned" | "divided" | "confirmed" | "counted" | "sent" | "disputed" | "waiting" | "declined" =>
+  p.outcome ?? (p.silence?.counted ? "counted" : p.state === "confirmed" ? "confirmed" : p.state === "sent" ? "sent" : p.state === "disputed" || p.state === "undecided" ? "disputed" : p.offer === "declined" ? "declined" : "waiting");
+
+/**
+ * Who watches the other side's silence on this screen: the payer's side
+ * (`other`; in a sale the sarraf too, whose representatives pay), and the
+ * sarraf whose own hawala a representative sells (`owner`). The receiver reads
+ * it beside its own buttons (ConfirmPart).
+ */
+const watches = (o: OrderView, p: OrderPartView): "other" | "owner" | null =>
+  o.role === "sarraf" ? (o.direction === "sell" ? "other" : p.representative.isSarraf ? null : "owner") : (o.direction === "sell") === (o.role === "representative") ? "other" : null;
 
 export function PartLine({ o, p, children }: { o: OrderView; p: OrderPartView; children?: React.ReactNode }) {
   const t = useTranslations("toman.large");
   const locale = useLocale();
   const bankName = useBankName();
   const st = partState(p);
+  const watch = watches(o, p);
   const who = p.representative.isSarraf ? t("theSarraf") : p.representative.handle ? `@${p.representative.handle}` : t(`kind.${p.representative.kind}`);
   const tone = st === "paid" || st === "confirmed" ? "bg-success/10 text-success" : st === "returned" || st === "declined" || st === "disputed" ? "bg-danger/10 text-danger" : "bg-surface-alt text-foreground";
   return (
@@ -101,7 +112,12 @@ export function PartLine({ o, p, children }: { o: OrderView; p: OrderPartView; c
         </div>
       ) : null}
       {children}
-      {o.escrow && (o.role === "customer" || o.role === "representative") ? <ProblemLink dealId={o.escrow.dealId} partId={p.idx} state={p.state} of={o.parts.length} /> : null}
+      {watch ? <SilenceNote silence={p.silence} mine={false} owner={watch === "owner"} /> : null}
+      {watch === "other" && o.escrow ? <ReleaseNow silence={p.silence} parts={[{ dealId: o.escrow.dealId, partId: p.idx }]} onDone={() => syncOrder(o.id)} /> : null}
+      {watch === "other" && p.state === "sent" ? <UsuallyAnswers speed={p.usuallyAnswers} /> : null}
+      {o.escrow && (o.role === "customer" || o.role === "representative") ? (
+        <ProblemLink dealId={o.escrow.dealId} partId={p.idx} state={p.state} counted={p.silence?.counted} of={o.parts.length} />
+      ) : null}
     </li>
   );
 }
@@ -234,6 +250,8 @@ export function PayPart({ o, p }: { o: OrderView; p: OrderPartView }) {
         </label>
       ) : null}
       <ReceiptInput value={r} onChange={setR} testId="part-receipt" hint={t("receiptHint")} />
+      <BeforeMark releases />
+      <UsuallyAnswers speed={p.usuallyAnswers} />
       <button
         type="button"
         className={btnCls}
@@ -260,10 +278,19 @@ export function PayPart({ o, p }: { o: OrderView; p: OrderPartView }) {
  */
 export function ConfirmPart({ o, p }: { o: OrderView; p: OrderPartView }) {
   const t = useTranslations("toman.large");
+  const ta = useTranslations("toman.answer");
   const tx = useTx();
   const { busy, error, run, refresh } = useOrderRun();
   const [named, setNamed] = useState(false);
   const flow4 = o.direction === "buy";
+  // Silence counted it: "received" adds nothing any more, "not received" still counts.
+  if (p.silence?.counted && o.escrow)
+    return (
+      <div className="flex flex-col gap-sm" data-testid="part-counted">
+        <SilenceNote silence={p.silence} mine />
+        <NotReceived parts={[{ dealId: o.escrow.dealId, partId: p.idx }]} onDone={() => syncOrder(o.id)} />
+      </div>
+    );
   if (o.state !== "funded" || p.outcome || p.state === "confirmed" || p.state === "disputed" || p.state === "undecided") return null;
   if (!flow4 && p.state !== "sent") return null;
   async function confirm() {
@@ -278,6 +305,8 @@ export function ConfirmPart({ o, p }: { o: OrderView; p: OrderPartView }) {
   return (
     <div className="flex flex-col gap-sm" data-testid="part-confirm">
       <p className="text-sm font-medium text-foreground">{flow4 ? t("checkBank") : t("checkSms")}</p>
+      {p.state === "sent" ? <SilenceNote silence={p.silence} mine /> : null}
+      {p.state === "sent" && !p.receipt ? <Msg tone="danger">{ta("noReceipt")}</Msg> : null}
       {flow4 ? (
         <>
           {p.from ? (
@@ -308,7 +337,12 @@ export function ConfirmPart({ o, p }: { o: OrderView; p: OrderPartView }) {
       <button type="button" className={btnCls} data-testid="part-confirm-go" disabled={busy || (flow4 && !named) || tx.state.status === "pending"} onClick={() => run(confirm)}>
         {flow4 ? t("inMyAccount") : t("received")}
       </button>
-      {!flow4 ? <p className="text-xs text-muted">{t("notYet")}</p> : null}
+      {p.state === "sent" && o.escrow ? (
+        <>
+          <NotReceived parts={[{ dealId: o.escrow.dealId, partId: p.idx }]} onDone={() => syncOrder(o.id)} />
+          <p className="text-xs text-muted">{t("notYet")}</p>
+        </>
+      ) : null}
       <TxStatus state={tx.state} />
       {error ? <Msg tone="danger">{error}</Msg> : null}
     </div>

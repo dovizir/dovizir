@@ -9,7 +9,9 @@
  *   held       TomanEscrow.openFromFloat: the hawala is reserved for 15 minutes;
  *              the customer pays, the representative taps "Toman received"
  *   sent       the customer tapped "I paid" (markSent, with the receipt): the
- *              hawala stays reserved; after 48 hours a second sarraf decides
+ *              hawala stays reserved; 3 days without an answer count as received
+ *              if the customer gave the receipt and its code (not for cash),
+ *              else a dispute opens
  *   done       the representative confirmed: the hawala went to the customer and
  *              the representative's debt to the sarraf rose by the toman
  *   declined | cancelled | expired | returned | disputed

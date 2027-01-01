@@ -14,6 +14,7 @@ import { tomanEscrowAbi } from "@dovizir/sdk";
 import { Card, Msg, TxStatus, btn2Cls, btnCls } from "@/components/v1d-ui";
 import { useTomanErrorText } from "@/components/toman/ui";
 import { DisputeList, DisputeScreen } from "@/components/toman/dispute";
+import { AwaitingAnswers } from "@/components/toman/answer";
 import { useTx } from "@/lib/v1d/use-v1d";
 import { useDisputes } from "@/lib/toman/api";
 import { TOMAN_ESCROW_ADDRESS } from "@/lib/toman/flag";
@@ -71,6 +72,7 @@ export default function DeskJudgePage() {
   return (
     <div className="flex flex-col gap-lg">
       <h1 className="text-xl font-medium text-foreground">{t("deskTitle")}</h1>
+      <AwaitingAnswers />
       {list.isError ? <Msg tone="danger">{errorText(list.error)}</Msg> : null}
       {list.data?.judging ? <Judging on={list.data.judging.on} pool={list.data.judging.pool} /> : null}
       <Card title={t("toJudge")}>{list.data ? <DisputeList items={all.filter((d) => d.role === "judge")} desk /> : <p className="text-sm text-muted">…</p>}</Card>

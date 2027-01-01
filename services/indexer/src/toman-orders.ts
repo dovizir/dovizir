@@ -601,18 +601,20 @@ export function endOrder(db: DB, o: Order, state: "cancelled" | "expired" | "dec
  *  - flow 3, paid out to the sarraf: the representative paid that toman for the
  *    sarraf ("pay", with its commission and the bank fee the sarraf repays),
  *    which both sides co-sign, as for a QR sale;
- *  - flow 4, confirmed by the representative on chain: the toman it received
- *    ("receive" + commission), a fact as for a purchase (its own word on chain).
+ *  - flow 4, confirmed by the representative on chain, or paid out after its
+ *    three silent days: the toman it received ("receive" + commission), a fact
+ *    as for a purchase.
  * `toman` is what really moved (a divided part's share).
  */
+export const orderRef = (p: Pick<OrderPart, "orderId" | "idx" | "direction">) => `${p.direction === "sell" ? "orderout" : "orderin"}:${p.orderId}:${p.idx}`;
 export function bookPart(db: DB, d: Deployment, settings: TomanSettings, p: OrderPart, toman: bigint, now: number): void {
   db.transaction(() => {
     const fresh = getPart(db, p.orderId, p.idx)!;
     if (fresh.booked) return;
     if (toman > 0n) {
-      if (fresh.direction === "sell")
-        appendPayment(db, d, settings, fresh.rep, fresh.rep, { kind: "pay", amount: toman, account: fresh.fromAccount, method: fresh.method, ref: `orderout:${fresh.orderId}:${fresh.idx}` }, now);
-      else appendPayment(db, d, settings, fresh.rep, fresh.rep, { kind: "receive", amount: toman, account: fresh.toAccount, method: fresh.method, ref: `orderin:${fresh.orderId}:${fresh.idx}` }, now);
+      const ref = orderRef(fresh);
+      if (fresh.direction === "sell") appendPayment(db, d, settings, fresh.rep, fresh.rep, { kind: "pay", amount: toman, account: fresh.fromAccount, method: fresh.method, ref }, now);
+      else appendPayment(db, d, settings, fresh.rep, fresh.rep, { kind: "receive", amount: toman, account: fresh.toAccount, method: fresh.method, ref }, now);
     }
     db.prepare("UPDATE toman_order_parts SET booked = 1 WHERE order_id = ? AND idx = ?").run(p.orderId, p.idx);
   })();

@@ -7,6 +7,8 @@
  * transfer from another name sent back.
  */
 import { ProblemLink } from "@/components/toman/problem-link";
+import { BeforeFunding, NotReceived, SilenceNote } from "@/components/toman/answer";
+import { AnswerCancelled, useNotReceived } from "@/lib/toman/api";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useQueryClient } from "@tanstack/react-query";
@@ -106,6 +108,7 @@ function HoldRow({ p }: { p: PurchaseView }) {
         </p>
       ) : null}
       <p className="text-xs text-muted">{t("holdHint")}</p>
+      <BeforeFunding />
       <div className="flex gap-sm">
         <button type="button" className={btnCls} data-testid="rep-hold" disabled={busy || !p.hold || tx.state.status === "pending"} onClick={() => run(hold)}>
           {t("hold")}
@@ -123,9 +126,11 @@ function HoldRow({ p }: { p: PurchaseView }) {
 /** "Toman received": the checked name, the amount, the way; the slip (کارتخوان) or nothing (cash); then confirm on chain. */
 function ReceiveRow({ p }: { p: PurchaseView }) {
   const t = useTranslations("toman.rp");
+  const ta = useTranslations("toman.answer");
   const way = useWay();
   const tx = useTx();
   const { busy, error, run } = useRun();
+  const answer = useNotReceived();
   const [matches, setMatches] = useState(false);
   const [receipt, setReceipt] = useState(emptyReceipt);
   const [backCode, setBackCode] = useState("");
@@ -140,6 +145,14 @@ function ReceiveRow({ p }: { p: PurchaseView }) {
     });
     const hash = await tx.send({ address: TOMAN_ESCROW_ADDRESS, abi: tomanEscrowAbi, functionName: "confirm", args: [BigInt(r.dealId), BigInt(r.partId)] });
     if (hash) await tomanCall(`/toman/purchases/${p.id}/sync`, { txHash: hash });
+  }
+  /** The transfer went back: on a payment already marked, silence would still release the hawala, so it is answered in the same step. */
+  async function sendBack() {
+    await tomanCall(`/toman/purchases/${p.id}/sent-back`, { code: backCode.trim(), codeLabel: "کد پیگیری" });
+    if (p.state === "sent" && p.escrow)
+      await answer(p.escrow.dealId, 0, 3).catch((e) => {
+        if (!(e instanceof AnswerCancelled)) throw e; // closed the prompt: the row stays, with "Not received"
+      });
   }
   const ready = p.way === "cash" || (matches && (p.way !== "pos" || !!receipt.image || receipt.code.trim().length >= 3));
 
@@ -179,6 +192,8 @@ function ReceiveRow({ p }: { p: PurchaseView }) {
           {theirs.hasImage ? <ReceiptImage path={`/toman/purchases/${p.id}/receipt/customer`} alt={t("customerReceipt")} /> : null}
         </div>
       ) : null}
+      {p.state === "sent" ? <SilenceNote silence={p.silence} mine /> : null}
+      {p.state === "sent" && p.way !== "cash" && !theirs ? <Msg tone="danger">{ta("noReceipt")}</Msg> : null}
       {p.way !== "cash" ? (
         <label className="flex items-start gap-sm text-sm text-foreground">
           <input type="checkbox" data-testid="rep-name-matches" className="mt-1 size-5" checked={matches} onChange={(e) => setMatches(e.target.checked)} />
@@ -190,6 +205,7 @@ function ReceiveRow({ p }: { p: PurchaseView }) {
       <button type="button" className={btnCls} data-testid="rep-received" disabled={busy || !ready || tx.state.status === "pending"} onClick={() => run(received)}>
         {t("received")}
       </button>
+      {p.state === "sent" && p.escrow ? <NotReceived parts={[{ dealId: p.escrow.dealId, partId: 0 }]} /> : null}
       {p.state === "sent" && p.escrow ? <ProblemLink dealId={p.escrow.dealId} partId={0} state={p.escrow.part} /> : null}
       {p.way === "transfer" ? (
         backing ? (
@@ -201,7 +217,7 @@ function ReceiveRow({ p }: { p: PurchaseView }) {
               className={btn2Cls}
               data-testid="rep-sent-back"
               disabled={busy || backCode.trim().length < 3}
-              onClick={() => run(() => tomanCall(`/toman/purchases/${p.id}/sent-back`, { code: backCode.trim(), codeLabel: "کد پیگیری" }))}
+              onClick={() => run(sendBack)}
             >
               {t("sentBack")}
             </button>
@@ -253,13 +269,16 @@ function ScanCustomer() {
 
 export function RepPurchases() {
   const t = useTranslations("toman.rp");
+  const ta = useTranslations("toman.answer");
   const ts = useTranslations("toman.pstate");
   const way = useWay();
   const q = usePurchases(3_000);
   const mine = (q.data?.purchases ?? []).filter((p) => p.role === "representative");
   const asking = mine.filter((p) => p.state === "requested");
   const toReceive = mine.filter((p) => (p.state === "held" || p.state === "sent") && !p.sentBack);
-  const rest = mine.filter((p) => !asking.includes(p) && !toReceive.includes(p)).slice(0, 10);
+  // Sent back, and the customer marked it paid all the same: it still needs "Not received".
+  const backButSent = mine.filter((p) => p.state === "sent" && p.sentBack && p.escrow);
+  const rest = mine.filter((p) => !asking.includes(p) && !toReceive.includes(p) && !backButSent.includes(p)).slice(0, 10);
   return (
     <>
       <Card title={t("buyTitle")} hint={t("buyHint")}>
@@ -281,6 +300,23 @@ export function RepPurchases() {
           <ul className="divide-y divide-border">
             {toReceive.map((p) => (
               <ReceiveRow key={p.id} p={p} />
+            ))}
+          </ul>
+        </Card>
+      ) : null}
+      {backButSent.length ? (
+        <Card title={ta("title")}>
+          <ul className="divide-y divide-border">
+            {backButSent.map((p) => (
+              <li key={p.id} className="flex flex-col gap-sm py-md" data-testid="rep-back-but-sent">
+                <p className="flex flex-wrap justify-between gap-sm text-sm">
+                  <span dir="auto">{customerOf(p, t("customer"))}</span>
+                  <Toman value={p.toman} />
+                </p>
+                <Msg tone="danger">{ta("sentBack")}</Msg>
+                <SilenceNote silence={p.silence} mine />
+                <NotReceived parts={[{ dealId: p.escrow!.dealId, partId: 0 }]} reason={3} />
+              </li>
             ))}
           </ul>
         </Card>

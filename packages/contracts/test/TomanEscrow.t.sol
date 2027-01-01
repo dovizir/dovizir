@@ -262,18 +262,16 @@ contract TomanEscrowTest is TomanBase {
         assertEq(_bal(cust, tidB), 4_900e6);
     }
 
-    function test_silenceAfterSent_disputes_neverReleases() public {
-        _optIn(4);
+    function test_silenceAfterSent_isReceipt_released() public {
         uint256 id = _shopSale(100e6);
         _sent(id, 0, rep1);
         uint256 sABal = _bal(sA, tidB);
-        vm.warp(block.timestamp + 48 hours);
+        vm.warp(block.timestamp + 3 days);
         vm.prank(outsider);
         escrow.settle(id, 0);
-        _is(id, 0, TomanEscrow.State.Disputed);
-        assertEq(escrow.partOf(id, 0).reason, 0, "auto");
-        assertEq(_bal(sA, tidB), sABal, "not released");
-        assertEq(_bal(address(escrow), tidB), 100e6);
+        _is(id, 0, TomanEscrow.State.Closed);
+        assertEq(_bal(sA, tidB), sABal + 100e6, "released to the payee");
+        assertEq(_bal(address(escrow), tidB), 0);
     }
 
     function test_onlyThePayerMarksSent_onlyTheConfirmerConfirms() public {
@@ -337,7 +335,7 @@ contract TomanEscrowTest is TomanBase {
         _float(rep1, 500e6);
         assertEq(escrow.floatOf(sA, rep1, tidA), 500e6);
         vm.prank(rep1);
-        uint256 id = escrow.openFromFloat(sA, tidA, 200e6, custA);
+        uint256 id = escrow.openFromFloat(sA, tidA, 200e6, custA, false);
         assertEq(escrow.floatOf(sA, rep1, tidA), 300e6, "reserved");
         vm.prank(sA);
         vm.expectRevert("Toman: not in the float");
@@ -352,7 +350,7 @@ contract TomanEscrowTest is TomanBase {
     function test_flow2_reservationExpires_backToTheFloat_thenWithdrawn() public {
         _float(rep1, 500e6);
         vm.prank(rep1);
-        uint256 id = escrow.openFromFloat(sA, tidA, 200e6, custA);
+        uint256 id = escrow.openFromFloat(sA, tidA, 200e6, custA, false);
         vm.warp(block.timestamp + 15 minutes);
         escrow.settle(id, 0);
         assertEq(escrow.floatOf(sA, rep1, tidA), 500e6);
@@ -363,17 +361,17 @@ contract TomanEscrowTest is TomanBase {
         assertEq(_bal(address(escrow), tidA), 0);
     }
 
-    function test_flow2_customerPaid_repSilent_disputeAfter48h() public {
+    function test_flow2_customerPaid_noCode_repSilent_disputeAfter3Days() public {
         _optIn(4);
         _float(rep1, 500e6);
         vm.prank(rep1);
-        uint256 id = escrow.openFromFloat(sA, tidA, 200e6, custA);
+        uint256 id = escrow.openFromFloat(sA, tidA, 200e6, custA, false);
         vm.prank(custA);
         escrow.markSent(id, 0, keccak256("card-receipt"), 0);
         vm.warp(block.timestamp + 15 minutes);
         vm.expectRevert("Toman: not due");
         escrow.settle(id, 0); // stays reserved
-        vm.warp(block.timestamp + 48 hours);
+        vm.warp(block.timestamp + 3 days);
         escrow.settle(id, 0);
         _is(id, 0, TomanEscrow.State.Disputed);
         assertEq(escrow.floatOf(sA, rep1, tidA), 300e6);
@@ -383,16 +381,16 @@ contract TomanEscrowTest is TomanBase {
         _float(rep1, 500e6);
         vm.prank(rep1);
         vm.expectRevert("Toman: not your member");
-        escrow.openFromFloat(sA, tidA, 100e6, cust);
+        escrow.openFromFloat(sA, tidA, 100e6, cust, false);
         vm.prank(rep2);
         vm.expectRevert("Toman: float too small");
-        escrow.openFromFloat(sA, tidA, 100e6, custA);
+        escrow.openFromFloat(sA, tidA, 100e6, custA, false);
     }
 
     function test_flow2_paidBackToFloat_whenCustomerGivesWay() public {
         _float(rep1, 500e6);
         vm.prank(rep1);
-        uint256 id = escrow.openFromFloat(sA, tidA, 200e6, custA);
+        uint256 id = escrow.openFromFloat(sA, tidA, 200e6, custA, false);
         vm.prank(custA);
         escrow.returnToOwner(id, 0);
         assertEq(escrow.floatOf(sA, rep1, tidA), 500e6);

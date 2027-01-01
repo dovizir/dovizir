@@ -19,7 +19,9 @@ export const PUSH_STRINGS_URL = "/__push/strings.json";
 /** Catalogue keys of v1push.n (one per indexer push type, plus `generic`). */
 export const PUSH_STRING_KEYS = [
   "deskRfq", "deskAccepted", "deskReceipt", "deskSent", "deskJoin", "deskRejected",
-  "quote", "bank", "settled", "rejected", "joined", "recovery", "device", "recoveryContacts", "generic",
+  "quote", "bank", "settled", "rejected", "joined", "recovery", "device", "recoveryContacts",
+  // The bodies of the first three carry {time}: the service worker puts the release time in.
+  "tomanAnswer", "tomanAnswerDispute", "tomanAnswerOwner", "tomanCounted", "tomanReleased", "generic",
 ] as const;
 export type PushStringKey = (typeof PUSH_STRING_KEYS)[number];
 export interface PushStrings {

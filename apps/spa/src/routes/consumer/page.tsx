@@ -27,6 +27,8 @@ import { useIsMember, useSponsorCheck } from "@/lib/v1c/hooks";
 import { SHOP_ESCROW } from "@/lib/shop/flag";
 import { TOMAN } from "@/lib/toman/flag";
 import { TomanHomeLinks } from "@/components/toman/home-links";
+import { AwaitingAnswers } from "@/components/toman/answer";
+import { TomanOwed } from "@/components/toman/owed";
 import { V1leaveSponsorWarning } from "@/components/v1leave-sponsor-warning";
 
 /** Home: ONE aggregated IOU number (tranches hidden) + recent activity. */
@@ -82,6 +84,9 @@ export default function HomePage() {
     return (
       <div className="flex flex-col gap-xl">
         <V1cRecoveryBanner />
+        {/* A removed customer too: silence still counts as receipt. */}
+        {TOMAN ? <AwaitingAnswers /> : null}
+        {TOMAN ? <TomanOwed /> : null}
         <MigrateBanner />
         {total > 0n ? (
           <p className="rounded-md bg-surface p-lg text-sm text-foreground shadow-sm" data-testid="await-balance">
@@ -102,6 +107,8 @@ export default function HomePage() {
   return (
     <div className="flex flex-col gap-xl">
       <V1cRecoveryBanner />
+      {TOMAN ? <AwaitingAnswers /> : null}
+      {TOMAN ? <TomanOwed /> : null}
       <MigrateBanner />
       <V1leaveSponsorWarning />
       <V1cRecoveryPrompt />

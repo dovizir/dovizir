@@ -140,19 +140,21 @@ contract StepRouter {
     /// @notice The sarraf that pays when `who`, a party of the part, may take
     /// the deadline-bound TomanEscrow step `step` now (the deal's sarraf);
     /// zero otherwise. markSent, dispute, addEvidence, refuseJudge and
-    /// drawJudges by the part's payer or confirmer; payOut by the customer.
+    /// drawJudges by the part's payer or confirmer, dispute by the hawala's
+    /// owner too; payOut by the customer.
     function partyStep(uint256 id, uint256 partId, address who, bytes4 step) public view returns (address) {
         TomanEscrow t = TomanEscrow(tomanEscrow);
         if (who == address(0) || partId >= t.partCount(id)) return address(0);
         TomanEscrow.Deal memory d = t.dealOf(id);
         if (step == PAY_OUT) return who == d.customer && d.open == 0 && d.confirmed != 0 ? d.sarraf : address(0);
         TomanEscrow.Part memory p = t.partOf(id, partId);
-        if (who != p.payer && who != p.confirmer) return address(0);
+        if (who != p.payer && who != p.confirmer && !(step == DISPUTE && who == d.owner)) return address(0);
         TomanEscrow.State st = p.state;
         bool evidence = block.timestamp < p.disputedAt + t.EVIDENCE_WINDOW();
         bool ok;
         if (step == MARK_SENT) ok = st == TomanEscrow.State.Waiting && who == p.payer && block.timestamp < d.payBy;
-        else if (step == DISPUTE) ok = st == TomanEscrow.State.Sent;
+        // Also once silence counted as receipt, until the part is paid out.
+        else if (step == DISPUTE) ok = st == TomanEscrow.State.Sent || (st == TomanEscrow.State.Confirmed && p.silenceReleases);
         else if (step == ADD_EVIDENCE) ok = evidence && (st == TomanEscrow.State.Disputed || st == TomanEscrow.State.Undecided);
         else if (step == REFUSE_JUDGE) ok = evidence && st == TomanEscrow.State.Disputed;
         else if (step == DRAW_JUDGES) ok = st == TomanEscrow.State.Disputed && p.drawBlock != 0 && block.number > p.drawBlock;

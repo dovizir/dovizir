@@ -48,6 +48,7 @@ import {
   customerRefusal,
   nameTerms,
   NAME_RE_BAD,
+  noteUnconfirmed,
   openDeal,
   posUsable,
   setDealStatus,
@@ -55,7 +56,8 @@ import {
   type Figures,
   type Rep,
 } from "./toman-store.js";
-import type { EscrowChain } from "./toman-escrow-chain.js";
+import type { EscrowChain, OnLinked } from "./toman-escrow-chain.js";
+import type { TomanAnswers } from "./toman-answers.js";
 import { codeFromScan, normalizeCode, parseImage, repOfCode, usdtForToman } from "./toman-sales.js";
 import {
   adoptFloatDeal,
@@ -99,6 +101,8 @@ export interface TomanPurchaseDeps {
   escrow: EscrowChain | null;
   now: () => number;
   limited: (who: string, reply: FastifyReply) => boolean;
+  answers?: TomanAnswers;
+  onLinked?: OnLinked;
   /** First block to look for float deals in when nothing was scanned yet (the deployment's start block). */
   floatScanFrom?: bigint;
 }
@@ -248,7 +252,7 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
     encodeFunctionData({
       abi: tomanEscrowAbi,
       functionName: "openFromFloat",
-      args: [p.sarraf as Hex, p.trancheId!, p.usdt, p.customer as Hex],
+      args: [p.sarraf as Hex, p.trancheId!, p.usdt, p.customer as Hex, p.way === "cash"],
     });
 
   const view = (p: Purchase, role: Role) => {
@@ -278,9 +282,10 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
       receipts,
       sentBack: back,
       escrow: p.escrowId === null ? null : { dealId: str(p.escrowId), part: p.partState ?? "waiting" },
+      silence: p.state !== "done" && p.escrowId !== null ? (deps.answers?.open(p.escrowId, 0) ?? null) : null,
       ...(p.adopted && role !== "customer" ? { unrequested: true } : {}),
     };
-    if (role === "customer") return { ...base, ...(p.state === "requested" && !p.rep && p.pickup ? { pickup: p.pickup } : {}) };
+    if (role === "customer") return { ...base, usuallyAnswers: p.rep && (p.state === "held" || p.state === "sent") ? (deps.answers?.speed(p.rep) ?? null) : null, ...(p.state === "requested" && !p.rep && p.pickup ? { pickup: p.pickup } : {}) };
     const n = checkedName(db, key, p.customer, deps.homeOf(p.customer));
     const hold = role === "representative" && p.state === "requested" && deps.escrow && p.trancheId !== null && (p.answerBy ?? 0) >= now();
     return {
@@ -316,6 +321,8 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
     const hit = deals.find(
       (x) =>
         x.customerPays &&
+        // Held as cash, silence never releases: only for a purchase the customer asked to pay in cash.
+        (x.cash === undefined || x.cash === (p.way === "cash")) &&
         x.owner === p.sarraf &&
         x.sarraf === p.sarraf &&
         x.customer === p.customer &&
@@ -333,7 +340,7 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
     const other = purchaseByEscrowId(db, hit.dealId);
     if (other && !other.adopted) return "that escrow deal belongs to another purchase";
     const t = now();
-    return db.transaction((): string | null => {
+    const refused = db.transaction((): string | null => {
       // A hold the server already recorded on its own (seen on chain before this link): this purchase takes it over.
       if (other?.adopted) db.prepare("DELETE FROM toman_purchases WHERE id = ? AND adopted = 1 AND ledger_done = 0").run(other.id);
       if (fresh.state === "expired") {
@@ -361,6 +368,8 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
       setDealStatus(db, fresh.id, "open", t);
       return null;
     })();
+    if (refused === null) deps.onLinked?.(hit.dealId, 1);
+    return refused;
   }
 
   async function refresh(p: Purchase): Promise<Purchase> {
@@ -379,6 +388,7 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
       setDealStatus(db, p.id, "disputed", t);
     } else {
       updatePurchase(db, p.id, { partState: shown }, t);
+      if (part.bySilence && fresh.rep) noteUnconfirmed(db, fresh.rep, `purchase:${p.id}`);
       if (part.paid) completePurchase(db, d, loadTomanSettings(db), getPurchase(db, p.id)!, t);
       else if (part.toPayee === 0n) endPurchase(db, getPurchase(db, p.id)!, fresh.paidAt === null && fresh.payBy !== null && t >= fresh.payBy ? "expired" : "returned", t);
       else {
@@ -407,7 +417,9 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
           const acct = accountsOf(db, r.rep);
           const account = (acct.find((a) => a.pays && a.receives) ?? acct.find((a) => a.pays) ?? acct[0])?.id ?? null;
           const id = adoptFloatDeal(db, { ...x, payBy: t + Math.max(0, x.payBy - x.blockTime) }, rate, account, t);
-          if (id) console.warn(`[toman] float deal ${x.dealId} held by a representative without a request: recorded as ${id}`);
+          if (!id) continue;
+          console.warn(`[toman] float deal ${x.dealId} held by a representative without a request: recorded as ${id}`);
+          deps.onLinked?.(x.dealId, 1);
         }
         setFloatScanCursor(db, next);
       })();

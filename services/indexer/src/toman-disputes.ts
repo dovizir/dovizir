@@ -49,6 +49,13 @@ export interface ChainPart {
   payee: string;
   state: PartState;
   since: number;
+  /** When `settle` may next act on it (0: never); paused time is in it. */
+  due: number;
+  /**
+   * While sent: silence until `due` releases the hawala (else it opens a
+   * dispute). Still set once confirmed: nobody answered, silence counted it.
+   */
+  silenceReleases: boolean;
   disputedAt: number;
   reason: number;
   drawBlock: bigint;
@@ -59,6 +66,9 @@ export interface ChainPart {
   /** Who may decide now (zero: nobody). */
   judgeNow: string;
 }
+
+/** Nobody has answered it: it waits for an answer, or silence counted it as received and it is not paid out yet. */
+export const unanswered = (p: Pick<ChainPart, "state" | "silenceReleases">) => p.state === "sent" || (p.state === "confirmed" && p.silenceReleases);
 
 export interface ChainDeal {
   owner: string;
@@ -120,9 +130,10 @@ export function viemDisputeChain(client: PublicClient, address: `0x${string}`, c
       return { number: b.number, timestamp: Number(b.timestamp) };
     },
     async part(dealId, partId) {
-      const [p, now] = await Promise.all([
+      const [p, now, due] = await Promise.all([
         read<Record<string, unknown>>("partOf", [dealId, BigInt(partId)]),
         read<string>("judgeNow", [dealId, BigInt(partId)]),
+        read<bigint>("dueAt", [dealId, BigInt(partId)]),
       ]);
       return {
         amount: p.amount as bigint,
@@ -132,6 +143,8 @@ export function viemDisputeChain(client: PublicClient, address: `0x${string}`, c
         payee: lc(p.payee as string),
         state: STATES[Number(p.state)] ?? "closed",
         since: Number(p.since),
+        due: Number(due),
+        silenceReleases: p.silenceReleases as boolean,
         disputedAt: Number(p.disputedAt),
         reason: Number(p.reason),
         drawBlock: p.drawBlock as bigint,
@@ -176,7 +189,7 @@ export function viemDisputeChain(client: PublicClient, address: `0x${string}`, c
           } catch {
             continue;
           }
-          if (!["DealOpened", "PartAdded", "PartStatus", "Evidence", "Disputed", "JudgesDrawn", "JudgeRefused", "DealPaid", "PartClosed", "PayerAssigned"].includes(ev.eventName)) continue;
+          if (!["DealOpened", "PartAdded", "PartStatus", "Evidence", "Disputed", "JudgesDrawn", "JudgeRefused", "DealPaid", "ReceivedBySilence", "PartClosed", "PayerAssigned"].includes(ev.eventName)) continue;
           if (ev.args.id !== dealId) continue;
           const block = Number(BigInt(l.blockNumber));
           fresh.push({ name: ev.eventName, args: ev.args, block, logIndex: Number(BigInt(l.logIndex)), time: await timeOf(block), tx: l.transactionHash });
@@ -247,6 +260,8 @@ export function initDisputeSchema(db: DB): void {
     CREATE INDEX IF NOT EXISTS toman_disputes_j2 ON toman_disputes (judge2);
     CREATE TABLE IF NOT EXISTS toman_dispute_cursor (id INTEGER PRIMARY KEY CHECK (id = 1), block TEXT NOT NULL);
     -- Disputes the scan saw but could not record yet (an RPC error, a deal not linked yet): retried, never lost.
+    -- "Not received" answers the keeper's key sent, per account (RELAYS_PER_DAY).
+    CREATE TABLE IF NOT EXISTS toman_relays (id INTEGER PRIMARY KEY, account TEXT NOT NULL, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS toman_dispute_pending (escrow_id TEXT NOT NULL, part INTEGER NOT NULL, since INTEGER NOT NULL, PRIMARY KEY (escrow_id, part));
     -- Evidence one side added (or is about to add). Image or note encrypted; the hash is what goes on chain.
     CREATE TABLE IF NOT EXISTS toman_evidence (

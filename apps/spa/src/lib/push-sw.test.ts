@@ -43,6 +43,12 @@ describe("push routing map", () => {
     [{ t: "joined" }, "/"],
     [{ t: "recovery" }, "/recovery#cancel-recovery"],
     [{ t: "recovery-contacts" }, "/recovery#dovizir"],
+    [{ t: "toman-answer", id: "7-0", at: 1_800_000_000 }, "/toman-dispute?deal=7&part=0"],
+    [{ t: "toman-answer-dispute", id: "12-3" }, "/toman-dispute?deal=12&part=3"],
+    [{ t: "toman-answer-owner", id: "12-3" }, "/desk/judge?deal=12&part=3"],
+    [{ t: "toman-answer-owner" }, "/desk/judge"],
+    [{ t: "toman-counted", id: "12-3" }, "/toman-dispute?deal=12&part=3"],
+    [{ t: "toman-released", id: "7-x" }, "/toman-dispute"],
     [{ t: "something-new" }, "/"],
     [null, "/"],
   ])("%j → %s", (data, route) => {
@@ -83,6 +89,21 @@ describe("push rendering", () => {
     expect(n.title).toBe(fa.v1push.n.recovery.title);
     expect(n.body).toBe(fa.v1push.n.recovery.body);
     expect(api.render({ t: "recovery" }, stored("en", en)).body).toMatch(/cancel now/);
+  });
+
+  it("a toman reminder gives the exact release time in the person's own language, and stays on screen", () => {
+    const at = 1_800_000_000;
+    const o = { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" } as const;
+    for (const [l, cat] of [["en", en], ["fa", fa]] as const) {
+      const time = new Date(at * 1000).toLocaleString(l, o);
+      const n = api.render({ t: "toman-answer", id: "7-0", at }, stored(l, cat));
+      expect(n.body).toBe(cat.v1push.n.tomanAnswer.body.replace("{time}", time));
+      expect(n.body).toContain(time);
+      expect(n.urgent).toBe(true);
+      // Strings stored by an older app: the built-in text, still with the time.
+      expect(api.render({ t: "toman-answer-dispute", id: "7-0", at }, null).body).toContain(new Date(at * 1000).toLocaleString("fa", o));
+    }
+    expect(api.render({ t: "toman-answer", id: "7-0" }, stored("en", en)).body).not.toContain("{time}");
   });
 
   it("an unknown type shows the generic text", () => {

@@ -57,31 +57,51 @@ function EntryRows({ entries, testId, me }: { entries: LedgerEntry[]; testId: st
               {counts(e) ? t("counted") : (me === "representative" ? e.signedBy.representative : e.signedBy.sarraf) ? t("waitingOther") : t("waitingYou")}
             </span>
           </span>
+          {e.unconfirmed ? (
+            <span className="w-full text-xs text-danger" data-testid="entry-unconfirmed">
+              {t("unconfirmed")}
+            </span>
+          ) : null}
         </li>
       ))}
     </ul>
   );
 }
 
-/** The entries one side still has to sign, and the button that signs them all. */
+/** How many entries nobody confirmed are listed, the newest first. */
+const SHOW_UNCONFIRMED = 10;
+
+/** The entries one side still has to sign, the button that signs them all, and the toman nobody confirmed (counted, but worth a question). */
 export function SignEntries({ rep, side, entries, testId, buttonId }: { rep: Hex; side: "representative" | "sarraf"; entries: LedgerEntry[]; testId: string; buttonId: string }) {
   const t = useTranslations("toman.ledger");
   const signer = useTomanSigner();
   const { busy, error, run } = useRun();
   const open = entries.filter((e) => !counts(e));
   const mine = open.filter((e) => !(side === "representative" ? e.signedBy.representative : e.signedBy.sarraf));
-  if (!open.length) return <p className="text-xs text-muted">{t("allSigned")}</p>;
+  const silent = entries.filter((e) => e.unconfirmed && counts(e)).sort((a, b) => b.createdAt - a.createdAt || b.seq - a.seq);
   return (
     <div className="flex flex-col gap-sm">
-      <p className="text-sm font-medium text-foreground">{t("unsigned")}</p>
-      <EntryRows entries={open} testId={testId} me={side} />
-      {mine.length ? (
-        <button type="button" className={btnCls} data-testid={buttonId} disabled={busy} onClick={() => run(async () => (await signer.signEntries(rep, mine.slice(0, 50).map((e) => e.hash))))}>
-          {t("sign", { n: mine.length })}
-        </button>
+      {open.length ? (
+        <>
+          <p className="text-sm font-medium text-foreground">{t("unsigned")}</p>
+          <EntryRows entries={open} testId={testId} me={side} />
+          {mine.length ? (
+            <button type="button" className={btnCls} data-testid={buttonId} disabled={busy} onClick={() => run(async () => (await signer.signEntries(rep, mine.slice(0, 50).map((e) => e.hash))))}>
+              {t("sign", { n: mine.length })}
+            </button>
+          ) : null}
+          <p className="text-xs text-muted">{t("whySign")}</p>
+          {error ? <Msg tone="danger">{error}</Msg> : null}
+        </>
+      ) : (
+        <p className="text-xs text-muted">{t("allSigned")}</p>
+      )}
+      {silent.length ? (
+        <>
+          <p className="text-sm font-medium text-foreground">{t("unconfirmedTitle")}</p>
+          <EntryRows entries={silent.slice(0, SHOW_UNCONFIRMED)} testId={`${testId}-silent`} me={side} />
+        </>
       ) : null}
-      <p className="text-xs text-muted">{t("whySign")}</p>
-      {error ? <Msg tone="danger">{error}</Msg> : null}
     </div>
   );
 }

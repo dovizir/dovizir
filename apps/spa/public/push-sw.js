@@ -3,8 +3,9 @@
  * Workbox service worker by `workbox.importScripts` (vite.config.ts), so the
  * app-shell precache stays exactly as generateSW builds it.
  *
- * A push payload is only `{ "t": <type>, "id"?: <order/rfq id> }` (the
- * indexer never sends amounts, names or bank text). The notification text
+ * A push payload is only `{ "t": <type>, "id"?: <order/rfq id>, "at"?: <unix
+ * time> }` (`at`: a toman part's release time, put into the text here as the
+ * phone's own time; the indexer never sends amounts, names or bank text). The notification text
  * comes from the user's own locale catalogue (messages/*.json, namespace
  * v1push.n), which the app writes into Cache Storage (lib/push.ts); a minimal
  * fa/en fallback covers a cleared cache. The click opens the matching route;
@@ -33,6 +34,11 @@
     recovery: "recovery",
     "device-added": "device",
     "recovery-contacts": "recoveryContacts",
+    "toman-answer": "tomanAnswer",
+    "toman-answer-dispute": "tomanAnswerDispute",
+    "toman-answer-owner": "tomanAnswerOwner",
+    "toman-counted": "tomanCounted",
+    "toman-released": "tomanReleased",
   };
 
   /** The in-app route a notification opens. Never anything but a same-origin path. */
@@ -55,6 +61,15 @@
       case "settled":
       case "rejected":
         return id ? "/orders/" + id : "/orders";
+      case "toman-answer":
+      case "toman-answer-dispute":
+      case "toman-answer-owner":
+      case "toman-counted":
+      case "toman-released": {
+        // <deal>-<part>; the owner is a sarraf, whose page for it is on its desk
+        var m = id && /^(\d{1,30})-(\d{1,2})$/.exec(id);
+        return (t === "toman-answer-owner" ? "/desk/judge" : "/toman-dispute") + (m ? "?deal=" + m[1] + "&part=" + m[2] : "");
+      }
       case "joined":
         return "/";
       case "recovery":
@@ -82,6 +97,26 @@
           title: "دستگاه تازه‌ای به حساب شما اضافه شد",
           body: "آن دستگاه می‌تواند پول شما را خرج کند. اگر کار شما نبود، همین حالا حذفش کنید.",
         },
+        tomanAnswer: {
+          title: "این تومان به حسابتان رسید؟",
+          body: "اگر تا {time} پاسخ ندهید، تومان رسیده فرض می‌شود و حواله آزاد می‌شود.",
+        },
+        tomanAnswerDispute: {
+          title: "این تومان به حسابتان رسید؟",
+          body: "اگر تا {time} پاسخ ندهید، اختلاف خودبه‌خود باز می‌شود.",
+        },
+        tomanAnswerOwner: {
+          title: "نماینده‌تان هنوز پاسخ نداده است",
+          body: "مشتری یک پرداخت تومانی را فرستاده‌شده ثبت کرده است. اگر تا {time} کسی پاسخ ندهد، تومان رسیده فرض می‌شود و حوالهٔ شما آزاد می‌شود.",
+        },
+        tomanCounted: {
+          title: "مهلت پاسخ گذشت",
+          body: "این تومان رسیده فرض شد، ولی حواله هنوز در امانت است. اگر تومان نرسیده، همین حالا «نرسیده» را بزنید.",
+        },
+        tomanReleased: {
+          title: "حواله آزاد شد",
+          body: "در مهلت پاسخی داده نشد، پس تومان رسیده فرض شد. برای دیدن معامله برنامه را باز کنید.",
+        },
         generic: { title: "دویزیر", body: "چیزی تغییر کرد. برای دیدنش برنامه را باز کنید." },
       },
     },
@@ -97,10 +132,41 @@
           title: "A new device was added to your account",
           body: "It can spend your money. If this wasn't you, remove it now.",
         },
+        tomanAnswer: {
+          title: "Did this toman arrive?",
+          body: "If you do not answer by {time}, it counts as received and the hawala is released.",
+        },
+        tomanAnswerDispute: {
+          title: "Did this toman arrive?",
+          body: "If you do not answer by {time}, a dispute opens by itself.",
+        },
+        tomanAnswerOwner: {
+          title: "Your representative has not answered yet",
+          body: "A customer marked a toman payment as sent. If nobody answers by {time}, it counts as received and your hawala is released.",
+        },
+        tomanCounted: {
+          title: "The time to answer has passed",
+          body: "This toman counts as received, but the hawala is still in escrow. If the toman did not arrive, tap “Not received” now.",
+        },
+        tomanReleased: {
+          title: "The hawala was released",
+          body: "Nobody answered in time, so the toman counted as received. Open the app to see the deal.",
+        },
         generic: { title: "Dovizir", body: "Something changed. Open the app to see it." },
       },
     },
   };
+
+  /** A release time in full, in this phone's time zone. */
+  function exactTime(at, lang) {
+    if (typeof at !== "number" || !isFinite(at)) return "—";
+    var o = { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" };
+    try {
+      return new Date(at * 1000).toLocaleString(lang, o);
+    } catch (e) {
+      return new Date(at * 1000).toLocaleString("en", o);
+    }
+  }
 
   /** Title/body/dir/lang for a payload, from the stored catalogue or the fallback. */
   function render(data, stored) {
@@ -108,14 +174,15 @@
     var key = KEYS[data && data.t] || "generic";
     var msg = (s.n && s.n[key]) || FALLBACK.fa.n[key] || (s.n && s.n.generic) || FALLBACK.fa.n.generic;
     var id = data && typeof data.id === "string" && ID.test(data.id) ? data.id : "";
+    var lang = typeof s.locale === "string" ? s.locale : "fa";
     return {
       title: msg.title,
-      body: msg.body,
+      body: msg.body.replace("{time}", exactTime(data && data.at, lang)),
       dir: s.dir === "ltr" ? "ltr" : "rtl",
-      lang: typeof s.locale === "string" ? s.locale : "fa",
+      lang: lang,
       tag: key + (id ? ":" + id : ""),
       url: routeFor(data),
-      urgent: key === "recovery" || key === "device" || key === "recoveryContacts",
+      urgent: key === "recovery" || key === "device" || key === "recoveryContacts" || key.indexOf("tomanAnswer") === 0 || key === "tomanCounted",
     };
   }
 

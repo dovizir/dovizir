@@ -52,6 +52,9 @@ contract ProtocolGuard {
 
     /// Timestamp the current/last pause ends (0 = never paused).
     uint64 public pausedUntil;
+    /// When that pause began, and the length of every pause before it.
+    uint64 internal _pausedAt;
+    uint128 internal _pausedBefore;
 
     /// The rate before any announced raise takes effect (see {issuanceFeeBps}).
     uint256 internal _feeBps = INITIAL_ISSUANCE_FEE_BPS;
@@ -94,6 +97,14 @@ contract ProtocolGuard {
 
     function paused() public view returns (bool) {
         return block.timestamp < pausedUntil;
+    }
+
+    /// Seconds the protocol has been paused so far, over all pauses. A clock
+    /// that must stand still during a pause subtracts the difference (see
+    /// {TomanEscrow.dueAt}).
+    function pausedSeconds() public view returns (uint256) {
+        uint256 end = paused() ? block.timestamp : pausedUntil;
+        return _pausedBefore + (end - _pausedAt);
     }
 
     function walletCapOf(address account) public view returns (uint256) {
@@ -216,6 +227,8 @@ contract ProtocolGuard {
     function pause() external onlyMaintainer {
         require(!paused(), "Guard: already paused");
         require(pausedUntil == 0 || block.timestamp >= uint256(pausedUntil) + COOLDOWN, "Guard: cooldown");
+        _pausedBefore += pausedUntil - _pausedAt;
+        _pausedAt = uint64(block.timestamp);
         pausedUntil = uint64(block.timestamp + PAUSE_MAX);
         emit Paused(pausedUntil);
     }
