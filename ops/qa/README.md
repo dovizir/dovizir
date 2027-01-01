@@ -70,6 +70,9 @@ Flows 3 and 4 (large orders split over several representatives) on the same kind
 ## Toman disputes e2e (`e2e-toman-dispute.mjs`)
 A dispute run to each of its endings, on the same kind of fresh local stack as flow 1 (`TOMAN_KEEPER_KEY` in `$QA_HOME/secrets.env`, `TWAB_WINDOW=120`, `e2e-origin.Caddyfile`). Five certified desks (the customer's sarraf, the deal's sarraf and three judges who agree to judge on `/desk/judge`) and four flow-1 sales marked sent: the shop gives way; the first judge decides (after the customer refuses one drawn judge); nobody answers for 48 hours so the keeper opens the dispute and the second judge decides; neither judge decides, the part is Undecided and both sides sign a split. After each ending the customer downloads the Persian evidence PDF and the script checks its `records.json` and embedded images against the escrow (with `evidence-pdf-files.mts`). `OUT=<dir> node ops/qa/e2e-toman-dispute.mjs $PUBLIC_ORIGIN` shoots every dispute screen at 360px in en and fa into `$OUT`, with the PDFs.
 
+## Sealed payments e2e (`e2e-sealed-pay.mjs`)
+A payment to a @handle with real accounts, bundler, paymaster and indexer on a **fresh local anvil stack** of your own: delivered in about a second, returned when the recipient cannot hold more, and taken back by the payer when nobody opens it. It checks that no server answer contains the recipient's address and prints the gas. No browser needed; usage is in the script's header. It moves the chain's clock.
+
 Anvil exposes cheat methods (`anvil_reset`, `evm_increaseTime`, `anvil_setBalance`),
 and its accounts are **unlocked**: #0 is the maintainer, #1 the demo sarraf.
 Without the guard, anyone on the internet could wipe the demo mid-pitch, or act

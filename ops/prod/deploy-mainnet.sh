@@ -10,6 +10,8 @@
 # Optional: RECOVERY_SIGNER (the dedicated wallet that signs Dovizir's phone + email
 #           recoveries; NOT the maintainer or deployer. Unset = that recovery is off
 #           until the maintainer calls RecoveryModule.setDovizirRecoverer),
+#           SEAL_OPENER (the server's account that opens sealed payments, printed by
+#           ops/prod/seal-opener.mjs; unset = none until SealedPay.setOpener),
 #           USDT (default: Tether's USDT on Celo / Base; REQUIRED on testnets — a 6-dp
 #           test token), ETHERSCAN_API_KEY (Celoscan/Basescan; verifies sources).
 #
@@ -59,6 +61,12 @@ fail() { echo "  ✗ $*"; exit 1; }
 echo "  ✓ USDT $USDT: $(cast call "$USDT" "symbol()(string)" --rpc-url "$RPC_URL"), 6 decimals"
 DEPLOYER_ADDR=$(cd "$C" && cast wallet address $DEPLOYER)
 [ "${DEPLOYER_ADDR,,}" != "${MAINTAINER,,}" ] || fail "MAINTAINER must differ from the deployer"
+if [ -n "${SEAL_OPENER:-}" ]; then
+  export SEAL_OPENER
+  echo "  ✓ sealed payments are opened by $SEAL_OPENER"
+else
+  echo "  ! SEAL_OPENER unset (ops/prod/seal-opener.mjs prints it): members cannot pay each other until the maintainer calls SealedPay.setOpener"
+fi
 if [ -n "${RECOVERY_SIGNER:-}" ]; then
   [ "${RECOVERY_SIGNER,,}" != "${MAINTAINER,,}" ] && [ "${RECOVERY_SIGNER,,}" != "${DEPLOYER_ADDR,,}" ] \
     || fail "RECOVERY_SIGNER must be its own wallet (not the maintainer or deployer)"

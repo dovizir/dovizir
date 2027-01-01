@@ -54,7 +54,7 @@ keys)
   mkdir -p "$(dirname "$QA_KEYS")"; chmod 700 "$(dirname "$QA_KEYS")"
   if [ -f "$QA_KEYS" ]; then echo "keys exist: $QA_KEYS"; else
     ( umask 077
-      for k in DEPLOYER MAINTAINER SARRAF EXECUTOR UTILITY; do
+      for k in DEPLOYER MAINTAINER SARRAF EXECUTOR UTILITY SEAL_OPENER; do
         cast wallet new --eoa --json | jq -r --arg k "$k" '.data|if type=="array" then .[0] else . end|"\($k)_KEY=\(.private_key)"'
       done > "$QA_KEYS" )
     echo "wrote $QA_KEYS (testnet only)"
@@ -112,6 +112,8 @@ deploy)
     echo "== 4. DeployV1 (test USDT, ${TWAB_WINDOW}s backing window)"
     cast block-number --rpc-url "$RPC" > "$QA_DEPLOYMENTS/$CHAIN_ID.startblock"
     export DEV_WORDS_EXEMPT="$SARRAF" # a plain key can never register words (test chain only)
+    # Older keys.env files have no opener key: sealed payments then stay off.
+    if [ -n "${SEAL_OPENER_KEY:-}" ]; then SEAL_OPENER=$(RPC_URL="$RPC" node "$REPO/ops/prod/seal-opener.mjs"); export SEAL_OPENER; fi
     (cd "$C" && PRIVATE_KEY="$DEPLOYER_KEY" MAINTAINER="$MAINTAINER" TWAB_WINDOW="$TWAB_WINDOW" \
        forge script script/DeployV1.s.sol:DeployV1 --rpc-url "$RPC" --broadcast --slow \
        >"$QA_LOGS/deploy-celo-sepolia.log" 2>&1) || { tail -25 "$QA_LOGS/deploy-celo-sepolia.log"; exit 1; }

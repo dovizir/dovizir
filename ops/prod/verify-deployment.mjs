@@ -37,7 +37,7 @@ if (TETHER[chainId]) ok(getAddress(d.usdt) === getAddress(TETHER[chainId]), `bac
 
 console.log("code present");
 for (const k of ["usdt", "iouToken", "sarrafRegistry", "memberRegistry", "reservePool", "kycRegistry",
-  "recoveryModule", "protocolGuard", "paymaster", "entryPoint", "cbFactory", "costTreasury", "tankSwap", "shopEscrow", "tomanEscrow", "stepRouter"]) {
+  "recoveryModule", "protocolGuard", "paymaster", "entryPoint", "cbFactory", "costTreasury", "tankSwap", "shopEscrow", "tomanEscrow", "stepRouter", "sealedPay"]) {
   if (!d[k]) { ok(false, `${k} listed`); continue; }
   if (k === "tankSwap" && BigInt(d[k]) === 0n) { console.log("  · no USDT top-up swap on this chain"); continue; }
   ok((await pub.getCode({ address: d[k] }))?.length > 2, `${k} ${d[k]}`);
@@ -117,6 +117,18 @@ ok(eq(await r(d.reservePool, "handOutEscrow() view returns (address)"), d.tomanE
 ok(eq(await r(d.tomanEscrow, "iou() view returns (address)"), d.iouToken), "TomanEscrow.iou");
 ok(eq(await r(d.tomanEscrow, "members() view returns (address)"), d.memberRegistry), "TomanEscrow.members");
 ok(eq(await r(d.tomanEscrow, "sarrafs() view returns (address)"), d.sarrafRegistry), "TomanEscrow.sarrafs");
+
+console.log("sealed payments");
+ok(eq(await r(d.stepRouter, "sealedPay() view returns (address)"), d.sealedPay), "StepRouter.sealedPay");
+ok(await r(d.iouToken, "holdingExempt(address) view returns (bool)", [d.sealedPay]), "IouToken: sealed payments may hold any amount");
+ok(await r(d.paymaster, "isTarget(address) view returns (bool)", [d.sealedPay]), "Paymaster sponsors sealed payment calls");
+ok(eq(await r(d.sealedPay, "iou() view returns (address)"), d.iouToken), "SealedPay.iou");
+ok(eq(await r(d.sealedPay, "members() view returns (address)"), d.memberRegistry), "SealedPay.members");
+ok(eq(await r(d.sealedPay, "sarrafs() view returns (address)"), d.sarrafRegistry), "SealedPay.sarrafs");
+ok(eq(await r(d.sealedPay, "maintainer() view returns (address)"), d.maintainer), "SealedPay.maintainer");
+const opener = await r(d.sealedPay, "opener() view returns (address)");
+if (BigInt(opener) === 0n) console.log("  · no opener set: sealed payments only come back until the maintainer calls setOpener (ops/prod/seal-opener.mjs)");
+else console.log(`  · opened by ${opener} (compare with ops/prod/seal-opener.mjs)`);
 
 console.log("accounts");
 ok(eq(await r(d.recoveryModule, "memberRegistry() view returns (address)"), d.memberRegistry), "RecoveryModule.memberRegistry");
