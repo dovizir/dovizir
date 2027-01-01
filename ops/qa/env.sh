@@ -71,6 +71,12 @@ if ! grep -q '^TOMAN_DATA_KEY=' "$QA_HOME/secrets.env"; then
   ( umask 077; [ -z "$(tail -c1 "$QA_HOME/secrets.env" 2>/dev/null)" ] || echo >> "$QA_HOME/secrets.env"
     echo "TOMAN_DATA_KEY=$(openssl rand -hex 32)" >> "$QA_HOME/secrets.env" )
 fi
+# SARRAF_REQUEST_KEY encrypts what people send through the public /ask form (city,
+# sarraf, contacts). Kept apart from TOMAN_DATA_KEY. Added later: appended once.
+if ! grep -q '^SARRAF_REQUEST_KEY=' "$QA_HOME/secrets.env"; then
+  ( umask 077; [ -z "$(tail -c1 "$QA_HOME/secrets.env" 2>/dev/null)" ] || echo >> "$QA_HOME/secrets.env"
+    echo "SARRAF_REQUEST_KEY=$(openssl rand -hex 32)" >> "$QA_HOME/secrets.env" )
+fi
 
 # qa_send <cast send args…>: cast send that retries ONLY a stale-nonce refusal.
 # Public RPCs (forno) load-balance over replicas that can lag a block, so a fresh

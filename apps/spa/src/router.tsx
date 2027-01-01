@@ -119,6 +119,9 @@ export const router = createBrowserRouter([
     errorElement: <RouteError />,
     children: [{ path: "admin", element: L(() => import("./routes/admin/page")) }],
   },
+  // Public form for people whose sarraf does not use Dovizir, outside both shells
+  // (no wallet). Videos name this address: do not change it.
+  { path: "ask", element: L(() => import("./routes/ask/page")), errorElement: <RouteError /> },
   // Public donor page, outside both shells (no wallet). Off unless the flag is on.
   ...(DONOR_PLEDGES ? [{ path: "support", element: L(() => import("./routes/support/page")), errorElement: <RouteError /> }] : []),
   ...legacyRedirects,

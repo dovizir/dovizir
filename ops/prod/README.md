@@ -441,6 +441,16 @@ ops/prod/stack.sh start indexer        # needs the SAME indexer-secrets.env (the
 - [ ] Backups are copied off the box.
 - [ ] The real sarraf is onboarded **through the app**, not a script.
 
+## The form for people whose sarraf does not use Dovizir
+`/ask` (`$PROD_ORIGIN/ask`; videos name it, so it must not change) takes a city, a sarraf's name and two optional
+contacts. The maintainer reads the list on `/admin?tab=requests`, marks an entry as contacted or deletes it.
+- **Stored** encrypted under `SARRAF_REQUEST_KEY` (`env.sh` generates it in `indexer-secrets.env`). Without the key the
+  form refuses submissions. If the key is lost, the stored entries cannot be read, only deleted.
+- **Deleted** 90 days after they are sent: at indexer start, hourly, and before each read.
+- **Never back up** its own database file, `sarraf-requests.db` next to the indexer database (or `SARRAF_REQUESTS_DB`).
+  `backup.sh` does not touch it: a backup would keep entries past the 90 days the form promises.
+- The rate limit is per client IP (10 at once, then 10 an hour; 500 a day for everyone), kept in memory as a keyed hash.
+
 ## Donor page (off by default)
 `/support` takes pledges (not payments) from people who would help if the deposit charge does not cover costs.
 Turn it on only after the charity registration is real, because the page says it is, and after the fee and treasury

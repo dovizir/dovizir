@@ -17,6 +17,7 @@ import { useSearchParams } from "react-router-dom";
 import { OpsDashboard } from "./ops";
 import { RecoveryReview } from "./recovery";
 import { PledgeRegister } from "./pledges";
+import { SarrafRequests } from "./sarraf-requests";
 import { DONOR_PLEDGES } from "@/lib/support/flag";
 import { SHOP_ESCROW } from "@/lib/shop/flag";
 import { ShopAdminSection } from "@/components/shop/admin-section";
@@ -462,9 +463,10 @@ export default function AdminPage() {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [params, setParams] = useSearchParams();
   const wanted = params.get("tab");
-  const tab = wanted === "ops" || wanted === "recovery" || (DONOR_PLEDGES && wanted === "pledges") || (SHOP_ESCROW && wanted === "shopping") ? wanted : "console";
+  const tab = wanted === "ops" || wanted === "recovery" || wanted === "requests" || (DONOR_PLEDGES && wanted === "pledges") || (SHOP_ESCROW && wanted === "shopping") ? wanted : "console";
   const tr = useTranslations("recovery");
   const ts = useTranslations("support");
+  const ta = useTranslations("askSarraf");
   const tShop = useTranslations("shopping");
   // The dedicated recovery wallet may open the review queue, and nothing else.
   const signer = useReadContract({ address: a.recoveryModule, abi: recoveryModuleAbi, functionName: "dovizirRecoverer" });
@@ -519,11 +521,11 @@ export default function AdminPage() {
 
   const tabs = (
     <div role="tablist" className="flex flex-wrap gap-xs border-b border-border">
-      {(["console", "ops", "recovery", ...(DONOR_PLEDGES ? (["pledges"] as const) : []), ...(SHOP_ESCROW ? (["shopping"] as const) : [])] as const).map((k) => (
+      {(["console", "ops", "recovery", "requests", ...(DONOR_PLEDGES ? (["pledges"] as const) : []), ...(SHOP_ESCROW ? (["shopping"] as const) : [])] as const).map((k) => (
         <button key={k} type="button" role="tab" aria-selected={tab === k} data-testid={`admin-tab-${k}`}
           className={`-mb-px border-b-2 px-md py-sm text-sm font-medium ${tab === k ? "border-primary text-primary" : "border-transparent text-muted"}`}
           onClick={() => setParams(k === "console" ? {} : { tab: k }, { replace: true })}>
-          {k === "shopping" ? tShop("nav") : k === "pledges" ? ts("adminTab") : k === "recovery" ? tr("adminTab") : to(k === "ops" ? "tabOps" : "tabConsole")}
+          {k === "shopping" ? tShop("nav") : k === "pledges" ? ts("adminTab") : k === "requests" ? ta("adminTab") : k === "recovery" ? tr("adminTab") : to(k === "ops" ? "tabOps" : "tabConsole")}
         </button>
       ))}
     </div>
@@ -534,6 +536,14 @@ export default function AdminPage() {
       <div className="flex flex-col gap-lg">
         {tabs}
         <RecoveryReview />
+      </div>
+    );
+
+  if (tab === "requests")
+    return (
+      <div className="flex flex-col gap-lg">
+        {tabs}
+        <SarrafRequests />
       </div>
     );
 
