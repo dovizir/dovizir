@@ -55,10 +55,23 @@ export interface MaintainerDecision {
   closedAt: number | null;
 }
 
-/** GET /maintainer/decisions?state=open|closed — the maintainer's or approver's read session. */
+/** Pushed to a phone: only this type, never what it is about. `maintainer-urgent` repeats until acknowledged. */
+export const MAINTAINER_PUSH_TYPES = ["maintainer-urgent", "maintainer-daily"] as const;
+
+/** The kinds the business approver decides, and the only ones that address sees. */
+export const BUSINESS_DECISION_KINDS: readonly MaintainerDecisionKind[] = ["business-check", "business-recheck"];
+
+/** What a collector may send: more is refused (400). */
+export const MAINTAINER_EVIDENCE_LIMITS = { perPost: 20, perDecision: 40, found: 500, url: 2000 } as const;
+
+/** GET /maintainer/decisions?state=open|closed — the read session of the maintainer (all kinds) or the
+ *  approver (business kinds). With the collector's token: the open decisions of the business kinds only. */
 export interface MaintainerDecisionsReply { decisions: MaintainerDecision[]; now: number }
-/** POST /maintainer/decisions/:id/ack — same session; stops the repeated alert, closes nothing. */
-/** POST /maintainer/decisions/:id/evidence — the collector's own token; adds evidence, nothing else. */
+/** POST /maintainer/decisions/:id/ack — the session of the one who decides it (business kinds: the approver,
+ *  or the maintainer while there is none); stops the repeated alert, closes nothing. */
+/** POST /maintainer/decisions/:id/evidence — the collector's own token; adds evidence to an open decision
+ *  of the business kinds, nothing else. A check sent again replaces the earlier result of the same name.
+ *  The recommendation is this field and never anything read out of the evidence. */
 export interface MaintainerEvidencePost { evidence: MaintainerEvidence[]; recommendation: MaintainerDecision["recommendation"] }
 
 export const decisionId = (kind: MaintainerDecisionKind, subject: string | null, ref: string) =>

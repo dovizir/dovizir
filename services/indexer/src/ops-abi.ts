@@ -59,3 +59,13 @@ export const entryPointViews = parseAbi([
 
 export const paymasterViews = parseAbi(["function maintainerFund() view returns (uint256)"]);
 
+/** Cost claims of the CostTreasury, for the maintainer app. */
+export const costClaimViews = parseAbi([
+  "struct Claim { uint64 filedAt; bool withdrawn; bool votable; uint32 standing; uint32 noStanding; uint256 amount; uint256 paid; uint256 no; uint256 totalBacking; bytes32 docHash; string link; string note; }",
+  "function funds() view returns (uint256)",
+  "function firstOpenClaim() view returns (uint256)",
+  "function claimCount() view returns (uint256)",
+  "function claimAt(uint256 id) view returns (Claim)",
+  "function isRejected(uint256 id) view returns (bool)",
+  "function VOTING_PERIOD() view returns (uint256)",
+]);
