@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useAccount, usePublicClient } from "wagmi";
 import { getChainId } from "@dovizir/sdk";
@@ -23,14 +23,19 @@ const addressesIn = (args: readonly unknown[] = []): string[] =>
  * the chain is read AGAIN, and only if nothing changed is the call tried
  * (simulated) and then signed. What is signed is what was on screen: the call
  * and its check are taken when the panel opens, not from the inputs later.
+ *
+ * One that was sent is not offered again until the chain says how it ended, also
+ * after a reload (useTx).
  */
-export function ConfirmAction({ label, testid, disabled, secondary, check, call, word, onDone }: {
+export function ConfirmAction({ label, testid, disabled, secondary, check, call, per = "", word, onDone }: {
   label: string;
   testid?: string;
   disabled?: boolean;
   secondary?: boolean;
   check: () => Promise<Check>;
   call: Call;
+  /** Which claim, sarraf or wallet it is about, where each has its own button: one on its way holds back only its own. */
+  per?: string;
   /** Typed instead of held: for what cannot be undone, or names an address. */
   word?: string;
   onDone?: () => void;
@@ -38,7 +43,8 @@ export function ConfirmAction({ label, testid, disabled, secondary, check, call,
   const t = useTranslations("maintainer.controls.confirm");
   const { address } = useAccount();
   const pc = usePublicClient();
-  const tx = useTx();
+  const tx = useTx(`${call.address}.${call.functionName}.${per}`, onDone);
+  const onItsWay = tx.state.status === "pending" && !!tx.state.hash;
   const [open, setOpen] = useState<{ shown: Check; check: () => Promise<Check>; call: Call; word?: string; changed?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,13 +83,18 @@ export function ConfirmAction({ label, testid, disabled, secondary, check, call,
     // The chain is named, so a wallet on another network refuses.
     const hash = await tx.send({ ...open.call, chainId: getChainId() });
     setBusy(false);
-    if (hash) { setOpen(null); onDone?.(); }
+    if (hash) onDone?.();
   }
+
+  // The panel's sentence was about the state before it was sent.
+  useEffect(() => { if (onItsWay) setOpen(null); }, [onItsWay]);
 
   const shown = open?.shown;
   return (
     <div className="flex min-w-0 flex-col gap-sm">
-      {!open ? (
+      {onItsWay ? (
+        <p className="text-sm font-semibold text-foreground" data-testid="confirm-sent">{label}</p>
+      ) : !open ? (
         <button type="button" data-testid={testid} className={`${secondary ? btn2Cls : btnCls} min-h-[44px] self-start`} disabled={disabled || busy} onClick={begin}>
           {busy ? t("reading") : label}
         </button>

@@ -16,6 +16,7 @@ import {
   type Locale,
 } from "./config";
 import { messagesFor } from "./messages";
+import { setSponsorMessages } from "@/lib/embedded/sponsor-message";
 
 type LocaleCtx = { locale: Locale; setLocale: (l: Locale) => void };
 const LocaleContext = createContext<LocaleCtx>({ locale: defaultLocale, setLocale: () => {} });
@@ -45,6 +46,8 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.documentElement.lang = locale;
     document.documentElement.dir = dirOf(locale);
+    // send.ts runs outside React.
+    setSponsorMessages({ unconfirmed: (messagesFor(locale) as { v1d: { txUnknown: string } }).v1d.txUnknown });
   }, [locale]);
 
   const setLocale = useCallback((next: Locale) => {

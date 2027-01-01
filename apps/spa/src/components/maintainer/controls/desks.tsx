@@ -71,12 +71,12 @@ export function SuspendCard() {
               <input dir="auto" maxLength={200} className={inputCls} data-testid="admin-suspend-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
             </Field>
             <p className="text-xs text-muted">{t("adminPublic")}</p>
-            <ConfirmAction key="suspend" testid="admin-suspend-go" label={t("adminAnnounce")} disabled={!reason.trim()} check={toSuspend}
+            <ConfirmAction key="suspend" per={who} testid="admin-suspend-go" label={t("adminAnnounce")} disabled={!reason.trim()} check={toSuspend}
               call={call("suspend", [who, reason.trim()])} onDone={done} />
           </>
         ) : null}
         {s?.from ? (
-          <ConfirmAction key="lift" secondary testid="admin-unsuspend" label={t(s.now >= s.from ? "adminLift" : "adminCancel")} check={toLift}
+          <ConfirmAction key="lift" per={who} secondary testid="admin-unsuspend" label={t(s.now >= s.from ? "adminLift" : "adminCancel")} check={toLift}
             call={call("unsuspend", [who])} onDone={done} />
         ) : null}
       </div>
@@ -133,7 +133,7 @@ export function EvaluateCard() {
             <Row label={t("evaluate.lowCount")} value={`${s.streak} / ${LOW_STREAK_TO_DROP}`} />
           </div>
         ) : null}
-        <ConfirmAction testid="admin-evaluate-go" secondary label={t("evaluate.go")} disabled={!ok || !s?.certified} check={check}
+        <ConfirmAction per={who} testid="admin-evaluate-go" secondary label={t("evaluate.go")} disabled={!ok || !s?.certified} check={check}
           call={{ address: a.sarrafRegistry, abi: registryAbi, functionName: "evaluateFor", args: [who] }}
           onDone={() => void qc.invalidateQueries({ queryKey: ["evaluate"] })} />
       </div>

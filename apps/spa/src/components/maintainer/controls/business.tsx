@@ -74,7 +74,7 @@ function ApprovalForm({ can }: { can: boolean }) {
       {s && !can ? <p className="text-xs text-muted">{t("adminNotYou")}</p> : null}
       {s && can ? (
         <>
-          <ConfirmAction testid="admin-business-approve" label={t(!s.at ? "adminApprove" : s.ends ? "adminKeep" : "adminRenew")} check={toApprove}
+          <ConfirmAction per={who} testid="admin-business-approve" label={t(!s.at ? "adminApprove" : s.ends ? "adminKeep" : "adminRenew")} check={toApprove}
             call={call("approveBusiness", [who])} onDone={done} />
           {s.at && !s.ends ? (
             <>
@@ -82,7 +82,7 @@ function ApprovalForm({ can }: { can: boolean }) {
                 <input dir="auto" maxLength={200} className={inputCls} data-testid="admin-business-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
               </Field>
               <p className="text-xs text-muted">{ts("adminPublic")}</p>
-              <ConfirmAction secondary testid="admin-business-withdraw" label={t("adminWithdraw")} disabled={!reason.trim()} check={toWithdraw}
+              <ConfirmAction per={who} secondary testid="admin-business-withdraw" label={t("adminWithdraw")} disabled={!reason.trim()} check={toWithdraw}
                 call={call("withdrawBusinessApproval", [who, reason.trim()])} onDone={done} />
             </>
           ) : null}

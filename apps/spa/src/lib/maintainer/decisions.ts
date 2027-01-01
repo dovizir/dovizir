@@ -53,7 +53,7 @@ export const CHECKS = [
 export const RULES = ["redeem-burst", "new-accounts", "judge-refusals", "judge-refused", "sponsored-gas"] as const;
 /** Whose network-fee balance is low (the ref of `gas-low`), and the services watched (the ref of `health`). */
 export const PAYERS = ["paymaster", "executor", "utility", "keeper"] as const;
-export const SERVICES = ["chain", "sync", "rules", "app", "bundler"] as const;
+export const SERVICES = ["chain", "sync", "rules", "app", "bundler", "alerts"] as const;
 /** In the order they are shown: a decision turns on the problems. */
 export const VERDICTS = ["problem", "unknown", "ok"] as const;
 

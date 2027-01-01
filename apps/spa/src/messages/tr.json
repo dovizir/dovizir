@@ -788,7 +788,11 @@
     "capRoom": "Limitinizde kalan pay",
     "addTitle": "Daha fazla havale alın",
     "addHint": "USDT yatırın, aynı tutarda havale hesabınıza gelsin. En erken son yatırmanızdan 24 saat sonra USDT'ye çevirebilirsiniz.",
-    "counterShort": "Elinizde {held} var. Bunu göndermek için {amount} daha yatırın."
+    "counterShort": "Elinizde {held} var. Bunu göndermek için {amount} daha yatırın.",
+    "txLate": "Gönderildi, ağ hâlâ bekleniyor. Yeniden göndermeyin; sonuç burada kendiliğinden görünür.",
+    "txRefused": "Sözleşme bunu reddetti. Hiçbir şey değişmedi.",
+    "txCancelled": "Cüzdanınızda iptal edildi. Hiçbir işlem yapılmadı.",
+    "txUnknown": "Bunun gerçekleşip gerçekleşmediğini doğrulayamadık. Yeniden göndermeden önce son duruma bakın."
   },
   "v1g1": {
     "balanceIrr": "≈ {amount}",
@@ -2900,7 +2904,8 @@
       "maintainerDaily": {
         "title": "Bekleyen kararlar var",
         "body": "Acil bir şey yok. Uygun olduğunuzda bakım uygulamasını açın."
-      }
+      },
+      "replaces": "Bir tarayıcı yalnızca bir hesaba bildirim verir. Bunu açarsanız müşteri veya sarraf hesabınızın bildirimleri bu tarayıcıda durur."
     },
     "state": {
       "loading": "Blokzincir okunuyor…",
@@ -2985,7 +2990,8 @@
         "rules": "Olağandışı hareket takibi",
         "app": "Dovizir uygulama sayfası",
         "bundler": "Müşteri işlemlerini gönderen hizmet",
-        "other": "“{name}” hizmeti"
+        "other": "“{name}” hizmeti",
+        "alerts": "Bildirimlerin telefona veya tarayıcıya ulaştırılması"
       },
       "businessChanged": "İşletmeye {date} tarihinde izin verildi, ama {changed} tarihinde bilgilerini değiştirdi. Yeni bilgileri kontrol edin.",
       "businessDeleted": "İşletmeye {date} tarihinde izin verildi, ama {changed} tarihinde bilgilerini sildi. İzin kalsın mı, karar verin."
@@ -3020,7 +3026,8 @@
       "acknowledged": "Bunu gördünüz; bildirimleri durdu.",
       "ackFailed": "Sunucu kaydetmedi. Yeniden deneyin.",
       "addReserve": "Para bölümünden ekleyin. Adresine yapılan düz aktarım reddedilir.",
-      "toMoney": "Para bölümünü aç"
+      "toMoney": "Para bölümünü aç",
+      "alertsDo": "Son bildirim hiçbir cihaza ulaşmadı. Telefonunuzda bildirimleri kapatıp yeniden açın. Bir bildirim ulaşınca bu kendiliğinden kapanır."
     },
     "evidence": {
       "title": "Bulunanlar",
@@ -3227,7 +3234,8 @@
         "off": "Bu kurtarmayı kapat",
         "keyText": "Bu andan itibaren kurtarma için Dovizir'i seçen müşterilerde kurtarmayı yalnızca {next} başlatabilir. Eski anahtarın açtığı istekler, yürütülmeye başlanmadıysa durur.",
         "offText": "Bu andan itibaren kurtarma için Dovizir'i seçen müşterilerde kimse kurtarma başlatamaz; açık istekler, yürütülmeye başlanmadıysa durur. Sarraf üzerinden kurtarma devam eder. Daha sonra yeniden bir anahtar belirleyebilirsiniz."
-      }
+      },
+      "smallSarrafs": "Listelenmeyen: havuzda hiç 1 USDT'si olmamış {count} sarraf. Müşterileri yok; hiç onaylanmadılar ve sertifika almadılar."
     },
     "money": {
       "group": {

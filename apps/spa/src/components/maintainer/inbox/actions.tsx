@@ -35,9 +35,11 @@ export function ActionButtons({ d, online }: { d: MaintainerDecision; online: bo
   const { address } = useAccount();
   const pc = usePublicClient();
   const a = useV1();
-  const tx = useTx();
   const note = useShopNote();
   const { refresh } = useInboxActions();
+  // By decision, not by button: its actions exclude one another.
+  const tx = useTx(`decision.${d.id}`, () => void refresh());
+  const onItsWay = tx.state.status === "pending" && !!tx.state.hash;
   const [chosen, setChosen] = useState<Chosen | null>(null);
   const [reason, setReason] = useState("");
   const [part, setPart] = useState("");
@@ -107,6 +109,7 @@ export function ActionButtons({ d, online }: { d: MaintainerDecision; online: bo
     }
   }
 
+  if (onItsWay) return <div data-testid="maintainer-sent"><TxStatus state={tx.state} /></div>;
   if (!chosen)
     return (
       <div className="flex flex-col gap-sm">
@@ -126,6 +129,7 @@ export function ActionButtons({ d, online }: { d: MaintainerDecision; online: bo
             </button>
           ))
         )}
+        {tx.state.status === "error" ? <TxStatus state={tx.state} /> : null}
         {!online ? <p className="text-sm text-muted">{t("offline")}</p> : null}
       </div>
     );

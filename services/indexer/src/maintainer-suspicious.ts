@@ -3,12 +3,13 @@
  * `findSuspicious`, a pure function: the indexed log, the refused judges and the
  * chain's clock in, what looks suspicious NOW out (nothing, once it is over).
  */
-import { knownSarrafs, sarrafSupply } from "./derive.js";
+import { sarrafSupply } from "./derive.js";
 import type { JudgeRefusal } from "./maintainer-refusals.js";
+import { sarrafLogs } from "./sarraf-logs.js";
 import type { IndexedEvent } from "./types.js";
 
 export interface SuspiciousInput {
-  /** The whole indexed log. */
+  /** The indexed log without hawala transfers, and gas events of the last 8 days only (maintainer.ts). */
   events: IndexedEvent[];
   /** Each sarraf's USDT in the pool now, by lower-case address. */
   backing: ReadonlyMap<string, bigint>;
@@ -28,9 +29,7 @@ export interface SuspiciousFinding {
 
 export type FindSuspicious = (input: SuspiciousInput) => SuspiciousFinding[];
 
-export const suspiciousInput = (events: IndexedEvent[], refusals: JudgeRefusal[], now: number): SuspiciousInput => ({
-  events,
-  backing: new Map(knownSarrafs(events).map((s) => [s, sarrafSupply(events, s)])),
-  refusals,
-  now,
-});
+export function suspiciousInput(events: IndexedEvent[], refusals: JudgeRefusal[], now: number): SuspiciousInput {
+  const logs = sarrafLogs(events);
+  return { events, backing: new Map(logs.known.map((s) => [s, sarrafSupply(logs.of(s).pool, s)])), refusals, now };
+}

@@ -87,7 +87,7 @@ export function CharityCard() {
           <>
             {s.list.length ? <Entries list={s.list} /> : <Msg>{t("noList")}</Msg>}
             {s.list.map((e, i) => s.owed[i] ? (
-              <ConfirmAction key={e.wallet} secondary label={t("send", { name: e.name })} check={toSend(e)} onDone={done} call={{ ...c, functionName: "claim", args: [e.wallet] }} />
+              <ConfirmAction key={e.wallet} per={e.wallet} secondary label={t("send", { name: e.name })} check={toSend(e)} onDone={done} call={{ ...c, functionName: "claim", args: [e.wallet] }} />
             ) : null)}
             {s.pending.length ? (
               <div className="flex flex-col gap-sm rounded-md bg-surface-alt p-md">

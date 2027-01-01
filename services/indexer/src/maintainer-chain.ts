@@ -8,8 +8,12 @@ import { costClaimViews } from "./ops-abi.js";
 const ZERO = "0x0000000000000000000000000000000000000000";
 const approverView = parseAbi(["function businessApprover() view returns (address)"]);
 
-/** Claims are paid oldest first, so more than this need not be looked at until some are finished. */
+/** Claims are paid oldest first, so more open ones than this need not be looked at until some are finished. */
 export const CLAIMS_READ = 20;
+/** Claims asked for at a time; finished ones among them make room for the next. */
+const CLAIMS_PAGE = 20;
+/** At most this many are asked for in one pass. Only the maintainer files claims, so this is far off. */
+export const CLAIMS_SCAN = 500;
 
 export interface MaintainerChain {
   head(): Promise<bigint>;
@@ -45,9 +49,9 @@ export function viemMaintainerChain(client: PublicClient, a: { sarrafRegistry: s
                 client.readContract({ ...costs, functionName: "claimCount" }),
                 client.readContract({ ...costs, functionName: "VOTING_PERIOD" }),
               ]);
-              const ids = Array.from({ length: Math.min(Number(count - first), CLAIMS_READ) }, (_, i) => first + BigInt(i));
-              const claims = await Promise.all(
-                ids.map(async (id) => {
+              const read = (from: number, n: number) => Promise.all(
+                Array.from({ length: n }, async (_, i) => {
+                  const id = first + BigInt(from + i);
                   const [c, rejected] = await Promise.all([
                     client.readContract({ ...costs, functionName: "claimAt", args: [id] }),
                     client.readContract({ ...costs, functionName: "isRejected", args: [id] }),
@@ -55,7 +59,13 @@ export function viemMaintainerChain(client: PublicClient, a: { sarrafRegistry: s
                   return { id: Number(id), amount: c.amount, paid: c.paid, endsAt: Number(c.filedAt + period), rejected, withdrawn: c.withdrawn };
                 }),
               );
-              return claims.filter((c) => !c.withdrawn && c.paid < c.amount).map(({ withdrawn: _, ...c }) => c);
+              const waiting = Math.min(Number(count - first), CLAIMS_SCAN);
+              const open: ClaimState[] = [];
+              for (let from = 0; from < waiting && open.length < CLAIMS_READ; from += CLAIMS_PAGE) {
+                for (const { withdrawn, ...c } of await read(from, Math.min(CLAIMS_PAGE, waiting - from)))
+                  if (!withdrawn && c.paid < c.amount && open.length < CLAIMS_READ) open.push(c);
+              }
+              return open;
             },
           },
   };

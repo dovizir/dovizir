@@ -77,7 +77,7 @@ export function CostClaimsAdmin() {
           <ClaimList claims={q.data.claims} action={(x) =>
             x.status === "voting" || x.status === "owed" ? (
               <div className="mt-sm">
-                <ConfirmAction secondary testid="claim-withdraw" label={t("withdraw")} check={toWithdraw(x)} call={{ ...c, functionName: "withdrawClaim", args: [x.id] }} onDone={refresh} />
+                <ConfirmAction per={String(x.id)} secondary testid="claim-withdraw" label={t("withdraw")} check={toWithdraw(x)} call={{ ...c, functionName: "withdrawClaim", args: [x.id] }} onDone={refresh} />
               </div>
             ) : null} />
         ) : null}

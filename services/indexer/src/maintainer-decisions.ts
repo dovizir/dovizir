@@ -19,12 +19,14 @@ import {
   approvalOf,
   certificationFloors,
   certStatus,
+  chainNow,
   exitFloor,
   knownSarrafs,
   supplyCheckpoints,
   suspensionOf,
   twab,
 } from "./derive.js";
+import { belowMinimum, sarrafLogs } from "./sarraf-logs.js";
 import { deriveShop } from "./shop.js";
 import type { DB } from "./db.js";
 import type { RuleResult, Wanted } from "./maintainer-store.js";
@@ -67,10 +69,13 @@ export function businessRules(
   const sarrafs = new Set(knownSarrafs(events));
   for (const e of events) if (e.contract === "sarrafRegistry" && e.event === "BusinessApproved") sarrafs.add(e.args.sarraf.toLowerCase());
 
+  const logs = sarrafLogs(events);
   for (const s of sarrafs) {
+    const log = logs.of(s);
+    if (belowMinimum(log, s)) continue;
     const name = nameOf(s);
     const base = { urgency: "routine" as const, subject: s, dueAt: null };
-    const approval = approvalOf(events, s, now);
+    const approval = approvalOf(log.registry, s, now);
     if (approval) {
       const change = changes?.find((c) => c.sarraf.toLowerCase() === s);
       // A withdrawal already announced is the approver's answer, until the sarraf changes something.
@@ -88,19 +93,19 @@ export function businessRules(
       });
       continue;
     }
-    if (certStatus(events, s, now)) continue;
-    const suspended = suspensionOf(events, s);
+    if (certStatus(log.registry, s, chainNow(events, now))) continue;
+    const suspended = suspensionOf(log.registry, s);
     if (suspended && now >= suspended.from) continue;
     // After a withdrawal the sarraf asks again by depositing again.
     let endedAt = 0;
     let lastDeposit = 0;
-    for (const e of events) {
+    for (const e of [...log.registry, ...log.pool]) {
       if (e.contract === "sarrafRegistry" && e.event === "BusinessApprovalWithdrawn" && e.args.sarraf.toLowerCase() === s) endedAt = Number(e.args.from);
       else if (e.contract === "reservePool" && e.event === "Deposited" && e.args.sarraf.toLowerCase() === s) lastDeposit = e.blockTime;
     }
     if (endedAt && lastDeposit <= endedAt) continue;
 
-    const cps = supplyCheckpoints(events, s);
+    const cps = supplyCheckpoints(log.pool, s);
     const backing = cps.at(-1)?.balance ?? 0n;
     const average = twab(cps, now);
     // Once open it stays until the sarraf is clearly below (the registry's 90% line).
@@ -124,13 +129,15 @@ export function businessRules(
 /** Appealed orders, and disputes whose sarraf cannot judge or did not in time (ShopEscrow.decide). */
 export function appealRule(events: IndexedEvent[], now: number, maintainer: string | null): RuleResult {
   const wanted: Wanted[] = [];
+  const logs = sarrafLogs(events);
   for (const o of deriveShop(events, maintainer).orders.values()) {
     let stage: "appealed" | "unjudged";
     if (o.status === "appealed") stage = "appealed";
     else if (o.status === "disputed") {
-      const suspended = suspensionOf(events, o.sarraf);
+      const { registry } = logs.of(o.sarraf);
+      const suspended = suspensionOf(registry, o.sarraf);
       const canJudge =
-        o.sarraf !== o.buyer && o.sarraf !== o.shop && certStatus(events, o.sarraf, now) && !(suspended && now >= suspended.from);
+        o.sarraf !== o.buyer && o.sarraf !== o.shop && certStatus(registry, o.sarraf, chainNow(events, now)) && !(suspended && now >= suspended.from);
       if (canJudge && now < o.since + SHOP_WINDOWS.sarraf) continue;
       stage = "unjudged";
     } else continue;

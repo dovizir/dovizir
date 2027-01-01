@@ -56,6 +56,7 @@ function AllSarrafs({ onEdit }: { onEdit: (e: Editing) => void }) {
   const t = useTranslations("v1g3");
   const td = useTranslations("v1d");
   const tn = useTranslations("newSarraf");
+  const tc = useTranslations("maintainer.controls");
   const a = useV1();
   const pc = usePublicClient();
   const q = useQuery({
@@ -64,7 +65,7 @@ function AllSarrafs({ onEdit }: { onEdit: (e: Editing) => void }) {
     refetchInterval: 30_000,
     retry: 0,
     queryFn: async ({ signal }) => {
-      const { sarrafs, all } = await indexerAdmin.sarrafs(signal);
+      const { sarrafs, all, small = 0 } = await indexerAdmin.sarrafs(signal);
       const rows = await Promise.all(
         sarrafs.map(async (s) => {
           const addr = s.sarraf as Hex;
@@ -76,13 +77,14 @@ function AllSarrafs({ onEdit }: { onEdit: (e: Editing) => void }) {
           return { ...s, cert, supply, cap, fees: BigInt(s.feesGenerated) };
         }),
       );
-      return { rows, all };
+      return { rows, all, small };
     },
   });
   if (q.isLoading) return <p className="text-sm text-muted">{t("loading")}</p>;
   if (q.isError) return <Msg tone="danger">{t("loadError")}</Msg>;
   const rows = q.data?.rows ?? [];
-  const hidden = q.data && !q.data.all ? <p className="mt-xs text-xs text-muted">{tn("listHidden")}</p> : null;
+  const hidden = q.data && !q.data.all ? <p className="mt-xs text-xs text-muted">{tn("listHidden")}</p>
+    : q.data?.small ? <p className="mt-xs text-xs text-muted" data-testid="small-sarrafs">{tc("smallSarrafs", { count: q.data.small })}</p> : null;
   if (!rows.length) return <><p className="text-sm text-muted">{t("empty")}</p>{hidden}</>;
   const usdt = (v: bigint) => <span dir="ltr">{fmt6(v)}</span>;
   return (
