@@ -193,9 +193,9 @@ export function setShopMark(body: {
 }
 
 export const indexerAdmin = {
-  /** All of them with the maintainer's read session (`all`), else the certified ones. */
+  /** All of them with the maintainer's read session (`all`), else the certified ones. `small`: those only counted (admin-routes.ts). */
   sarrafs: (signal?: AbortSignal) =>
-    get<{ all: boolean; sarrafs: AdminSarrafRow[] }>("/admin/sarrafs", signal, rampSessionHeaders()),
+    get<{ all: boolean; sarrafs: AdminSarrafRow[]; small?: number }>("/admin/sarrafs", signal, rampSessionHeaders()),
   /** Read session required: the member, its sarraf or the maintainer. */
   shopMark: (member: string, signal?: AbortSignal) =>
     privateGet<{ member: string; shop: boolean; sarraf: string | null }>(`/members/${member}/shop`, signal),

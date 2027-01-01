@@ -9,6 +9,7 @@
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { confirmAction } from "./confirm-action.mjs";
 
 const require_ = createRequire(process.env.PLAYWRIGHT_FROM ?? "/home/dovizir/tools/pw/package.json");
 const { chromium } = require_("playwright-core");
@@ -377,6 +378,7 @@ try {
   await row.getByTestId("admin-checked").check();
   await shot(admin, "admin-queue");
   await row.getByTestId("admin-start").click();
+  await confirmAction(row);
   await row.getByRole("button", { name: "Complete the recovery" }).waitFor();
   await phone3.goto(`${BASE}/`);
   await phone3.locator("#cancel-recovery").first().waitFor({ timeout: 60_000 }).catch(async () => { await phone3.goto(`${BASE}/recovery`); await phone3.locator("#cancel-recovery").waitFor(); });
@@ -401,10 +403,12 @@ try {
   await admin.getByTestId("recovery-request").waitFor();
   await admin.getByTestId("admin-checked").check();
   await admin.getByTestId("admin-start").click();
+  await confirmAction(admin);
   await admin.getByRole("button", { name: "Complete the recovery" }).waitFor();
   sh("warp.sh", "7d");
   await admin.reload();
   await admin.getByRole("button", { name: "Complete the recovery" }).click();
+  await confirmAction(admin);
   await until(() => isOwnerKey(custAddr, k4), "Dovizir recovery executed");
   await phone4.reload();
   await phone4.locator("#lost-dovizir").getByRole("button", { name: "Use my account on this phone" }).click();

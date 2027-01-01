@@ -44,10 +44,10 @@ export function TxStatus({ state }: { state: TxState }) {
   const tone =
     state.status === "done" ? "text-success" : state.status === "error" ? "text-danger" : "text-muted";
   return (
-    <p className={`mt-sm text-xs ${tone}`} dir="auto">
-      {state.status === "pending" ? (state.hash ? t("txMining") : t("txWaiting")) : null}
+    <p className={`mt-sm text-xs ${tone}`} dir="auto" role="status">
+      {state.status === "pending" ? t(!state.hash ? "txWaiting" : state.late ? "txLate" : "txMining") : null}
       {state.status === "done" ? t("txDone") : null}
-      {state.status === "error" ? `${t("txFailed")}: ${state.error}` : null}
+      {state.status === "error" ? (state.plain ? state.error : `${t("txFailed")}: ${state.error}`) : null}
     </p>
   );
 }

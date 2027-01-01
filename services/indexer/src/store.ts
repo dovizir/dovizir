@@ -4,6 +4,7 @@
  */
 import { allEvents, type DB } from "./db.js";
 import * as d from "./derive.js";
+import { sarrafLogs } from "./sarraf-logs.js";
 import type { IndexedEvent } from "./types.js";
 
 export interface SarrafView {
@@ -37,23 +38,24 @@ export interface SarrafView {
   lastEventBlock: number;
 }
 
-export function sarrafView(events: IndexedEvent[], sarraf: string, now: number): SarrafView {
-  const supply = d.sarrafSupply(events, sarraf);
-  const held = d.heldBySarraf(events, sarraf);
+/** `logs`, `floors`: worked out once from the same events, when asking about more than one. */
+export function sarrafView(events: IndexedEvent[], sarraf: string, now: number, logs = sarrafLogs(events), floors = d.certificationFloors(events, d.chainNow(events, now))): SarrafView {
+  const { registry, pool, transfers } = logs.of(sarraf);
+  const supply = d.sarrafSupply(pool, sarraf);
+  const held = d.heldBySarraf(transfers, sarraf);
   // TWAB reference clock: the later of wall-clock and the latest block time. On
   // a time-warped dev chain (anvil evm_increaseTime) block time runs ahead of
   // wall-clock, so the block clock is authoritative; on a real chain the two
   // coincide, and a genuinely idle chain lets wall-clock extend the last
   // balance forward (correct decay behaviour).
   const twabNow = d.chainNow(events, now);
-  const floors = d.certificationFloors(events, twabNow);
-  const certified = d.certStatus(events, sarraf, now);
+  const certified = d.certStatus(registry, sarraf, twabNow);
   const floor = certified ? floors.certified : floors.entry;
   const exit = d.exitFloor(floors.certified);
-  const twabValue = d.twab(d.supplyCheckpoints(events, sarraf), twabNow);
-  const members = d.membersOf(events, sarraf);
-  const suspension = d.suspensionOf(events, sarraf);
-  const business = d.approvalOf(events, sarraf, twabNow);
+  const twabValue = d.twab(d.supplyCheckpoints(pool, sarraf), twabNow);
+  const members = logs.members(sarraf);
+  const suspension = d.suspensionOf(registry, sarraf);
+  const business = d.approvalOf(registry, sarraf, twabNow);
   const lastBlock = events.length ? events[events.length - 1].blockNumber : 0;
   return {
     sarraf: sarraf.toLowerCase(),
@@ -67,13 +69,13 @@ export function sarrafView(events: IndexedEvent[], sarraf: string, now: number):
     exitFloor: exit.toString(),
     live: certified && supply >= exit && !(suspension && twabNow >= suspension.from),
     ...(suspension ? { suspension } : {}),
-    everCertified: d.everCertified(events, sarraf),
+    everCertified: d.everCertified(registry, sarraf),
     ...(business ? { business } : {}),
     pendingFloor: floors.pending && { ...floors.pending, floor: floors.pending.floor.toString() },
     certBand: d.certBand(twabValue, floor),
     memberCount: members.length,
     members,
-    pnl: d.sarrafPnl(events, sarraf),
+    pnl: d.sarrafPnl([...pool, ...transfers], sarraf),
     lastEventBlock: lastBlock,
   };
 }
@@ -134,7 +136,9 @@ export interface Snapshot {
 /** The desk's one-shot payload: network stats + every known sarraf's book. */
 export function snapshot(db: DB, now: number): Snapshot {
   const events = allEvents(db);
-  const sarrafs = d.knownSarrafs(events).map((s) => sarrafView(events, s, now));
+  const logs = sarrafLogs(events);
+  const floors = d.certificationFloors(events, d.chainNow(events, now));
+  const sarrafs = logs.known.map((s) => sarrafView(events, s, now, logs, floors));
   const lastBlock = events.length ? events[events.length - 1].blockNumber : 0;
   return {
     chainHeadBlock: lastBlock,

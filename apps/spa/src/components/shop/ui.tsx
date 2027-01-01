@@ -28,6 +28,7 @@ export function Handle({ handle }: { handle: string | null }) {
 
 export function ShopTxStatus({ state }: { state: TxState }) {
   const t = useTranslations("shopping");
+  const tx = useTranslations("v1d");
   if (state.status === "idle") return null;
   return (
     <p
@@ -36,7 +37,7 @@ export function ShopTxStatus({ state }: { state: TxState }) {
       data-status={state.status}
       className={`text-sm ${state.status === "done" ? "text-success" : state.status === "error" ? "text-danger" : "text-muted"}`}
     >
-      {state.status === "pending" ? t("working") : state.status === "done" ? t("done") : t(shopErrorKey(state.error))}
+      {state.status === "pending" ? (state.late ? tx("txLate") : t("working")) : state.status === "done" ? t("done") : state.plain ? state.error : t(shopErrorKey(state.error))}
     </p>
   );
 }

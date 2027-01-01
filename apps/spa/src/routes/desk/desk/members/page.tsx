@@ -15,6 +15,7 @@ import { short, useDeskQueue, useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { useAccountInput } from "@/lib/v1d/use-account-input";
 import { MemberKycPanel } from "@/components/desk/member-kyc";
 import { NewSarrafCard } from "@/components/desk/new-sarraf-card";
+import { BusinessDetailsCard } from "@/components/desk/business-card";
 import { useSarrafState } from "@/components/v1d-ledger";
 import { consentUsable, newSarrafNeeds } from "@/lib/v1d/new-sarraf";
 import { CheckLevelSelect, type CheckLevel } from "@/components/desk/check-level";
@@ -148,11 +149,14 @@ export default function MembersPage() {
   }
 
   if (!address) return <Msg>{t("connectFirst")}</Msg>;
+  // Once Dovizir has confirmed the business, its card is out of the daily way.
+  const confirmed = !!s?.approved && !s.approvalEndsAt;
 
   return (
     <div className="flex flex-col gap-xl">
       <CertNotice />
       <NewSarrafCard />
+      {s && !confirmed ? <BusinessDetailsCard /> : null}
       <InviteCard />
       <Card title={t("membersTitle")} hint={t("membersHint")} help={<HelpLink audience="desk" article="invite" />}>
         {memberCount.data !== undefined ? <p className="mb-md text-xs text-muted">{t("memberCount")}: <span dir="ltr">{memberCount.data}</span></p> : null}
@@ -204,6 +208,7 @@ export default function MembersPage() {
       <MemberKycPanel />
 
       <RevokeHandle />
+      {confirmed ? <BusinessDetailsCard /> : null}
     </div>
   );
 }

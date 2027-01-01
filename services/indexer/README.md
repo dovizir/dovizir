@@ -45,9 +45,51 @@ pnpm start          # API on :4000, background sync loop
 | `PORT`            | `4000`                      | API port                                           |
 | `DIRECTORY_PEPPER` | unset                      | keys phone/email hashes; unset = phone/email off |
 | `DIRECTORY_ADMIN_TOKEN` | unset                 | operator registration of a phone/email             |
-| `TOMAN_DATA_KEY` | unset                        | 32 bytes (64 hex or base64): encrypts checked names and shared cards (AES-256-GCM); unset = those refused |
+| `TOMAN_DATA_KEY` | unset                        | 32 bytes (64 hex or base64): encrypts checked names, shared cards and business details (AES-256-GCM); unset = those refused |
 | `SARRAF_REQUEST_KEY` | unset                    | 32 bytes (64 hex or base64): encrypts `/ask` form entries; unset = submissions refused |
 | `SARRAF_REQUESTS_DB` | `sarraf-requests.db` next to `DB_PATH` | the form's own SQLite file; never back it up (entries are deleted after 90 days) |
+| `MAINTAINER_COLLECTOR_TOKEN` | unset            | the evidence collector's token, 32 characters or more: it reads the open business checks with the details of those sarrafs, and adds evidence to them; unset = no collector |
+| `MAINTAINER_DAILY_HOUR_UTC` | `6`               | hour of the maintainer app's daily summary         |
+| `APP_URL`, `BUNDLER_URL` | unset                | also watched by the maintainer app's health decisions |
+| `MIN_PAYMASTER`, `MIN_EXECUTOR`, `MIN_UTILITY`, `MIN_KEEPER`, `MAX_LAG` | as `ops/prod/health.mjs` (keeper: 1 CELO) | when it opens a gas or health decision |
+
+## Maintainer app
+
+`src/maintainer.ts` watches the indexed events and a few live reads and keeps a list of decisions for the person who
+maintains Dovizir. It holds no key, sends no transaction and serves no calldata.
+
+| route | who |
+| --- | --- |
+| `GET /maintainer/decisions?state=open\|closed` | read session of `ProtocolGuard.maintainer()` (all) or `SarrafRegistry.businessApprover()` (business checks only) |
+| `GET /maintainer/decisions?state=open` | the evidence collector's token (`Authorization: Bearer …`): business checks only |
+| `POST /maintainer/decisions/:id/ack` | the one who decides that kind; stops its alerts, closes nothing |
+| `POST /maintainer/decisions/:id/evidence` | the collector's token: adds evidence to an open business check; a check sent again replaces its earlier result |
+
+| kind | opens | closes |
+| --- | --- | --- |
+| `business-check` | an unapproved sarraf with 1 USDT or more in the pool (`MIN_CHECK_BACKING`) sends its business details, or one that sent none backs the certification minimum | approved or suspended; sent details: changed (the new ones open their own) or deleted; none sent: below 90% of the minimum |
+| `business-recheck` | an approval is a year old, or the sarraf has business details, or has deleted them, in a version the approver did not have on the screen when approving (`businessChanges` in `src/business-details.ts`) | approved again or withdrawn, or the details changed once more |
+| `order-appeal` | a shop order is appealed, or its sarraf cannot or did not judge; urgent in the last 3 days | the order is closed on chain |
+| `cost-claim` | a filed claim can be paid, or was voted down | paid or withdrawn; voted down: after 30 days |
+| `gas-low` | under the minimum or 7 days of use; urgent under a quarter or 2 days | a quarter above the line |
+| `suspicious` | `findSuspicious` in `src/maintainer-rules.ts`, if that file is there | the pattern is over **and** somebody acknowledged it. Alerts start again when it returns, doubles, or takes half of what was left |
+| `health` | `chain`, `sync`, `rules`, `app` or `bundler` fails for 3 minutes, or the last alert reached no device (`alerts`) | it works again |
+
+A rule that cannot read what it needs leaves its decisions as they are. The watch rules also need `JudgeRefused` of
+TomanEscrow, which the sync does not index: `src/maintainer-refusals.ts` reads the last 31 days of it, 5,000 blocks at a
+time and 20 such ranges a pass, and keeps it in SQLite. Until that has caught up (about 15 minutes on the first start
+on Celo) no `suspicious` decision closes.
+
+Every 30 seconds at most, the rules read the log without hawala transfers, and gas events of the last 8 days only. They
+sort it by sarraf once (`src/sarraf-logs.ts`). A sarraf that never had 1 USDT in the pool and is unknown to the registry
+opens no business check; `GET /admin/sarrafs` counts it (`small`) instead of listing it.
+
+Evidence is text from strangers' web pages. It is kept as plain text with a length limit and never interpreted: the
+recommendation is a separate field of the request.
+
+Alerts need web push (`PUSH_SECRETS_FILE`) and a device signed up by that account: urgent at once, then every 10 minutes
+until acknowledged, 12 times at most; the rest in one daily summary. A push says only `maintainer-urgent` or
+`maintainer-daily`. Run one indexer per database: two would both send.
 
 ## Sync model
 
@@ -116,6 +158,10 @@ maintainer do. The chain stays public; this governs what the service hands out. 
 | POST   | `/directory/resolve` | session of a member or sarraf, rate-limited per account and IP: `{q}` = @handle, ~token, sarraf slug, phone or email |
 | POST   | `/directory/register` | phone/email of a member, by its certified sarraf (session); an entry of another sarraf or its member is refused. The operator token may correct any entry |
 | GET    | `/admin/sarrafs`     | certified sarrafs; with the maintainer's session all of them (`all: true`) and their business approvals |
+| POST   | `/business-details`  | a sarraf sets or deletes the details of its business, signed (`BusinessDetails`); 10 changes a day |
+| POST   | `/business-details/request` | what has to change, signed by the business approver, or by the maintainer while nobody is named (`BusinessChangeRequest`) |
+| POST   | `/business-details/seen` | session of whoever decides: the version on the screen an approval is signed from; an approval answers that version only |
+| GET    | `/business-details/:sarraf` | session of that sarraf; of the maintainer or the business approver (with every version); or the evidence collector's token while a check of that sarraf is open |
 | POST   | `/members/join`      | a signed join request; for an uncertified sarraf with the account's `consent` (the registry checks it). Deleted when the sarraf adds or dismisses the account, or after 30 days |
 | GET    | `/sarraf-slug/:slug` | the sarraf behind an invite link                           |
 | POST   | `/sarraf-requests`   | public `/ask` form: `{city, sarrafName, sarrafContact?, visitorContact?, mayTellSarraf?}`; rate-limited, encrypted, deleted after 90 days |

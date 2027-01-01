@@ -36,14 +36,14 @@ const ZERO = "0x0000000000000000000000000000000000000000";
 const ltrIso = (s: string) => `\u2066${s}\u2069`;
 const autoIso = (s: string) => `\u2068${s}\u2069`;
 
-const TONE: Record<Level, { dot: string; chip: string; border: string }> = {
+export const TONE: Record<Level, { dot: string; chip: string; border: string }> = {
   ok: { dot: "bg-success", chip: "bg-success/10 text-success", border: "border-s-success" },
   warn: { dot: "bg-warning", chip: "bg-warning/15 text-foreground", border: "border-s-warning" },
   critical: { dot: "bg-danger", chip: "bg-danger/10 text-danger", border: "border-s-danger" },
   unknown: { dot: "bg-muted", chip: "bg-surface-alt text-muted", border: "border-s-border" },
 };
 
-function Chip({ level, children }: { level: Level; children?: ReactNode }) {
+export function Chip({ level, children }: { level: Level; children?: ReactNode }) {
   const t = useTranslations("v1ops");
   return (
     <span className={`inline-flex shrink-0 items-center gap-xs rounded-pill px-sm py-[2px] text-xs font-medium ${TONE[level].chip}`}>
@@ -369,11 +369,13 @@ function Indexer({ d }: { d: OpsPayload }) {
 // ------------------------------------------------------------------ tab
 
 /**
- * The maintainer's Operations tab. Data: GET /admin/ops behind a read
- * session (one signature, 30 minutes); polls every 30 s.
+ * The maintainer's status data: GET /admin/ops behind a read session (one
+ * signature, 30 minutes), polled every 30 s. `children` draws it; until it is
+ * there this shows why not.
  */
-export function OpsDashboard() {
+export function WithOps({ children }: { children: (d: OpsPayload) => ReactNode }) {
   const t = useTranslations("v1ops");
+  const th = useTranslations("maintainer.health");
   const locale = useLocale();
   const { address } = useAccount();
   const session = useRampSession();
@@ -406,7 +408,7 @@ export function OpsDashboard() {
     );
   if (status === 403) return <Msg tone="danger">{t("forbidden")}</Msg>;
   if (q.isLoading) return <p className="text-sm text-muted">{t("loading")}</p>;
-  if (!q.data) return <Msg tone="danger">{t("loadError")}</Msg>;
+  if (!q.data) return <Msg tone="danger">{th("down")}</Msg>;
   const d = q.data;
   return (
     <div className="flex flex-col gap-lg" data-testid="ops-dashboard">
@@ -414,9 +416,18 @@ export function OpsDashboard() {
         <p className="text-xs text-muted">{t("hint")}</p>
         <p className="text-xs text-muted">
           {t("updated", { time: autoIso(new Date(d.generatedAt * 1000).toLocaleTimeString(locale, { timeStyle: "short", timeZone: "UTC" }) + " UTC") })}
-          {q.isError ? <span className="ms-xs text-danger">· {t("loadError")}</span> : null}
+          {q.isError ? <span className="ms-xs text-danger">· {th("stale")}</span> : null}
         </p>
       </div>
+      {children(d)}
+    </div>
+  );
+}
+
+/** Every figure of the status data, as cards. */
+export function OpsFigures({ d }: { d: OpsPayload }) {
+  return (
+    <>
       <Recoveries d={d} />
       <div className="grid grid-cols-1 gap-lg md:grid-cols-2">
         <Paymaster d={d} />
@@ -427,6 +438,6 @@ export function OpsDashboard() {
         <IssuanceFees d={d} />
         <Protocol d={d} />
       </div>
-    </div>
+    </>
   );
 }

@@ -9,7 +9,8 @@
  * comes from the user's own locale catalogue (messages/*.json, namespace
  * v1push.n), which the app writes into Cache Storage (lib/push.ts); a minimal
  * fa/en fallback covers a cleared cache. The click opens the matching route;
- * the app then fetches the details with its own session.
+ * the app then fetches the details with its own session. A maintainer alert
+ * opens or reuses a maintainer window only, and the others never one of those.
  */
 (function (self) {
   "use strict";
@@ -40,6 +41,9 @@
     "toman-counted": "tomanCounted",
     "toman-released": "tomanReleased",
   };
+
+  /** The maintainer app's alerts; the payload never says what they are about. */
+  var MAINTAINER_KEYS = { "maintainer-urgent": "maintainerUrgent", "maintainer-daily": "maintainerDaily" };
 
   /** The in-app route a notification opens. Never anything but a same-origin path. */
   function routeFor(data) {
@@ -79,6 +83,9 @@
         return "/recovery#devices";
       case "recovery-contacts":
         return "/recovery#dovizir";
+      case "maintainer-urgent":
+      case "maintainer-daily":
+        return "/maintainer";
       default:
         return "/";
     }
@@ -117,6 +124,7 @@
           title: "حواله آزاد شد",
           body: "در مهلت پاسخی داده نشد، پس تومان رسیده فرض شد. برای دیدن معامله برنامه را باز کنید.",
         },
+        maintainerUrgent: { title: "تصمیم فوری", body: "موردی هست که نمی‌تواند منتظر بماند. برنامه‌ی نگهداری را باز کنید." },
         generic: { title: "دویزیر", body: "چیزی تغییر کرد. برای دیدنش برنامه را باز کنید." },
       },
     },
@@ -152,6 +160,7 @@
           title: "The hawala was released",
           body: "Nobody answered in time, so the toman counted as received. Open the app to see the deal.",
         },
+        maintainerUrgent: { title: "Urgent decision", body: "Something cannot wait. Open the maintainer app." },
         generic: { title: "Dovizir", body: "Something changed. Open the app to see it." },
       },
     },
@@ -168,10 +177,15 @@
     }
   }
 
+  /** The maintainer app is a window of its own; what is typed in any other window is not its business. */
+  function isMaintainer(url) {
+    return /^\/maintainer(\/|$)/.test(new URL(url, self.location.origin).pathname);
+  }
+
   /** Title/body/dir/lang for a payload, from the stored catalogue or the fallback. */
   function render(data, stored) {
     var s = stored && stored.n ? stored : FALLBACK.fa;
-    var key = KEYS[data && data.t] || "generic";
+    var key = KEYS[data && data.t] || MAINTAINER_KEYS[data && data.t] || "generic";
     var msg = (s.n && s.n[key]) || FALLBACK.fa.n[key] || (s.n && s.n.generic) || FALLBACK.fa.n.generic;
     var id = data && typeof data.id === "string" && ID.test(data.id) ? data.id : "";
     var lang = typeof s.locale === "string" ? s.locale : "fa";
@@ -182,7 +196,7 @@
       lang: lang,
       tag: key + (id ? ":" + id : ""),
       url: routeFor(data),
-      urgent: key === "recovery" || key === "device" || key === "recoveryContacts" || key.indexOf("tomanAnswer") === 0 || key === "tomanCounted",
+      urgent: key === "recovery" || key === "device" || key === "recoveryContacts" || key === "maintainerUrgent" || key.indexOf("tomanAnswer") === 0 || key === "tomanCounted",
     };
   }
 
@@ -201,7 +215,7 @@
       });
   }
 
-  self.DovizirPush = { routeFor: routeFor, render: render, KEYS: KEYS, FALLBACK: FALLBACK, STRINGS_CACHE: STRINGS_CACHE, STRINGS_URL: STRINGS_URL };
+  self.DovizirPush = { routeFor: routeFor, render: render, KEYS: KEYS, MAINTAINER_KEYS: MAINTAINER_KEYS, FALLBACK: FALLBACK, STRINGS_CACHE: STRINGS_CACHE, STRINGS_URL: STRINGS_URL };
 
   if (typeof self.addEventListener !== "function") return;
 
@@ -241,7 +255,7 @@
       self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(function (list) {
         for (var i = 0; i < list.length; i++) {
           var c = list[i];
-          if (new URL(c.url).origin !== self.location.origin) continue;
+          if (new URL(c.url).origin !== self.location.origin || isMaintainer(c.url) !== isMaintainer(url)) continue;
           return c
             .focus()
             .then(function (fc) {

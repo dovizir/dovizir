@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { privateKeyToAccount } from "viem/accounts";
 import {
+  buildBusinessDetailsTypedData,
   buildDeskAccessTypedData,
   buildFirmQuoteTypedData,
   buildIndicativeRateTypedData,
@@ -32,6 +33,7 @@ const KEY = "LEAKCANARYkey0123456789abcdef";
 const ROOT = resolve(__dirname, "..");
 const CHAIN_ID = 31337;
 const GUARD = "0x3333333333333333333333333333333333333333" as const;
+const COLLECTOR = "collector-token-".repeat(3);
 const A = (n: number) => `0x${String(n).repeat(40).slice(0, 40)}`;
 const sarraf = privateKeyToAccount("0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d");
 const customer = privateKeyToAccount("0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a");
@@ -154,6 +156,7 @@ describe("the paid RPC URL never leaves the process", () => {
       BUNDLER_UTILITY_ADDRESS: A(9),
       TOMAN_DATA_KEY: "cd".repeat(32),
       SARRAF_REQUEST_KEY: "ef".repeat(32),
+      MAINTAINER_COLLECTOR_TOKEN: COLLECTOR,
       TOMAN_ESCROW_ADDRESS: A(5).replace(/5/g, "e"),
       // The keeper reads and sends through the failing chain too (an anvil dev key, PUBLIC).
       TOMAN_KEEPER_KEY: "0x92db14e403b83dfe3df233f83dfa3a0d7096f21ca9b0d6d6b8d88b2b4ec1564e",
@@ -175,9 +178,11 @@ describe("the paid RPC URL never leaves the process", () => {
 
     const leaks: string[] = [];
     const hit = new Set<string>();
+    const asked = new Map<string, [string, string, unknown]>();
     let token: Record<string, string> = {};
     const call = async (method: string, path: string, body?: unknown, who?: string) => {
       hit.add(`${method} ${path.split("?")[0]}`);
+      if (who) asked.set(`${method} ${path}`, [method, path, body]);
       const headers: Record<string, string> = { "x-directory-admin": "admintoken" };
       if (body !== undefined) headers["content-type"] = "application/json";
       if (who) headers.authorization = `Bearer ${token[who]}`;
@@ -277,6 +282,21 @@ describe("the paid RPC URL never leaves the process", () => {
       await call("POST", "/pledges", { email: "donor@example.com", amountUsd: 5, consent: true });
       await call("GET", "/admin/pledges", undefined, maintainer.address);
       await call("DELETE", "/admin/pledges/1", undefined, maintainer.address);
+      // the maintainer app
+      await call("GET", "/maintainer/decisions", undefined, maintainer.address);
+      await call("GET", "/maintainer/decisions", undefined, C);
+      await call("POST", "/maintainer/decisions/nope/ack", {}, maintainer.address);
+      await call("POST", "/maintainer/decisions/nope/evidence", {});
+      // business details
+      {
+        const details = { name: "Golestan", address: "1 Ferdowsi Street, Tehran", phone: "+982188123456", since: 2016, website: "https://golestan-rates.com/", telegram: "", instagram: "" };
+        const update = { ...details, sarraf: S, action: "set" as const, issuedAt: now() };
+        const signature = await sarraf.signTypedData(buildBusinessDetailsTypedData({ ...update, issuedAt: BigInt(update.issuedAt) }, CHAIN_ID, GUARD) as never);
+        await call("POST", "/business-details", { update, signature });
+        await call("POST", "/business-details/request", { request: { reviewer: maintainer.address, sarraf: S, version: 1, text: "x", issuedAt: now() }, signature });
+        await call("POST", "/business-details/seen", { sarraf: S, version: 1 }, maintainer.address);
+        for (const who of [S, maintainer.address, C]) await call("GET", `/business-details/${S}`, undefined, who);
+      }
       // online shopping
       await call("POST", "/shop/notes", { salt: `0x${"ab".repeat(16)}`, text: "x" }, C);
       await call("GET", "/shop/me", undefined, C);
@@ -431,6 +451,17 @@ describe("the paid RPC URL never leaves the process", () => {
       await sweep();
       expect(rpcCalls).toBeGreaterThan(before);
       await until(() => out.text.split("sync error").length > errorsBefore);
+    }
+
+    // On every route that took a session, the collector's token is worth as little as a made-up one. Besides the
+    // open checks it may ask for the details of a sarraf that has one (this one has none: 404).
+    const may: Record<string, number> = { "GET /maintainer/decisions": 200, [`GET /business-details/${S}`]: 404 };
+    token = { collector: COLLECTOR, nobody: "n".repeat(48) };
+    expect(asked.size).toBeGreaterThan(80);
+    for (const [name, [method, path, body]] of [...asked]) {
+      const [collector, nobody] = [await call(method, path, body, "collector"), await call(method, path, body, "nobody")];
+      expect([name, nobody.status >= 400]).toEqual([name, true]);
+      expect([name, collector.status]).toEqual([name, may[name] ?? nobody.status]);
     }
 
     expect(leaks).toEqual([]);

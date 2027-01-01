@@ -160,24 +160,33 @@ export function OrderView({ order: o, now }: { order: ShopOrderRow; now: number 
         <ShopTxStatus state={tx.state} />
       )}
 
-      <Card title={t("history")}>
-        <ul className="flex flex-col gap-md">
-          {o.steps.map((step, i) => (
-            <li key={i} className="text-sm">
-              <p className="text-foreground">{t(`status.${step.status}`)}</p>
-              <p className="text-xs text-muted">
-                {when(step.at)}
-                {step.by ? <> · {t(`by.${step.by}`)}</> : null}
-              </p>
-              {step.text && i > 0 ? (
-                <p dir="auto" className="mt-xs whitespace-pre-wrap break-words text-muted">
-                  {step.text}
-                </p>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      </Card>
+      <OrderHistory order={o} />
     </div>
+  );
+}
+
+/** What each side did and wrote, oldest first. */
+export function OrderHistory({ order: o }: { order: ShopOrderRow }) {
+  const t = useTranslations("shopping");
+  const when = useWhen();
+  return (
+    <Card title={t("history")}>
+      <ul className="flex flex-col gap-md">
+        {o.steps.map((step, i) => (
+          <li key={i} className="text-sm">
+            <p className="text-foreground">{t(`status.${step.status}`)}</p>
+            <p className="text-xs text-muted">
+              {when(step.at)}
+              {step.by ? <> · {t(`by.${step.by}`)}</> : null}
+            </p>
+            {step.text && i > 0 ? (
+              <p dir="auto" className="mt-xs whitespace-pre-wrap break-words text-muted">
+                {step.text}
+              </p>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }
