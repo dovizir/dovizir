@@ -3249,7 +3249,8 @@
         "toGive": "Hayır kurumları için hazır",
         "keepHint": "Giderlerin yıllık bir sınırı yoktur. Hazine, onaylanmış bir yıllık gideri (en az 100.000 USDT) ve borçları saklar. Kalanı hayır kurumlarınındır.",
         "credit": "Sarrafların ağ ücretleri için ayrılan",
-        "refused": "Teslim edilemeyen hayır parası"
+        "refused": "Teslim edilemeyen hayır parası",
+        "redeemFees": "Alınan bozdurma komisyonları"
       },
       "claims": {
         "new": "Gider bildir",

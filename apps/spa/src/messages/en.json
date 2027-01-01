@@ -3249,7 +3249,8 @@
         "toGive": "Ready for charity",
         "keepHint": "There is no yearly limit on costs. The treasury keeps one year of approved costs, at least 100,000 USDT, and what is owed. The rest is for charity.",
         "credit": "Set aside for the sarrafs' network fees",
-        "refused": "Charity money that could not be delivered"
+        "refused": "Charity money that could not be delivered",
+        "redeemFees": "Redeem fees received"
       },
       "claims": {
         "new": "File a cost",

@@ -1,4 +1,7 @@
+import { useEffect } from "react";
+import { useLocation } from "react-router-dom";
 import { useTranslations } from "next-intl";
+import { useCostTreasury } from "@/components/desk/issuance-fee";
 import { DONOR_PLEDGES } from "@/lib/support/flag";
 import { Group, NotYours, useRole } from "../controls/shared";
 import { CharityCard, UnpaidWorkCard } from "./charity";
@@ -10,6 +13,12 @@ import { TreasuryCard } from "./treasury";
 /** Everything the maintainer does with money. /admin shows the same, all open. */
 export function MoneyGroups({ open = false, pledges = false }: { open?: boolean; pledges?: boolean }) {
   const t = useTranslations("maintainer.money.group");
+  // "The fee balance is low" links to #reserve. The treasury above grows when it is read, so go there again then.
+  const toReserve = useLocation().hash === "#reserve";
+  const ready = !!useCostTreasury().data;
+  useEffect(() => {
+    if (toReserve) document.getElementById("reserve")?.scrollIntoView();
+  }, [toReserve, ready]);
   return (
     <>
       <TreasuryCard />
@@ -17,7 +26,7 @@ export function MoneyGroups({ open = false, pledges = false }: { open?: boolean;
         <CostClaimsAdmin />
         <UnpaidWorkCard />
       </Group>
-      <Group title={t("network")} open={open}>
+      <Group id="reserve" title={t("network")} open={open || toReserve}>
         <ReserveCard />
         <StakeCard />
       </Group>

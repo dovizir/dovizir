@@ -32,7 +32,7 @@ export function TreasuryCard() {
         <div className="my-xs border-t border-border" />
         <Line label={t("credit")} value={usdt(s.allCredit)} />
         {s.refused ? <Line label={t("refused")} value={usdt(s.refused)} /> : null}
-        <Line label={tf("redeemFees")} value={usdt(s.redeemFees)} />
+        <Line label={t("redeemFees")} value={usdt(s.redeemFees)} />
         <Line label={tf("takenAll")} value={usdt(s.paidOut)} />
         <Line label={tf("toCharity")} value={usdt(s.charity)} />
         <Line label={tf("donated")} value={usdt(s.donated)} />

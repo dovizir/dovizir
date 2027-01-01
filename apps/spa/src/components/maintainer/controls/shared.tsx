@@ -82,10 +82,10 @@ export function useCapText() {
 }
 
 /** One subject of a tab. Closed ones are not mounted, so they read nothing. */
-export function Group({ title, open: initially = false, children }: { title: string; open?: boolean; children: ReactNode }) {
+export function Group({ id, title, open: initially = false, children }: { id?: string; title: string; open?: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(initially);
   return (
-    <section className="flex min-w-0 flex-col gap-md">
+    <section id={id} className="flex min-w-0 flex-col gap-md">
       <h2>
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
           className="flex min-h-[48px] w-full items-center justify-between gap-md rounded-md border border-border px-lg text-start text-base font-semibold text-foreground">
