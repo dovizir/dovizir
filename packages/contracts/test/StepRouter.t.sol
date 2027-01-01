@@ -162,8 +162,8 @@ contract StepRouterTest is PaymasterBase {
         );
         vm.prank(sarrafA);
         registry.removeMember(rep);
-        // settle is not a sponsored step (anyone may call it, nothing is lost by waiting).
-        vm.warp(block.timestamp + 48 hours);
+        // settle is not a sponsored step (anyone may call it; the keeper does).
+        vm.warp(block.timestamp + 3 days);
         _refused(
             _op(rep, _exec(address(toman), 0, abi.encodeCall(toman.settle, (id, 0)))), "Paymaster: not a member"
         );
@@ -244,6 +244,44 @@ contract StepRouterTest is PaymasterBase {
             "Toman: maintainer budget"
         );
         assertEq(router.maintainerStepsOn(sarrafA, block.timestamp / 1 days), n - 1);
+    }
+
+    /// The attack on "silence is receipt": a sarraf leaves its tank empty,
+    /// removes the customer and uses up the shared daily budget, so the
+    /// customer's own step is refused until silence would release the hawala.
+    /// The signed answer needs neither a tank nor a budget.
+    function test_toman_budgetUsedUp_customerStillAnswers_bySignature() public {
+        (address seller, uint256 pk) = makeAddrAndKey("seller");
+        _addMember(sarrafA, seller);
+        vm.startPrank(sarrafA);
+        pool.issue(seller, 100e6);
+        pm.withdraw(payable(sarrafA), type(uint256).max);
+        vm.stopPrank();
+        uint256 n = router.MAINTAINER_STEPS_PER_DAY();
+        for (uint256 i; i < n; ++i) {
+            address r = makeAddr(string.concat("burner", vm.toString(i)));
+            _addMember(sarrafA, r);
+            TomanEscrow.Leg[] memory l = new TomanEscrow.Leg[](1);
+            l[0] = TomanEscrow.Leg(1, r, sarrafA);
+            vm.prank(cust);
+            iou.safeTransferFrom(cust, address(toman), _id(sarrafA), 1, abi.encode(uint8(1), sarrafA, uint256(0), l));
+            uint256 x = toman.dealCount();
+            _run(_op(r, _exec(address(toman), 0, abi.encodeCall(toman.markSent, (x, 0, bytes32(0), bytes32(0))))));
+        }
+        TomanEscrow.Leg[] memory leg = new TomanEscrow.Leg[](1);
+        leg[0] = TomanEscrow.Leg(100e6, rep, sarrafA);
+        vm.prank(seller);
+        iou.safeTransferFrom(seller, address(toman), _id(sarrafA), 100e6, abi.encode(uint8(1), sarrafA, uint256(0), leg));
+        uint256 id = toman.dealCount();
+        vm.prank(rep);
+        toman.markSent(id, 0, keccak256("fake receipt"), keccak256("fake code"));
+        vm.prank(sarrafA);
+        registry.removeMember(seller);
+        _refused(_op(seller, _disputeCall(id)), "Toman: maintainer budget");
+        (uint8 v, bytes32 r_, bytes32 s_) = vm.sign(pk, toman.notReceivedDigest(id, 0, 1));
+        vm.prank(recipient1);
+        toman.disputeBySignature(id, 0, 1, abi.encodePacked(r_, s_, v));
+        assertEq(uint8(toman.partOf(id, 0).state), uint8(TomanEscrow.State.Disputed));
     }
 
     /// With the tank able to pay, only the per-account budgets apply.
