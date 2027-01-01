@@ -199,7 +199,7 @@ contract SealedPayForkTest is Test {
             vm.prank(ENTRYPOINT);
             uint256 g = gasleft();
             (bool ok,) = opener.call{gas: most}(_open(to[i]));
-            console2.log(what[i], g - gasleft());
+            console2.log(what[i], g - gasleft(), ok ? "done" : "undone");
             if (i < 2) assertTrue(ok, "does not fit");
             address has = !ok ? address(pay) : i == 0 ? payee : payer;
             assertEq(v.iou.totalBalanceOf(has), ok ? AMOUNT : 3 * AMOUNT);

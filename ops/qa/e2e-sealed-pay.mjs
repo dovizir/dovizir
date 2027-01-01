@@ -5,6 +5,7 @@
 //   1. Sara claims @sara-e2e; Ali looks her up, pays 5 and she has it in seconds.
 //      No server answer on the way contains her address.
 //   2. An account that cannot hold more: the money is back with Ali, unopened.
+//      His history then names whom he paid by name, and not whom he paid straight.
 //   3. Nobody opens it (a seal the server does not know, as if it had died):
 //      ten minutes later Ali takes the money back himself, gas sponsored.
 // It warps the chain's clock: never point it at a shared chain.
@@ -111,7 +112,7 @@ ok(a.end === 1n && (await balance(fresh.address)) === 5n * USD, "the recipient h
 const t2 = await tank();
 const opened = await logOf("Delivered", a.seal);
 const openRc = await pub.getTransactionReceipt({ hash: opened.transactionHash });
-console.log(`  paying ${gas(a.op)}, opening ${gas(openRc)} (first of the day, deploys the opener if new)`);
+console.log(`  paying ${gas(a.op)}, opening ${gas(openRc)} (the payer's first of the day; deploys the opener if new)`);
 console.log(`  paid after ${a.payMs} ms, arrived ${a.openMs} ms later`);
 console.log(`  the sarraf's tank: direct ${formatUnits(t0 - t1, 9)} gwei, sealed ${formatUnits(t1 - t2, 9)} gwei`);
 const two = await person("Two");
@@ -130,7 +131,15 @@ const back = await logOf("Returned", c.seal);
 const raw = await pub.getTransaction({ hash: back.transactionHash });
 ok(!raw.input.toLowerCase().includes(full.address.slice(2).toLowerCase()), "and the chain does not say who it was for");
 
-for (const who of [fresh, two, full]) ok(!answers.join("").toLowerCase().includes(who.address.slice(2).toLowerCase()), `no answer to the payer contained ${who.name}'s address`);
+const history = await until(async () => {
+  const { transfers } = (await api(`/member/${ali.address}/activity`, ali)).json;
+  return transfers.filter((t) => t.party.handle).length >= 2 ? transfers : null;
+}, 60_000, "the history");
+const named = history.map((t) => t.party.handle).filter(Boolean).sort();
+ok(named.join() === [`fresh-${tag}`, `two-${tag}`].sort().join(), "the history names whom he paid by name");
+ok(history.filter((t) => t.party.kind === "member" && !t.party.handle).length === 2, "and for the two he paid straight, a member");
+
+for (const who of [fresh, two, full, sara, other]) ok(!answers.join("").toLowerCase().includes(who.address.slice(2).toLowerCase()), `no answer to the payer contained ${who.name}'s address`);
 
 console.log("3. nobody opens it");
 const lost = `0x${"d1".repeat(32)}`;

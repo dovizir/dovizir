@@ -40,7 +40,7 @@ Whose tank:
 - for anybody else the steps are not sponsored. The payment can still be
   returned after 10 minutes, by whoever pays the network fee.
 
-Limits, so that neither a payer nor a stolen key can drain a tank:
+Limits:
 
 - 3 tries per payment for the server's account, and 3 for the payer's;
 - per payer and day, twice the paymaster's daily number of member operations;
@@ -119,9 +119,13 @@ Measured with real smart accounts and bundler on a local chain
 | | Gas |
 |---|---|
 | Before: direct payment | about 248,000 |
-| Now: payment to the seal | about 275,000 |
-| Now: opening | about 262,000 (279,000 the first time) |
-| Now, together | about 538,000 |
+| Now: payment to the seal | about 277,000 |
+| Now: opening | about 265,000 (282,000 for a payer's first of the day) |
+| Now, together | about 542,000 (559,000) |
+
+The contract gives a delivery 155,000 gas. A Coinbase Smart Wallet needs at most
+105,000 of it, measured on a fork of Celo with every account and storage slot
+cold (`SealedPay.fork.t.sol`).
 
 ## Turning it on
 
