@@ -216,7 +216,7 @@ try {
   await desk.goto(`${BASE}/desk/members`);
   await desk.getByRole("button", { name: /Show requests|Show/ }).first().click();
   await desk.getByText("Sara Karimi").waitFor();
-  await desk.getByLabel("ID checked").check();
+  await desk.getByTestId("join-level").first().selectOption("1");
   await desk.getByRole("button", { name: "Approve" }).first().click();
   await until(() => read(DEP.memberRegistry, "isMember", [custAddr]), "approved");
   await cust.goto(`${BASE}/`);

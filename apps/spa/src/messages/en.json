@@ -671,7 +671,8 @@
     "advancedBody": "Needed only to use this account on another phone: after adding that phone, or after your sarraf recovers it. To get paid, share your @handle instead. Do not post this: it shows your balance and history to anyone.",
     "advancedCopy": "Copy address",
     "haveHandle": "I already have a handle",
-    "handleRetry": "Could not claim the handle just now. Try again."
+    "handleRetry": "Could not claim the handle just now. Try again.",
+    "awaitPrivacy": "Your sarraf checks who you are before approving you. Our server deletes the name you type here when they answer, or after 30 days."
   },
   "v1d": {
     "nav": {
@@ -710,7 +711,6 @@
     "depositBacking": "Deposit USDT",
     "evalCooldown": "You evaluated within the last 24 hours. Try again later.",
     "evaluate": "Evaluate",
-    "idChecked": "ID checked",
     "ledgerHint": "Every USDT in the reserve is one hawala: held by you, or with a customer.",
     "ledgerTitle": "Your hawala",
     "loading": "Loading…",
@@ -751,7 +751,6 @@
     "scanStop": "Stop scanning",
     "scanTitle": "Approve by code",
     "set": "Set",
-    "shopTag": "Shop",
     "showRequests": "Show requests (asks you to sign)",
     "startedBy": "Started by",
     "startRecovery": "Start recovery (72-hour wait)",
@@ -854,20 +853,23 @@
     "resolvesTo": "Account",
     "currentTier": "Current level",
     "setTier": "Set level",
-    "tier0": "0 · Registration",
     "tier1": "1 · Legal identity",
     "tier2": "2 · Shop",
     "membersListTitle": "Your members",
     "noMembersYet": "No members yet.",
     "orderFee": "Fee when you redeem ({fee})",
     "orderNet": "Net USDT to you",
-    "manualKyc": "Documents verified (level 1)",
     "sentTotal": "Sent to customers in total",
     "returnedTotal": "Returned to you in total",
     "afterRedeem": "Your hawala after",
     "redeemLocked": "You deposited less than 24 hours ago. You can redeem from {time}.",
     "kindSent": "Sent to customer",
-    "kindReturned": "Returned to you"
+    "kindReturned": "Returned to you",
+    "pick": "What did you check?",
+    "check1": "Person: I checked their ID",
+    "check2": "Shop: I checked their ID, address and business",
+    "remove": "Remove member",
+    "removeAsk": "Remove this member? They keep their hawala and can still send, redeem or move it, but you no longer pay their network fees."
   },
   "v1g3": {
     "allTitle": "All sarrafs",
@@ -1232,7 +1234,7 @@
       "invite": {
         "title": "Inviting your first customers",
         "summary": "Share your link, check the person, approve.",
-        "body": "Customers join through your desk. You can add people who know you before you are certified too. You then need at least 1 USDT deposited and enough in your network fee balance: the Members page shows how much.\n\n1. Open **Members** and share your invite link, or let the customer scan your invite QR code.\n2. The customer opens it, taps Join with this sarraf and creates a wallet on their phone. It takes a few seconds and needs no password.\n3. They type their name and send you a join request.\n4. In Members, tap **Show requests**. Your phone asks you to sign: this proves to the server that you are the desk.\n5. Check the customer's ID. Tick **ID checked** if you did, and **Shop** if they are a business. Then tap **Approve**.\n\nIf the customer is at your counter, you can skip the request: under **Approve by address**, scan the code on their phone. Before you are certified this is not possible: the customer must agree on their own phone.\n\nAfter approval the customer can choose an **@handle**, a short name such as @sara-shop that people can pay instead of a long address."
+        "body": "Customers join through your desk. You can add people who know you before you are certified too. You then need at least 1 USDT deposited and enough in your network fee balance: the Members page shows how much.\n\n1. Open **Members** and share your invite link, or let the customer scan your invite QR code.\n2. The customer opens it, taps Join with this sarraf and creates a wallet on their phone. It takes a few seconds and needs no password.\n3. They type their name and send you a join request.\n4. In Members, tap **Show requests**. Your phone asks you to sign: this proves to the server that you are the desk.\n5. Check the customer's ID. For a shop, also check its address and business. Choose what you checked, then tap **Approve**. You cannot approve anyone you have not checked.\n\nIf the customer is at your counter, you can skip the request: under **Approve by address**, scan the code on their phone. Before you are certified this is not possible: the customer must agree on their own phone.\n\nAfter approval the customer can choose an **@handle**, a short name such as @sara-shop that people can pay instead of a long address."
       },
       "counter": {
         "title": "Cash in and cash out at the counter",
@@ -1252,7 +1254,7 @@
       "kyc": {
         "title": "KYC levels",
         "summary": "What each level means and who can set it.",
-        "body": "KYC means checking who your customer is. Each member has a KYC level that records what you checked. The documents themselves never go on the blockchain or to Dovizir: they stay with you.\n\n- **0 · Registration:** a member you approved, no documents checked yet.\n- **1 · Legal identity:** you checked their ID document. Ticking ID checked when you approve sets this level.\n- **2 · Shop:** you also checked their address and business.\n\nTo change a level, open **Members**, find the member under KYC level of members, choose the level and tap **Set level**. You can lower a level too, for example when a document expires.\n\nOnly you, as the member's desk, can set their level. While your desk is suspended you can lower a level but not raise it. Your desk stands behind every level you set, so set it only after a real check."
+        "body": "KYC means checking who your customer is. Each member has a KYC level that records what you checked. The documents themselves never go on the blockchain or to Dovizir: they stay with you.\n\n- **1 · Legal identity:** you checked their ID document. Every member needs at least this.\n- **2 · Shop:** you also checked their address and business. An online shop needs this.\n\nYou choose the level when you approve a member. If you no longer vouch for a member, tap **Remove member**: they keep their hawala and can still send, redeem or move it.\n\nTo change a level, open **Members**, find the member under KYC level of members, choose the level and tap **Set level**. You can lower a level too, for example when a document expires.\n\nOnly you, as the member's desk, can set their level. While your desk is suspended you can lower a level but not raise it. Your desk stands behind every level you set, so set it only after a real check."
       },
       "recovery": {
         "title": "When a customer loses their phone",
@@ -1854,7 +1856,8 @@
       "sarraf": "Sarraf",
       "maintainer": "Dovizir"
     },
-    "claimAmount": "Amount to take now"
+    "claimAmount": "Amount to take now",
+    "needShopLevel": "First check this member's address and business, and set their level to 2 · Shop on the Members page."
   },
   "toman": {
     "nav": {

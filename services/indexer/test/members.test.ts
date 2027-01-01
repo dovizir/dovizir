@@ -5,7 +5,7 @@ import { verifyTypedData } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { buildDeskAccessTypedData, buildJoinRequestTypedData } from "@dovizir/sdk";
 import { openDb } from "../src/db.js";
-import { initMembersSchema, registerMembersRoutes } from "../src/members.js";
+import { initMembersSchema, JOIN_REQUEST_TTL_SECONDS, purgeJoinRequests, registerMembersRoutes } from "../src/members.js";
 
 const CHAIN = 31337;
 const GUARD = "0x3333333333333333333333333333333333333333";
@@ -81,6 +81,31 @@ describe("join queue", () => {
     await a.inject({ method: "POST", url: "/members/join", payload: await join() });
     expect((await a.inject({ method: "POST", url: "/members/queue", payload: await access(stranger) })).statusCode).toBe(401);
     expect((await a.inject({ method: "POST", url: "/members/queue", payload: await access(sarraf, NOW - 3600) })).statusCode).toBe(401);
+  });
+
+  it("the typed name is deleted once the sarraf added the account, and after 30 days without an answer", async () => {
+    const db = openDb(":memory:");
+    initMembersSchema(db);
+    let t = NOW;
+    const a = Fastify();
+    registerMembersRoutes(a, { db, chainId: CHAIN, guard: GUARD, chain: { verifyTypedData: (x: any) => verifyTypedData(x) }, now: () => t });
+    const names = () => (db.prepare(`SELECT name FROM join_requests`).all() as { name: string }[]).map((r) => r.name);
+    const send = async () => a.inject({ method: "POST", url: "/members/join", payload: await join(user, `Sara ${t}`) });
+    await send();
+    const elsewhere = stranger.address.toLowerCase();
+    expect(purgeJoinRequests(db, t, () => undefined)).toBe(0);
+    expect(purgeJoinRequests(db, t, () => elsewhere)).toBe(0); // still with its old sarraf: the request stands
+    expect(purgeJoinRequests(db, t, () => sarraf.address)).toBe(1); // approved, whatever the desk app did
+    expect(names()).toEqual([]);
+
+    await a.inject({ method: "POST", url: "/members/join", payload: await join(user, "Second") });
+    expect(names()).toEqual(["Second"]);
+    expect(purgeJoinRequests(db, NOW + JOIN_REQUEST_TTL_SECONDS - 1, () => undefined)).toBe(0);
+    t = NOW + JOIN_REQUEST_TTL_SECONDS;
+    // Reading the queue drops it too, should the timer be late.
+    const q = await a.inject({ method: "POST", url: "/members/queue", payload: await access(sarraf, t) });
+    expect(q.json().requests).toEqual([]);
+    expect(names()).toEqual([]);
   });
 
   it("rejects an over-long name", async () => {

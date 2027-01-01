@@ -113,7 +113,7 @@ maintainer do. The chain stays public; this governs what the service hands out. 
 | POST   | `/directory/resolve` | session of a member or sarraf, rate-limited per account and IP: `{q}` = @handle, ~token, sarraf slug, phone or email |
 | POST   | `/directory/register` | phone/email of a member, by its sarraf (session) or the operator token |
 | GET    | `/admin/sarrafs`     | certified sarrafs; with the maintainer's session all of them (`all: true`) and their business approvals |
-| POST   | `/members/join`      | a signed join request; for an uncertified sarraf with the account's `consent` (the registry checks it) |
+| POST   | `/members/join`      | a signed join request; for an uncertified sarraf with the account's `consent` (the registry checks it). Deleted when the sarraf adds or dismisses the account, or after 30 days |
 | GET    | `/sarraf-slug/:slug` | the sarraf behind an invite link                           |
 | GET    | `/serials/pending`   | pending offline-note serials (notes are off by default)    |
 | GET    | `/serials/:serial`   | serial status                                              |

@@ -37,7 +37,7 @@ contract AuditAccountsUnitTest is ArmBase {
     function setUp() public override {
         super.setUp();
         rec = new RecoveryModule(registry, address(this), address(0));
-        kyc = new KycRegistry(registry, sarrafRegistry);
+        kyc = kycRegistry;
         address[] memory targets = new address[](1);
         targets[0] = address(rec);
         pm = new DovizirPaymaster(
@@ -171,7 +171,7 @@ contract AuditAccountsUnitTest is ArmBase {
     }
 
     /// A3: a sarraf that expelled a member stays the voucher of record only
-    /// while it sponsors them; whoever picks the member up starts at tier 0.
+    /// while it sponsors them; whoever picks the member up gives its own level.
     function test_A3_kycTier_doesNotOutliveSponsorship() public {
         _addMember(sarrafA, memberA1);
         vm.prank(sarrafA);
@@ -180,10 +180,9 @@ contract AuditAccountsUnitTest is ArmBase {
         registry.removeMember(memberA1);
         vm.prank(sarrafB);
         registry.addMember(memberA1); // any certified sarraf may pick them up
-        assertEq(kyc.tierOf(memberA1), 0, "B never vouched");
-        vm.prank(sarrafB);
-        kyc.attest(memberA1, 1);
-        assertEq(kyc.tierOf(memberA1), 1);
+        assertEq(kyc.tierOf(memberA1), 1, "B's own level, not A's 2");
+        (, address by,) = kyc.attestationOf(memberA1);
+        assertEq(by, sarrafB);
     }
 }
 

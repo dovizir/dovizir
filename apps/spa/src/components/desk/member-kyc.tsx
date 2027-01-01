@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useAccount, usePublicClient } from "wagmi";
 import type { Hex } from "viem";
-import { Card, TxStatus, Msg, inputCls, btnCls } from "@/components/v1d-ui";
+import { Card, TxStatus, Msg, inputCls, btnCls, btn2Cls } from "@/components/v1d-ui";
 import { ScanButton } from "@/components/v1d-scan";
 import { privateGet } from "@/lib/indexer";
 import { useRampSession } from "@/lib/ramp-auth";
@@ -14,7 +14,7 @@ import { kycAbi, memberAbi } from "@/lib/v1d/abi";
 import { short, useTx, useV1 } from "@/lib/v1d/use-v1d";
 import { useAccountInput } from "@/lib/v1d/use-account-input";
 
-const TIERS = [0, 1, 2] as const;
+const TIERS = [1, 2] as const;
 
 function TierSelect({ value, onChange, label }: { value: number; onChange: (v: number) => void; label: string }) {
   const t = useTranslations("v1g2");
@@ -32,7 +32,7 @@ function TierSelect({ value, onChange, label }: { value: number; onChange: (v: n
   );
 }
 
-/** One member: current KYC level (chain) and a KycRegistry.attest to set/raise it. */
+/** One member: its KYC level (chain), a KycRegistry.attest to change it, and removal. */
 function MemberKycRow({ member, tier, onDone }: { member: Hex; tier: number; onDone: () => void }) {
   const t = useTranslations("v1g2");
   const a = useV1();
@@ -43,9 +43,9 @@ function MemberKycRow({ member, tier, onDone }: { member: Hex; tier: number; onD
       <div className="flex flex-wrap items-center justify-between gap-sm">
         <span className="flex flex-col">
           <span dir="ltr" className="font-mono text-xs text-foreground">{short(member)}</span>
-          <span className="text-[11px] text-muted">{t("currentTier")}: {t(`tier${tier}`)}</span>
+          <span className="text-[11px] text-muted">{t("currentTier")}: {tier === 1 || tier === 2 ? t(`tier${tier}`) : "—"}</span>
         </span>
-        <span className="flex items-center gap-sm">
+        <span className="flex flex-wrap items-center gap-sm">
           <TierSelect value={next} onChange={setNext} label={t("setTier")} />
           <button
             type="button"
@@ -58,6 +58,18 @@ function MemberKycRow({ member, tier, onDone }: { member: Hex; tier: number; onD
           >
             {t("setTier")}
           </button>
+          <button
+            type="button"
+            className={btn2Cls}
+            data-testid="member-remove"
+            disabled={tx.state.status === "pending"}
+            onClick={async () => {
+              if (!window.confirm(t("removeAsk"))) return;
+              if (await tx.send({ address: a.memberRegistry, abi: memberAbi, functionName: "removeMember", args: [member] })) onDone();
+            }}
+          >
+            {t("remove")}
+          </button>
         </span>
       </div>
       <TxStatus state={tx.state} />
@@ -66,9 +78,10 @@ function MemberKycRow({ member, tier, onDone }: { member: Hex; tier: number; onD
 }
 
 /**
- * KYC for EXISTING members. KycRegistry.attest only accepts the member's own
- * sponsoring sarraf while certified; a lower tier is an ordinary attestation
- * (downgrade), the same tier refreshes the timestamp.
+ * KYC for EXISTING members (their first level comes with the approval).
+ * KycRegistry.attest only accepts the member's own sarraf; a lower tier is an
+ * ordinary attestation, the same tier refreshes the timestamp. There is no
+ * level 0: to take KYC away, the desk removes the member.
  */
 export function MemberKycPanel() {
   const t = useTranslations("v1g2");

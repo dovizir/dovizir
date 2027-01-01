@@ -6,6 +6,9 @@ import { useTranslations } from "next-intl";
 import { Card, Field, Msg, btn2Cls, btnCls, inputCls } from "@/components/v1d-ui";
 import { Handle, OrderList, ShopTxStatus } from "@/components/shop/ui";
 import { useAccountInput } from "@/lib/v1d/use-account-input";
+import { useReadContract } from "wagmi";
+import { memberAbi } from "@/lib/v1d/abi";
+import { useV1 } from "@/lib/v1d/use-v1d";
 import { useShopMe, useShopTx } from "@/lib/shop/api";
 
 export default function DeskShoppingPage() {
@@ -14,6 +17,15 @@ export default function DeskShoppingPage() {
   const tx = useShopTx();
   const [who, setWho] = useState("");
   const target = useAccountInput(who);
+  const a = useV1();
+  // ShopEscrow takes only a member whose business this desk checked.
+  const level = useReadContract({
+    address: a.memberRegistry,
+    abi: memberAbi,
+    functionName: "kycLevelOf",
+    args: target.address ? [target.address] : undefined,
+    query: { enabled: !!target.address, refetchInterval: 10_000 },
+  });
   const mine = me.data?.orders.filter((o) => o.role === "sarraf") ?? [];
 
   return (
@@ -24,11 +36,14 @@ export default function DeskShoppingPage() {
             <input dir="ltr" autoCapitalize="none" data-testid="desk-shop-who" className={inputCls} value={who} onChange={(e) => setWho(e.target.value)} />
           </Field>
           {target.state === "notFound" ? <Msg tone="danger">{t("noSuchShop")}</Msg> : null}
+          {target.address && level.data !== undefined && level.data !== 2 ? (
+            <div data-testid="desk-shop-level"><Msg tone="danger">{t("needShopLevel")}</Msg></div>
+          ) : null}
           <button
             type="button"
             data-testid="desk-shop-add"
             className={btnCls}
-            disabled={!target.address || tx.state.status === "pending"}
+            disabled={!target.address || level.data !== 2 || tx.state.status === "pending"}
             onClick={async () => {
               if (await tx.act("setShop", [target.address!, true])) setWho("");
             }}

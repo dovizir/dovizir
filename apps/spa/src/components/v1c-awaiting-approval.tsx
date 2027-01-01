@@ -80,6 +80,7 @@ export function V1cAwaitingApproval() {
           onChange={(e) => setName(e.target.value)}
           className="w-full rounded-md border border-border bg-surface-alt px-lg py-md text-sm text-foreground outline-none focus:border-focus"
         />
+        <p className="text-xs text-muted" data-testid="await-privacy">{t("awaitPrivacy")}</p>
         {live === false && <p className="text-xs text-muted" data-testid="sign-twice">{tn("signTwice")}</p>}
         <button
           type="button"

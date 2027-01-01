@@ -7,6 +7,7 @@ export type DB = Database.Database;
 export function openDb(path: string): DB {
   const db = new Database(path);
   db.pragma("journal_mode = WAL");
+  db.pragma("secure_delete = ON"); // a deleted name is overwritten, not just unlinked
   db.exec(`
     CREATE TABLE IF NOT EXISTS meta (
       key   TEXT PRIMARY KEY,

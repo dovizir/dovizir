@@ -411,7 +411,7 @@ they use the account address from Security, Advanced, or the desk's Recovery pag
 `backup.sh` (cron above) takes a consistent online copy of the indexer DB daily (`indexer-<ts>.db.gz`), plus the
 sarraf branding, which is **not** in the DB: the profile store `sarraf-profiles.json` and the `sarraf-logos/` dir
 (`files-<ts>.tar.gz`). Copy `~/dovizir-prod/backups` **and** `~/.dovizir-prod/indexer-secrets.env` (pepper, admin token, VAPID keys) off the box. The
-chain is the source of truth for balances; the DB holds join requests, rates, ramp orders and their receipts.
+chain is the source of truth for balances; the DB holds rates, ramp orders and their receipts. Waiting join requests (with the names typed in them) are left out of the copy.
 
 Restore (rehearsed by the dress rehearsal: a second indexer on the restored copy serves identical state):
 ```bash

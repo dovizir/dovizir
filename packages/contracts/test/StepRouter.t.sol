@@ -278,6 +278,7 @@ contract StepRouterTest is PaymasterBase {
     }
 
     function test_shop_throughTheRouter_unchanged() public {
+        _checkShop(sarrafA, rep);
         vm.prank(sarrafA);
         shop.setShop(rep, true);
         uint256 id = _falselyDelivered();

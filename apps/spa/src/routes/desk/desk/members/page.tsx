@@ -8,7 +8,7 @@ import { useAccount, usePublicClient } from "wagmi";
 import type { Hex } from "viem";
 import { Card, TxStatus, Msg, inputCls, btnCls, btn2Cls } from "@/components/v1d-ui";
 import { ScanButton } from "@/components/v1d-scan";
-import { kycAbi, memberAbi } from "@/lib/v1d/abi";
+import { memberAbi } from "@/lib/v1d/abi";
 import { INDEXER_URL } from "@/lib/indexer";
 import { useShopMark } from "@/lib/ramp-auth";
 import { short, useDeskQueue, useTx, useV1 } from "@/lib/v1d/use-v1d";
@@ -17,6 +17,7 @@ import { MemberKycPanel } from "@/components/desk/member-kyc";
 import { NewSarrafCard } from "@/components/desk/new-sarraf-card";
 import { useSarrafState } from "@/components/v1d-ledger";
 import { consentUsable, newSarrafNeeds } from "@/lib/v1d/new-sarraf";
+import { CheckLevelSelect, type CheckLevel } from "@/components/desk/check-level";
 import { InviteCard } from "@/components/desk/invite-card";
 import { RevokeHandle } from "@/components/desk/revoke-handle";
 import { CheckCode } from "@/components/check-code";
@@ -39,20 +40,17 @@ function RequestRow({ r, onDone, dismiss }: { r: Req; onDone: () => void; dismis
   const needsConsent = !!s && !s.live;
   const consented = consentUsable(r.consent, s?.chainNow ?? 0);
   const ready = !!s && !s.suspended && (s.live || (consented && newSarrafNeeds(s.newcomer).length === 0));
-  const [idChecked, setIdChecked] = useState(false);
-  const [shop, setShop] = useState(() => localStorage.getItem(`v1d-shop-${r.account}`) === "1");
+  const [level, setLevel] = useState<CheckLevel>("");
 
   async function approve() {
-    if (!r.verified || !ready) return;
+    if (!r.verified || !ready || !level) return;
     const h = await tx.send(
       needsConsent
-        ? { address: a.memberRegistry, abi: memberAbi, functionName: "addMemberWithConsent", args: [r.account, BigInt(r.consent!.deadline), r.consent!.signature] }
-        : { address: a.memberRegistry, abi: memberAbi, functionName: "addMember", args: [r.account] },
+        ? { address: a.memberRegistry, abi: memberAbi, functionName: "addMemberWithConsent", args: [r.account, Number(level), BigInt(r.consent!.deadline), r.consent!.signature] }
+        : { address: a.memberRegistry, abi: memberAbi, functionName: "addMemberWithLevel", args: [r.account, Number(level)] },
     );
     if (!h) return;
-    if (shop) localStorage.setItem(`v1d-shop-${r.account}`, "1");
-    if (idChecked) await tx.send({ address: a.kycRegistry, abi: kycAbi, functionName: "attest", args: [r.account, 1] });
-    if (shop) await markShop(r.account).catch(() => undefined); // server copy: survives a browser change
+    if (level === "2") await markShop(r.account).catch(() => undefined); // so its customers see a shop
     await dismiss(r.account).catch(() => undefined);
     onDone();
   }
@@ -66,14 +64,9 @@ function RequestRow({ r, onDone, dismiss }: { r: Req; onDone: () => void; dismis
             <span dir="ltr" className="break-all font-mono">{r.account}</span> · {new Date(r.createdAt * (r.createdAt < 1e12 ? 1000 : 1)).toLocaleString(locale)}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-md text-xs text-foreground">
-          <label className="flex items-center gap-xs">
-            <input type="checkbox" checked={idChecked} onChange={(e) => setIdChecked(e.target.checked)} /> {t("idChecked")}
-          </label>
-          <label className="flex items-center gap-xs">
-            <input type="checkbox" checked={shop} onChange={(e) => setShop(e.target.checked)} /> {t("shopTag")}
-          </label>
-          <button className={btnCls} disabled={!r.verified || !ready || tx.state.status === "pending"} onClick={approve}>{t("approve")}</button>
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-md text-xs text-foreground">
+          <CheckLevelSelect value={level} onChange={setLevel} testid="join-level" />
+          <button className={btnCls} disabled={!r.verified || !ready || !level || tx.state.status === "pending"} onClick={approve}>{t("approve")}</button>
           <button className={btn2Cls} disabled={tx.state.status === "pending"} onClick={() => dismiss(r.account).then(onDone)}>{t("dismiss")}</button>
         </div>
       </div>
@@ -105,7 +98,7 @@ export default function MembersPage() {
   const queue = useDeskQueue();
   const [loaded, setLoaded] = useState(false);
   const [paste, setPaste] = useState("");
-  const [manualIdChecked, setManualIdChecked] = useState(false);
+  const [manualLevel, setManualLevel] = useState<CheckLevel>("");
   const manual = useTx();
 
   const list = useQuery({
@@ -143,15 +136,12 @@ export default function MembersPage() {
   const target = useAccountInput(paste);
   const account = target.address;
 
-  /** Same as a queue approval: add the member, then vouch tier 1 if ID was checked. */
+  /** Same as a queue approval: the member and its KYC level in one step. */
   async function approveManual() {
-    if (!account) return;
-    const h = await manual.send({ address: a.memberRegistry, abi: memberAbi, functionName: "addMember", args: [account] });
-    if (h && manualIdChecked) {
-      await manual.send({ address: a.kycRegistry, abi: kycAbi, functionName: "attest", args: [account, 1] });
-    }
+    if (!account || !manualLevel) return;
+    const h = await manual.send({ address: a.memberRegistry, abi: memberAbi, functionName: "addMemberWithLevel", args: [account, Number(manualLevel)] });
     if (h) {
-      setManualIdChecked(false);
+      setManualLevel("");
       void qc.invalidateQueries({ queryKey: ["v1g2-members-kyc"] });
     }
     refresh();
@@ -192,12 +182,10 @@ export default function MembersPage() {
             <ScanButton onText={setPaste} />
           </div>
           <div className="flex flex-wrap items-center gap-md">
-            <label className="flex items-center gap-xs text-xs text-foreground">
-              <input type="checkbox" checked={manualIdChecked} onChange={(e) => setManualIdChecked(e.target.checked)} data-testid="manual-id-checked" /> {tg("manualKyc")}
-            </label>
+            <CheckLevelSelect value={manualLevel} onChange={setManualLevel} testid="manual-level" />
             <button
               className={btnCls}
-              disabled={!account || !s?.live || manual.state.status === "pending"}
+              disabled={!account || !s?.live || !manualLevel || manual.state.status === "pending"}
               onClick={approveManual}
             >
               {t("approve")}

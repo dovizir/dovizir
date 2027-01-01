@@ -55,7 +55,7 @@ function members() {
   const db = openDb(":memory:");
   initMembersSchema(db);
   const app = Fastify();
-  registerMembersRoutes(app, { db, chainId: CHAIN, guard: GUARD, chain, now: () => NOW, sarrafOf: async () => sarraf.address });
+  registerMembersRoutes(app, { db, chainId: CHAIN, guard: GUARD, chain, now: () => NOW, sarrafOf: async () => sarraf.address, kycLevelOf: async () => 2 });
   return app;
 }
 

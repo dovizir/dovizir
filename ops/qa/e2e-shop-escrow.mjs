@@ -239,6 +239,7 @@ try {
     await desk.goto(`${BASE}/desk/members`);
     await desk.getByRole("button", { name: /Show/ }).first().click();
     await desk.getByText(name, { exact: true }).waitFor();
+    await desk.getByTestId("join-level").first().selectOption(name.startsWith("shop") ? "2" : "1"); // what was checked
     await desk.getByRole("button", { name: "Approve" }).first().click();
     await desk.getByText(name, { exact: true }).waitFor({ state: "detached" });
     const handle = `${name}-${addr.slice(2, 8).toLowerCase()}`;
