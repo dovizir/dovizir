@@ -351,6 +351,20 @@ contract SealedPayTest is SealedBase {
         assertEq(_bal(payer), 4_900e6);
     }
 
+    /// The same for an account that refuses, or uses up all it is given: the
+    /// payment returns whole, or waits.
+    /// forge-config: default.fuzz.runs = 512
+    function testFuzz_anyGas_refusedPaymentReturnsOrWaits(uint256 gas_, bool burns) public {
+        Recipient r = _contractPayee(burns ? Recipient.Mode.BurnGas : Recipient.Mode.Refuse);
+        bytes32 seal = _pay(100e6, address(r), SALT);
+        gas_ = bound(gas_, 5_000, 400_000);
+        (bool ok,) = address(pay).call{gas: gas_}(abi.encodeCall(pay.open, (payer, tid, 100e6, address(r), SALT)));
+        assertEq(_bal(address(r)), 0);
+        assertEq(_bal(payer), ok ? 5_000e6 : 4_900e6);
+        if (ok) assertEq(_state(100e6, seal), 2);
+        else assertGt(_state(100e6, seal), block.timestamp, "still open");
+    }
+
     function test_reentry_changesNothing() public {
         Recipient r = new Recipient(pay);
         bytes32 seal = pay.sealOf(payer, tid, 100e6, address(r), SALT);
@@ -432,7 +446,8 @@ contract SealedPayTest is SealedBase {
         assertEq(pay.opener(), outsider);
     }
 
-    /// The payer's sarraf now, else the one it had when it paid, else nobody's.
+    /// A certified sarraf: itself, also as another's customer. Anybody else: its
+    /// sarraf now, else the one it had when it paid, else nobody's.
     function test_gasPayer() public {
         bytes32 seal = _pay(100e6, payee, SALT);
         bytes32 key = pay.keyOf(payer, tid, 100e6, seal);
@@ -450,6 +465,11 @@ contract SealedPayTest is SealedBase {
         _certify(sarrafB);
         _addMember(sarrafB, payer);
         _gasPayer(key, payer, sarrafB, false);
+
+        vm.prank(sarrafB);
+        registry.addMember(sarrafA);
+        assertEq(registry.sarrafOf(sarrafA), sarrafB);
+        _gasPayer(key, sarrafA, sarrafA, false);
 
         // Kept beside the state, and not changed by what becomes of the payment.
         vm.prank(sarrafB);

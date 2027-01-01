@@ -332,6 +332,165 @@ contract SealedPayGasTest is PaymasterBase {
         assertEq(router.uncoveredSealedOn(sarrafA, _today()), 20);
     }
 
+    /// `k` payments of 0.000001 hawala each to seals nobody will open.
+    function _small(address who, uint256 k) internal returns (bytes[] memory calls) {
+        calls = new bytes[](k);
+        for (uint256 i; i < k; ++i) {
+            bytes32 seal = keccak256(abi.encode("small", ++n));
+            vm.prank(who);
+            iou.safeTransferFrom(who, address(pay), tid, 1, abi.encode(seal));
+            calls[i] = _exec(address(pay), 0, abi.encodeCall(pay.refund, (who, tid, 1, seal)));
+        }
+    }
+
+    function _quit(address who) internal {
+        vm.prank(who);
+        registry.leave(address(0));
+    }
+
+    /// Three steps a day for each customer who left; the rest of the sarraf's
+    /// twenty is for the others.
+    function test_formerCustomer_hasThreeStepsADay() public {
+        address other = _customers(1)[0];
+        Sent memory s = _paid(other);
+        bytes[] memory calls = _small(memberA1, 9);
+        _run(_op(opener, _openCall(_paid(memberA1)))); // as a customer: not one of the three
+        _quit(other);
+        _quit(memberA1);
+        vm.warp(block.timestamp + 10 minutes);
+        for (uint256 day; day < 3; ++day) {
+            for (uint256 i; i < 3; ++i) _run(_op(memberA1, calls[day * 3 + i]));
+            _refused(_op(memberA1, calls[(day * 3 + 3) % 9]), "Sealed: former customer budget");
+            _refused(_op(opener, calls[(day * 3 + 3) % 9]), "Sealed: former customer budget"); // whoever takes them
+            assertEq(router.formerStepsOn(memberA1, _today()), 3);
+            assertEq(router.formerSealedOn(sarrafA, _today()), 3);
+            if (day < 2) vm.warp(block.timestamp + 1 days);
+        }
+        _run(_op(other, _refundCall(s)));
+    }
+
+    /// When the tank covers no step: former customers and customers do not
+    /// share a budget either.
+    function test_emptyTank_formerCustomersAreCountedApart() public {
+        address[] memory who = _customers(21);
+        Sent[] memory s = new Sent[](21);
+        for (uint256 i; i < 21; ++i) {
+            s[i] = _paid(who[i]);
+            _quit(who[i]);
+        }
+        uint256 out = pm.tankOf(sarrafA) - pm.maxCostPerOp() + 1;
+        vm.prank(sarrafA);
+        pm.withdraw(payable(sarrafA), out);
+        uint256 tank = pm.tankOf(sarrafA);
+        vm.warp(block.timestamp + 10 minutes);
+        for (uint256 i; i < 20; ++i) _run(_op(who[i], _refundCall(s[i])));
+        _refused(_op(who[20], _refundCall(s[20])), "Sealed: sarraf budget");
+        assertEq(router.uncoveredSealedOn(sarrafA, _today()), 0);
+        _run(_op(opener, _openCall(_paid(memberA1))));
+        assertEq(router.uncoveredSealedOn(sarrafA, _today()), 1);
+        assertEq(router.maintainerSealedOn(_today()), 21, "all of them in the total");
+        assertEq(pm.tankOf(sarrafA), tank);
+    }
+
+    /// A sarraf that pays, also while it is another's customer: its own tank,
+    /// and its own budget when that is empty.
+    function test_certifiedSarraf_paysForItselfAsACustomerToo() public {
+        _certify(sarrafB);
+        address customer = makeAddr("customer of B");
+        _addMember(sarrafB, customer);
+        uint256 idB = _id(sarrafB);
+        vm.prank(sarrafB);
+        registry.addMember(sarrafA);
+        vm.prank(sarrafB);
+        pool.issue(customer, 10e6);
+        vm.prank(customer);
+        iou.safeTransferFrom(customer, sarrafA, idB, 10e6, "");
+        bytes[2] memory opening;
+        for (uint256 i; i < 2; ++i) {
+            bytes32 salt = bytes32(++n);
+            bytes32 seal = pay.sealOf(sarrafA, idB, 5e6, recipient1, salt);
+            vm.prank(sarrafA);
+            iou.safeTransferFrom(sarrafA, address(pay), idB, 5e6, abi.encode(seal));
+            opening[i] = _exec(address(pay), 0, abi.encodeCall(pay.open, (sarrafA, idB, 5e6, recipient1, salt)));
+        }
+        uint256 tank = pm.tankOf(sarrafA);
+        uint256 cost = _run(_op(opener, opening[0]));
+        assertLe(pm.tankOf(sarrafA), tank - cost);
+        vm.prank(sarrafA);
+        pm.withdraw(payable(sarrafA), type(uint256).max);
+        _run(_op(opener, opening[1]));
+        assertEq(router.uncoveredSealedOn(sarrafA, _today()), 1);
+        assertEq(router.uncoveredSealedOn(sarrafB, _today()), 0);
+    }
+
+    /// An account with a tank of its own pays from that, customer or not.
+    function test_ownTank_comesBeforeTheSarrafs() public {
+        pm.depositFor{value: 0.5 ether}(memberA1);
+        Sent memory s = _paid(memberA1);
+        Sent memory later = _paid(memberA1);
+        uint256 tank = pm.tankOf(sarrafA);
+        uint256 cost = _run(_op(opener, _openCall(s)));
+        assertLe(pm.tankOf(memberA1), 0.5 ether - cost);
+        _quit(memberA1);
+        cost = _run(_op(opener, _openCall(later)));
+        assertEq(pm.tankOf(sarrafA), tank);
+        assertEq(router.formerSealedOn(sarrafA, _today()), 0);
+        // Once it does not cover a step: whose customer the payer was.
+        uint256 left = pm.tankOf(memberA1);
+        vm.prank(memberA1);
+        pm.withdraw(payable(memberA1), left);
+        _run(_op(opener, _openCall(later)));
+        assertLt(pm.tankOf(sarrafA), tank);
+        assertEq(router.formerSealedOn(sarrafA, _today()), 1);
+    }
+
+    /// The opener with CELO in a tank of its own: that pays until its ops of
+    /// the day are used up, and then the payers' sarrafs do as always.
+    function test_openerWithATank_goesOnAfterItsDailyOps() public {
+        pm.depositFor{value: 0.1 ether}(opener);
+        uint256 tank = pm.tankOf(sarrafA);
+        address[] memory who = _customers(4);
+        for (uint256 i; i < SARRAF_OPS; ++i) _run(_op(opener, _openCall(_paid(memberA1))));
+        assertEq(pm.tankOf(sarrafA), tank);
+        for (uint256 i; i < 4; ++i) {
+            (, uint256 vd) = _validate(_op(opener, _openCall(_paid(who[i]))));
+            assertEq(vd, 0, "at once");
+        }
+        assertLt(pm.tankOf(sarrafA), tank);
+        // Nothing but its steps: an ordinary op of the same account waits for tomorrow.
+        (, uint256 wait) = _validate(_op(opener, _exec(address(iou), 0, abi.encodeCall(iou.setApprovalForAll, (address(pay), false)))));
+        assertGt(wait >> 208, block.timestamp);
+    }
+
+    /// Sarrafs that were never certified share one daily budget of what the
+    /// maintainer pays, for customers and for former ones. A tank that covers
+    /// the step is that sarraf's alone.
+    function test_neverCertifiedSarrafs_shareOneBudget() public {
+        vm.prank(sarrafA);
+        pm.withdraw(payable(sarrafA), type(uint256).max);
+        address[] memory who = _customers(24);
+        Sent[] memory s = new Sent[](24);
+        for (uint256 i; i < 24; ++i) {
+            address fresh = address(uint160(0xBB0000 + i));
+            vm.mockCall(address(registry), abi.encodeCall(registry.sarrafOf, (who[i])), abi.encode(fresh));
+            s[i] = _paid(who[i]);
+        }
+        for (uint256 i; i < 20; ++i) _run(_op(opener, _openCall(s[i])));
+        assertEq(router.uncoveredSealedOn(router.NEW_SARRAFS(), _today()), 20);
+        _refused(_op(opener, _openCall(s[20])), "Sealed: maintainer budget");
+        assertEq(router.maintainerSealedOn(_today()), 20);
+        // Left since: the other budget, shared as well.
+        vm.mockCall(address(registry), abi.encodeCall(registry.sarrafOf, (who[21])), abi.encode(address(0)));
+        _run(_op(opener, _openCall(s[21])));
+        assertEq(router.formerSealedOn(router.NEW_SARRAFS(), _today()), 1);
+        // One with a tank, and one that has been certified: not in it.
+        pm.depositFor{value: 1 ether}(address(uint160(0xBB0000 + 22)));
+        _run(_op(opener, _openCall(s[22])));
+        _run(_op(opener, _openCall(_paid(memberA1))));
+        assertEq(router.uncoveredSealedOn(sarrafA, _today()), 1);
+        assertEq(router.maintainerSealedOn(_today()), 22);
+    }
+
     function test_maintainerTotal() public {
         vm.prank(sarrafA);
         pm.withdraw(payable(sarrafA), type(uint256).max);

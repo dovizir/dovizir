@@ -283,6 +283,7 @@ contract StepRouterTest is PaymasterBase {
         cost = _run(_op(cust, _disputeCall(id)));
         assertLe(pm.lockedOf(sarrafA), held - cost);
         assertEq(pm.maintainerFund(), fund);
+        assertEq(router.maintainerStepsOn(sarrafA, block.timestamp / 1 days), 1, "counted for the sarraf");
     }
 
     // ----------------------------------------------------------------- shop

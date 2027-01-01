@@ -225,14 +225,16 @@ contract SealedPay {
         (sarraf, former) = gasPayerOf(key, payer);
     }
 
-    /// @notice Whose tank should pay for the steps of a payment: the payer's
-    /// sarraf; a certified sarraf pays for itself. If the payer has left its
-    /// sarraf since: the one whose customer it was when it paid (`former`:
-    /// {StepRouter} pays few of those a day). Zero: no sarraf.
+    /// @notice Whose tank should pay for the steps of a payment, if the payer's
+    /// own does not cover them ({StepRouter} looks at that first): a certified
+    /// sarraf's own, whoever has added it as a customer; else the payer's
+    /// sarraf. If the payer has left its sarraf since: the one whose customer
+    /// it was when it paid (`former`: {StepRouter} pays few of those a day).
+    /// Zero: no sarraf.
     function gasPayerOf(bytes32 key, address payer) public view returns (address sarraf, bool former) {
+        if (sarrafs.isCertified(payer)) return (payer, false);
         sarraf = members.sarrafOf(payer);
         if (sarraf != address(0)) return (sarraf, false);
-        if (sarrafs.isCertified(payer)) return (payer, false);
         return (_payments[key].sarraf, true);
     }
 }

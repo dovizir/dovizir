@@ -8,7 +8,6 @@ interface IRoutedBuyerSteps {
 /// What the router reads back from the paymaster: whether a sarraf's tank
 /// surely covers a step, or the maintainer may end up paying it.
 interface IStepTanks {
-    function tankOf(address sarraf) external view returns (uint256);
     function spendable(address sarraf) external view returns (uint256);
     function maxCostPerOp() external view returns (uint256);
     function opsPerDay() external view returns (uint256);
@@ -23,6 +22,12 @@ interface ISealedSteps {
         external
         view
         returns (bytes32 key, address payer, address sarraf, bool former);
+    function sarrafs() external view returns (address);
+}
+
+interface IStepSarrafs {
+    /// Zero: never certified.
+    function firstCertifiedAt(address sarraf) external view returns (uint64);
 }
 
 /// @title StepRouter — one address for the paymaster's sponsored escrow steps
@@ -37,14 +42,17 @@ interface ISealedSteps {
 ///    then), those steps also share a daily budget per paying sarraf, so
 ///    the maintainer's balance cannot be drained through one sarraf's deals.
 ///  - {SealedPay}: the server opening or returning a payment, or the payer
-///    taking back one that is due; paid by the payer's sarraf as an ordinary
-///    op (never from what its tank holds back for account security). Budgets of
-///    its own: {SEALED_TRIES} per payment and account, {SEALED_STEPS_PER_OP} ×
-///    the paymaster's daily ops per payer, and per sarraf {SEALED_PER_SARRAF} a
-///    day for payers who are no longer its customers. There is no such limit
-///    for its customers while its tank covers the step; when it does not, the
-///    maintainer pays {SEALED_PER_SARRAF} a day for that sarraf and
-///    {MAINTAINER_SEALED_PER_DAY} for all of them.
+///    taking back one that is due; paid from the payer's own tank if that
+///    covers it, else by the payer's sarraf, as an ordinary op (never from what
+///    a tank holds back for account security). Budgets of its own:
+///    {SEALED_TRIES} per payment and account, {SEALED_STEPS_PER_OP} × the
+///    paymaster's daily ops per payer. For payers who are no longer customers
+///    of the sarraf: {FORMER_STEPS_PER_DAY} each, {SEALED_PER_SARRAF} together.
+///    For its customers there is no limit per sarraf while its tank covers the
+///    step. What no tank covers the maintainer pays: for customers
+///    {SEALED_PER_SARRAF} a day per sarraf, for former ones out of theirs, and
+///    {MAINTAINER_SEALED_PER_DAY} in all. Sarrafs that were never certified
+///    share one such daily budget ({NEW_SARRAFS}).
 ///  - anything else: zero (not a protected step).
 /// It holds no money and makes no other calls.
 contract StepRouter {
@@ -58,12 +66,17 @@ contract StepRouter {
     uint256 public constant MAINTAINER_STEPS_PER_DAY = 20;
     /// Sealed payments: sponsored tries per payment and account; steps per
     /// payer and day, as a multiple of the ops the paymaster gives one account;
-    /// steps a day per sarraf, for former customers and (counted apart) for
-    /// those the maintainer pays; and all the latter, over every sarraf.
+    /// steps a day of a payer who has left, whoever takes them; steps a day per
+    /// sarraf, for former customers and (counted apart) for customers when the
+    /// maintainer pays; and all the maintainer pays, over every sarraf.
     uint256 public constant SEALED_TRIES = 3;
     uint256 public constant SEALED_STEPS_PER_OP = 2;
+    uint256 public constant FORMER_STEPS_PER_DAY = 3;
     uint256 public constant SEALED_PER_SARRAF = 20;
     uint256 public constant MAINTAINER_SEALED_PER_DAY = 200;
+    /// Whose daily budget sarrafs that were never certified share, all
+    /// together, when the maintainer pays. Becoming one costs almost nothing.
+    address public constant NEW_SARRAFS = address(1);
 
     bytes4 internal constant EXECUTE = 0xb61d27f6;
     bytes4 internal constant EXECUTE_BATCH = 0x34fcd5be;
@@ -96,9 +109,12 @@ contract StepRouter {
     mapping(address => mapping(uint256 => uint256)) public maintainerStepsOn;
     /// payer => day => sealed steps.
     mapping(address => mapping(uint256 => uint256)) public sealedStepsOn;
+    /// payer => day => sealed steps since it left its sarraf.
+    mapping(address => mapping(uint256 => uint256)) public formerStepsOn;
     /// sarraf => day => sealed steps for payers who are no longer its customers.
     mapping(address => mapping(uint256 => uint256)) public formerSealedOn;
-    /// sarraf => day, and day => sealed steps the maintainer pays.
+    /// sarraf => day => sealed steps of its customers that the maintainer pays;
+    /// day => all sealed steps the maintainer pays.
     mapping(address => mapping(uint256 => uint256)) public uncoveredSealedOn;
     mapping(uint256 => uint256) public maintainerSealedOn;
 
@@ -138,29 +154,30 @@ contract StepRouter {
         require(stepTries[key] < STEP_TRIES && stepsOn[payer][who][day] < STEPS_PER_DAY, "Toman: step budget");
         stepTries[key] += 1;
         stepsOn[payer][who][day] += 1;
-        // Below the largest op's cost the paymaster may fall back to the
-        // maintainer's balance: per account alone, sybil parties of one
-        // sarraf's deals could drain it.
+        // Below the largest op's cost the paymaster may fall back to what the
+        // tank holds back for account security, or to the maintainer's
+        // balance. Those steps are counted per sarraf too.
         IStepTanks pm = IStepTanks(paymaster);
-        if (pm.tankOf(payer) < pm.maxCostPerOp()) {
+        if (pm.spendable(payer) < pm.maxCostPerOp()) {
             require(maintainerStepsOn[payer][day] < MAINTAINER_STEPS_PER_DAY, "Toman: maintainer budget");
             maintainerStepsOn[payer][day] += 1;
         }
     }
 
-    /// A sealed payment's step, inside its budgets: the sarraf whose tank pays,
-    /// or this router (it has no tank) for the maintainer. Zero = not one.
+    /// A sealed payment's step, inside its budgets: whose tank pays, or this
+    /// router (it has no tank) for the maintainer. Zero = not one.
     function _sealedStep(address who, bytes memory data) internal returns (address) {
         (bytes32 key, address payer, address sarraf, bool former) = ISealedSteps(sealedPay).stepOf(who, data);
         if (payer == address(0)) return address(0);
         IStepTanks pm = IStepTanks(paymaster);
-        // Without a sarraf: only from a tank of the payer's own.
-        bool own = sarraf == address(0);
-        if (own) sarraf = payer;
         // `spendable`, not the whole tank: what is held back for account
-        // security is not for this.
-        bool covered = pm.spendable(sarraf) >= pm.maxCostPerOp();
-        if (own && !covered) return address(0);
+        // security is not for this. A tank of the payer's own comes first: then
+        // it does not matter whose customer the payer is.
+        uint256 most = pm.maxCostPerOp();
+        bool covered = pm.spendable(payer) >= most;
+        if (covered) (sarraf, former) = (payer, false);
+        else if (sarraf == address(0)) return address(0);
+        else covered = pm.spendable(sarraf) >= most;
 
         uint256 day = block.timestamp / 1 days;
         key = keccak256(abi.encode(key, who));
@@ -168,16 +185,21 @@ contract StepRouter {
         stepTries[key] += 1;
         require(sealedStepsOn[payer][day] < SEALED_STEPS_PER_OP * pm.opsPerDay(), "Sealed: day budget");
         sealedStepsOn[payer][day] += 1;
-        if (former && !own) {
-            require(formerSealedOn[sarraf][day] < SEALED_PER_SARRAF, "Sealed: sarraf budget");
-            formerSealedOn[sarraf][day] += 1;
+        address budget = covered || IStepSarrafs(ISealedSteps(sealedPay).sarrafs()).firstCertifiedAt(sarraf) != 0
+            ? sarraf
+            : NEW_SARRAFS;
+        if (former) {
+            require(formerStepsOn[payer][day] < FORMER_STEPS_PER_DAY, "Sealed: former customer budget");
+            formerStepsOn[payer][day] += 1;
+            require(formerSealedOn[budget][day] < SEALED_PER_SARRAF, "Sealed: sarraf budget");
+            formerSealedOn[budget][day] += 1;
         }
         if (covered) return sarraf;
-        require(
-            uncoveredSealedOn[sarraf][day] < SEALED_PER_SARRAF && maintainerSealedOn[day] < MAINTAINER_SEALED_PER_DAY,
-            "Sealed: maintainer budget"
-        );
-        uncoveredSealedOn[sarraf][day] += 1;
+        if (!former) {
+            require(uncoveredSealedOn[budget][day] < SEALED_PER_SARRAF, "Sealed: maintainer budget");
+            uncoveredSealedOn[budget][day] += 1;
+        }
+        require(maintainerSealedOn[day] < MAINTAINER_SEALED_PER_DAY, "Sealed: maintainer budget");
         maintainerSealedOn[day] += 1;
         return address(this);
     }
