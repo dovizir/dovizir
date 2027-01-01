@@ -360,11 +360,13 @@ try {
     if (i === 59) throw new Error("deposit never landed");
     await desk.waitForTimeout(2000);
   }
-  await expectChecklist(desk, { backing: "done", certified: "waiting", member: "locked" }, "backing deposited, average climbing");
+  await expectChecklist(desk, { backing: "done", certified: "waiting" }, "backing deposited, average climbing"); // member: open or locked, as the network-fee balance allows
   console.log("  " + sh("warp.sh", "twab")); // 7 days warped on anvil and the Celo fork; Celo Sepolia's 15-min window is waited out
   await desk.reload();
-  await expectChecklist(desk, { backing: "done", certified: "todo" }, "average reached: tap Evaluate");
+  await expectChecklist(desk, { backing: "done", certified: "waiting" }, "average reached, business not checked");
   sh("approve-business.sh", deskAddr); // the business check, done by hand in real life
+  await desk.reload();
+  await expectChecklist(desk, { backing: "done", certified: "todo" }, "business approved: tap Evaluate");
   await desk.getByRole("button", { name: "Evaluate" }).click();
   await desk.getByText("Certified", { exact: true }).first().waitFor({ timeout: 120_000 });
   await shot(desk, "desk-certified");
@@ -716,7 +718,7 @@ try {
   const brand = `Golestan Exchange ${handle}`;
   await adm.getByLabel("Display name").fill(brand);
   await adm.getByLabel("Upload image").check();
-  await adm.locator("#profile-editor input[type=file]").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: PNG });
+  await adm.locator("input[type=file][accept*="image/png"]").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: PNG });
   await adm.getByRole("button", { name: "Sign and save" }).click();
   await adm.getByText("Saved.").waitFor({ timeout: 60_000 });
   const prof = (await (await fetch(`${BASE}/_indexer/sarraf/${deskAddr}/profile`)).json()).profile;
