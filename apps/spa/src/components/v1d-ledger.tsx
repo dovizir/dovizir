@@ -3,6 +3,7 @@
 import { RecipientBlockedNote } from "@/components/recovery/holding-note";
 import { useRecipientBlocked } from "@/lib/recovery/state";
 import { useState } from "react";
+import Link from "next/link";
 import { HelpLink } from "@/components/help/help-link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
@@ -210,6 +211,7 @@ export function SignupPanel() {
   const s = useSarrafState().data;
   const ev = useTx();
   const tn = useTranslations("newSarraf");
+  const tb = useTranslations("business");
   const tank = useTank(useAccount().address).data;
   if (!s || s.certified) return null;
 
@@ -252,7 +254,12 @@ export function SignupPanel() {
             {t("evaluate")}
           </button>
           {s.twab < s.entry ? <p className="mt-xs text-xs text-muted">{t("notYetEligible")}</p> : null}
-          {!s.approved ? <p className="mt-xs text-xs text-muted" data-testid="desk-not-approved">{tn("notApproved")}</p> : null}
+          {!s.approved ? (
+            <>
+              <p className="mt-xs text-xs text-muted" data-testid="desk-not-approved">{tn("notApproved")}</p>
+              <Link href="/desk/members#business" className="tap-link text-xs font-semibold text-primary" data-testid="desk-give-business">{tb("link")}</Link>
+            </>
+          ) : null}
           {cooldownLeft > 0 ? <p className="mt-xs text-xs text-muted">{t("evalCooldown")}</p> : null}
           <TxStatus state={ev.state} />
         </div>

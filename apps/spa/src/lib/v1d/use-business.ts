@@ -1,0 +1,68 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAccount, useSignTypedData } from "wagmi";
+import {
+  buildBusinessDetailsTypedData,
+  getChainId,
+  getProtocolGuard,
+  NO_BUSINESS_DETAILS,
+  type BusinessDetails,
+  type BusinessDetailsReply,
+} from "@dovizir/sdk";
+import { INDEXER_URL } from "@/lib/indexer";
+import { useRampSession } from "@/lib/ramp-auth";
+import { clearRampSession, rampSessionFor, rampSessionHeaders } from "@/lib/ramp-session";
+import { BusinessError } from "./business";
+
+async function call(path: string, body?: unknown): Promise<BusinessDetailsReply> {
+  const res = await fetch(`${INDEXER_URL}/business-details${path}`, {
+    ...(body === undefined
+      ? { headers: rampSessionHeaders() }
+      : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (res.ok) return (await res.json()) as BusinessDetailsReply;
+  if (res.status === 401 && body === undefined) clearRampSession();
+  const said = (await res.json().catch(() => null)) as { error?: string; fields?: BusinessError["fields"] } | null;
+  throw new BusinessError(res.status, said?.error, said?.fields);
+}
+
+/**
+ * The connected sarraf's own details. Reading needs its read session: a live
+ * one is used at once, but only `open()` (a tap) asks for a signature.
+ */
+export function useBusinessDetails() {
+  const { address } = useAccount();
+  const { signTypedDataAsync } = useSignTypedData();
+  const session = useRampSession();
+  const qc = useQueryClient();
+  const queryKey = ["business-details", address];
+  const q = useQuery({
+    queryKey,
+    enabled: !!address && !!rampSessionFor(address),
+    retry: 0,
+    refetchInterval: 60_000, // somebody may approve it, or ask for a change, while this is open
+    queryFn: () => call(`/${address}`),
+  });
+
+  /** Signs and sends; null deletes. The answer is what now stands on the server. */
+  async function send(details: BusinessDetails | null): Promise<void> {
+    if (!address) throw new Error("not connected");
+    const issuedAt = Math.floor(Date.now() / 1000);
+    const update = { ...(details ?? NO_BUSINESS_DETAILS), sarraf: address, action: details ? ("set" as const) : ("delete" as const) };
+    const typed = buildBusinessDetailsTypedData({ ...update, issuedAt: BigInt(issuedAt) }, getChainId(), getProtocolGuard());
+    const signature = await signTypedDataAsync(typed as never);
+    const reply = await call("", { update: { ...update, issuedAt }, signature });
+    await qc.cancelQueries({ queryKey }); // an older answer must not land on top of this one
+    qc.setQueryData(queryKey, reply);
+  }
+
+  return {
+    reply: q.data,
+    open: async () => {
+      await session.ensure();
+      const r = await q.refetch();
+      if (r.error) throw r.error;
+    },
+    send,
+  };
+}
