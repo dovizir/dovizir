@@ -88,6 +88,8 @@ export function PushToggle({ variant = "customer", onState }: { variant?: "custo
       <h2 className="text-base font-semibold text-foreground">{t("title")}</h2>
       <p className="text-sm text-muted">{variant === "maintainer" ? tm("about") : variant === "desk" ? t("deskBody") : t("body")}</p>
 
+      {variant === "maintainer" && state === "off" ? <p className="text-sm font-medium text-foreground" data-testid="push-replaces">{tm("replaces")}</p> : null}
+
       {shown && (
         <label className="flex items-center justify-between gap-md rounded-md bg-surface-alt px-lg py-md">
           <span className="text-sm font-medium text-foreground">{t("toggle")}</span>

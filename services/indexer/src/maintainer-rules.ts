@@ -173,7 +173,7 @@ export function sponsoredGas(events: IndexedEvent[], now: number): SuspiciousFin
 }
 
 export interface SuspiciousInput {
-  /** Indexed events of at least the last {@link SUSPICIOUS_LOOKBACK_S} seconds; more does no harm. */
+  /** Indexed events of at least the last {@link SUSPICIOUS_LOOKBACK_S} seconds (gas: {@link GAS_WINDOW_S}); more does no harm. */
   events: IndexedEvent[];
   backing: ReadonlyMap<string, bigint>;
   refusals: JudgeRefusal[];
@@ -181,6 +181,8 @@ export interface SuspiciousInput {
   now: number;
 }
 
+/** What sponsoredGas reads. */
+export const GAS_WINDOW_S = SUSPICIOUS.sponsoredGas.usualHours * HOUR + SUSPICIOUS.sponsoredGas.windowS;
 export const SUSPICIOUS_LOOKBACK_S = (SUSPICIOUS.newAccounts.usualDays + 1) * DAY;
 
 export function findSuspicious({ events, backing, refusals, now }: SuspiciousInput): SuspiciousFinding[] {

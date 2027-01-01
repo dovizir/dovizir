@@ -380,7 +380,7 @@ describe("from the chain to a decision", () => {
     let version = 2;
     let down = false;
     const w = setup({
-      nameOf: () => "Golestan",
+      names: () => () => "Golestan",
       businessChanges: () => {
         if (down) throw new Error("x");
         return version ? [{ sarraf: S, ref: `details-${version}`, approvedAt: T - DAY, changedAt: T, deleted: false }] : [];
@@ -455,6 +455,18 @@ describe("health", () => {
       await minutes(w, 5);
       expect(await w.ids()).toEqual(["health::rules"]);
     }
+  });
+  it("alerts that reach no device are a problem of their own, until one arrives", async () => {
+    let ok = 0;
+    const w = setup({
+      services: { bundler: async () => { throw new Error("x"); } },
+      push: { deliver: async () => ({ devices: 1, ok, transient: 0, permanent: 1 - ok }) },
+    });
+    await minutes(w, 12);
+    expect((await w.ids()).sort()).toEqual(["health::alerts", "health::bundler"]);
+    ok = 1;
+    await minutes(w, 12);
+    expect(await w.ids()).toEqual(["health::bundler"]);
   });
   it("after a restart with the chain unreachable, the alert still finds the maintainer", async () => {
     const db = openDb(":memory:");

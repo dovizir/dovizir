@@ -585,7 +585,10 @@ async function main() {
     findSuspicious: await part<FindSuspicious>("./maintainer-rules.ts", "findSuspicious"),
     businessChanges: typeof rechecks === "function" ? (events, t) => rechecks(db, events, t) : rechecks,
     refusals: cfg.tomanEscrow === ZERO ? null : viemRefusalChain(chainClient, cfg.tomanEscrow, cfg.startBlock),
-    nameOf: (s) => loadProfiles(profilesPath)[s]?.name,
+    names: () => {
+      const profiles = loadProfiles(profilesPath);
+      return (s) => profiles[s]?.name;
+    },
     push: pushService,
     collector: collectorFrom(process.env.MAINTAINER_COLLECTOR_TOKEN, warn),
     dailyHour: dailyHour(process.env.MAINTAINER_DAILY_HOUR_UTC),

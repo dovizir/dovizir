@@ -3,7 +3,10 @@
  *
  *   GET  /admin/sarrafs          every known sarraf: indexed book + stored profile
  *                                (only the certified ones without the maintainer's
- *                                read session: the others are by invitation only)
+ *                                read session: the others are by invitation only).
+ *                                `small`: how many deposited under 1 USDT, have no
+ *                                customer, no profile and nothing in the registry,
+ *                                and so are counted instead of listed
  *   POST /admin/sarraf-profile   maintainer-signed name / logo / listed
  *   GET  /sarraf-logos/:file     uploaded logos (content-addressed)
  *
@@ -23,9 +26,9 @@ import {
   buildSarrafProfileUpdateTypedData,
   type TypedDataVerifier,
 } from "@dovizir/sdk";
-import { allEvents, type DB } from "./db.js";
-import { knownSarrafs } from "./derive.js";
-import { sarrafView } from "./store.js";
+import { eventsWithoutPayments, lastEventTime, type DB } from "./db.js";
+import { approvalOf, certStatus, sarrafPnl, sarrafSupply } from "./derive.js";
+import { belowMinimum, sarrafLogs } from "./sarraf-logs.js";
 import { verifierOf, verifySigned } from "./auth.js";
 import {
   checkLogo,
@@ -83,25 +86,34 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AdminDeps): void
   app.get("/admin/sarrafs", async (req) => {
     const who = deps.reader?.(req) ?? null;
     const all = !!who && (await deps.maintainer().catch(() => null))?.toLowerCase() === who;
-    const events = allEvents(db);
+    const events = eventsWithoutPayments(db);
+    const logs = sarrafLogs(events);
     const store = loadProfileStore(profilesPath);
-    const addrs = new Set([...knownSarrafs(events), ...Object.keys(store)]);
-    const t = now();
-    return {
-      all,
-      sarrafs: [...addrs].map((a) => sarrafView(events, a, t)).filter((v) => all || v.certifiedOnChain).map((v) => {
-        const a = v.sarraf;
-        return {
+    const t = Math.max(now(), lastEventTime(db));
+    let small = 0;
+    const sarrafs = [...new Set([...logs.known, ...Object.keys(store)])].flatMap((a) => {
+      const log = logs.of(a);
+      const certifiedOnChain = certStatus(log.registry, a, t);
+      if (!all && !certifiedOnChain) return [];
+      const memberCount = logs.members(a).length;
+      if (!store[a] && !memberCount && belowMinimum(log, a)) {
+        small++;
+        return [];
+      }
+      const business = approvalOf(log.registry, a, t);
+      return [
+        {
           sarraf: a,
-          certifiedOnChain: v.certifiedOnChain,
-          ...(v.business ? { business: v.business } : {}),
-          supply: v.supply,
-          memberCount: v.memberCount,
-          feesGenerated: v.pnl.feesGenerated,
+          certifiedOnChain,
+          ...(business ? { business } : {}),
+          supply: sarrafSupply(log.pool, a).toString(),
+          memberCount,
+          feesGenerated: sarrafPnl(log.pool, a).feesGenerated,
           profile: store[a] ?? null,
-        };
-      }),
-    };
+        },
+      ];
+    });
+    return { all, sarrafs, ...(all ? { small } : {}) };
   });
 
   app.post("/admin/sarraf-profile", async (req, reply) => {

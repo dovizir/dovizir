@@ -37,7 +37,7 @@ export interface RuleResult {
   /** Which decisions this pass could judge: an open one it judges and does not want is closed. */
   judges: (d: Pick<Wanted, "kind" | "subject" | "ref">) => boolean;
   wanted: Wanted[];
-  /** Closed only after somebody acknowledged it: a pattern that ended unseen is still shown. */
+  /** Closed only after somebody acknowledged it: a pattern that ended unseen is still shown. It is news again when it returns, or outgrows what was seen. */
   untilSeen?: boolean;
 }
 
@@ -54,6 +54,8 @@ interface Row {
   due_at: number | null;
   acknowledged_at: number | null;
   closed_at: number | null;
+  ended_at: number | null;
+  known_facts: string | null;
 }
 
 export function initMaintainerSchema(db: DB): void {
@@ -78,6 +80,11 @@ export function initMaintainerSchema(db: DB): void {
     CREATE INDEX IF NOT EXISTS maintainer_decisions_open ON maintainer_decisions(closed_at, urgency);
     CREATE TABLE IF NOT EXISTS maintainer_daily (account TEXT PRIMARY KEY, day INTEGER NOT NULL);
   `);
+  const has = new Set((db.prepare("PRAGMA table_info(maintainer_decisions)").all() as { name: string }[]).map((c) => c.name));
+  // ended_at: an untilSeen decision whose pattern is over, still shown.
+  // known_facts: the facts people were last told, or said they had seen.
+  for (const c of ["ended_at INTEGER", "known_facts TEXT"])
+    if (!has.has(c.split(" ")[0])) db.exec(`ALTER TABLE maintainer_decisions ADD COLUMN ${c}`);
 }
 
 export function openIds(db: DB): Set<string> {
@@ -85,26 +92,40 @@ export function openIds(db: DB): Set<string> {
   return new Set(rows.map((r) => r.id));
 }
 
+/** The size of a watched pattern, by rule (maintainer-rules.ts): the first of these its facts have. */
+const SIZES = ["amount", "wei", "accounts", "deals", "refusers"];
+const whole = (v: string | undefined) => (v !== undefined && /^\d+$/.test(v) ? BigInt(v) : null);
+
+/** Twice the size people know of, or half of what was left then is gone as well: that is news again. */
+export function outgrown(known: Record<string, string>, now: Record<string, string>): boolean {
+  const size = SIZES.find((k) => whole(now[k]) !== null);
+  const was = size ? whole(known[size]) : null;
+  if (size && was && whole(now[size])! >= 2n * was) return true;
+  const [before, after] = [whole(known.sharePct), whole(now.sharePct)];
+  return before !== null && after !== null && before < 100n && (100n - after) * 2n <= 100n - before;
+}
+
 /** `at`: the chain's clock, for what people read. `wall`: ours, for the alert schedule. */
 export function reconcile(db: DB, results: RuleResult[], at: number, wall: number): { opened: number; closed: number } {
   const get = db.prepare(`SELECT * FROM maintainer_decisions WHERE id = ?`);
   const insert = db.prepare(
-    `INSERT INTO maintainer_decisions (id, kind, urgency, subject, ref, facts, opened_at, due_at, next_alert)
-     VALUES (@id, @kind, @urgency, @subject, @ref, @facts, @at, @dueAt, @wall)`,
+    `INSERT INTO maintainer_decisions (id, kind, urgency, subject, ref, facts, known_facts, opened_at, due_at, next_alert)
+     VALUES (@id, @kind, @urgency, @subject, @ref, @facts, @facts, @at, @dueAt, @wall)`,
   );
   // The same situation again: old evidence and an old "seen" do not answer it.
   // The next alert keeps its distance from the last one, so a situation that
   // comes and goes cannot ring more often than one that stays.
   const reopen = db.prepare(
-    `UPDATE maintainer_decisions SET urgency = @urgency, facts = @facts, due_at = @dueAt, opened_at = @at, closed_at = NULL,
+    `UPDATE maintainer_decisions SET urgency = @urgency, facts = @facts, known_facts = @facts, due_at = @dueAt, opened_at = @at, closed_at = NULL, ended_at = NULL,
        acknowledged_at = NULL, evidence = '[]', recommendation = NULL, alerts = 0, next_alert = MAX(next_alert, @wall) WHERE id = @id`,
   );
-  const update = db.prepare(`UPDATE maintainer_decisions SET urgency = @urgency, facts = @facts, due_at = @dueAt WHERE id = @id`);
-  // It was seen as routine; that it became urgent is news.
+  const update = db.prepare(`UPDATE maintainer_decisions SET urgency = @urgency, known_facts = COALESCE(known_facts, facts), facts = @facts, due_at = @dueAt WHERE id = @id`);
+  // It was seen as routine; that it became urgent is news. So is a pattern that outgrew what was seen.
   const escalate = db.prepare(
-    `UPDATE maintainer_decisions SET urgency = 'urgent', facts = @facts, due_at = @dueAt, acknowledged_at = NULL, alerts = 0,
+    `UPDATE maintainer_decisions SET urgency = 'urgent', facts = @facts, known_facts = @facts, due_at = @dueAt, acknowledged_at = NULL, alerts = 0,
        next_alert = MAX(next_alert, @wall) WHERE id = @id`,
   );
+  const end = db.prepare(`UPDATE maintainer_decisions SET ended_at = ? WHERE id = ? AND ended_at IS NULL`);
   const close = db.prepare(`UPDATE maintainer_decisions SET closed_at = ? WHERE id = ?`);
   const out = { opened: 0, closed: 0 };
   db.transaction(() => {
@@ -117,15 +138,20 @@ export function reconcile(db: DB, results: RuleResult[], at: number, wall: numbe
         const p = { ...w, id, subject: w.subject?.toLowerCase() ?? null, facts: JSON.stringify(w.facts), at, wall };
         const row = get.get(id) as Row | undefined;
         if (!row) insert.run(p);
-        else if (row.closed_at !== null) reopen.run(p);
+        else if (row.closed_at !== null || row.ended_at !== null) reopen.run(p);
         else {
-          (w.urgency === "urgent" && row.urgency === "routine" ? escalate : update).run(p);
+          const grew = r.untilSeen && outgrown(JSON.parse(row.known_facts ?? row.facts), w.facts);
+          (w.urgency === "urgent" && (row.urgency === "routine" || grew) ? escalate : update).run(p);
           continue;
         }
         out.opened++;
       }
       for (const row of open) {
-        if (keep.has(row.id) || !r.judges(row) || (r.untilSeen && row.acknowledged_at === null)) continue;
+        if (keep.has(row.id) || !r.judges(row)) continue;
+        if (r.untilSeen && row.acknowledged_at === null) {
+          end.run(at, row.id);
+          continue;
+        }
         close.run(at, row.id);
         out.closed++;
       }
@@ -175,7 +201,7 @@ export function getDecision(db: DB, id: string): MaintainerDecision | null {
 
 /** Keeps the first time. */
 export function acknowledge(db: DB, id: string, at: number): void {
-  db.prepare(`UPDATE maintainer_decisions SET acknowledged_at = ? WHERE id = ? AND acknowledged_at IS NULL AND closed_at IS NULL`).run(at, id);
+  db.prepare(`UPDATE maintainer_decisions SET acknowledged_at = ?, known_facts = facts WHERE id = ? AND acknowledged_at IS NULL AND closed_at IS NULL`).run(at, id);
 }
 
 /** Adds to an OPEN decision; a check of the same name is replaced. */

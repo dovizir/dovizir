@@ -123,6 +123,27 @@ export function allEvents(db: DB): IndexedEvent[] {
   return rows.map(rowToEvent);
 }
 
+/**
+ * The log without what a payment leaves in it, which is most of it: no
+ * hawala transfers, and the two gas events only after `gasSince` (unix seconds).
+ * For whoever asks about sarrafs, members and shops, not about balances.
+ */
+export function eventsWithoutPayments(db: DB, gasSince = Infinity): IndexedEvent[] {
+  const rows = db
+    .prepare(
+      `SELECT * FROM events WHERE contract <> 'iouToken' AND (event NOT IN ('Sponsored', 'UserOperationEvent') OR block_time > ?)
+       ORDER BY block_number ASC, log_index ASC`,
+    )
+    .all(gasSince) as Parameters<typeof rowToEvent>[0][];
+  return rows.map(rowToEvent);
+}
+
+/** The latest indexed event's block time (derive.chainNow on a part of the log needs it); 0 when there is none. */
+export function lastEventTime(db: DB): number {
+  const row = db.prepare("SELECT block_time FROM events ORDER BY block_number DESC, log_index DESC LIMIT 1").get() as { block_time: number } | undefined;
+  return row?.block_time ?? 0;
+}
+
 export function eventCount(db: DB): number {
   return (db.prepare("SELECT COUNT(*) AS n FROM events").get() as { n: number }).n;
 }

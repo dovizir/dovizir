@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { verifyTypedData } from "viem";
 import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import { buildSarrafProfileUpdateTypedData, buildShopMarkTypedData } from "@dovizir/sdk";
-import { openDb } from "../src/db.js";
+import { openDb, upsertEvents } from "../src/db.js";
 import { registerAdminRoutes } from "../src/admin-routes.js";
 import { initMembersSchema, registerMembersRoutes } from "../src/members.js";
 import { loadProfiles, loadProfileStore } from "../src/profiles.js";
@@ -30,7 +30,7 @@ function admin(maint: () => Promise<string | null> = async () => maintainer.addr
   const app = Fastify();
   const clock = { t: NOW };
   registerAdminRoutes(app, { db, chainId: CHAIN, chain, maintainer: maint, guard: GUARD, profilesPath, now: () => clock.t, reader: () => reading });
-  return { app, profilesPath, clock };
+  return { app, db, profilesPath, clock };
 }
 
 async function update(
@@ -60,6 +60,27 @@ describe("POST /admin/sarraf-profile", () => {
       await app.inject({ method: "POST", url: "/admin/sarraf-profile", payload: await update(maintainer) });
       expect((await app.inject({ url: "/admin/sarrafs" })).json(), String(who)).toEqual({ all: false, sarrafs: [] });
     }
+  });
+
+  it("the maintainer's list: each sarraf's figures; those that never had 1 USDT are counted, unless something is known of them", async () => {
+    const { app, db } = admin(undefined, maintainer.address.toLowerCase());
+    let n = 0;
+    const put = (contract: "reservePool" | "sarrafRegistry" | "memberRegistry", event: string, args: Record<string, string>) =>
+      upsertEvents(db, [{ contract, event, args, blockNumber: ++n, blockTime: NOW - 100, logIndex: 0, txHash: `0x${n}` }]);
+    const [big, gone, tiny, approved] = [1, 4, 5, 6].map((i) => `0x${String(i).repeat(40)}`);
+    put("reservePool", "Deposited", { sarraf: big, amount: "5000000000" });
+    put("reservePool", "Redeemed", { sarraf: big, holder: MEMBER, amount: "1000000", fee: "2000" });
+    put("memberRegistry", "MemberAdded", { sarraf: big, member: MEMBER });
+    put("reservePool", "Deposited", { sarraf: gone, amount: "1000000" });
+    put("reservePool", "Redeemed", { sarraf: gone, holder: gone, amount: "1000000", fee: "0" });
+    for (const s of [tiny, sarraf.address, approved]) put("reservePool", "Deposited", { sarraf: s, amount: "2" });
+    put("sarrafRegistry", "BusinessApproved", { sarraf: approved, at: String(NOW - 100) });
+    await app.inject({ method: "POST", url: "/admin/sarraf-profile", payload: await update(maintainer) });
+    const r = (await app.inject({ url: "/admin/sarrafs" })).json();
+    expect(r.small).toBe(1);
+    expect(r.sarrafs.map((s: { sarraf: string }) => s.sarraf)).toEqual([big, gone, sarraf.address.toLowerCase(), approved]);
+    expect(r.sarrafs[0]).toEqual({ sarraf: big, certifiedOnChain: false, supply: "4999000000", memberCount: 1, feesGenerated: "2000", profile: null });
+    expect(r.sarrafs[3].business).toEqual({ approvedAt: NOW - 100 });
   });
 
   it("anyone else's signature is refused (incl. the sarraf itself)", async () => {

@@ -1,3 +1,5 @@
+import { GAS_LOOKBACK_S } from "../src/maintainer.js";
+import { GAS_WINDOW_S } from "../src/maintainer-rules.js";
 import { describe, expect, it } from "vitest";
 import { findSuspicious, judgeRefusals, newAccounts, redeemBurst, sponsoredGas, SUSPICIOUS_LOOKBACK_S } from "../src/maintainer-rules.js";
 import type { IndexedEvent } from "../src/types.js";
@@ -112,4 +114,8 @@ it("an ordinary day of a small sarraf raises nothing; all rules run together", (
   expect(findSuspicious({ events, backing, refusals: [{ dealId: "1", by: MEMBER_A, refused: SARRAF_2, at: NOW }], now: NOW })).toEqual([]);
   expect(findSuspicious({ events: [...events, redeem(usdt(5_000))], backing, refusals: [], now: NOW }).map((f) => f.rule)).toEqual(["redeem-burst"]);
   expect(SUSPICIOUS_LOOKBACK_S).toBe(31 * DAY);
+});
+
+it("the server gives the rules all the gas events they look at", () => {
+  expect(GAS_LOOKBACK_S).toBeGreaterThan(GAS_WINDOW_S);
 });

@@ -45,6 +45,8 @@ export const REQUEST_TTL_S = 14 * 86400;
 /** ...except one already signed on chain and not yet completed: kept this long. */
 export const STARTED_TTL_S = 3 * REQUEST_TTL_S;
 export const MAX_OPEN_REQUESTS = 200;
+/** Requests asked of the chain at a time; the queue shows at least this many that wait, if there are. */
+const QUEUE_PAGE = 50;
 /** [per hour, per day] */
 export const LIMITS = {
   account: [3, 6],
@@ -460,9 +462,9 @@ export function registerRecoveryRoutes(app: FastifyInstance, deps: RecoveryDeps)
 
   app.get("/recovery/dovizir/queue", async (req, reply) => {
     if (!(await reviewer(req))) return reply.code(403).send({ error: "maintainer or recovery key only" });
-    const rows = db.prepare(`SELECT * FROM recovery_requests WHERE rejected = 0 ORDER BY created_at LIMIT 50`).all() as RequestRow[];
-    const requests = await Promise.all(
-      rows.map(async (r) => {
+    const rows = db.prepare(`SELECT * FROM recovery_requests WHERE rejected = 0 ORDER BY created_at, id LIMIT ?`).all(MAX_OPEN_REQUESTS) as RequestRow[];
+    const read = (page: RequestRow[]) => Promise.all(
+      page.map(async (r) => {
         const [optedIn, dovizir, sarrafReq, done, sarraf] = await Promise.all([
           deps.chain.optedIn(r.account),
           deps.chain.dovizirRequest(r.account),
@@ -489,8 +491,15 @@ export function registerRecoveryRoutes(app: FastifyInstance, deps: RecoveryDeps)
           sarrafRequestReadyAt: sarrafReq.readyAt || null,
         };
       }),
-    ).catch(() => null);
-    if (!requests) return reply.code(503).send({ error: "chain unavailable" });
+    );
+    // Only the chain knows which are done or cancelled; those do not use up the room of the ones still waiting.
+    const requests: Awaited<ReturnType<typeof read>> = [];
+    try {
+      for (let i = 0; i < rows.length && requests.filter((r) => !r.done && !r.cancelled).length < QUEUE_PAGE; i += QUEUE_PAGE)
+        requests.push(...(await read(rows.slice(i, i + QUEUE_PAGE))));
+    } catch {
+      return reply.code(503).send({ error: "chain unavailable" });
+    }
     return { requests };
   });
 

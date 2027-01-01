@@ -10,8 +10,7 @@
  */
 import { existsSync } from "node:fs";
 import type { FastifyInstance } from "fastify";
-import { allEvents, getLastBlock, type DB } from "./db.js";
-import { chainNow } from "./derive.js";
+import { eventsWithoutPayments, getLastBlock, lastEventTime, type DB } from "./db.js";
 import { createMaintainerAlerter, type Roles } from "./maintainer-alerts.js";
 import type { MaintainerChain } from "./maintainer-chain.js";
 import {
@@ -39,6 +38,8 @@ export const EVALUATE_EVERY_S = 30;
 export const HEALTH_GRACE_S = 180;
 /** No completed sync pass for this long, with the chain reachable: behind. */
 export const SYNC_STALE_S = 300;
+/** How far back the rules are given gas events. The longest window over them is 7 days and an hour. */
+export const GAS_LOOKBACK_S = 8 * 86_400;
 const ROLES_TTL_S = 10;
 
 /** A function of a module that may not be there yet (undefined). "broken": it is there and cannot be used. */
@@ -76,8 +77,8 @@ export interface MaintainerDeps {
   findSuspicious?: FindSuspicious | "broken";
   /** Where the refused judges are read, for the watch rules; null where toman deals are off. */
   refusals?: RefusalChain | null;
-  /** The sarraf's public name. */
-  nameOf?: (sarraf: string) => string | undefined;
+  /** The sarrafs' public names, read once for a pass of the rules. */
+  names?: () => (sarraf: string) => string | undefined;
   /** Approved sarrafs that changed their business details since. */
   businessChanges?: ((events: IndexedEvent[], now: number) => BusinessChange[]) | "broken";
   push?: Pick<PushService, "deliver">;
@@ -142,14 +143,15 @@ export function mountMaintainer(app: FastifyInstance, deps: MaintainerDeps) {
   async function evaluate(): Promise<void> {
     const find = deps.findSuspicious;
     let broken = find === "broken" || deps.businessChanges === "broken";
-    const events = allEvents(db); // before any await: the finished pass, not half of the next one
+    const lastEvent = lastEventTime(db);
+    const events = eventsWithoutPayments(db, lastEvent - GAS_LOOKBACK_S); // before any await: the finished pass, not half of the next one
     const open = openIds(db);
     const [headTime, who, refused] = await Promise.all([
       orNull(chain.headTime()),
       roles(),
       refusalReader && typeof find === "function" ? refusalReader.read() : noRefusals,
     ]);
-    const t = Math.max(headTime ?? 0, chainNow(events, wall()));
+    const t = Math.max(headTime ?? 0, lastEvent, wall());
     ahead = Math.max(0, t - wall());
 
     let changes: BusinessChange[] | null = [];
@@ -163,7 +165,7 @@ export function mountMaintainer(app: FastifyInstance, deps: MaintainerDeps) {
       }
     }
     const results: RuleResult[] = [
-      ...businessRules(events, t, open, deps.nameOf, changes),
+      ...businessRules(events, t, open, deps.names?.(), changes),
       appealRule(events, t, who.maintainer?.toLowerCase() ?? null),
     ];
     if (typeof find === "function") {
@@ -200,6 +202,10 @@ export function mountMaintainer(app: FastifyInstance, deps: MaintainerDeps) {
 
   // ------------------------------------------------------------ health
 
+  const alerter = deps.push
+    ? createMaintainerAlerter({ db, push: deps.push, roles: remembered, now: wall, dailyHour: deps.dailyHour, log })
+    : null;
+
   let lastSync = wall();
   const failingSince = new Map<string, number>();
   const services: Record<string, () => Promise<unknown>> = { chain: () => chain.head(), ...deps.services };
@@ -225,7 +231,9 @@ export function mountMaintainer(app: FastifyInstance, deps: MaintainerDeps) {
       facts.blocksBehind = (lag > 0n ? lag : 0n).toString();
       failing.set("sync", lag > BigInt(maxLag) || t - lastSync > SYNC_STALE_S);
     }
-    const states: Record<string, { health: Health; facts?: Record<string, string> }> = { sync: { health: "unknown" } };
+    const arriving = alerter?.arriving() ?? null;
+    if (arriving !== null) failing.set("alerts", !arriving);
+    const states: Record<string, { health: Health; facts?: Record<string, string> }> = { sync: { health: "unknown" }, alerts: { health: "unknown" } };
     for (const [name, bad] of failing) {
       if (!bad) failingSince.delete(name);
       else if (!failingSince.has(name)) failingSince.set(name, t);
@@ -242,9 +250,6 @@ export function mountMaintainer(app: FastifyInstance, deps: MaintainerDeps) {
 
   // ------------------------------------------------------------ wiring
 
-  const alerter = deps.push
-    ? createMaintainerAlerter({ db, push: deps.push, roles: remembered, now: wall, dailyHour: deps.dailyHour, log })
-    : null;
   // Not awaited: one unreachable phone must not hold up the next decision.
   const alert = () => void alerter?.tick();
   const failed = (what: string) => (e: unknown) => log(`${what} failed: ${(e as Error).name}`);

@@ -30,7 +30,7 @@ async function world(opts: { sender?: boolean } = {}) {
   const app = Fastify();
   const sent: OutgoingMessage[] = [];
   const pushed: [string, string][] = [];
-  const state = { t: 1_800_000_000, optedIn: true, eligible: true, request: NONE, done: false };
+  const state = { t: 1_800_000_000, optedIn: true, eligible: true, request: NONE, done: false, doneKey: "" };
   let session: string | null = null;
   const routes = registerRecoveryRoutes(app, {
     db,
@@ -46,7 +46,7 @@ async function world(opts: { sender?: boolean } = {}) {
       signer: async () => SIGNER,
       dovizirRequest: async () => state.request,
       sarrafRequest: async () => NONE,
-      isOwnerKey: async () => state.done,
+      isOwnerKey: async (_a, _x, y) => state.done || y === state.doneKey,
     },
     eligible: async () => state.eligible,
     maintainer: async () => MAINT,
@@ -200,6 +200,16 @@ describe("recovering", () => {
     await w.routes.tick();
     expect(w.sent.map((m) => m.kind)).toEqual(["recovery-started", "recovery-started"]);
     expect((await get("/recovery/dovizir/status", ticket)).json()).toMatchObject({ state: "started" });
+  });
+
+  it("done requests do not use up the queue's room", async () => {
+    const w = await world();
+    const add = w.db.prepare("INSERT INTO recovery_requests (id, ticket_hash, account, x, y, created_at) VALUES (?, ?, ?, ?, ?, ?)");
+    for (let i = 0; i < 120; i++) add.run(`r${i}`, `t${i}`, ME, X, i < 60 ? "done" : Y, i);
+    w.state.doneKey = "done";
+    w.as(MAINT);
+    const ids = ((await w.app.inject({ url: "/recovery/dovizir/queue" })).json() as any).requests.filter((r: any) => !r.done).map((r: any) => r.id);
+    expect(ids.slice(0, 50)).toEqual(Array.from({ length: 50 }, (_, i) => `r${60 + i}`));
   });
 
   it("a start vetoed before the server looked still reads as cancelled", async () => {

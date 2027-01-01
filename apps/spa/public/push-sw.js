@@ -8,7 +8,8 @@
  * comes from the user's own locale catalogue (messages/*.json, namespace
  * v1push.n), which the app writes into Cache Storage (lib/push.ts); a minimal
  * fa/en fallback covers a cleared cache. The click opens the matching route;
- * the app then fetches the details with its own session.
+ * the app then fetches the details with its own session. A maintainer alert
+ * opens or reuses a maintainer window only, and the others never one of those.
  */
 (function (self) {
   "use strict";
@@ -110,6 +111,11 @@
     },
   };
 
+  /** The maintainer app is a window of its own; what is typed in any other window is not its business. */
+  function isMaintainer(url) {
+    return /^\/maintainer(\/|$)/.test(new URL(url, self.location.origin).pathname);
+  }
+
   /** Title/body/dir/lang for a payload, from the stored catalogue or the fallback. */
   function render(data, stored) {
     var s = stored && stored.n ? stored : FALLBACK.fa;
@@ -182,7 +188,7 @@
       self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(function (list) {
         for (var i = 0; i < list.length; i++) {
           var c = list[i];
-          if (new URL(c.url).origin !== self.location.origin) continue;
+          if (new URL(c.url).origin !== self.location.origin || isMaintainer(c.url) !== isMaintainer(url)) continue;
           return c
             .focus()
             .then(function (fc) {

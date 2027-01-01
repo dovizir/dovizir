@@ -129,7 +129,7 @@ function Decide({ d, roles, online }: { d: MaintainerDecision; roles: Roles; onl
     d.kind === "business-check" ? "noApproval"
     : isReserve(d) ? "addReserve"
     : d.kind === "gas-low" && known(PAYERS, d.ref) ? "topUp"
-    : d.kind === "health" ? "healthDo"
+    : d.kind === "health" ? (d.ref === "alerts" ? "alertsDo" : "healthDo")
     : d.kind === "suspicious" ? "suspiciousDo"
     : d.kind === "cost-claim" && d.facts.state === "voted-down" ? "rejectedDo"
     : null;

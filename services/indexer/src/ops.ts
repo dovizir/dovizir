@@ -26,13 +26,13 @@ import {
   certStatus,
   certificationFloors,
   exitFloor,
-  knownSarrafs,
+  chainNow as laterOf,
   sarrafSupply,
-  sponsorOf,
   twab,
   supplyCheckpoints,
   type CertBand,
 } from "./derive.js";
+import { sarrafLogs } from "./sarraf-logs.js";
 import { loadProfileStore } from "./profiles.js";
 import { activeHandles, initDirectorySchema } from "./directory.js";
 import type { IndexedEvent } from "./types.js";
@@ -234,7 +234,9 @@ export function opsFromEvents(
   // Gas: the EntryPoint's actualGasCost is the full charge to our deposit
   // (the paymaster's own Sponsored figure excludes postOp). Attribution comes
   // from Sponsored in the same tx; failing that, the sender's sponsor.
-  const certifiedNow = new Set(knownSarrafs(events).filter((s) => certStatus(events, s)));
+  const logs = sarrafLogs(events);
+  const clock = laterOf(events, Math.floor(Date.now() / 1000));
+  const certifiedNow = new Set(logs.known.filter((s) => certStatus(logs.of(s).registry, s, clock)));
   const empty = (): GasWindow => ({ ops: 0, failed: 0, gas: "0" });
   const add = (w: GasWindow, cost: bigint, ok: boolean) => {
     w.ops += 1;
@@ -244,14 +246,11 @@ export function opsFromEvents(
   const d1 = empty();
   const d7 = empty();
   const per = new Map<string, SarrafGas>();
-  let sponsorCache: Map<string, string> | null = null;
   const attribute = (sender: string, tx: string) => {
     const s = sponsoredBy.get(`${tx}:${sender}`);
     if (s !== undefined) return s;
     if (certifiedNow.has(sender)) return sender;
-    sponsorCache ??= new Map();
-    if (!sponsorCache.has(sender)) sponsorCache.set(sender, sponsorOf(events, sender) ?? ZERO);
-    return sponsorCache.get(sender)!;
+    return logs.sponsor(sender) ?? ZERO;
   };
   for (const o of ops) {
     if (o.t <= now - 7 * DAY) continue;
@@ -278,12 +277,13 @@ export function opsFromEvents(
   // ---- protocol ----
   const floors = certificationFloors(events, now);
   let tvl = 0n;
-  const sarrafs: SarrafRow[] = knownSarrafs(events).map((s) => {
-    const supply = sarrafSupply(events, s);
+  const sarrafs: SarrafRow[] = logs.known.map((s) => {
+    const { pool } = logs.of(s);
+    const supply = sarrafSupply(pool, s);
     tvl += supply;
     const ov = capOverride.get(s);
     const cap = ov && ov > 0n ? ov : defaultCap;
-    const tw = twab(supplyCheckpoints(events, s), now);
+    const tw = twab(supplyCheckpoints(pool, s), now);
     return {
       sarraf: s,
       name: name(s),

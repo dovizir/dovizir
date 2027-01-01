@@ -107,7 +107,7 @@ function Request({ r, isSigner, pc, onChange }: {
       ) : r.startedReadyAt ? (
         <>
           <p className="my-sm text-muted">{t("adminStarted", { when: when(r.startedReadyAt) })}</p>
-          <ConfirmAction label={t("adminComplete")} disabled={!ready} check={toComplete} onDone={onChange}
+          <ConfirmAction per={r.account} label={t("adminComplete")} disabled={!ready} check={toComplete} onDone={onChange}
             call={{ address: a.recoveryModule, abi: recoveryModuleAbi, functionName: "executeDovizir", args: [r.account] }} />
         </>
       ) : (
@@ -117,7 +117,7 @@ function Request({ r, isSigner, pc, onChange }: {
             {t("adminCheck")}
           </label>
           <div className="flex flex-wrap gap-sm">
-            <ConfirmAction label={t("adminStart")} testid="admin-start" disabled={!isSigner || !checked || !r.optedIn} check={toStart} onDone={onChange}
+            <ConfirmAction per={r.account} label={t("adminStart")} testid="admin-start" disabled={!isSigner || !checked || !r.optedIn} check={toStart} onDone={onChange}
               call={{ address: a.recoveryModule, abi: recoveryModuleAbi, functionName: "initiateDovizir", args: [r.account, r.x, r.y] }} />
             <button className={btn2Cls}
               onClick={async () => { await session.wrap(() => recoveryApi.reject(r.id)).catch(() => {}); onChange(); }}>

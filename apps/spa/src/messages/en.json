@@ -788,7 +788,11 @@
     "capRoom": "Room left under your cap",
     "addTitle": "Get more hawala",
     "addHint": "Deposit USDT and the same amount of hawala lands in your account. You can redeem it back 24 hours after your last deposit at the earliest.",
-    "counterShort": "You hold {held}. Deposit {amount} more to send this."
+    "counterShort": "You hold {held}. Deposit {amount} more to send this.",
+    "txLate": "Sent, and still waiting for the network. Do not send it again: this updates by itself.",
+    "txRefused": "The contract refused it. Nothing changed.",
+    "txCancelled": "It was cancelled in your wallet. Nothing was done.",
+    "txUnknown": "We could not confirm whether this went through. Check how things stand before you send it again."
   },
   "v1g1": {
     "balanceIrr": "≈ {amount}",
@@ -2900,7 +2904,8 @@
       "maintainerDaily": {
         "title": "Decisions are waiting",
         "body": "Nothing urgent. Open the maintainer app when it suits you."
-      }
+      },
+      "replaces": "One browser alerts one account. If you turn this on, alerts for your customer or sarraf account stop in this browser."
     },
     "state": {
       "loading": "Reading the chain…",
@@ -2985,7 +2990,8 @@
         "rules": "The watch for unusual activity",
         "app": "The Dovizir app page",
         "bundler": "The service that sends customers' transactions",
-        "other": "The service “{name}”"
+        "other": "The service “{name}”",
+        "alerts": "The sending of alerts to a phone or browser"
       },
       "businessChanged": "The business was approved on {date}, but it changed its details on {changed}. Check the new details.",
       "businessDeleted": "The business was approved on {date}, but it deleted its details on {changed}. Decide whether the approval can stay."
@@ -3020,7 +3026,8 @@
       "acknowledged": "You have seen this; its alerts have stopped.",
       "ackFailed": "The server did not take it. Try again.",
       "addReserve": "Add to it in Money. A plain transfer to its address is refused.",
-      "toMoney": "Open Money"
+      "toMoney": "Open Money",
+      "alertsDo": "The last alert reached no device. Turn notifications off and on again on your phone. This closes by itself when an alert arrives."
     },
     "evidence": {
       "title": "What was found",
@@ -3227,7 +3234,8 @@
         "off": "Turn this recovery off",
         "keyText": "From this moment only {next} can start a recovery for customers who chose Dovizir for it. Requests the old key filed stop, unless they are already being carried out.",
         "offText": "From this moment nobody can start a recovery for customers who chose Dovizir for it, and open requests stop, unless they are already being carried out. Recovery through a sarraf goes on. You can name a key again later."
-      }
+      },
+      "smallSarrafs": "Not listed: {count} that never had 1 USDT in the pool. They have no customer, and were never approved or certified."
     },
     "money": {
       "group": {

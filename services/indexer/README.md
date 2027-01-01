@@ -70,13 +70,17 @@ maintains Dovizir. It holds no key, sends no transaction and serves no calldata.
 | `order-appeal` | a shop order is appealed, or its sarraf cannot or did not judge; urgent in the last 3 days | the order is closed on chain |
 | `cost-claim` | a filed claim can be paid, or was voted down | paid or withdrawn; voted down: after 30 days |
 | `gas-low` | under the minimum or 7 days of use; urgent under a quarter or 2 days | a quarter above the line |
-| `suspicious` | `findSuspicious` in `src/maintainer-rules.ts`, if that file is there | the pattern is over **and** somebody acknowledged it |
-| `health` | `chain`, `sync`, `rules`, `app` or `bundler` fails for 3 minutes | it works again |
+| `suspicious` | `findSuspicious` in `src/maintainer-rules.ts`, if that file is there | the pattern is over **and** somebody acknowledged it. Alerts start again when it returns, doubles, or takes half of what was left |
+| `health` | `chain`, `sync`, `rules`, `app` or `bundler` fails for 3 minutes, or the last alert reached no device (`alerts`) | it works again |
 
 A rule that cannot read what it needs leaves its decisions as they are. The watch rules also need `JudgeRefused` of
 TomanEscrow, which the sync does not index: `src/maintainer-refusals.ts` reads the last 31 days of it, 5,000 blocks at a
 time and 20 such ranges a pass, and keeps it in SQLite. Until that has caught up (about 15 minutes on the first start
 on Celo) no `suspicious` decision closes.
+
+Every 30 seconds at most, the rules read the log without hawala transfers, and gas events of the last 8 days only. They
+sort it by sarraf once (`src/sarraf-logs.ts`). A sarraf that never had 1 USDT in the pool and is unknown to the registry
+opens no business check; `GET /admin/sarrafs` counts it (`small`) instead of listing it.
 
 Evidence is text from strangers' web pages. It is kept as plain text with a length limit and never interpreted: the
 recommendation is a separate field of the request.

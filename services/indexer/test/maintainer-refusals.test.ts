@@ -194,6 +194,10 @@ describe("reading the chain", () => {
     expect((await c.claims!.unsettled()).map((x) => x.id)).toEqual([3, 4]);
     claims.push(...Array.from({ length: 50 }, () => claim({})));
     expect(await c.claims!.unsettled()).toHaveLength(CLAIMS_READ);
+    // Withdrawn and paid ones do not take the place of an open one behind them.
+    claims.splice(0, claims.length, ...Array.from({ length: 45 }, (_, i) => claim(i % 2 ? { withdrawn: true } : { paid: 100n })), claim({}));
+    first = 0n;
+    expect((await c.claims!.unsettled()).map((x) => x.id)).toEqual([45]);
     approver = ZERO;
     expect(await c.approver()).toBeNull();
     const none = viemMaintainerChain(node, { sarrafRegistry: ZERO, costTreasury: ZERO });

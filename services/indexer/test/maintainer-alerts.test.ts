@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDb } from "../src/db.js";
 import { createMaintainerAlerter, dailyHour, MAX_ALERTS, type Roles } from "../src/maintainer-alerts.js";
-import { acknowledge, initMaintainerSchema, reconcile, type Wanted } from "../src/maintainer-store.js";
+import { acknowledge, getDecision, initMaintainerSchema, outgrown, reconcile, type Wanted } from "../src/maintainer-store.js";
 import { createPushService, initPushSchema, saveSubscription, type PushSender } from "../src/push.js";
 
 const T = 1_800_000_000 - (1_800_000_000 % 86_400); // midnight UTC
@@ -206,5 +206,87 @@ describe("restarts and a push service that is down", () => {
     await w.run(4 * H);
     expect(arrived).toBeGreaterThanOrEqual(MAX_ALERTS);
     expect((w.db.prepare("SELECT alerts FROM maintainer_decisions").get() as { alerts: number }).alerts).toBe(MAX_ALERTS);
+  });
+});
+
+describe("a watched pattern", () => {
+  const ID = `suspicious:${S}:redeem-burst`;
+  const burst = (amount: string, sharePct: string) => ({ kind: "suspicious" as const, subject: S, ref: "redeem-burst", facts: { amount, sharePct } });
+  function watched() {
+    const w = world();
+    w.device(BOSS);
+    const see = (wanted: Partial<Wanted>[]) =>
+      reconcile(w.db, [{ judges: () => true, untilSeen: true, wanted: wanted as Wanted[] }], w.clock.t, w.clock.t);
+    const found = (amount: string, sharePct: string) => see([{ ...burst(amount, sharePct), urgency: "urgent", dueAt: null }]);
+    const urgent = () => w.sent.filter((s) => s.payload.includes("urgent")).length;
+    return { ...w, over: () => see([]), found, urgent };
+  }
+
+  it("that returns after it was over alerts afresh, even if nobody acknowledged the first", async () => {
+    const w = watched();
+    w.found("100", "40");
+    await w.run(5 * H);
+    expect(w.urgent()).toBe(MAX_ALERTS);
+    w.over();
+    expect(getDecision(w.db, ID)).toMatchObject({ closedAt: null }); // still shown
+    w.found("100", "40");
+    await w.run(5 * H);
+    expect(w.urgent()).toBe(2 * MAX_ALERTS);
+  });
+
+  it("that doubles after it was seen is news; one that stays or grows a little is not", async () => {
+    const w = watched();
+    w.found("100", "30");
+    await w.alerter.tick();
+    acknowledge(w.db, ID, w.clock.t);
+    for (const [amount, share] of [["100", "30"], ["199", "50"], ["60", "30"]]) w.found(amount, share);
+    await w.run(H);
+    expect(w.urgent()).toBe(1);
+    w.found("200", "50");
+    expect(getDecision(w.db, ID)).toMatchObject({ acknowledgedAt: null });
+    await w.run(60);
+    expect(w.urgent()).toBe(2);
+    acknowledge(w.db, ID, w.clock.t);
+    w.found("399", "60"); // measured from what was seen last
+    await w.run(H);
+    expect(w.urgent()).toBe(2);
+  });
+
+  it("is news too when half of what was left has gone", () => {
+    expect(outgrown({ amount: "60", sharePct: "60" }, { amount: "79", sharePct: "79" })).toBe(false);
+    expect(outgrown({ amount: "60", sharePct: "60" }, { amount: "80", sharePct: "80" })).toBe(true);
+    expect(outgrown({ amount: "100", sharePct: "100" }, { amount: "100", sharePct: "100" })).toBe(false);
+    expect(outgrown({ wei: "10", accounts: "1" }, { wei: "11", accounts: "9" })).toBe(false); // gas is measured in gas
+    expect(outgrown({ accounts: "50" }, { accounts: "100" })).toBe(true);
+    expect(outgrown({}, {})).toBe(false);
+  });
+
+  it("a database from before this keeps its decisions", () => {
+    const db = openDb(":memory:");
+    initMaintainerSchema(db);
+    db.exec("ALTER TABLE maintainer_decisions DROP COLUMN ended_at; ALTER TABLE maintainer_decisions DROP COLUMN known_facts");
+    db.prepare("INSERT INTO maintainer_decisions (id, kind, urgency, subject, ref, facts, opened_at, acknowledged_at) VALUES (?, 'suspicious', 'urgent', ?, 'redeem-burst', ?, 1, 2)").run(ID, S, '{"amount":"100","sharePct":"30"}');
+    initMaintainerSchema(db);
+    initMaintainerSchema(db);
+    const see = (amount: string) => reconcile(db, [{ judges: () => true, untilSeen: true, wanted: [{ ...burst(amount, "30"), urgency: "urgent", dueAt: null }] }], T, T);
+    see("150");
+    expect(getDecision(db, ID)).toMatchObject({ acknowledgedAt: 2, facts: { amount: "150" } });
+  });
+});
+
+describe("whether alerts arrive", () => {
+  it.each([401, 403, 410])("one no device took (%i) is not counted, and says so until one arrives", async (statusCode) => {
+    let refuse = true;
+    const w = world({ sender: async () => { if (refuse) throw Object.assign(new Error("no"), { statusCode }); return { statusCode: 201 }; } });
+    w.device(BOSS);
+    expect(w.alerter.arriving()).toBeNull();
+    w.want([{}]);
+    await w.run(3 * H);
+    expect(w.db.prepare("SELECT alerts FROM maintainer_decisions").get()).toEqual({ alerts: 0 });
+    expect(w.alerter.arriving()).toBe(false);
+    refuse = false;
+    w.device(BOSS);
+    await w.run(660);
+    expect(w.alerter.arriving()).toBe(true);
   });
 });

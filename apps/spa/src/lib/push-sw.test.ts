@@ -102,7 +102,7 @@ describe("push rendering", () => {
 });
 
 describe("service worker events", () => {
-  function sw(cache: unknown = null) {
+  function sw(cache: unknown = null, windows: unknown[] = []) {
     const handlers: Record<string, (e: unknown) => void> = {};
     const showNotification = vi.fn(async () => {});
     const openWindow = vi.fn(async () => null);
@@ -110,7 +110,7 @@ describe("service worker events", () => {
       addEventListener: (n: string, f: (e: unknown) => void) => (handlers[n] = f),
       registration: { showNotification },
       caches: { open: async () => ({ match: async () => (cache ? { json: async () => cache } : undefined) }) },
-      clients: { matchAll: async () => [], openWindow },
+      clients: { matchAll: async () => windows, openWindow },
     });
     return { handlers, showNotification, openWindow, self };
   }
@@ -133,6 +133,26 @@ describe("service worker events", () => {
     expect(showNotification).toHaveBeenCalledWith(en.v1push.n.recovery.title, expect.objectContaining({
       requireInteraction: true, renotify: true, tag: "recovery", data: { url: "/recovery#cancel-recovery" },
     }));
+  });
+
+  it.each([
+    ["/maintainer", ["/orders/new", "/maintainer/controls", "/maintainer"], 1],
+    ["/maintainer", ["/orders/new", "/maintainers", "/desk"], null],
+    ["/orders", ["/maintainer/money", "/orders/new"], 1],
+    ["/orders", ["/maintainer"], null],
+  ])("a click on %s with %j open uses window %s", async (url, open, expected) => {
+    const windows = open.map((path) => {
+      const w = { url: `https://app.dovizir.com${path}`, navigate: vi.fn(async () => null), focus: vi.fn() };
+      w.focus.mockResolvedValue(w);
+      return w;
+    });
+    const { handlers, openWindow } = sw(null, windows);
+    let wait: Promise<unknown> = Promise.resolve();
+    handlers.notificationclick({ notification: { close: () => {}, data: { url } }, waitUntil: (p: Promise<unknown>) => (wait = p) });
+    await wait;
+    expect(windows.map((w) => w.navigate.mock.calls.length)).toEqual(windows.map((_, i) => (i === expected ? 1 : 0)));
+    expect(windows.map((w) => w.focus.mock.calls.length)).toEqual(windows.map((_, i) => (i === expected ? 1 : 0)));
+    expect(openWindow).toHaveBeenCalledTimes(expected === null ? 1 : 0);
   });
 
   it("a garbled payload still shows something (generic)", async () => {

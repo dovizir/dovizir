@@ -19,6 +19,7 @@ import {
   tankSwapAbi,
   type PaymasterCaps,
 } from "@dovizir/sdk";
+import { mined } from "./mined";
 import { sponsorMessage } from "./sponsor-message";
 // @ts-expect-error — plain-JS config module, tested standalone (aa-config.test.mjs)
 import { resolveAaConfig } from "./aa-config.mjs";
@@ -82,7 +83,7 @@ export async function sendFromAccount(account: SmartAccount, calls: Call[]): Pro
 
 /** Waits for the op, then until our RPC shows its effects. */
 async function settle(pub: ReturnType<typeof client>, b: any, account: SmartAccount, hash: Hex): Promise<Hex> {
-  const receipt = await b.waitForUserOperationReceipt({ hash });
+  const receipt = await mined(b, hash);
   if (!receipt.success) throw new Error("operation reverted");
   /*
    * Wait (bounded) until OUR RPC also sees the account deployed. Public RPCs
@@ -92,8 +93,9 @@ async function settle(pub: ReturnType<typeof client>, b: any, account: SmartAcco
    * so reads (allowances, balances) and the next simulation see its effects.
    */
   const nap = () => new Promise((r) => setTimeout(r, 500));
-  for (let i = 0; i < 30 && !(await account.isDeployed()); i++) await nap();
-  for (let i = 0; i < 30 && (await pub.getBlockNumber({ cacheTime: 0 })) <= receipt.receipt.blockNumber; i++) await nap();
+  // It is done by now: a failed read here must not make it look undone.
+  for (let i = 0; i < 30 && !(await account.isDeployed().catch(() => false)); i++) await nap();
+  for (let i = 0; i < 30 && (await pub.getBlockNumber({ cacheTime: 0 }).catch(() => 0n)) <= receipt.receipt.blockNumber; i++) await nap();
   return receipt.receipt.transactionHash;
 }
 
