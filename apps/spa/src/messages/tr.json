@@ -2889,6 +2889,254 @@
       "controls": "Kontroller",
       "money": "Para",
       "health": "Durum"
+    },
+    "controls": {
+      "notYours": "Bu sayfa Dovizir'in bakımcısı içindir. Bakımcının cüzdanını bağlayın.",
+      "group": {
+        "sarrafs": "Sarraflar",
+        "certification": "Onay",
+        "fees": "Ücretler",
+        "limits": "Limitler",
+        "providers": "Takas sağlayıcıları ve kurtarma anahtarı"
+      },
+      "confirm": {
+        "reading": "Zincir okunuyor…",
+        "unreadable": "Zincir okunamadı, bu yüzden hiçbir şey gönderilmedi. Yeniden deneyin.",
+        "changed": "Siz karar verirken zincirde bir şey değişti. Hiçbir şey gönderilmedi. Metni yeniden okuyun.",
+        "refused": "Hiçbir şey gönderilmedi. Sözleşme bunu reddederdi:",
+        "cancel": "Geri dön",
+        "holdHint": "Düğmeyi 2 saniye basılı tutun.",
+        "holdLonger": "Tam 2 saniye boyunca basılı tutun.",
+        "typeWord": "Onaylamak için şunu yazın: {word}",
+        "word": "onayla"
+      },
+      "why": {
+        "already": "Değiştirilecek bir şey yok: zincirde zaten böyle.",
+        "notYet": "Bu, {date} tarihinden önce mümkün değil.",
+        "ownAddress": "Bu, bakımcının kendi cüzdanı olamaz."
+      },
+      "pause": {
+        "running": "Dovizir çalışıyor. Herkes gönderebilir, yatırabilir ve USDT'ye çevirebilir.",
+        "paused": "Dovizir {date} tarihine kadar duraklatıldı. Kimse gönderemez, yatıramaz veya USDT'ye çeviremez.",
+        "next": "Bir sonraki duraklatma {date} tarihinden itibaren mümkün.",
+        "go": "Her şeyi duraklat",
+        "end": "Duraklatmayı bitir",
+        "text": "Bu andan itibaren kimse gönderemez, yatıramaz, USDT'ye çeviremez veya sarraf değiştiremez. Duraklatma 3 gün sonra, {until} tarihinde kendiliğinden biter; daha erken de bitirebilirsiniz. Bittikten sonra 7 gün boyunca yeniden duraklatamazsınız. Kimse para kaybetmez, ama hesap kurtarmaları ve siparişlerin süreleri işlemeye devam eder.",
+        "endText": "Herkes hemen yeniden gönderebilir, yatırabilir ve USDT'ye çevirebilir. {date} tarihinden önce yeniden duraklatamazsınız."
+      },
+      "limits": {
+        "hint": "Limit yalnızca para girişini durdurur. Gönderme ve USDT'ye çevirme hiçbir zaman durmaz.",
+        "kind": "Limit türü",
+        "who": "Yalnızca bir hesap (boş: kendi limiti olmayan herkes)",
+        "choice": "Yeni limit",
+        "amount": "Bir tutar",
+        "default": "Genel limite dön",
+        "walletAll": "Bundan sonra hiçbir müşteri, cüzdanını {amount} üzerine çıkaracak havale alamaz. Elindekini korur, gönderebilir ve USDT'ye çevirebilir. Onaylı sarraflar ve kendi limiti olan cüzdanlar etkilenmez.",
+        "sarrafAll": "Bundan sonra hiçbir sarraf, toplam havalesi {amount} üzerine çıkacaksa para yatıramaz veya başka sarraftan müşteri alamaz. Var olan havale kalır, müşteriler yine gönderebilir ve USDT'ye çevirebilir. Kendi limiti olan sarraflar etkilenmez.",
+        "walletNone": "Bundan sonra cüzdanların alabileceği tutarda limit yok; kendi limiti olan cüzdanlar hariç.",
+        "sarrafNone": "Bundan sonra sarrafların havalesinde limit yok; kendi limiti olan sarraflar hariç.",
+        "walletOne": "Bundan sonra {who}, bakiyesini {amount} üzerine çıkaracak havale alamaz. Elindekini korur, gönderebilir ve USDT'ye çevirebilir.",
+        "sarrafOne": "Bundan sonra {who}, toplam havalesi {amount} üzerine çıkacaksa para yatıramaz veya başka sarraftan müşteri alamaz. Müşterileri yine gönderebilir ve USDT'ye çevirebilir.",
+        "oneNone": "Bundan sonra genel limit ne olursa olsun {who} için limit yok.",
+        "oneDefault": "Bundan sonra {who} için yeniden genel limit geçerli: {amount}."
+      },
+      "suspend": {
+        "text": "{who}, 7 günlük süreden sonra {date} tarihinde askıya alınır ve siz kaldırana kadar öyle kalır. O zamandan itibaren müşteri ekleyemez, havale veremez ve hesap kurtarma başlatamaz. Bu andan itibaren de başka sarrafların müşterileri ona geçemez. Hiçbir müşterinin parası engellenmez: gönderebilir, USDT'ye çevirebilir ve ayrılabilirler.",
+        "liftText": "{who} hemen yeniden normal çalışabilir. Daha sonra askıya almak için yine 7 gün önceden duyurmanız gerekir."
+      },
+      "evaluate": {
+        "title": "Onayı şimdi denetle",
+        "hint": "Kendini denetlemeyen onaylı sarraf için. Art arda üç düşük denetim onayı bitirir. Denetimler arasında en az 24 saat olmalıdır.",
+        "lowCount": "Art arda düşük denetim",
+        "go": "Şimdi denetle",
+        "notCertified": "Bu sarraf onaylı değil, denetlenecek bir şey yok.",
+        "fine": "{who} için onay şimdi denetlenir. 7 günlük ortalaması {average}, sınır {line}; bu yüzden onaylı kalır ve düşük denetim sayısı sıfırlanır. Bir sonraki denetim 24 saat sonra mümkündür.",
+        "low": "{who} için onay şimdi denetlenir. 7 günlük ortalaması {average}, yani {line} sınırının altında. Bu, 3 düşük denetimden {n} numaralı olanı; art arda üçüncüsü onayı bitirir. Bir sonraki denetim 24 saat sonra mümkündür.",
+        "drops": "{who} onayını şimdi kaybeder. 7 günlük ortalaması {average}, yani {line} sınırının altında ve bu art arda üçüncü düşük denetim. Müşterileri yine gönderebilir, USDT'ye çevirebilir ve ayrılabilir."
+      },
+      "floor": {
+        "pending": "{date} için zaten bir artış duyuruldu. Onu değiştirmek için önce şimdiki tabanı girin.",
+        "lower": "Taban, yeni ve onaylı sarraflar için hemen {amount} olur (onaylılar için şimdi: {now}). Duyurulmuş bir artış varsa iptal edilir.",
+        "raise": "Taban {amount} olur: onay isteyen sarraflar için {newcomers}, onaylı olanlar için {certified} tarihinden itibaren."
+      },
+      "rates": {
+        "depositRaise": "30 günlük süreden sonra, {date} tarihinden itibaren her yatırmadan {now} yerine {rate} alınır. O zamana kadar hiçbir şey değişmez. Bunu yalnızca oranı {now} altına düşürerek iptal edebilirsiniz.",
+        "depositLower": "Bu andan itibaren her yatırmadan {now} yerine {rate} alınır. Duyurulmuş bir artış varsa iptal edilir. Yeniden yükseltmek için 30 gün önceden duyurmak gerekir.",
+        "redeemRaise": "30 günlük süreden sonra, {date} tarihinden itibaren USDT'ye her çevirmede {now} yerine {rate} alınır. O zamana kadar hiçbir şey değişmez. Bunu yalnızca oranı {now} altına düşürerek iptal edebilirsiniz.",
+        "redeemLower": "Bu andan itibaren USDT'ye her çevirmede {now} yerine {rate} alınır. Duyurulmuş bir artış varsa iptal edilir. Yeniden yükseltmek için 30 gün önceden duyurmak gerekir."
+      },
+      "swap": {
+        "title": "Yatırma ücretiyle CELO'yu kim alıyor",
+        "hint": "Her yatırma ücretinin bir kısmı, o sarrafın ağ ücretleri için CELO'ya çevrilir. Takası bu sözleşme yapar. Değişiklik 30 gün bekler ve fiyat her zaman piyasayla karşılaştırılır.",
+        "now": "Şu anda kullanılan",
+        "nobody": "hiç kimse",
+        "new": "Yeni sözleşmenin adresi",
+        "propose": "Yeni sağlayıcıyı duyur",
+        "keep": "Kullanılan sağlayıcı kalsın",
+        "announced": "{next}, {date} tarihinde devralır.",
+        "text": "30 günlük süreden sonra, {date} tarihinden itibaren sarrafların yatırma ücretindeki payını {now} yerine {next} CELO'ya çevirir. O zamana kadar {now} devam eder. Daha önce başka birini duyurduysanız bu onun yerine geçer ve 30 gün yeniden başlar. Hiçbir müşterinin parası buradan geçmez.",
+        "keepText": "{now} devam eder ve {next} sözleşmesine geçiş iptal edilir.",
+        "topUpTitle": "Sarraf USDT ile yükleme yapınca takası kim yapıyor",
+        "topUpHint": "Sarraf ağ ücreti bakiyesini USDT ile doldurabilir veya yeniden USDT'ye çevirebilir. Bu takası bu sözleşme yapar. Değişiklik hemen geçerlidir.",
+        "topUpSet": "Şimdi değiştir",
+        "topUpText": "Bu andan itibaren bir sarraf ağ ücreti bakiyesini USDT ile doldurduğunda takası {now} yerine {next} yapar. Bekleme süresi yoktur. Sarraf, imzaladığı en düşük tutardan azını asla almaz; takas olmazsa USDT'si kendisine döner.",
+        "noContract": "Bu adreste bir sözleşme yok.",
+        "otherToken": "Bu sözleşme Dovizir'in kullandığı USDT'yi değil, başka bir tokenı takas ediyor.",
+        "unknown": "Uygulama bu sözleşmenin tokenını veya fiyatını denetleyemedi. Yalnızca ne olduğunu kesin biliyorsanız seçin.",
+        "priceOk": "Şu anda 1 USDT için {gives} veriyor. Kabul edilen en düşük tutar {least}.",
+        "priceLow": "Şu anda 1 USDT için yalnızca {gives} veriyor. Kabul edilen en düşük tutar {least}, bu yüzden takasları gerçekleşmez."
+      },
+      "business": {
+        "approve": "{who} işletmesini bugün kontrol ettiğinizi ve gerçek bir işletme olduğunu doğruluyorsunuz. Bu tek başına onay vermez: 7 günlük ortalama da gerekir.",
+        "renew": "{who} işletmesini bugün yeniden kontrol ettiğinizi doğruluyorsunuz. Yalnızca son kontrol tarihi değişir.",
+        "keep": "{who} işletmesini bugün kontrol ettiğinizi doğruluyorsunuz. İzni devam eder ve duyurulmuş bitişi iptal edilir.",
+        "withdraw": "{who} için izin, 7 günlük süreden sonra {date} tarihinde biter ve onayı da onunla biter. Bu andan itibaren başka sarrafların müşterileri ona geçemez. Hiçbir müşterinin parası engellenmez. O zamana kadar yeniden izin vererek bunu geri alabilirsiniz.",
+        "firstApprover": "Bu andan itibaren işletmelere izin verebilecek ve izinleri geri çekebilecek olan {next}. Başka kimse yapamaz.",
+        "newApprover": "Bu andan itibaren işletmelere yalnızca {next} izin verebilir ve izinleri geri çekebilir. {now} artık bunu yapamaz. Onun verdiği izinler geçerli kalır.",
+        "gasNow": "Şimdi gereken",
+        "gasNew": "Yeni tutar ({coin})",
+        "gas": "Bu andan itibaren onaysız bir sarrafın müşteri eklemek için ağ ücreti bakiyesinde {now} yerine {amount} bulunmalıdır. Zaten var olan müşterileri etkilenmez."
+      },
+      "recovery": {
+        "startText": "En az 7 gün sonra yeni telefondaki anahtar {who} hesabını devralabilir ve bu hesabın diğer bütün anahtarları çalışmaz olur. O zamana kadar hesap sahibi, hâlâ çalışan herhangi bir telefondan bunu iptal edebilir.",
+        "completeText": "Yeni telefondaki anahtar {who} hesabını şimdi devralır ve bu hesabın diğer bütün anahtarları çalışmaz olur. Bu geri alınamaz.",
+        "keyTitle": "Hesapları kurtaran anahtar",
+        "keyHint": "Kurtarma için Dovizir'i seçen müşterilerde kurtarmayı yalnızca bu cüzdan başlatabilir.",
+        "keyNew": "Yeni anahtarın adresi",
+        "keySet": "Anahtarı değiştir",
+        "none": "yok: bu kurtarma türü kapalı",
+        "off": "Bu kurtarmayı kapat",
+        "keyText": "Bu andan itibaren kurtarma için Dovizir'i seçen müşterilerde kurtarmayı yalnızca {next} başlatabilir. Eski anahtarın açtığı istekler, yürütülmeye başlanmadıysa durur.",
+        "offText": "Bu andan itibaren kurtarma için Dovizir'i seçen müşterilerde kimse kurtarma başlatamaz; açık istekler, yürütülmeye başlanmadıysa durur. Sarraf üzerinden kurtarma devam eder. Daha sonra yeniden bir anahtar belirleyebilirsiniz."
+      }
+    },
+    "money": {
+      "group": {
+        "costs": "Giderler",
+        "network": "Ağ ücretleri",
+        "charity": "Hayır işleri",
+        "pledges": "Bağış sözleri"
+      },
+      "treasury": {
+        "title": "Hazine",
+        "hint": "Tamamı USDT'dir ve herkese açık bir sözleşmede durur. Müşterilerin parası burada değildir.",
+        "unreadable": "Hazine zincirden okunamadı.",
+        "free": "Giderler için hazinedeki tutar",
+        "owed": "Dovizir'e şu anki borç",
+        "waiting": "Açılmış, 7 günlük süresi dolmamış",
+        "short": "Borcun {amount} kadarı henüz hazinede yok. Borç olarak kalır.",
+        "year": "Son 12 ayda onaylanan giderler",
+        "keep": "Hayır kurumlarından önce ayrılan",
+        "toGive": "Hayır kurumları için hazır",
+        "keepHint": "Giderlerin yıllık bir sınırı yoktur. Hazine, onaylanmış bir yıllık gideri (en az 100.000 USDT) ve borçları saklar. Kalanı hayır kurumlarınındır.",
+        "credit": "Sarrafların ağ ücretleri için ayrılan",
+        "refused": "Teslim edilemeyen hayır parası"
+      },
+      "claims": {
+        "new": "Gider bildir",
+        "file": "Dovizir'in giderleri için {amount} istiyorsunuz. Tutar, açıklama ve belgenin bağlantısı kalıcı olarak herkese açık olur. 7 gün sonra, {date} tarihinden itibaren ödenebilir.",
+        "fileVote": "Dovizir'in giderleri için {amount} istiyorsunuz. Tutar, açıklama ve belgenin bağlantısı kalıcı olarak herkese açık olur. Sarraflar {date} tarihine kadar hayır oyuyla reddedebilir. Reddetmezlerse o tarihten itibaren ödenebilir.",
+        "tooMany": "Son 7 günde {n} gider bildirildi; izin verilen en yüksek sayı budur. Bir sonrakini {date} tarihinden itibaren bildirebilirsiniz.",
+        "pay": "{amount}, hazineden bakımcının cüzdanına ({who}) gider. Böylece borcun tamamı ödenir.",
+        "payPart": "{amount}, en eski giderden başlayarak hazineden bakımcının cüzdanına ({who}) gider. {left} borç kalır, çünkü henüz hazinede yok.",
+        "empty": "Hazinede henüz ödeme yapacak para yok. Borç olduğu gibi kalır.",
+        "withdraw": "{n} numaralı giderin ödenmemiş {amount} kısmından kalıcı olarak vazgeçiyorsunuz. Yeniden istemek için baştan bildirip 7 gün beklemeniz gerekir.",
+        "voting": "Bildireceğiniz bir sonraki giderden itibaren, onayı olan veya olmuş sarraflar 7 gün içinde hayır oyuyla gideri reddedebilir. Bu bir daha asla kapatılamaz."
+      },
+      "reserve": {
+        "title": "Dovizir'in ücret rezervi",
+        "hint": "Bir müşteri hesabını korumak zorundayken sarrafı ödeyemezse ağ ücreti buradan ödenir. Sarraf USDT ile yükleme yaptığında da ücret önce buradan karşılanır.",
+        "unreadable": "Rezerv zincirden okunamadı.",
+        "own": "Dovizir'in kendisine ait",
+        "sarrafs": "Sarrafların bakiyeleri (siz alamazsınız)",
+        "yours": "Cüzdanınızda",
+        "add": "Ekle ({coin})",
+        "addGo": "Rezerve ekle",
+        "addText": "{amount}, cüzdanınızdan Dovizir'in ücret rezervine gider. Kullanılmayan kısmını geri alabilirsiniz.",
+        "take": "Geri al ({coin})",
+        "to": "Şu adrese (boş: kendi cüzdanınız)",
+        "takeGo": "Rezervden al",
+        "takeText": "{amount}, rezervden {who} adresine gider; yaklaşık {left} kalır. Rezerv biterse, sarrafı ödeyemeyen bir müşteri kurtarmayı ücretsiz iptal edemez ve hiçbir sarraf USDT ile yükleme yapamaz.",
+        "tooLittle": "Cüzdanınızda yalnızca {amount} var ve ağ ücreti de oradan ödenmeli.",
+        "tooMuch": "Rezervde yalnızca {amount} var.",
+        "kept": "Başarısız yüklemelerden kalan",
+        "usdtGo": "Cüzdanınıza aktar",
+        "usdtText": "Sarrafların başarısız yüklemelerinden kalan {amount}, cüzdanınıza ({who}) gider."
+      },
+      "stake": {
+        "title": "Kilitli teminat",
+        "hint": "Ağın kuralları, başkalarının ücretini ödeyenden kilitli bir teminat ister. Bu para harcanmaz.",
+        "now": "Teminat",
+        "unlocking": "Teminatın kilidi açılıyor. {date} tarihinden itibaren alınabilir.",
+        "nothing": "Teminat yok. Ücretsiz işlemler reddedilebilir.",
+        "add": "Ekle ({coin})",
+        "addGo": "Teminat kilitle",
+        "addText": "{amount}, cüzdanınızdan kilitli teminata gider. Geri almak için önce kilidi açıp sonra beklemeniz gerekir. Gün olarak bekleme süresi: {days}.",
+        "tooLittle": "Cüzdanınızda yalnızca {amount} var ve ağ ücreti de oradan ödenmeli.",
+        "unlock": "Teminatın kilidini aç",
+        "unlockText": "{amount} tutarındaki teminatın kilidi açılmaya başlar ve {date} tarihinden itibaren alınabilir. Bu andan itibaren, yeniden teminat kilitleyene kadar bütün müşterilerin ve sarrafların ücretsiz işlemleri reddedilebilir.",
+        "takeGo": "Teminatı al",
+        "takeText": "Teminatın tamamı, {amount}, cüzdanınıza ({who}) gider. Teminat olmadan bütün müşterilerin ve sarrafların ücretsiz işlemleri reddedilebilir."
+      },
+      "charity": {
+        "title": "Hayır kurumları",
+        "hint": "Hazinenin ihtiyaç duymadığı para bu kurumlara gider. Yeni liste 30 gün sonra geçerli olur.",
+        "noList": "Henüz hayır kurumu listesi yok, bu yüzden para hazinede kalır.",
+        "nothing": "Şu anda verilecek bir şey yok: hazinenin elindekinin tamamına ihtiyacı var.",
+        "announced": "{date} tarihinden itibaren bu liste geçerli:",
+        "give": "Hayır kurumlarına şimdi ver",
+        "giveText": "{amount}, hazineden listedeki hayır kurumlarına paylarına göre gider. Kurum sayısı: {n}. {keep} giderler için kalır. Bu geri alınamaz.",
+        "newList": "Yeni liste duyur",
+        "name": "Ad",
+        "wallet": "Cüzdan adresi",
+        "share": "Pay (%)",
+        "addRow": "Kurum ekle",
+        "remove": "Kaldır",
+        "rules": "Her kurum için ad, adres ve pay gerekir. Payların toplamı tam olarak %100 olmalıdır.",
+        "propose": "Bu listeyi duyur",
+        "proposeText": "30 günlük süreden sonra, {date} tarihinden itibaren hayır parası şunlara gider: {names}. O zamana kadar şimdiki liste geçerlidir. Daha önce başka bir liste duyurulduysa bu onun yerine geçer ve 30 gün yeniden başlar. Adlar kalıcı olarak herkese açık kalır.",
+        "governor": "Listeyi kim değiştirebilir",
+        "governorNew": "Devredilecek adres",
+        "governorSet": "Listeyi devret",
+        "governorText": "Bu andan itibaren hayır kurumu listesini yalnızca {next} değiştirebilir, siz artık değiştiremezsiniz. Bu yalnızca bir kez yapılabilir ve asla geri alınamaz.",
+        "send": "Yeniden gönder: {name}",
+        "sendText": "Daha önce teslim edilemeyen {amount}, {name} kurumuna yeniden gönderilir."
+      },
+      "unpaid": {
+        "title": "Karşılıksız iş",
+        "hint": "Dovizir'e ödenmemiş iş veya giderlerin herkese açık beyanı. Para hareket etmez.",
+        "amount": "Değeri (USDT)",
+        "note": "Ne olduğu",
+        "go": "Herkese açık beyan et",
+        "text": "Zincirde, açıklamanızla birlikte, {amount} değerinde iş veya giderin karşılıksız verildiği kalıcı olarak yazılır. Para hareket etmez ve bu tutar asla geri istenemez."
+      }
+    },
+    "health": {
+      "good": "Her şey çalışıyor. Yapılacak bir şey yok.",
+      "attention": "Sizi bekleyen konular: {n}",
+      "figures": "Bütün rakamlar",
+      "down": "Dovizir'in sunucusu yanıt vermiyor, bu yüzden durumu bilinmiyor. Müşteriler eski bakiyeler görebilir. Paraları zincirdedir ve etkilenmez.",
+      "stale": "Sunucu şu anda yanıt vermiyor; bu rakamlar eski.",
+      "line": {
+        "serverOk": "Sunucu zincirle güncel.",
+        "serverBehind": "Sunucu zincirin {n} blok gerisinde. Müşteriler eski bakiyeler görebilir.",
+        "serverUnknown": "Sunucu zinciri okuyamıyor. Müşteriler eski bakiyeler görebilir.",
+        "running": "Dovizir çalışıyor, duraklatılmış değil.",
+        "paused": "Dovizir {until} tarihine kadar duraklatıldı. Kimse gönderemez, yatıramaz veya USDT'ye çeviremez.",
+        "reserveOk": "Dovizir'in ücret rezervi yeterli.",
+        "reserveLow": "Bugünkü kullanımla Dovizir'in ücret rezervi şu kadar gün yeter: {days}. Para sekmesinden ekleyin.",
+        "reserveEmpty": "Dovizir'in ücret rezervi boş. Para sekmesinden ekleyin.",
+        "reserveUnknown": "Dovizir'in ücret rezervi okunamadı.",
+        "sendersOk": "Müşterilerin işlemlerini gönderen cüzdanlarda ücretler için yeterli para var.",
+        "sendersLow": "Müşterilerin işlemlerini gönderen ve parası azalan cüzdanlar: {n}. Biterse ücretsiz işlemler herkes için durur.",
+        "sendersUnknown": "Müşterilerin işlemlerini gönderen cüzdanların hepsi ayarlı değil veya okunamadı.",
+        "recoveriesNone": "Bekleyen hesap kurtarma yok.",
+        "recoveries": "Bekleyen hesap kurtarmaları: {n}. Bir günden az kalan veya hazır olan: {urgent}. Müşteri bunu istemediyse zamanında iptal etmelidir.",
+        "sarrafsOk": "Onayını kaybetmeye veya limitine ulaşmaya yakın sarraf yok.",
+        "sarrafsLow": "Onay tabanına yakın veya altında olan sarraflar: {n}.",
+        "sarrafsFull": "Limiti neredeyse dolan sarraflar: {n}. Yakında daha fazla yatıramayacaklar.",
+        "traffic": "Son 24 saatteki ücretsiz işlemler: {n}. Başarısız: {failed}."
+      }
     }
   }
 }

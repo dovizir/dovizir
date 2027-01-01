@@ -2889,6 +2889,254 @@
       "controls": "Controls",
       "money": "Money",
       "health": "Health"
+    },
+    "controls": {
+      "notYours": "This page is for Dovizir's maintainer. Connect the maintainer's wallet.",
+      "group": {
+        "sarrafs": "Sarrafs",
+        "certification": "Certification",
+        "fees": "Fees",
+        "limits": "Limits",
+        "providers": "Swap providers and recovery key"
+      },
+      "confirm": {
+        "reading": "Reading the chain…",
+        "unreadable": "The chain could not be read, so nothing was sent. Try again.",
+        "changed": "Something changed on the chain while you were deciding. Nothing was sent. Read this again.",
+        "refused": "Nothing was sent. The contract would refuse it:",
+        "cancel": "Go back",
+        "holdHint": "Hold the button for 2 seconds.",
+        "holdLonger": "Keep holding for the full 2 seconds.",
+        "typeWord": "To confirm, type: {word}",
+        "word": "confirm"
+      },
+      "why": {
+        "already": "There is nothing to change: the chain already says so.",
+        "notYet": "This is not possible before {date}.",
+        "ownAddress": "This must not be the maintainer's own wallet."
+      },
+      "pause": {
+        "running": "Dovizir is running. Everyone can send, deposit and redeem.",
+        "paused": "Dovizir is paused until {date}. Nobody can send, deposit or redeem.",
+        "next": "The next pause is possible from {date}.",
+        "go": "Pause everything",
+        "end": "End the pause",
+        "text": "From this moment nobody can send, deposit, redeem or change sarraf. It ends by itself after 3 days, on {until}, and you can end it sooner. After it ends you cannot pause again for 7 days. Nobody loses money, but account recoveries and the deadlines of orders keep running.",
+        "endText": "Everyone can send, deposit and redeem again at once. You cannot pause again before {date}."
+      },
+      "limits": {
+        "hint": "A limit only stops money coming in. Sending and redeeming are never stopped.",
+        "kind": "Limit on a",
+        "who": "One account only (empty: everyone without a limit of their own)",
+        "choice": "New limit",
+        "amount": "An amount",
+        "default": "Back to the general limit",
+        "walletAll": "From now on no customer can receive hawala that would bring their wallet above {amount}. They keep what they have and can send and redeem it. Certified sarrafs, and wallets with their own limit, are not affected.",
+        "sarrafAll": "From now on no sarraf can deposit, or take in a customer from another sarraf, if its hawala would go above {amount} in all. What exists stays, and customers can still send and redeem. Sarrafs with their own limit are not affected.",
+        "walletNone": "From now on there is no limit on what a wallet can receive, except for wallets with their own limit.",
+        "sarrafNone": "From now on there is no limit on a sarraf's hawala, except for sarrafs with their own limit.",
+        "walletOne": "From now on {who} cannot receive hawala that would bring it above {amount}. It keeps what it has and can send and redeem it.",
+        "sarrafOne": "From now on {who} cannot deposit, or take in a customer from another sarraf, if its hawala would go above {amount} in all. Its customers can still send and redeem.",
+        "oneNone": "From now on {who} has no limit, whatever the general limit is.",
+        "oneDefault": "From now on {who} has the general limit again: {amount}."
+      },
+      "suspend": {
+        "text": "{who} will be suspended on {date}, after 7 days' notice, until you lift it. From then it cannot add customers, hand out hawala or start an account recovery. From this moment customers of other sarrafs cannot move to it. No customer's money is blocked: they can send, redeem and leave.",
+        "liftText": "{who} can work normally again at once. To suspend it later you must give 7 days' notice again."
+      },
+      "evaluate": {
+        "title": "Check a certification now",
+        "hint": "For a certified sarraf that does not check itself. Three low checks in a row end the certification. Checks are at least 24 hours apart.",
+        "lowCount": "Low checks in a row",
+        "go": "Check now",
+        "notCertified": "This sarraf is not certified, so there is nothing to check.",
+        "fine": "The certification of {who} is checked now. Its 7-day average is {average} and the line is {line}, so it stays certified and its low checks go back to zero. The next check is possible after 24 hours.",
+        "low": "The certification of {who} is checked now. Its 7-day average is {average}, below the line of {line}. This is low check {n} of 3; the third in a row ends its certification. The next check is possible after 24 hours.",
+        "drops": "{who} loses its certification now. Its 7-day average is {average}, below the line of {line}, and this is the third low check in a row. Its customers can still send, redeem and leave."
+      },
+      "floor": {
+        "pending": "A rise is already announced for {date}. Set the current minimum first to replace it.",
+        "lower": "The minimum becomes {amount} at once, for new and certified sarrafs (certified ones now: {now}). An announced rise is dropped.",
+        "raise": "The minimum rises to {amount}: from {newcomers} for sarrafs that want a certification, and from {certified} for those that have one."
+      },
+      "rates": {
+        "depositRaise": "From {date}, after 30 days' notice, {rate} of every deposit is taken instead of {now}. Until then nothing changes. You can only drop this by lowering the rate below {now}.",
+        "depositLower": "From this moment {rate} of every deposit is taken instead of {now}. An announced rise is dropped. Raising it again needs 30 days' notice.",
+        "redeemRaise": "From {date}, after 30 days' notice, {rate} of every redemption is taken instead of {now}. Until then nothing changes. You can only drop this by lowering the rate below {now}.",
+        "redeemLower": "From this moment {rate} of every redemption is taken instead of {now}. An announced rise is dropped. Raising it again needs 30 days' notice."
+      },
+      "swap": {
+        "title": "Who buys CELO with the deposit charge",
+        "hint": "Part of each deposit charge becomes CELO for that sarraf's network fees. This contract does the exchange. A change waits 30 days, and the price is always checked against the market.",
+        "now": "In use now",
+        "nobody": "nobody",
+        "new": "Address of the new contract",
+        "propose": "Announce the new provider",
+        "keep": "Keep the provider in use",
+        "announced": "{next} takes over on {date}.",
+        "text": "From {date}, after 30 days' notice, {next} exchanges the sarrafs' part of the deposit charge for CELO instead of {now}. Until then {now} goes on. If you already announced another one, this replaces it and the 30 days start again. No customer's money goes through it.",
+        "keepText": "{now} goes on, and the change to {next} is dropped.",
+        "topUpTitle": "Who exchanges when a sarraf tops up with USDT",
+        "topUpHint": "A sarraf can fill its network-fee balance with USDT, or turn it back into USDT. This contract does that exchange. A change applies at once.",
+        "topUpSet": "Change it now",
+        "topUpText": "From this moment, when a sarraf tops up its network-fee balance with USDT, {next} does the exchange instead of {now}. There is no waiting time. A sarraf never gets less than the minimum it signed; if the exchange fails, its USDT goes back to it.",
+        "noContract": "There is no contract at this address.",
+        "otherToken": "This contract exchanges another token, not the USDT Dovizir uses.",
+        "unknown": "The app could not check this contract's token or price. Choose it only if you know exactly what it is.",
+        "priceOk": "For 1 USDT it gives {gives} now. The least accepted is {least}.",
+        "priceLow": "For 1 USDT it gives only {gives} now. The least accepted is {least}, so its exchanges would fail."
+      },
+      "business": {
+        "approve": "You confirm that you checked {who} today and that it is a real business. This does not certify it: it also needs its 7-day average.",
+        "renew": "You confirm that you checked {who} again today. Only the date of the last check changes.",
+        "keep": "You confirm that you checked {who} today. Its approval goes on, and the end that was announced is dropped.",
+        "withdraw": "The approval of {who} ends on {date}, after 7 days' notice, and its certification with it. From this moment customers of other sarrafs cannot move to it. No customer's money is blocked. Until then you can undo this by approving it again.",
+        "firstApprover": "From this moment {next} can approve businesses and withdraw approvals. Nobody else can.",
+        "newApprover": "From this moment only {next} can approve businesses and withdraw approvals. {now} can no longer do it. What it approved stays approved.",
+        "gasNow": "Needed now",
+        "gasNew": "New amount ({coin})",
+        "gas": "From this moment a sarraf without a certification needs {amount} in its network-fee balance to add a customer, instead of {now}. The customers it already has are not affected."
+      },
+      "recovery": {
+        "startText": "After at least 7 days, the key on the new phone can take over {who}, and every other key of this account stops working. Until then the owner can cancel it from any phone that still works.",
+        "completeText": "The key on the new phone takes over {who} now, and every other key of this account stops working. This cannot be undone.",
+        "keyTitle": "The key that recovers accounts",
+        "keyHint": "Only this wallet can start a recovery for customers who chose Dovizir for it.",
+        "keyNew": "Address of the new key",
+        "keySet": "Change the key",
+        "none": "none: this kind of recovery is off",
+        "off": "Turn this recovery off",
+        "keyText": "From this moment only {next} can start a recovery for customers who chose Dovizir for it. Requests the old key filed stop, unless they are already being carried out.",
+        "offText": "From this moment nobody can start a recovery for customers who chose Dovizir for it, and open requests stop, unless they are already being carried out. Recovery through a sarraf goes on. You can name a key again later."
+      }
+    },
+    "money": {
+      "group": {
+        "costs": "Costs",
+        "network": "Network fees",
+        "charity": "Charity",
+        "pledges": "Pledges"
+      },
+      "treasury": {
+        "title": "The treasury",
+        "hint": "All of it is USDT held by a public contract. Customers' money is not in it.",
+        "unreadable": "The treasury could not be read from the chain.",
+        "free": "In the treasury for costs",
+        "owed": "Owed to Dovizir now",
+        "waiting": "Filed, still in its 7 days",
+        "short": "{amount} of what is owed is not in the treasury yet. It stays owed.",
+        "year": "Costs approved in the last 12 months",
+        "keep": "Kept before charity gets anything",
+        "toGive": "Ready for charity",
+        "keepHint": "There is no yearly limit on costs. The treasury keeps one year of approved costs, at least 100,000 USDT, and what is owed. The rest is for charity.",
+        "credit": "Set aside for the sarrafs' network fees",
+        "refused": "Charity money that could not be delivered"
+      },
+      "claims": {
+        "new": "File a cost",
+        "file": "You ask for {amount} for Dovizir's costs. The amount, the text and the document's link become public for good. It can be paid from {date}, after 7 days.",
+        "fileVote": "You ask for {amount} for Dovizir's costs. The amount, the text and the document's link become public for good. Sarrafs can vote it down until {date}. If they do not, it can be paid from then.",
+        "tooMany": "{n} costs were filed in the last 7 days, which is the most allowed. You can file the next one from {date}.",
+        "pay": "{amount} goes from the treasury to the maintainer's wallet, {who}. With this, everything owed is paid.",
+        "payPart": "{amount} goes from the treasury to the maintainer's wallet, {who}, oldest cost first. {left} stays owed, because the treasury does not have it yet.",
+        "empty": "The treasury has nothing to pay with yet. What is owed stays owed.",
+        "withdraw": "You give up the unpaid {amount} of cost number {n}, for good. To ask for it again you must file it again and wait 7 days.",
+        "voting": "From the next cost you file, sarrafs that have or had a certification can vote it down within 7 days. This can never be turned off again."
+      },
+      "reserve": {
+        "title": "Dovizir's fee reserve",
+        "hint": "It pays network fees when a customer must protect their account and their sarraf cannot pay. It also advances the fee when a sarraf tops up with USDT.",
+        "unreadable": "The reserve could not be read from the chain.",
+        "own": "Dovizir's own",
+        "sarrafs": "Sarrafs' balances (not yours to take)",
+        "yours": "In your wallet",
+        "add": "Add ({coin})",
+        "addGo": "Add to the reserve",
+        "addText": "{amount} goes from your wallet to Dovizir's fee reserve. You can take back what has not been used.",
+        "take": "Take back ({coin})",
+        "to": "To this address (empty: your own wallet)",
+        "takeGo": "Take from the reserve",
+        "takeText": "{amount} goes from the reserve to {who}, and about {left} stays. If the reserve runs out, a customer whose sarraf cannot pay cannot cancel a recovery for free, and no sarraf can top up with USDT.",
+        "tooLittle": "Your wallet has only {amount}, and the network fee must also be paid from it.",
+        "tooMuch": "The reserve has only {amount}.",
+        "kept": "Kept from failed top-ups",
+        "usdtGo": "Move it to your wallet",
+        "usdtText": "{amount}, kept from sarrafs' failed top-ups, goes to your wallet, {who}."
+      },
+      "stake": {
+        "title": "Locked guarantee",
+        "hint": "The network's rules ask whoever pays others' fees to keep a locked guarantee. It is not spent.",
+        "now": "Guarantee",
+        "unlocking": "The guarantee is being unlocked. It can be taken out from {date}.",
+        "nothing": "There is no guarantee. Free transactions may be refused.",
+        "add": "Add ({coin})",
+        "addGo": "Lock a guarantee",
+        "addText": "{amount} goes from your wallet into the locked guarantee. To get it back you must unlock it first and then wait. The wait in days: {days}.",
+        "tooLittle": "Your wallet has only {amount}, and the network fee must also be paid from it.",
+        "unlock": "Unlock the guarantee",
+        "unlockText": "The guarantee of {amount} starts to unlock and can be taken out from {date}. From this moment free transactions may be refused for every customer and sarraf, until you lock a guarantee again.",
+        "takeGo": "Take out the guarantee",
+        "takeText": "The whole guarantee, {amount}, goes to your wallet, {who}. Without it, free transactions may be refused for every customer and sarraf."
+      },
+      "charity": {
+        "title": "Charities",
+        "hint": "What the treasury does not need goes to these charities. A new list applies after 30 days.",
+        "noList": "There is no charity list yet, so the money stays in the treasury.",
+        "nothing": "There is nothing to give now: the treasury needs all it has.",
+        "announced": "From {date} this list applies:",
+        "give": "Give to the charities now",
+        "giveText": "{amount} goes from the treasury to the charities on the list, by their shares. Number of charities: {n}. {keep} stays for costs. This cannot be undone.",
+        "newList": "Announce a new list",
+        "name": "Name",
+        "wallet": "Wallet address",
+        "share": "Share (%)",
+        "addRow": "Add a charity",
+        "remove": "Remove",
+        "rules": "Every charity needs a name, an address and a share. The shares together must be exactly 100%.",
+        "propose": "Announce this list",
+        "proposeText": "From {date}, after 30 days' notice, charity money goes to: {names}. Until then the current list applies. If another list was already announced, this replaces it and the 30 days start again. The names stay public for good.",
+        "governor": "Who can change the list",
+        "governorNew": "Hand this over to (address)",
+        "governorSet": "Hand over the list",
+        "governorText": "From this moment only {next} can change the charity list, and you no longer can. This can be done only once and can never be undone.",
+        "send": "Send again to {name}",
+        "sendText": "{amount} that could not be delivered earlier is sent to {name} again."
+      },
+      "unpaid": {
+        "title": "Unpaid work",
+        "hint": "A public statement of work or costs Dovizir was not paid for. No money moves.",
+        "amount": "Value (USDT)",
+        "note": "What it was",
+        "go": "State it publicly",
+        "text": "The chain will say for good that {amount} of work or costs was given without payment, with your text. No money moves, and it can never be claimed back."
+      }
+    },
+    "health": {
+      "good": "Everything is working. There is nothing to do.",
+      "attention": "Things that need you: {n}",
+      "figures": "All the figures",
+      "down": "Dovizir's server does not answer, so its state is not known. Customers may see old balances. Their money is on the chain and is not affected.",
+      "stale": "The server does not answer now; these figures are old.",
+      "line": {
+        "serverOk": "The server is up to date with the chain.",
+        "serverBehind": "The server is {n} blocks behind the chain. Customers may see old balances.",
+        "serverUnknown": "The server cannot read the chain. Customers may see old balances.",
+        "running": "Dovizir is running. It is not paused.",
+        "paused": "Dovizir is paused until {until}. Nobody can send, deposit or redeem.",
+        "reserveOk": "Dovizir's fee reserve has enough.",
+        "reserveLow": "At today's use, Dovizir's fee reserve lasts this many days: {days}. Add to it in the Money tab.",
+        "reserveEmpty": "Dovizir's fee reserve is empty. Add to it in the Money tab.",
+        "reserveUnknown": "Dovizir's fee reserve could not be read.",
+        "sendersOk": "The wallets that send customers' transactions have enough for fees.",
+        "sendersLow": "Wallets that send customers' transactions and are running out: {n}. If they run out, free transactions stop for everyone.",
+        "sendersUnknown": "Not every wallet that sends customers' transactions is set up or could be read.",
+        "recoveriesNone": "No account recovery is waiting.",
+        "recoveries": "Account recoveries waiting: {n}. Less than a day left, or ready: {urgent}. If the customer did not ask for it, they must cancel it in time.",
+        "sarrafsOk": "No sarraf is close to losing its certification or reaching its limit.",
+        "sarrafsLow": "Sarrafs near or below the certification minimum: {n}.",
+        "sarrafsFull": "Sarrafs that have almost reached their limit: {n}. They soon cannot deposit more.",
+        "traffic": "Free transactions in the last 24 hours: {n}. Failed: {failed}."
+      }
     }
   }
 }

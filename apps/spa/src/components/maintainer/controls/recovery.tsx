@@ -4,12 +4,16 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
 import { useAccount, usePublicClient, useReadContract } from "wagmi";
+import type { Hex } from "viem";
 import { recoveryModuleAbi } from "@dovizir/sdk";
-import { Card, Msg, Row, TxStatus, btnCls, btn2Cls } from "@/components/v1d-ui";
+import { Card, Field, Msg, Row, btn2Cls, inputCls } from "@/components/v1d-ui";
 import { recoveryApi, type QueueRow } from "@/lib/recovery/api";
 import { useRampSession } from "@/lib/ramp-auth";
-import { short, useTx, useV1 } from "@/lib/v1d/use-v1d";
+import { short, useV1 } from "@/lib/v1d/use-v1d";
 import { reviewCode } from "@/lib/v1h/confirm-code";
+import { ConfirmAction } from "./confirm";
+import { ZERO_ADDRESS, factsOf, isZero, lastFour, sameAddress, usable, type Check } from "./rules";
+import { Address, addr } from "./shared";
 
 /**
  * The review queue for phone + email recovery. The server only proves that
@@ -56,7 +60,23 @@ function Request({ r, isSigner, pc, onChange }: {
   const t = useTranslations("recovery");
   const locale = useLocale();
   const a = useV1();
-  const tx = useTx();
+  const tm = useTranslations("maintainer.controls.recovery");
+  const name = r.handle ? `\u2066@${r.handle}\u2069` : addr(r.account);
+  const request = () => pc!.readContract({ address: a.recoveryModule, abi: recoveryModuleAbi, functionName: "dovizirRequestOf", args: [r.account as Hex] });
+  const toStart = async (): Promise<Check> => {
+    const [now, chosen] = await Promise.all([
+      request(),
+      pc!.readContract({ address: a.recoveryModule, abi: recoveryModuleAbi, functionName: "dovizirRecoveryOf", args: [r.account as Hex] }),
+    ]);
+    if (!chosen) return { ok: false, why: t("adminOptedOut") };
+    return { ok: true, facts: factsOf("start", r.account, r.x, r.y, now.readyAt), text: tm("startText", { who: name }) };
+  };
+  const toComplete = async (): Promise<Check> => {
+    const now = await request();
+    // The contract completes whatever request is pending: it must be the reviewed key's.
+    if (!now.readyAt || !sameAddress(now.x, r.x) || !sameAddress(now.y, r.y)) return { ok: false, why: t("stateCancelled") };
+    return { ok: true, facts: factsOf("complete", r.account, now.x, now.y), text: tm("completeText", { who: name }) };
+  };
   const session = useRampSession();
   const [checked, setChecked] = useState(false);
   const when = (s: number) => new Date(s * 1000).toLocaleString(locale);
@@ -87,10 +107,8 @@ function Request({ r, isSigner, pc, onChange }: {
       ) : r.startedReadyAt ? (
         <>
           <p className="my-sm text-muted">{t("adminStarted", { when: when(r.startedReadyAt) })}</p>
-          <button className={btnCls} disabled={!ready || tx.state.status === "pending"}
-            onClick={async () => { await tx.send({ address: a.recoveryModule, abi: recoveryModuleAbi, functionName: "executeDovizir", args: [r.account] }); onChange(); }}>
-            {t("adminComplete")}
-          </button>
+          <ConfirmAction label={t("adminComplete")} disabled={!ready} check={toComplete} onDone={onChange}
+            call={{ address: a.recoveryModule, abi: recoveryModuleAbi, functionName: "executeDovizir", args: [r.account] }} />
         </>
       ) : (
         <>
@@ -99,14 +117,8 @@ function Request({ r, isSigner, pc, onChange }: {
             {t("adminCheck")}
           </label>
           <div className="flex flex-wrap gap-sm">
-            <button className={btnCls} data-testid="admin-start" disabled={!isSigner || !checked || !r.optedIn || tx.state.status === "pending"}
-              onClick={async () => {
-                const h = await tx.send({ address: a.recoveryModule, abi: recoveryModuleAbi, functionName: "initiateDovizir", args: [r.account, r.x, r.y] });
-                if (h) await pc!.waitForTransactionReceipt({ hash: h });
-                onChange();
-              }}>
-              {t("adminStart")}
-            </button>
+            <ConfirmAction label={t("adminStart")} testid="admin-start" disabled={!isSigner || !checked || !r.optedIn} check={toStart} onDone={onChange}
+              call={{ address: a.recoveryModule, abi: recoveryModuleAbi, functionName: "initiateDovizir", args: [r.account, r.x, r.y] }} />
             <button className={btn2Cls}
               onClick={async () => { await session.wrap(() => recoveryApi.reject(r.id)).catch(() => {}); onChange(); }}>
               {t("adminReject")}
@@ -114,7 +126,41 @@ function Request({ r, isSigner, pc, onChange }: {
           </div>
         </>
       )}
-      <TxStatus state={tx.state} />
     </li>
+  );
+}
+
+/** RecoveryModule.setDovizirRecoverer: which key may start recoveries for Dovizir. */
+export function RecoveryKeyCard() {
+  const t = useTranslations("maintainer.controls");
+  const tr = useTranslations("recovery");
+  const a = useV1();
+  const pc = usePublicClient();
+  const { address } = useAccount();
+  const [next, setNext] = useState("");
+  const c = { address: a.recoveryModule, abi: recoveryModuleAbi } as const;
+  const q = useReadContract({ ...c, functionName: "dovizirRecoverer" });
+  const check = (to: string) => async (): Promise<Check> => {
+    const now = await pc!.readContract({ ...c, functionName: "dovizirRecoverer" });
+    if (sameAddress(now, to)) return { ok: false, why: t("why.already") };
+    return { ok: true, facts: factsOf("recoverer", to, now), text: isZero(to) ? t("recovery.offText") : t("recovery.keyText", { next: addr(to) }) };
+  };
+  const done = () => { setNext(""); void q.refetch(); };
+  return (
+    <Card title={t("recovery.keyTitle")} hint={t("recovery.keyHint")}>
+      <div className="flex flex-col gap-md" data-testid="admin-recoverer">
+        {q.data ? <Address label={tr("adminSigner")} value={q.data} none={t("recovery.none")} /> : null}
+        <Field label={t("recovery.keyNew")}>
+          <input dir="ltr" className={inputCls} placeholder="0x…" value={next} onChange={(e) => setNext(e.target.value.trim())} />
+        </Field>
+        {sameAddress(next, address) ? <p className="text-xs text-danger">{t("why.ownAddress")}</p> : null}
+        <ConfirmAction testid="admin-recoverer-set" label={t("recovery.keySet")} disabled={!usable(next) || sameAddress(next, address)} check={check(next)} word={lastFour(next)}
+          call={{ ...c, functionName: "setDovizirRecoverer", args: [next] }} onDone={done} />
+        {q.data && !isZero(q.data) ? (
+          <ConfirmAction key="off" secondary testid="admin-recoverer-off" label={t("recovery.off")} check={check(ZERO_ADDRESS)}
+            call={{ ...c, functionName: "setDovizirRecoverer", args: [ZERO_ADDRESS] }} onDone={done} />
+        ) : null}
+      </div>
+    </Card>
   );
 }
