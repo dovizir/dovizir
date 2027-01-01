@@ -1066,9 +1066,17 @@
         "title": "Bu tümen geldi mi?",
         "body": "{time} tarihine kadar yanıt vermezseniz itiraz kendiliğinden açılır."
       },
+      "tomanAnswerOwner": {
+        "title": "Temsilciniz henüz yanıt vermedi",
+        "body": "Bir müşteri bir tümen ödemesini gönderildi olarak işaretledi. {time} tarihine kadar kimse yanıt vermezse alınmış sayılır ve havaleniz serbest bırakılır."
+      },
+      "tomanCounted": {
+        "title": "Yanıt süresi doldu",
+        "body": "Bu tümen alınmış sayılıyor ama havale hâlâ emanette. Tümen gelmediyse şimdi “Gelmedi”ye dokunun."
+      },
       "tomanReleased": {
         "title": "Havale serbest bırakıldı",
-        "body": "Süresinde yanıt vermediniz, bu yüzden tümen alınmış sayıldı. İşlemi görmek için uygulamayı açın."
+        "body": "Süresinde kimse yanıt vermedi, bu yüzden tümen alınmış sayıldı. İşlemi görmek için uygulamayı açın."
       },
       "generic": {
         "title": "Dovizir",
@@ -1953,7 +1961,8 @@
       "out-of-step": "Emanet değişti; sayfayı yenileyip tekrar deneyin.",
       "not-declined": "Bu parça reddedilmedi.",
       "nothing": "Bu parçada yapılacak bir şey yok.",
-      "late": "Bu havale fiyatın süresi dolduktan sonra geldi: yalnızca geri verilebilir."
+      "late": "Bu havale fiyatın süresi dolduktan sonra geldi: yalnızca geri verilebilir.",
+      "relay-limit": "Sunucumuz bugün sizin adınıza gönderebileceği kadar yanıt gönderdi. Yarın tekrar deneyin ya da kendi yanıtınızın gidebilmesi için sarrafınızdan ağ ücreti bakiyesine ekleme yapmasını isteyin."
     },
     "sell": {
       "title": "Havaleyi tümen karşılığı sat",
@@ -2023,7 +2032,7 @@
       "askingOwn": "{name} yanındaki sarraf tümeni buna yetmiyor. Temsilciye sorun («از نماینده بپرس»): kalanını kendi tümeninden ödeyip ödemeyeceğine temsilci karar verir.",
       "ownPart": "Temsilcinin kendi tümeninden:",
       "answerWithin": "Yanıt için kalan süre:",
-      "accepted": "Kabul edildi. Parmak izinizle onaylayın: tümenin geldiğini siz söyleyene kadar havaleniz emanette kalır.",
+      "accepted": "Kabul edildi. Parmak izinizle onaylayın, havaleniz emanete geçsin.",
       "escrowNote": "Havaleyi sarraf ya da Dovizir değil, emanet sözleşmesi tutar. Temsilci 15 dakika içinde ödemeyi gönderildi olarak işaretlemezse geri alabilirsiniz.",
       "notEnough": "Tek bir sarraftan bu kadar havaleniz yok.",
       "confirm": "Onayla ve havaleyi emanete koy",
@@ -2038,7 +2047,7 @@
       "checkSms": "Bankanızın SMS'ine veya uygulamasına bakın. Yalnızca tümen hesabınızdayken dokunun.",
       "received": "Tümeni aldım",
       "notYet": "Hesabınızda yok mu? Onaylamayın. Bazı transferler birkaç saat sürer; yine de gelmezse yukarıdaki saatten önce “Gelmedi”ye dokunun.",
-      "done": "Tamamlandı. Tümeni aldınız ve havale emanetten çıktı.",
+      "done": "Tamamlandı. Bu satış bitti ve havale emanetten çıktı.",
       "toSarraf": "Sarrafa giden havale",
       "toRep": "Temsilciye giden havale (kendi tümeni için)",
       "declined": "Temsilci kabul etmedi. Hiçbir şey kilitlenmedi.",
@@ -2205,7 +2214,9 @@
       "unsigned": "Henüz sayılmadı",
       "sign": "{n} kaydı imzala",
       "whySign": "Her değişikliği iki taraf imzalar; böylece kimse kaydı tek başına değiştiremez.",
-      "onChain": "Havale aktarımı zincirde okundu"
+      "onChain": "Havale aktarımı zincirde okundu",
+      "unconfirmed": "Bu tümenin geldiğini kimse onaylamadı: 3 gün yanıtsız geçti.",
+      "unconfirmedTitle": "Kimsenin onaylamadığı tümen"
     },
     "desk": {
       "kind": {
@@ -2570,18 +2581,18 @@
       "quotedSell": "Kesin fiyat: sarrafınız ve temsilcileri {n} parça halinde öder.",
       "quotedBuy": "Kesin fiyat: {n} parça halinde, her parçayı onun için gösterilen hesaba ödersiniz.",
       "priceFor": "Fiyatın geçerlilik süresi",
-      "escrowNote": "Havaleniz kimseye değil, emanete gider. Her parçanın payı, ancak o parçanın geldiğini onayladığınızda sarrafınıza geçer; bitiş zamanına kadar ödenmeyen parça size geri döner.",
+      "escrowNote": "Havaleniz kimseye değil, emanete gider. Bir parçanın payı, siz onu onayladığınızda ya da yanıt vermediğiniz için alınmış sayıldığında sarrafınıza geçer; bitiş zamanına kadar ödenmeyen parça size geri döner.",
       "notEnough": "Tek bir sarraftan bu kadar havaleniz yok.",
       "acceptPrice": "Kabul et ve havaleyi gönder",
       "waitSarrafHawala": "Sarrafınızın kendi havalesini emanete koyması bekleniyor. Henüz hiçbir şey ödemeyin.",
       "fundedSell": "Havaleniz emanette. Her parça hesabınıza geldikçe onaylayın.",
       "fundedBuy": "Sarrafınızın havalesi emanette. Her parçayı onun için gösterilen hesaba ödeyin, sonra dekontu ekleyin.",
-      "progress": "{parts} parçadan {sent} gönderildi · {confirmed} alındı",
+      "progress": "{parts} parçadan {sent} gönderildi · {confirmed} tamamlandı",
       "allBy": "Tamamı şu zamana kadar",
       "lateSell": "Bitiş zamanı geçti. Ödenmeyen parçalar size geri döner.",
       "lateBuy": "Bitiş zamanı geçti. Hâlâ bekleyen parçaları ödemeyin: havaleleri sarrafınıza geri döndü.",
       "takeBack": "Ödenmeyen parçaları geri al",
-      "done": "Tamamlandı. Her parçanın havalesi, tümeninin gittiği yere gitti.",
+      "done": "Tamamlandı. Bu sipariş bitti ve havale emanetten çıktı.",
       "returned": "Hiçbir şey ödenmedi; havale geri döndü.",
       "cancelled": "İptal edildi.",
       "expired": "Havale emanete girmeden fiyatın süresi doldu.",
@@ -2603,7 +2614,8 @@
         "waiting": "Bekliyor",
         "sent": "Gönderildi",
         "confirmed": "Alındı",
-        "paid": "Alındı ve kapatıldı",
+        "counted": "Alınmış sayıldı",
+        "paid": "Kapatıldı",
         "returned": "Geri verildi",
         "divided": "Bölündü",
         "disputed": "İhtilafta",
@@ -2726,6 +2738,7 @@
         "waiting": "Ödeme bekleniyor",
         "sent": "Gönderildi olarak işaretlendi",
         "confirmed": "Onaylandı",
+        "counted": "Alınmış sayıldı",
         "disputed": "İtirazda",
         "undecided": "Karara bağlanmadı",
         "closed": "Kapandı"
@@ -2753,6 +2766,7 @@
       },
       "openedByYou": "sizin açtığınız",
       "openedByOther": "karşı tarafın açtığı",
+      "openedByOwner": "sarrafın açtığı",
       "checkedBy": "İsmi kontrol eden: {sarraf}, {when}",
       "notChecked": "İsim kontrol edilmedi",
       "ofSarraf": "Bağlı olduğu sarraf:",
@@ -2830,6 +2844,7 @@
         "payer-gave-way": "Ödeyen taraf geri adım attı",
         "confirmer-gave-way": "Alan taraf tümenin geldiğini onayladı",
         "paid": "Onaylandı ve ödendi",
+        "silence": "Süresinde kimse yanıt vermedi: alınmış sayıldı ve ödendi",
         "returned": "Sahibine geri döndü"
       },
       "judgeReason": "Hakemin gerekçesi",
@@ -2868,17 +2883,36 @@
       "meDispute": "{time} tarihine kadar yanıt vermezseniz itiraz kendiliğinden açılır.",
       "otherRelease": "Karşı taraf {time} tarihine kadar yanıt vermezse tümen alınmış sayılır ve havale serbest bırakılır.",
       "otherDispute": "Karşı taraf {time} tarihine kadar yanıt vermezse itiraz kendiliğinden açılır.",
+      "ownerRelease": "{time} tarihine kadar kimse yanıt vermezse bu tümen alınmış sayılır ve havaleniz serbest bırakılır.",
+      "ownerDispute": "{time} tarihine kadar kimse yanıt vermezse itiraz kendiliğinden açılır.",
+      "passed": "Yanıt süresi doldu. Havale emanetten çıkmadığı sürece “Gelmedi” demek serbest bırakılmasını hâlâ durdurur.",
+      "otherPassed": "Yanıt süresi doldu: tümen alınmış sayılır ve havale serbest bırakılabilir.",
+      "counted": "Süresinde kimse yanıt vermedi, bu yüzden bu tümen alınmış sayılıyor. Havale, bu işlemin diğer parçaları bitene kadar emanette kalır; o zamana kadar “Gelmedi” demek serbest bırakılmasını hâlâ durdurur.",
+      "otherCounted": "Süresinde kimse yanıt vermedi, bu yüzden bu tümen alınmış sayılıyor. Bu işlemin diğer parçaları bitince havale emanetten çıkar.",
       "paused": "Dovizir şu anda duraklatılmış durumda. Duraklama sırasında süre işlemez, bu yüzden bu saat değişebilir.",
+      "sellerBefore": "Ödeyen, tümeni makbuzun resmi ve numarasıyla gönderildi olarak işaretlediğinde yanıt vermek için 3 gününüz olur. Bir şey demezseniz tümen alınmış sayılır ve havale serbest bırakılır. “Gelmedi” derseniz itiraz açılır. Nakitin makbuzu yoktur; bu yüzden sessizlik havaleyi hiçbir zaman serbest bırakmaz, onun yerine itiraz açılır.",
+      "ownerBefore": "Bir müşteri bir ödemeyi makbuzun resmi ve numarasıyla gönderildi olarak işaretlediğinde, alan tarafın (temsilciniz ya da siz) yanıt vermek için 3 günü olur. Kimse yanıt vermezse tümen alınmış sayılır ve havaleniz serbest bırakılır. Havale emanetten çıkmadığı sürece siz de “Gelmedi” diyebilirsiniz. Nakitin makbuzu yoktur; bu yüzden sessizlik havaleyi hiçbir zaman serbest bırakmaz, onun yerine itiraz açılır.",
       "before": "Bundan sonra karşı tarafın yanıt vermek için {time} tarihine kadar 3 günü var. Bir şey demezse tümen alınmış sayılır ve havale serbest bırakılır. “Gelmedi” derse itiraz açılır.",
       "beforeDispute": "Bundan sonra karşı tarafın yanıt vermek için {time} tarihine kadar 3 günü var. Makbuzun hem resmini hem numarasını ekleyin: ikisi birden yoksa sessizlik havaleyi serbest bırakmaz, itiraz açılır.",
       "beforeCash": "Nakitin banka makbuzu olmadığı için sessizlik havaleyi serbest bırakmaz. Temsilci {time} tarihine kadar onaylamazsa itiraz açılır. Onaylamadan oradan ayrılmayın.",
       "notReceived": "Gelmedi",
       "notReceivedHint": "Tek dokunuş itiraz açar ve havalenin serbest bırakılmasını durdurur. Havale emanette kalır.",
       "relayed": "Bu adımın ücreti her zamanki yoldan ödenemedi; imzalı yanıtınızı sunucumuz gönderdi.",
+      "releaseNow": "Havaleyi şimdi serbest bırak",
+      "releaseNowHint": "Bunu sunucumuz kendiliğinden yapar. Henüz yapmadıysa buradan siz yapabilirsiniz.",
       "noReceipt": "Bu ödeme için uygulamaya makbuz eklenmedi. Yalnızca banka hesabınıza güvenin.",
       "sentBack": "Bu transferi geri gönderdiniz ama müşteri ödendi olarak işaretledi. “Gelmedi”ye dokunun; yoksa sessizliğiniz alındı sayılabilir.",
       "noRecord": "Uygulamada kaydı olmayan bir işlem",
       "open": "İşlemi açıp yanıt verin",
+      "waitingN": "{n, plural, other {#}} ödeme yanıtınızı bekliyor.",
+      "waitingFirst": "{time} tarihine kadar yanıt vermezseniz ilki alınmış sayılır ve havalesi serbest bırakılır.",
+      "signIn": "Gör ve yanıt ver",
+      "signInHint": "Ayrıntıları parmak iziniz açar.",
+      "nothingWaits": "Şu anda yanıtınızı bekleyen bir şey yok.",
+      "ownedTitle": "Temsilcileriniz yanıt vermedi",
+      "ownedHint": "Müşteri bu ödemeleri gönderildi olarak işaretledi. Temsilcinizden banka hesabına bakıp yanıt vermesini isteyin. Tümen gelmediyse bunu siz de söyleyebilirsiniz.",
+      "owedTitle": "Sizi bekleyen havale",
+      "owedHint": "Bir tümen işlemi bittiğinde bu havale hesabınıza geçemedi: ya hesap sınırına ulaşmıştı ya da kurtarma sözcükleriniz henüz kaydedilmemişti. Şimdi hepsini ya da sınırınızın izin verdiği kadarını alın.",
       "same": "“Geldi” ve “Gelmedi” aynı sayılır.",
       "streak": "Her biri bir günden kısa sürede, art arda {n, plural, other {#}} yanıt.",
       "usually": {

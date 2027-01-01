@@ -7,7 +7,7 @@
  * transfer from another name sent back.
  */
 import { ProblemLink } from "@/components/toman/problem-link";
-import { NotReceived, SilenceNote } from "@/components/toman/answer";
+import { BeforeFunding, NotReceived, SilenceNote } from "@/components/toman/answer";
 import { AnswerCancelled, useNotReceived } from "@/lib/toman/api";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
@@ -108,6 +108,7 @@ function HoldRow({ p }: { p: PurchaseView }) {
         </p>
       ) : null}
       <p className="text-xs text-muted">{t("holdHint")}</p>
+      <BeforeFunding />
       <div className="flex gap-sm">
         <button type="button" className={btnCls} data-testid="rep-hold" disabled={busy || !p.hold || tx.state.status === "pending"} onClick={() => run(hold)}>
           {t("hold")}

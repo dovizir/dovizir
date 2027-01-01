@@ -18,6 +18,7 @@ import { formatIou, iouTokenAbi, parseIou, tomanEscrowAbi } from "@dovizir/sdk";
 import { Card, Field, Msg, TxStatus, btn2Cls, btnCls, inputCls } from "@/components/v1d-ui";
 import { Countdown, Toman, Usdt, useNow, useTomanErrorText } from "@/components/toman/ui";
 import { ConfirmPart, PartLine, PayPart, Until, syncOrder, useOrderRun } from "@/components/toman/order-part";
+import { BeforeFunding } from "@/components/toman/answer";
 import { useAddresses, useIouBalance } from "@/lib/hooks";
 import { useTx } from "@/lib/v1d/use-v1d";
 import { tomanCall, tomanFor, tomanToPayFor, useOrder, useOrders, useOrderTerms, OPEN_ORDER, TomanError, type OrderDirection, type OrderView } from "@/lib/toman/api";
@@ -50,14 +51,15 @@ function OrderList({ orders }: { orders: OrderView[] }) {
   );
 }
 
-/** "4 of 7 parts sent", "3 of 7 received". */
+/** "4 of 7 parts sent, 3 done". A part only silence counted is not done while "not received" still stops it. */
 export function OrderProgress({ o }: { o: OrderView }) {
   const t = useTranslations("toman.large");
   if (!o.counts || o.state === "asking" || o.state === "quoted") return null;
-  const pct = o.counts.parts ? Math.round((o.counts.confirmed * 100) / o.counts.parts) : 0;
+  const confirmed = o.counts.confirmed - o.parts.filter((p) => p.silence?.counted).length;
+  const pct = o.counts.parts ? Math.round((confirmed * 100) / o.counts.parts) : 0;
   return (
-    <div className="flex flex-col gap-xs" data-testid="order-progress" data-sent={o.counts.sent} data-confirmed={o.counts.confirmed} data-parts={o.counts.parts}>
-      <p className="text-sm font-semibold text-foreground">{t("progress", { sent: o.counts.sent, confirmed: o.counts.confirmed, parts: o.counts.parts })}</p>
+    <div className="flex flex-col gap-xs" data-testid="order-progress" data-sent={o.counts.sent} data-confirmed={confirmed} data-parts={o.counts.parts}>
+      <p className="text-sm font-semibold text-foreground">{t("progress", { sent: o.counts.sent, confirmed, parts: o.counts.parts })}</p>
       <div className="h-2 w-full overflow-hidden rounded-full bg-surface-alt">
         <div className="h-full bg-success" style={{ width: `${pct}%` }} />
       </div>
@@ -168,6 +170,7 @@ function CustomerOrder({ o }: { o: OrderView }) {
             {sells ? (
               <>
                 <p className="text-xs text-muted">{t("escrowNote")}</p>
+                <BeforeFunding />
                 {!tranche ? <Msg tone="danger">{t("notEnough")}</Msg> : null}
                 <button type="button" className={btnCls} data-testid="order-accept" disabled={busy || !tranche || !o.fund || tx.state.status === "pending"} onClick={() => run(fund)}>
                   {t("acceptPrice")}

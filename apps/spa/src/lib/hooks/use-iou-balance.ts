@@ -15,15 +15,13 @@ export interface TrancheBalance {
 }
 
 /**
- * Aggregated IOU balance: sums the holder's ERC-1155 balance across all known
- * sarraf tranches into the ONE number wallets show — tranches are an accounting
- * detail users never see. The list is the env's, the own sarraf and the
- * indexer's certified ones: an account that just moved is nobody's member yet,
- * and its hawala must still show.
+ * The sarrafs whose hawala this account may hold, lower-cased: the env's, the
+ * own sarraf and the indexer's certified ones. An account that just moved is
+ * nobody's member yet, and its hawala must still show.
  */
-export function useIouBalance() {
+export function useSarrafList(): Hex[] {
   const { address } = useAccount();
-  const { addresses, knownSarrafs, deployed } = useAddresses();
+  const { knownSarrafs, deployed } = useAddresses();
   const { sarraf: ownSarraf } = useSarraf();
 
   const certified = useQuery({
@@ -34,13 +32,24 @@ export function useIouBalance() {
     retry: 1,
   }).data?.sarrafs;
 
-  const sarrafs = useMemo(() => {
+  return useMemo(() => {
     // Lower-cased: the sources differ in checksum case, and a tranche counted twice doubles the balance.
     const set = new Set(knownSarrafs.map((s) => s.toLowerCase() as Hex));
     if (ownSarraf) set.add(ownSarraf.toLowerCase() as Hex);
     for (const s of certified ?? []) set.add(s.address.toLowerCase() as Hex);
     return [...set];
   }, [knownSarrafs, ownSarraf, certified]);
+}
+
+/**
+ * Aggregated IOU balance: sums the holder's ERC-1155 balance across all known
+ * sarraf tranches into the ONE number wallets show — tranches are an accounting
+ * detail users never see.
+ */
+export function useIouBalance() {
+  const { address } = useAccount();
+  const { addresses, deployed } = useAddresses();
+  const sarrafs = useSarrafList();
 
   const query = useReadContract({
     address: addresses.iouToken,

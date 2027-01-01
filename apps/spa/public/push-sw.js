@@ -36,6 +36,8 @@
     "recovery-contacts": "recoveryContacts",
     "toman-answer": "tomanAnswer",
     "toman-answer-dispute": "tomanAnswerDispute",
+    "toman-answer-owner": "tomanAnswerOwner",
+    "toman-counted": "tomanCounted",
     "toman-released": "tomanReleased",
   };
 
@@ -61,10 +63,12 @@
         return id ? "/orders/" + id : "/orders";
       case "toman-answer":
       case "toman-answer-dispute":
+      case "toman-answer-owner":
+      case "toman-counted":
       case "toman-released": {
-        // <deal>-<part>
+        // <deal>-<part>; the owner is a sarraf, whose page for it is on its desk
         var m = id && /^(\d{1,30})-(\d{1,2})$/.exec(id);
-        return m ? "/toman-dispute?deal=" + m[1] + "&part=" + m[2] : "/toman-dispute";
+        return (t === "toman-answer-owner" ? "/desk/judge" : "/toman-dispute") + (m ? "?deal=" + m[1] + "&part=" + m[2] : "");
       }
       case "joined":
         return "/";
@@ -101,9 +105,17 @@
           title: "این تومان به حسابتان رسید؟",
           body: "اگر تا {time} پاسخ ندهید، اختلاف خودبه‌خود باز می‌شود.",
         },
+        tomanAnswerOwner: {
+          title: "نماینده‌تان هنوز پاسخ نداده است",
+          body: "مشتری یک پرداخت تومانی را فرستاده‌شده ثبت کرده است. اگر تا {time} کسی پاسخ ندهد، تومان رسیده فرض می‌شود و حوالهٔ شما آزاد می‌شود.",
+        },
+        tomanCounted: {
+          title: "مهلت پاسخ گذشت",
+          body: "این تومان رسیده فرض شد، ولی حواله هنوز در امانت است. اگر تومان نرسیده، همین حالا «نرسیده» را بزنید.",
+        },
         tomanReleased: {
           title: "حواله آزاد شد",
-          body: "در مهلت پاسخ ندادید، پس تومان رسیده فرض شد. برای دیدن معامله برنامه را باز کنید.",
+          body: "در مهلت پاسخی داده نشد، پس تومان رسیده فرض شد. برای دیدن معامله برنامه را باز کنید.",
         },
         generic: { title: "دویزیر", body: "چیزی تغییر کرد. برای دیدنش برنامه را باز کنید." },
       },
@@ -128,9 +140,17 @@
           title: "Did this toman arrive?",
           body: "If you do not answer by {time}, a dispute opens by itself.",
         },
+        tomanAnswerOwner: {
+          title: "Your representative has not answered yet",
+          body: "A customer marked a toman payment as sent. If nobody answers by {time}, it counts as received and your hawala is released.",
+        },
+        tomanCounted: {
+          title: "The time to answer has passed",
+          body: "This toman counts as received, but the hawala is still in escrow. If the toman did not arrive, tap “Not received” now.",
+        },
         tomanReleased: {
           title: "The hawala was released",
-          body: "You did not answer in time, so the toman counted as received. Open the app to see the deal.",
+          body: "Nobody answered in time, so the toman counted as received. Open the app to see the deal.",
         },
         generic: { title: "Dovizir", body: "Something changed. Open the app to see it." },
       },
@@ -162,7 +182,7 @@
       lang: lang,
       tag: key + (id ? ":" + id : ""),
       url: routeFor(data),
-      urgent: key === "recovery" || key === "device" || key === "recoveryContacts" || key === "tomanAnswer" || key === "tomanAnswerDispute",
+      urgent: key === "recovery" || key === "device" || key === "recoveryContacts" || key.indexOf("tomanAnswer") === 0 || key === "tomanCounted",
     };
   }
 

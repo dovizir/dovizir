@@ -1066,9 +1066,17 @@
         "title": "Did this toman arrive?",
         "body": "If you do not answer by {time}, a dispute opens by itself."
       },
+      "tomanAnswerOwner": {
+        "title": "Your representative has not answered yet",
+        "body": "A customer marked a toman payment as sent. If nobody answers by {time}, it counts as received and your hawala is released."
+      },
+      "tomanCounted": {
+        "title": "The time to answer has passed",
+        "body": "This toman counts as received, but the hawala is still in escrow. If the toman did not arrive, tap “Not received” now."
+      },
       "tomanReleased": {
         "title": "The hawala was released",
-        "body": "You did not answer in time, so the toman counted as received. Open the app to see the deal."
+        "body": "Nobody answered in time, so the toman counted as received. Open the app to see the deal."
       },
       "generic": {
         "title": "Dovizir",
@@ -1953,7 +1961,8 @@
       "out-of-step": "The escrow has changed; refresh and try again.",
       "not-declined": "That part was not declined.",
       "nothing": "Nothing to do on this part.",
-      "late": "This hawala came after the price had ended: it can only be given back."
+      "late": "This hawala came after the price had ended: it can only be given back.",
+      "relay-limit": "Our server has sent as many answers for you as it can in one day. Try again tomorrow, or ask your sarraf to add to its network fee balance, so that your own answer goes through."
     },
     "sell": {
       "title": "Sell hawala for toman",
@@ -2023,7 +2032,7 @@
       "askingOwn": "The sarraf's toman at {name} is not enough for this. Ask the representative («از نماینده بپرس»): they decide whether to pay the rest from their own toman.",
       "ownPart": "From the representative's own toman:",
       "answerWithin": "Time left to answer:",
-      "accepted": "Accepted. Confirm with your fingerprint: your hawala goes into escrow until you say the toman arrived.",
+      "accepted": "Accepted. Confirm with your fingerprint and your hawala goes into escrow.",
       "escrowNote": "The escrow holds the hawala, not the sarraf and not Dovizir. If the representative does not mark the payment as sent within 15 minutes, you can take it back.",
       "notEnough": "You do not hold this much hawala from one sarraf.",
       "confirm": "Confirm and put the hawala in escrow",
@@ -2038,7 +2047,7 @@
       "checkSms": "Check your bank's SMS or app. Tap only when the toman is in your account.",
       "received": "I received the toman",
       "notYet": "Not in your account? Do not confirm. Some transfers take a few hours; if it is still not there, tap “Not received” before the time above.",
-      "done": "Done. You received the toman and the hawala left escrow.",
+      "done": "Done. This sale has ended and the hawala has left escrow.",
       "toSarraf": "Hawala to the sarraf",
       "toRep": "Hawala to the representative (their own toman)",
       "declined": "The representative did not accept. Nothing was locked.",
@@ -2205,7 +2214,9 @@
       "unsigned": "Not counted yet",
       "sign": "Sign {n} entries",
       "whySign": "Both sides sign every change, so neither can change the record alone.",
-      "onChain": "Hawala transfer read on chain"
+      "onChain": "Hawala transfer read on chain",
+      "unconfirmed": "Nobody confirmed that this toman arrived: 3 days passed without an answer.",
+      "unconfirmedTitle": "Toman nobody confirmed"
     },
     "desk": {
       "kind": {
@@ -2570,18 +2581,18 @@
       "quotedSell": "Firm price: paid in {n} parts by your sarraf and its representatives.",
       "quotedBuy": "Firm price: you pay in {n} parts, into the accounts shown for each part.",
       "priceFor": "The price holds for",
-      "escrowNote": "Your hawala goes into the escrow, not to anyone. Each part's share goes to your sarraf only after you confirm that part arrived; a part not paid by the finish time comes back to you.",
+      "escrowNote": "Your hawala goes into the escrow, not to anyone. Your sarraf gets the share of a part when you confirm it, or when it counts as received because you did not answer; a part not paid by the finish time comes back to you.",
       "notEnough": "You do not hold this much hawala from one sarraf.",
       "acceptPrice": "Accept and send the hawala",
       "waitSarrafHawala": "Waiting for your sarraf to put its hawala in the escrow. Do not pay anything yet.",
       "fundedSell": "Your hawala is in the escrow. Confirm each part as it reaches your account.",
       "fundedBuy": "Your sarraf's hawala is in the escrow. Pay each part into the account shown for it, then attach the receipt.",
-      "progress": "{sent} of {parts} parts sent · {confirmed} received",
+      "progress": "{sent} of {parts} parts sent · {confirmed} done",
       "allBy": "Everything by",
       "lateSell": "The finish time has passed. The parts not paid come back to you.",
       "lateBuy": "The finish time has passed. Do not pay the parts still waiting: their hawala went back to your sarraf.",
       "takeBack": "Take back the unpaid parts",
-      "done": "Done. Each part's hawala went where its toman went.",
+      "done": "Done. This order has ended and the hawala has left escrow.",
       "returned": "Nothing was paid; the hawala went back.",
       "cancelled": "Cancelled.",
       "expired": "The price ran out before the hawala was in the escrow.",
@@ -2603,7 +2614,8 @@
         "waiting": "Waiting",
         "sent": "Sent",
         "confirmed": "Received",
-        "paid": "Received and settled",
+        "counted": "Counted as received",
+        "paid": "Settled",
         "returned": "Given back",
         "divided": "Divided",
         "disputed": "In dispute",
@@ -2726,6 +2738,7 @@
         "waiting": "Waiting for payment",
         "sent": "Marked as sent",
         "confirmed": "Confirmed",
+        "counted": "Counted as received",
         "disputed": "In dispute",
         "undecided": "Undecided",
         "closed": "Closed"
@@ -2753,6 +2766,7 @@
       },
       "openedByYou": "opened by you",
       "openedByOther": "opened by the other side",
+      "openedByOwner": "opened by the sarraf",
       "checkedBy": "Name checked by {sarraf} on {when}",
       "notChecked": "Name not checked",
       "ofSarraf": "Representative of",
@@ -2830,6 +2844,7 @@
         "payer-gave-way": "The paying side gave way",
         "confirmer-gave-way": "The receiving side confirmed the toman arrived",
         "paid": "Confirmed and paid out",
+        "silence": "Nobody answered in time: counted as received and paid out",
         "returned": "Returned to its owner"
       },
       "judgeReason": "The judge's reason",
@@ -2868,17 +2883,36 @@
       "meDispute": "If you do not answer by {time}, a dispute opens by itself.",
       "otherRelease": "If the other side does not answer by {time}, it counts as received and the hawala is released.",
       "otherDispute": "If the other side does not answer by {time}, a dispute opens by itself.",
+      "ownerRelease": "If nobody answers by {time}, this toman counts as received and your hawala is released.",
+      "ownerDispute": "If nobody answers by {time}, a dispute opens by itself.",
+      "passed": "The time to answer has passed. Until the hawala has left escrow, “Not received” still stops the release.",
+      "otherPassed": "The time to answer has passed: the toman counts as received, and the hawala can be released.",
+      "counted": "Nobody answered in time, so this toman counts as received. The hawala stays in escrow until the other parts of this deal end; until then, “Not received” still stops the release.",
+      "otherCounted": "Nobody answered in time, so this toman counts as received. The hawala leaves escrow when the other parts of this deal end.",
       "paused": "Dovizir is paused now. The time stands still during a pause, so it can still change.",
+      "sellerBefore": "When the payer marks the toman as sent, with a picture of the receipt and its number, you have 3 days to answer. If you say nothing, it counts as received and the hawala is released. If you say “Not received”, a dispute opens. Cash has no receipt, so silence never releases it: a dispute opens instead.",
+      "ownerBefore": "When a customer marks a payment as sent, with a picture of the receipt and its number, the receiver (your representative, or you) has 3 days to answer. If nobody answers, it counts as received and your hawala is released. Until the hawala has left escrow, you can say “Not received” too. Cash has no receipt, so silence never releases it: a dispute opens instead.",
       "before": "After this the other side has 3 days to answer, until {time}. If they say nothing, it counts as received and the hawala is released. If they say “Not received”, a dispute opens.",
       "beforeDispute": "After this the other side has 3 days to answer, until {time}. Add both the receipt's picture and its number: without both, silence opens a dispute and does not release the hawala.",
       "beforeCash": "Cash has no bank receipt, so silence does not release the hawala. If the representative does not confirm by {time}, a dispute opens. Do not leave until they confirm.",
       "notReceived": "Not received",
       "notReceivedHint": "One tap opens a dispute and stops the release. The hawala stays in escrow.",
       "relayed": "Your step could not be paid for, so our server sent your signed answer.",
+      "releaseNow": "Release the hawala now",
+      "releaseNowHint": "Our server does this by itself. If it has not yet, you can do it here.",
       "noReceipt": "No receipt was added in the app for this payment. Trust only your bank account.",
       "sentBack": "You sent this transfer back, but the customer marked it as paid. Tap “Not received”, or your silence can count as receipt.",
       "noRecord": "A deal this app has no record of",
       "open": "Open the deal and answer",
+      "waitingN": "{n, plural, one {# payment waits} other {# payments wait}} for your answer.",
+      "waitingFirst": "If you do not answer by {time}, the first of them counts as received and its hawala is released.",
+      "signIn": "See and answer",
+      "signInHint": "Your fingerprint opens the details.",
+      "nothingWaits": "Nothing waits for your answer now.",
+      "ownedTitle": "Your representatives have not answered",
+      "ownedHint": "The customer marked these payments as sent. Ask your representative to look in the bank account and answer. If the toman did not arrive, you can say so yourself.",
+      "owedTitle": "Hawala waiting for you",
+      "owedHint": "When a toman deal ended, this hawala could not go into your account: the account was at its limit, or your recovery words were not saved yet. Take all of it now, or as much as your limit allows.",
       "same": "“Received” and “Not received” count the same.",
       "streak": "{n, plural, one {# answer} other {# answers}} in a row within a day.",
       "usually": {

@@ -5,6 +5,7 @@
  * whole toman strings (format them with tomanToStored + FiatAmount), USDT
  * amounts are base units (6 dp).
  */
+import { useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAccount, usePublicClient, useSignTypedData, useWriteContract } from "wagmi";
 import { zeroHash, type Hex } from "viem";
@@ -27,7 +28,7 @@ import { INDEXER_URL } from "@/lib/indexer";
 import { isCancelled } from "@/lib/toman/cancelled";
 import { TOMAN_ESCROW_ADDRESS } from "@/lib/toman/flag";
 import { useRampSession } from "@/lib/ramp-auth";
-import { clearRampSession, rampSessionFor, rampSessionHeaders } from "@/lib/ramp-session";
+import { clearRampSession, onRampSession, rampSessionFor, rampSessionHeaders } from "@/lib/ramp-session";
 
 export type SaleMethod = "card" | "pol";
 export type SaleState = "asking" | "accepted" | "funded" | "sent" | "done" | "declined" | "expired" | "returned" | "disputed";
@@ -40,6 +41,8 @@ export interface Silence {
   onSilence: "release" | "dispute";
   /** The protocol is paused: the time stands still, so it can still move. */
   paused: boolean;
+  /** The time has passed and it counts as received, but the deal's other parts keep the hawala in escrow: "Not received" still stops it. */
+  counted?: boolean;
 }
 /** How long somebody usually takes to answer: within 5 or 15 minutes, an hour, a day, or longer. */
 export type AnswerSpeed = "5m" | "15m" | "1h" | "1d" | "3d";
@@ -74,7 +77,7 @@ export interface SaleView {
   };
   receipt: { codeLabel: string; code: string; hasImage: boolean } | null;
   fund?: { escrow: Hex; data: Hex; usdt: string };
-  escrow: { dealId: string; parts: { id: number; usdt: string; toRep: boolean; state: PartState }[] } | null;
+  escrow: { dealId: string; parts: { id: number; usdt: string; toRep: boolean; state: PartState; counted?: boolean }[] } | null;
   /** While a part waits for the customer's answer. */
   silence?: Silence | null;
 }
@@ -264,6 +267,8 @@ export interface LedgerEntry {
   onChain?: boolean;
   /** Already stated by acting (a purchase confirmed on chain, toman another representative sent and this one confirmed): counts unsigned. */
   fact?: boolean;
+  /** Nobody confirmed this toman: three days without an answer counted as receipt. */
+  unconfirmed?: boolean;
 }
 
 export interface NameView {
@@ -624,7 +629,8 @@ export interface DisputeView {
   state: PartState;
   /** 0: opened by itself, nobody answered in time. */
   reason: 0 | 1 | 2 | 3 | 4 | null;
-  openedBy: "me" | "other" | "auto" | null;
+  /** "owner": the sarraf, when a customer buys its hawala from a representative. */
+  openedBy: "me" | "other" | "owner" | "auto" | null;
   usdt: string;
   toman: string | null;
   rate: string;
@@ -638,6 +644,8 @@ export interface DisputeView {
   /** While sent: when silence acts, and what it does then. */
   confirmBy: number | null;
   onSilence?: "release" | "dispute" | null;
+  /** Confirmed by silence only and not paid out yet (see Silence.counted). */
+  counted?: boolean;
   paused?: boolean;
   usuallyAnswers?: AnswerSpeed | null;
   disputedAt: number | null;
@@ -723,19 +731,35 @@ export interface WaitingAnswer extends Silence {
 }
 export interface MyAnswers {
   waiting: WaitingAnswer[];
+  /** A sarraf's: its hawala, its representative's answer, near the release or past it. */
+  owned: (WaitingAnswer & { representative: string | null })[];
   mine: { usually: AnswerSpeed | null; streak: number };
 }
 
-/** GET /toman/answers, only when a read session already exists (the home never starts one by itself). */
+/**
+ * What waits for my answer. The list needs a read session, which lives in
+ * memory only, and the home never starts one by itself: without one the server
+ * tells how many payments wait for this account and the first time, nothing more.
+ */
 export function useAnswers() {
   const { address } = useAccount();
-  return useQuery({
+  const session = () => !!rampSessionFor(address);
+  const signedIn = useSyncExternalStore(onRampSession, session, session); // also when something else on the screen signs in
+  const list = useQuery({
     queryKey: ["toman", address, "answers"],
-    enabled: !!address && !!rampSessionFor(address),
+    enabled: !!address && signedIn,
     retry: false,
     refetchInterval: 15_000,
     queryFn: () => tomanCall<MyAnswers>("/toman/answers"),
   });
+  const count = useQuery({
+    queryKey: ["toman", address, "waiting"],
+    enabled: !!address && !signedIn,
+    retry: 1,
+    refetchInterval: 60_000,
+    queryFn: () => tomanCall<{ count: number; releaseAt: number | null }>(`/toman/waiting/${address}`),
+  });
+  return { signedIn, list: signedIn ? list.data : undefined, count: signedIn ? undefined : count.data };
 }
 
 /** The deal's own screen, for the side that receives the toman. */
@@ -752,9 +776,10 @@ export class AnswerCancelled extends Error {}
 /**
  * "Not received": dispute() from the receiver's own account; if that step
  * fails (an empty tank, a sarraf that removed them), the same answer signed
- * and sent by the server's key. Returns how it went out.
+ * and sent by the server's key. Returns how it went out. `signs` false: the
+ * sarraf whose hawala it is, which answers from its own account only.
  */
-export function useNotReceived() {
+export function useNotReceived(signs = true) {
   const { writeContractAsync } = useWriteContract();
   const publicClient = usePublicClient();
   const { signTypedDataAsync } = useSignTypedData();
@@ -773,6 +798,7 @@ export function useNotReceived() {
       return "sent";
     } catch (e) {
       if (isCancelled(e)) throw new AnswerCancelled();
+      if (!signs) throw e;
     }
     const typed = buildTomanNotReceivedTypedData(BigInt(dealId), BigInt(partId), reason, getChainId(), TOMAN_ESCROW_ADDRESS);
     let signature: Hex;
@@ -781,7 +807,7 @@ export function useNotReceived() {
     } catch (e) {
       throw isCancelled(e) ? new AnswerCancelled() : e;
     }
-    await session.ensure();
+    await session.ensure(true);
     await tomanCall(`/toman/disputes/${dealId}/${partId}/not-received`, { reason, signature });
     return "relayed";
   };

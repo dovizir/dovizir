@@ -1,7 +1,7 @@
 "use client";
 
 import { ProblemLink } from "@/components/toman/problem-link";
-import { BeforeMark, SilenceNote, UsuallyAnswers } from "@/components/toman/answer";
+import { BeforeMark, ReleaseNow, SilenceNote, UsuallyAnswers } from "@/components/toman/answer";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useQueryClient } from "@tanstack/react-query";
@@ -182,6 +182,7 @@ export function CustomerPurchase({ p }: { p: PurchaseView }) {
           <>
             <Msg>{t("sent")}</Msg>
             <SilenceNote silence={p.silence} mine={false} />
+            <ReleaseNow silence={p.silence} parts={p.escrow ? [{ dealId: p.escrow.dealId, partId: 0 }] : []} onDone={() => tomanCall(`/toman/purchases/${p.id}/sync`, {})} />
             <UsuallyAnswers speed={p.usuallyAnswers} />
             {p.escrow ? <ProblemLink dealId={p.escrow.dealId} partId={0} state={p.escrow.part} /> : null}
           </>

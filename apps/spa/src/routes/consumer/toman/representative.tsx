@@ -38,7 +38,7 @@ import { SignEntries } from "@/components/toman/sign-entries";
 import { PosRisks, RepPurchases } from "@/components/toman/rep-purchases";
 import { RepSettle } from "@/components/toman/rep-settle";
 import { RepOrders } from "@/components/toman/rep-orders";
-import { AwaitingAnswers, BeforeMark } from "@/components/toman/answer";
+import { AwaitingAnswers, BeforeMark, ReleaseNow, SilenceNote } from "@/components/toman/answer";
 import { SaleProblems } from "@/components/toman/customer-sale";
 import { TOMAN_ESCROW_ADDRESS } from "@/lib/toman/flag";
 
@@ -345,9 +345,15 @@ function Requests() {
                 </span>
                 <span className="rounded-full bg-surface-alt px-sm py-xs text-xs">{ts(s.state)}</span>
                 {s.state === "sent" || s.state === "disputed" ? (
-                  <span className="flex w-full flex-col gap-xs">
+                  <div className="flex w-full flex-col gap-xs">
+                    <SilenceNote silence={s.silence} mine={false} />
+                    <ReleaseNow
+                      silence={s.silence}
+                      parts={(s.escrow?.parts ?? []).filter((x) => x.state === "sent").map((x) => ({ dealId: s.escrow!.dealId, partId: x.id }))}
+                      onDone={() => tomanCall(`/toman/sales/${s.id}/sync`, {})}
+                    />
                     <SaleProblems sale={s} />
-                  </span>
+                  </div>
                 ) : null}
               </li>
             ))}

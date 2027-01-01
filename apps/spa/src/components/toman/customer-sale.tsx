@@ -12,7 +12,7 @@ import { useTx } from "@/lib/v1d/use-v1d";
 import { tomanCall, tomanImage, type SaleView } from "@/lib/toman/api";
 import { TOMAN_ESCROW_ADDRESS } from "@/lib/toman/flag";
 import { ProblemLink } from "@/components/toman/problem-link";
-import { NotReceived, SilenceNote } from "@/components/toman/answer";
+import { BeforeFunding, NotReceived, SilenceNote } from "@/components/toman/answer";
 
 /** The receipt the representative attached: its tracking code and picture. */
 export function ReceiptView({ sale }: { sale: SaleView }) {
@@ -48,7 +48,7 @@ export function SaleProblems({ sale }: { sale: SaleView }) {
   return (
     <>
       {parts.map((p) => (
-        <ProblemLink key={p.id} dealId={sale.escrow!.dealId} partId={p.id} state={p.state} of={parts.length} />
+        <ProblemLink key={p.id} dealId={sale.escrow!.dealId} partId={p.id} state={p.state} counted={p.counted} of={parts.length} />
       ))}
     </>
   );
@@ -176,6 +176,7 @@ export function CustomerSale({ sale }: { sale: SaleView }) {
             <Msg tone="success">{t("accepted")}</Msg>
             <HawalaSplit sale={sale} />
             <p className="text-xs text-muted">{t("escrowNote")}</p>
+            <BeforeFunding />
             {!tranche ? <Msg tone="danger">{t("notEnough")}</Msg> : null}
             <button type="button" className={btnCls} data-testid="sell-confirm" disabled={busy || !tranche || !sale.fund || tx.state.status === "pending"} onClick={() => run(fund)}>
               {t("confirm")}
@@ -219,7 +220,7 @@ export function CustomerSale({ sale }: { sale: SaleView }) {
             </button>
             {/* One payment covers every part of the sale: so does its answer. */}
             <NotReceived
-              parts={(sale.escrow?.parts ?? []).filter((x) => x.state === "sent").map((x) => ({ dealId: sale.escrow!.dealId, partId: x.id }))}
+              parts={(sale.escrow?.parts ?? []).filter((x) => x.state === "sent" || x.counted).map((x) => ({ dealId: sale.escrow!.dealId, partId: x.id }))}
               onDone={() => sync()}
             />
             <p className="text-xs text-muted">{t("notYet")}</p>

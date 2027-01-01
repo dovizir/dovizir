@@ -18,7 +18,7 @@ import { toPayeeFor, tomanEscrowAbi } from "@dovizir/sdk";
 import { Msg, TxStatus, btn2Cls, btnCls, inputCls } from "@/components/v1d-ui";
 import { ReceiptImage, Toman, Usdt, useTomanErrorText } from "@/components/toman/ui";
 import { Until } from "@/components/toman/order-part";
-import { NotReceived, SilenceNote, UsuallyAnswers } from "@/components/toman/answer";
+import { NotReceived, ReleaseNow, SilenceNote, UsuallyAnswers } from "@/components/toman/answer";
 import { parseTomanInput } from "@/lib/fiat-amount";
 import { useTx } from "@/lib/v1d/use-v1d";
 import { useRampSession } from "@/lib/ramp-auth";
@@ -33,6 +33,7 @@ import {
   type DisputeView,
   type DisputeWho,
   type PartState,
+  type Silence,
 } from "@/lib/toman/api";
 import { TOMAN_ESCROW_ADDRESS } from "@/lib/toman/flag";
 
@@ -114,12 +115,12 @@ export function DisputeList({ items, desk = false }: { items: DisputeListItem[];
   );
 }
 
-function StateBadge({ state }: { state: PartState }) {
+function StateBadge({ state, counted = false }: { state: PartState; counted?: boolean }) {
   const t = useTranslations("toman.dispute.state");
-  const tone = state === "closed" || state === "confirmed" ? "bg-success/10 text-success" : state === "sent" ? "bg-surface-alt text-foreground" : "bg-danger/10 text-danger";
+  const tone = state === "sent" || counted ? "bg-surface-alt text-foreground" : state === "closed" || state === "confirmed" ? "bg-success/10 text-success" : "bg-danger/10 text-danger";
   return (
     <span className={`self-start rounded-full px-sm py-xs text-xs ${tone}`} data-testid="dispute-state" data-state={state}>
-      {t(state)}
+      {t(counted ? "counted" : state)}
     </span>
   );
 }
@@ -142,7 +143,7 @@ function Summary({ v }: { v: DisputeView }) {
         <span className="font-medium text-foreground">
           {t(`flow.${v.flow}`)} · {t("partOf", { n: v.partId + 1, m: v.parts })}
         </span>
-        <StateBadge state={v.state} />
+        <StateBadge state={v.state} counted={v.counted} />
       </div>
       {v.toman ? (
         <p className="flex flex-wrap justify-between gap-sm">
@@ -168,7 +169,7 @@ function Summary({ v }: { v: DisputeView }) {
       {v.reason !== null ? (
         <p className="text-xs text-muted" data-testid="dispute-reason" data-reason={v.reason}>
           {t(`reason.r${v.reason}`)}
-          {v.openedBy === "me" ? ` · ${t("openedByYou")}` : v.openedBy === "other" ? ` · ${t("openedByOther")}` : ""}
+          {v.openedBy === "me" ? ` · ${t("openedByYou")}` : v.openedBy === "other" ? ` · ${t("openedByOther")}` : v.openedBy === "owner" ? ` · ${t("openedByOwner")}` : ""}
           {v.disputedAt ? ` · ${new Date(localTime(v, v.disputedAt) * 1000).toLocaleString(locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}
         </p>
       ) : null}
@@ -665,9 +666,10 @@ function Result({ v }: { v: DisputeView }) {
   const t = useTranslations("toman.dispute");
   const who = useWho(v);
   const r = v.result!;
+  const silent = r.by === "paid" && v.steps.some((s) => s.kind === "received-by-silence");
   return (
     <div className="flex flex-col gap-sm rounded-md bg-success/10 p-md text-sm" data-testid="dispute-result" data-by={r.by} data-to-payee={r.toPayee} data-to-owner={r.toOwner}>
-      <p className="font-semibold text-foreground">{t(`result.${r.by}`)}</p>
+      <p className="font-semibold text-foreground">{t(`result.${silent ? "silence" : r.by}`)}</p>
       <p className="flex flex-wrap justify-between gap-sm">
         <span className="text-muted">{t("got", { who: who(v.sides.payee) })}</span>
         <Usdt value={r.toPayee} />
@@ -718,23 +720,30 @@ export function DisputeScreen({ dealId, partId }: { dealId: string; partId: numb
   if (!v) return <Msg tone="danger">{t("notFound")}</Msg>;
   const inDispute = v.state === "disputed" || v.state === "undecided";
   const desk = v.role === "judge" || v.role === "sarraf";
+  // Still open to "not received": marked sent, or counted as received and not paid out yet.
+  const silence: Silence | null =
+    v.state === "sent" && v.confirmBy && v.onSilence
+      ? { releaseAt: localTime(v, v.confirmBy), onSilence: v.onSilence, paused: !!v.paused }
+      : v.counted
+        ? { releaseAt: 0, onSilence: "release", paused: false, counted: true }
+        : null;
+  // A customer buys this sarraf's hawala, and its representative is the one to answer.
+  const owner = v.role === "sarraf" && v.can.dispute;
   return (
     <div className="flex flex-col gap-md" data-testid="dispute" data-state={v.state} data-role={v.role} data-deal={v.dealId} data-part={v.partId}>
       <Summary v={v} />
       {desk ? <Parties v={v} /> : null}
-      {v.state === "sent" && v.confirmBy && v.onSilence ? (
-        <SilenceNote silence={{ releaseAt: localTime(v, v.confirmBy), onSilence: v.onSilence, paused: !!v.paused }} mine={v.role === "confirmer"} />
-      ) : null}
+      <SilenceNote silence={silence} mine={v.role === "confirmer"} owner={owner} />
+      {v.role === "payer" ? <ReleaseNow silence={silence} parts={[v]} onDone={refresh} /> : null}
       {v.state === "sent" ? <UsuallyAnswers speed={v.usuallyAnswers} /> : null}
       {v.state === "sent" && v.role === "confirmer" ? (
-        <>
-          <Link to={dealLink(v.flow, v.ref, v.sides.confirmer)} className={`${btnCls} text-center`} data-testid="dispute-arrived">
-            {t("arrivedOpen")}
-          </Link>
-          <NotReceived parts={[v]} onDone={refresh} />
-        </>
+        <Link to={dealLink(v.flow, v.ref, v.sides.confirmer)} className={`${btnCls} text-center`} data-testid="dispute-arrived">
+          {t("arrivedOpen")}
+        </Link>
       ) : null}
-      {v.state === "sent" && v.can.dispute ? <OpenDispute v={v} refresh={refresh} /> : null}
+      {v.can.dispute && v.role !== "payer" ? <NotReceived parts={[v]} owner={owner} onDone={refresh} /> : null}
+      {/* With a reason and a photo: the two sides, who can add evidence. */}
+      {v.can.dispute && v.side ? <OpenDispute v={v} refresh={refresh} /> : null}
       {v.state === "undecided" ? (
         <Msg tone="danger">
           <span data-testid="dispute-undecided">{t("undecided")}</span>
