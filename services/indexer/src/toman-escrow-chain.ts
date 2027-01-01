@@ -281,7 +281,8 @@ export class NotSent extends Error {}
 /**
  * The gas one relayed answer may use, whoever signs it: the signer's own wallet
  * contract checks the signature, and it could use up whatever it is given. A
- * passkey wallet's answer needs less than half of it.
+ * passkey wallet's answer takes about 90,000 where the chain itself checks
+ * P-256 signatures, as Celo does (ops/qa/e2e-toman-dispute.mjs measures it).
  */
 export const RELAY_GAS = 1_000_000n;
 

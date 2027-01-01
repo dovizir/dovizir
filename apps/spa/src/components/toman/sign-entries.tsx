@@ -47,7 +47,6 @@ function EntryRows({ entries, testId, me }: { entries: LedgerEntry[]; testId: st
           <span>
             <span className="block text-foreground">{t(`kind.${e.kind}` as "kind.pay")}</span>
             {e.onChain ? <span className="block text-xs text-muted">{t("onChain")}</span> : null}
-            {e.unconfirmed ? <span className="block text-xs text-danger" data-testid="entry-unconfirmed">{t("unconfirmed")}</span> : null}
             <span className="block text-xs text-muted">{new Date(e.createdAt * 1000).toLocaleString(locale)}</span>
           </span>
           <span className="text-end">
@@ -58,6 +57,11 @@ function EntryRows({ entries, testId, me }: { entries: LedgerEntry[]; testId: st
               {counts(e) ? t("counted") : (me === "representative" ? e.signedBy.representative : e.signedBy.sarraf) ? t("waitingOther") : t("waitingYou")}
             </span>
           </span>
+          {e.unconfirmed ? (
+            <span className="w-full text-xs text-danger" data-testid="entry-unconfirmed">
+              {t("unconfirmed")}
+            </span>
+          ) : null}
         </li>
       ))}
     </ul>
