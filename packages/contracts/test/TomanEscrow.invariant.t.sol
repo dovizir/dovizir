@@ -26,9 +26,13 @@ contract TomanHandler is Test {
     uint256 public disputed;
     uint256 public claimed;
     uint256 public bySilence;
+    uint256 public objected; // after silence counted as receipt, before the payout
     /// A part that silence moved the wrong way, or before 3 unpaused days.
     uint256 public wrongOutcome;
     uint256 public early;
+    /// A dispute taken after the confirmer confirmed or the hawala was paid,
+    /// or from someone with no say; or one refused to someone who had it.
+    uint256 public wrongDispute;
 
     struct Clock {
         bool full; // both hashes, not cash
@@ -37,6 +41,8 @@ contract TomanHandler is Test {
     }
 
     mapping(uint256 => mapping(uint256 => Clock)) internal clocks;
+    /// Confirmed by silence, as this handler saw it happen.
+    mapping(uint256 => mapping(uint256 => bool)) internal silent;
 
     constructor(
         TomanEscrow e_,
@@ -167,10 +173,43 @@ contract TomanHandler is Test {
             clocks[id][partId].sentAt = block.timestamp;
             p.state = TomanEscrow.State.Sent;
         }
-        if (p.state != TomanEscrow.State.Sent) return;
-        vm.prank((r >> 64) & 1 == 0 ? p.payer : p.confirmer);
-        e.dispute(id, partId, uint8(1 + (r >> 70) % 4), 0);
+        if (p.state == TomanEscrow.State.Waiting) return;
+        _tryDispute(id, partId, r >> 64);
+    }
+
+    /// The first part counted as received by silence and not paid out yet
+    /// (from a random deal on): "not received" still stops it.
+    function disputeAfterSilence(uint256 r) external {
+        uint256 n = e.dealCount();
+        for (uint256 k; k < n; ++k) {
+            uint256 id = 1 + (r % n + k) % n;
+            uint256 m = e.partCount(id);
+            for (uint256 partId; partId < m; ++partId) {
+                if (!silent[id][partId] || e.partOf(id, partId).state != TomanEscrow.State.Confirmed) continue;
+                _tryDispute(id, partId, r >> 64);
+                return;
+            }
+        }
+    }
+
+    /// Someone tries to open a dispute: the payer, the confirmer, the deal's
+    /// sarraf or a stranger. It must work exactly for the two sides and the
+    /// hawala's owner, while nobody said the toman arrived and it is not paid.
+    function _tryDispute(uint256 id, uint256 partId, uint256 r) internal {
+        TomanEscrow.Part memory p = e.partOf(id, partId);
+        TomanEscrow.Deal memory d = e.dealOf(id);
+        address[5] memory who = [p.payer, p.confirmer, p.confirmer, d.sarraf, judges[0]];
+        address by = who[r % 5];
+        bool hasSay = by == p.payer || by == p.confirmer || by == (d.customerPays ? d.sarraf : d.customer);
+        bool counted = p.state == TomanEscrow.State.Confirmed && silent[id][partId];
+        bool want = hasSay && (p.state == TomanEscrow.State.Sent || counted);
+        vm.prank(by);
+        (bool went,) = address(e).call(abi.encodeCall(e.dispute, (id, partId, uint8(1 + (r >> 8) % 4), bytes32(0))));
+        if (went != want) ++wrongDispute;
+        if (!went) return;
         ++disputed;
+        if (counted) ++objected;
+        silent[id][partId] = false;
     }
 
     /// The first part (from a random deal on) whose judge may decide now.
@@ -230,7 +269,10 @@ contract TomanHandler is Test {
         // What silence did, against this handler's own count of unpaused seconds.
         if (received != c.full) ++wrongOutcome;
         if (guard.paused() || (c.sentAt != 0 && c.ran < 3 days)) ++early;
-        if (received) ++bySilence;
+        if (received) {
+            ++bySilence;
+            silent[id][partId] = true;
+        }
     }
 
     function drawJudges(uint256 r) external {
@@ -312,6 +354,7 @@ contract TomanEscrowInvariantTest is TomanBase {
         // Only a sanity print: which paths a run reached.
         console2.log("disputed", h.disputed(), "decided", h.decided());
         console2.log("claimed", h.claimed(), "by silence", h.bySilence());
+        console2.log("objected after silence", h.objected());
     }
 
     function _held(uint256 tid) internal view returns (uint256 sum) {
@@ -368,5 +411,14 @@ contract TomanEscrowInvariantTest is TomanBase {
     function invariant_silenceOnlyAfterTheUnpausedTime() public view {
         assertEq(h.early(), 0, "before its time");
         assertEq(h.wrongOutcome(), 0, "wrong outcome");
+    }
+
+    /// "Not received" works until the confirmer confirmed or the hawala was
+    /// paid, for the two sides and the hawala's owner, and for nobody else.
+    /// forge-config: default.invariant.runs = 64
+    /// forge-config: default.invariant.depth = 120
+    /// forge-config: default.invariant.fail-on-revert = true
+    function invariant_notReceivedUntilSaidOrPaid() public view {
+        assertEq(h.wrongDispute(), 0);
     }
 }

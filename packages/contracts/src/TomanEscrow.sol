@@ -44,30 +44,33 @@ interface IERC1271 {
 /// it is not in a deal. Representatives (payers of a sale, confirmers of a
 /// purchase, float holders) must be the sarraf itself or its members.
 ///
-/// A part is Waiting → Sent → Confirmed, or Disputed (by either side) →
-/// divided by a second sarraf; after two silent judges it is Undecided and
-/// moves only when both sides sign the same split. Either side may give way
-/// alone at any time before the part closes: the payer returns the hawala to
-/// its owner, the confirmer confirms. Nobody takes hawala back while a part is
-/// Sent.
+/// A part is Waiting → Sent → Confirmed, or Disputed (by either side, or by the
+/// hawala's owner) → divided by a second sarraf; after two silent judges it is
+/// Undecided and moves only when both sides sign the same split. Either side
+/// may give way alone at any time before the part closes: the payer returns the
+/// hawala to its owner, the confirmer confirms. Nobody takes hawala back while
+/// a part is Sent.
 ///
 /// SILENCE IS RECEIPT: a part marked sent with BOTH a receipt and a tracking
 /// code, whose confirmer says nothing for {CONFIRM_WINDOW}, counts as
-/// confirmed ({settle}, anyone). "Not received" ({dispute}) stops that at any
-/// moment until the release itself, also after the time has passed. The clock
-/// starts once, when the part is marked sent, and stands still while the
-/// protocol is paused. Without both hashes, or in a deal opened as cash,
-/// silence opens a dispute instead. The contract sees only hashes: it CANNOT
-/// tell whether a receipt is real, so a confirmer who never looks can lose the
-/// hawala to a false one.
+/// confirmed ({settle}, anyone). "Not received" ({dispute}) stops that until
+/// the hawala is paid out: also after the time has passed, and also after
+/// {settle} while the part waits here for the deal's other parts. What the
+/// confirmer said itself ({confirm}) is final. When a customer buys, the
+/// sarraf whose hawala it is may say "not received" too. The clock starts
+/// once, when the part is marked sent, and stands still while the protocol is
+/// paused. Without both hashes, or in a deal opened as cash, silence opens a
+/// dispute instead. The contract sees only hashes: it CANNOT tell whether a
+/// receipt is real, so a confirmer who never looks can lose the hawala to a
+/// false one.
 ///
 /// Confirmed parts are paid out together once no part of the deal is still
 /// Waiting or Sent; a disputed part does not hold the others back ({payOut}).
 ///
 /// The maintainer has NO power over a deal. The protocol pause only delays:
-/// it stops the silence clock and payouts. A payout the recipient cannot take (paused, recovery words needed,
-/// a wallet cap) is booked in {owed} and claimed later; it never reverts the
-/// step and never goes to the other side.
+/// it stops the silence clock and payouts. A payout the recipient cannot take
+/// (paused, recovery words needed, a wallet cap) is booked in {owed} and
+/// claimed later; it never reverts the step and never goes to the other side.
 ///
 /// Stored: amounts, times, parties and hashes of evidence. Never names, card
 /// numbers or toman balances. An evidence hash (receipt image, tracking code)
@@ -153,7 +156,7 @@ contract TomanEscrow {
         address judge2;
         address refusedByPayer;
         address refusedByConfirmer;
-        bool silenceReleases; // while Sent: what {settle} does at {dueAt}
+        bool silenceReleases; // while Sent: what {settle} does at {dueAt}; while Confirmed: nobody said so
     }
 
     struct D {
@@ -182,7 +185,7 @@ contract TomanEscrow {
         uint64 disputedAt;
         uint8 reason;
         uint64 drawBlock;
-        bool silenceReleases;
+        bool silenceReleases; // cleared when the confirmer confirms
         uint32 pausedAtSent; // the guard's pausedSeconds when marked sent
         uint128 toPayee;
         address judge1;
@@ -260,6 +263,12 @@ contract TomanEscrow {
         _busy = true;
     }
 
+    /// `require` for a message used in several places, compiled once: the
+    /// contract must fit EIP-170.
+    function _check(bool ok, string memory why) private pure {
+        require(ok, why);
+    }
+
     constructor(ITomanIou iou_, ITomanMembers members_, ITomanSarrafs sarrafs_) {
         require(
             address(iou_) != address(0) && address(members_) != address(0) && address(sarrafs_) != address(0),
@@ -316,17 +325,17 @@ contract TomanEscrow {
         uint256 finish,
         Leg[] memory legs
     ) internal {
-        require(legs.length > 0 && legs.length <= MAX_PARTS, "Toman: parts");
+        _check(legs.length > 0 && legs.length <= MAX_PARTS, "Toman: parts");
         if (finish == 0) finish = PAY_WINDOW;
         require(finish >= PAY_WINDOW && finish <= MAX_FINISH, "Toman: finish time");
         address sarraf = sale ? other : from;
         address customer = sale ? from : other;
-        require(customer != address(0) && customer != sarraf, "Toman: bad customer");
+        _check(customer != address(0) && customer != sarraf, "Toman: bad customer");
         _requireActive(sarraf);
         // A sarraf's own hawala reaches only its own members (the hand-out rule):
         // never sold here, bought only by its members.
         if (tid == uint256(uint160(from))) {
-            require(!sale && members.sarrafOf(customer) == from, "Toman: not your member");
+            _check(!sale && members.sarrafOf(customer) == from, "Toman: not your member");
         }
         (uint256 id, D storage d) = _newDeal(sarraf, customer, address(0), !sale, tid, amount, finish);
         uint256 sum;
@@ -334,7 +343,7 @@ contract TomanEscrow {
             Leg memory l = legs[i];
             sum += l.amount;
             if (sale) {
-                require(l.who != customer && (l.who == address(0) || _ofSarraf(l.who, sarraf)), "Toman: bad payer");
+                _check(l.who != customer && (l.who == address(0) || _ofSarraf(l.who, sarraf)), "Toman: bad payer");
                 require(l.payee == sarraf || (l.payee == l.who && l.who != address(0)), "Toman: bad payee");
                 _addPart(id, l.amount, l.who, l.payee != sarraf);
             } else {
@@ -402,13 +411,13 @@ contract TomanEscrow {
         returns (uint256 id)
     {
         address rep = msg.sender;
-        require(customer != address(0) && customer != rep && customer != sarraf, "Toman: bad customer");
+        _check(customer != address(0) && customer != rep && customer != sarraf, "Toman: bad customer");
         uint256 left = floatOf[sarraf][rep][trancheId];
         require(amount > 0 && left >= amount, "Toman: float too small");
         _requireActive(sarraf);
         if (trancheId == uint256(uint160(sarraf))) {
             require(sarrafs.isLive(sarraf), "Toman: backing too low");
-            require(members.sarrafOf(customer) == sarraf, "Toman: not your member");
+            _check(members.sarrafOf(customer) == sarraf, "Toman: not your member");
         }
         _setFloat(sarraf, rep, trancheId, left - amount);
         D storage d;
@@ -442,9 +451,9 @@ contract TomanEscrow {
     function assignPayer(uint256 id, uint256 partId, address payer) external nonReentrant {
         D storage d = _deals[id];
         P storage p = _waiting(id, partId);
-        require(msg.sender == d.sarraf, "Toman: not the sarraf");
+        _check(msg.sender == d.sarraf, "Toman: not the sarraf");
         require(!d.customerPays && !p.toWho, "Toman: cannot reassign");
-        require(payer != d.customer && (payer == address(0) || _ofSarraf(payer, d.sarraf)), "Toman: bad payer");
+        _check(payer != d.customer && (payer == address(0) || _ofSarraf(payer, d.sarraf)), "Toman: bad payer");
         p.who = payer;
         emit PayerAssigned(id, partId, payer);
     }
@@ -454,10 +463,10 @@ contract TomanEscrow {
     function splitPart(uint256 id, uint256 partId, uint256 amount) external nonReentrant {
         D storage d = _deals[id];
         P storage p = _waiting(id, partId);
-        require(msg.sender == d.sarraf, "Toman: not the sarraf");
+        _check(msg.sender == d.sarraf, "Toman: not the sarraf");
         require(!d.customerPays && !p.toWho && p.who == address(0), "Toman: cannot split");
         require(amount > 0 && amount < p.amount, "Toman: bad amount");
-        require(d.count < MAX_PARTS, "Toman: parts");
+        _check(d.count < MAX_PARTS, "Toman: parts");
         p.amount -= uint88(amount);
         d.open += 1;
         _addPart(id, amount, address(0), false);
@@ -487,14 +496,14 @@ contract TomanEscrow {
 
     function _markSent(uint256 id, uint256[] memory partIds, bytes32 receiptHash, bytes32 codeHash) internal {
         D storage d = _deals[id];
-        require(block.timestamp < d.payBy, "Toman: too late");
+        _check(block.timestamp < d.payBy, "Toman: too late");
         _useEvidence(receiptHash);
         _useEvidence(codeHash);
         bool releases = receiptHash != 0 && codeHash != 0 && !d.cash;
         (uint256 pausedSoFar,) = _pauses();
         for (uint256 i; i < partIds.length; ++i) {
             P storage p = _waiting(id, partIds[i]);
-            require(msg.sender == _payer(d, p), "Toman: not the payer");
+            _check(msg.sender == _payer(d, p), "Toman: not the payer");
             p.silenceReleases = releases;
             p.pausedAtSent = uint32(pausedSoFar);
             _move(id, partIds[i], p, State.Sent, receiptHash != 0 ? receiptHash : codeHash);
@@ -510,6 +519,7 @@ contract TomanEscrow {
         State st = p.state;
         _requireState(st != State.Confirmed && st != State.Closed);
         if (st <= State.Sent) d.open -= 1;
+        p.silenceReleases = false; // said, not assumed: {dispute} is over
         _received(id, partId, d, p);
     }
 
@@ -526,17 +536,20 @@ contract TomanEscrow {
         D storage d = _deals[id];
         P storage p = _part(id, partId);
         address payer = _payer(d, p);
-        require(msg.sender == payer || (payer == address(0) && msg.sender == d.sarraf), "Toman: not the payer");
+        _check(msg.sender == payer || (payer == address(0) && msg.sender == d.sarraf), "Toman: not the payer");
         _giveBack(id, partId, d, p);
     }
 
-    /// @notice "There is a problem": either side of a Sent part, until the
-    /// moment it is released (also after {dueAt}, while nobody has settled it).
+    /// @notice "There is a problem": either side of a part marked sent, or the
+    /// hawala's owner (the sarraf, when a customer buys), until the part is
+    /// paid out: also after {dueAt}, and also once {settle} counted it as
+    /// received, while it waits for the deal's other parts.
     /// `reason`: 1 not received, 2 wrong amount, 3 wrong card, 4 receipt looks fake.
     function dispute(uint256 id, uint256 partId, uint8 reason, bytes32 evidenceHash) external nonReentrant {
         P storage p = _part(id, partId);
-        _requireParty(_deals[id], p);
-        _requireSent(p, reason);
+        D storage d = _deals[id];
+        if (msg.sender != _owner(d)) _requireParty(d, p);
+        _requireUnanswered(p, reason);
         _useEvidence(evidenceHash);
         if (evidenceHash != 0) emit Evidence(id, partId, msg.sender, evidenceHash);
         _openDispute(id, partId, p, reason, msg.sender);
@@ -544,13 +557,14 @@ contract TomanEscrow {
 
     /// @notice The confirmer's "not received", signed (EIP-712 `NotReceived`)
     /// and sent by anyone: for a confirmer whose own step nobody would pay for.
-    /// It can only stop a release; a part is Sent once, so it works once.
+    /// It can only stop a release, at the same moments as {dispute}; a part is
+    /// disputed once at most, so it works once.
     function disputeBySignature(uint256 id, uint256 partId, uint8 reason, bytes calldata confirmerSig)
         external
         nonReentrant
     {
         P storage p = _part(id, partId);
-        _requireSent(p, reason);
+        _requireUnanswered(p, reason);
         address confirmer = _confirmer(_deals[id], p);
         require(_signed(confirmer, notReceivedDigest(id, partId, reason), confirmerSig), "Toman: not signed");
         _openDispute(id, partId, p, reason, confirmer);
@@ -561,7 +575,7 @@ contract TomanEscrow {
     function addEvidence(uint256 id, uint256 partId, bytes32 evidenceHash) external nonReentrant {
         P storage p = _part(id, partId);
         _requireParty(_deals[id], p);
-        require(
+        _check(
             (p.state == State.Disputed || p.state == State.Undecided)
                 && block.timestamp < p.disputedAt + EVIDENCE_WINDOW,
             "Toman: too late"
@@ -577,14 +591,14 @@ contract TomanEscrow {
     function refuseJudge(uint256 id, uint256 partId, address name) external nonReentrant {
         D storage d = _deals[id];
         P storage p = _part(id, partId);
-        require(p.state == State.Disputed && block.timestamp < p.disputedAt + EVIDENCE_WINDOW, "Toman: too late");
+        _check(p.state == State.Disputed && block.timestamp < p.disputedAt + EVIDENCE_WINDOW, "Toman: too late");
         require(name != address(0) && (name == p.judge1 || name == p.judge2), "Toman: not a judge");
         if (msg.sender == _payer(d, p)) {
-            require(p.refusedByPayer == address(0), "Toman: already refused");
+            _check(p.refusedByPayer == address(0), "Toman: already refused");
             p.refusedByPayer = name;
         } else {
-            require(msg.sender == _confirmer(d, p), "Toman: not a party");
-            require(p.refusedByConfirmer == address(0), "Toman: already refused");
+            _check(msg.sender == _confirmer(d, p), "Toman: not a party");
+            _check(p.refusedByConfirmer == address(0), "Toman: already refused");
             p.refusedByConfirmer = name;
         }
         if (name == p.judge1) p.judge1 = p.judge2;
@@ -621,7 +635,7 @@ contract TomanEscrow {
     function decide(uint256 id, uint256 partId, uint256 toPayee, bytes32 reasonHash) external nonReentrant {
         P storage p = _part(id, partId);
         _requireState(p.state == State.Disputed);
-        require(toPayee <= p.amount, "Toman: more than the part");
+        _check(toPayee <= p.amount, "Toman: more than the part");
         require(msg.sender == judgeNow(id, partId), "Toman: not the judge");
         D storage d = _deals[id];
         require(_mayJudge(msg.sender, d, p), "Toman: judge not eligible");
@@ -642,7 +656,7 @@ contract TomanEscrow {
         D storage d = _deals[id];
         P storage p = _part(id, partId);
         _requireState(p.state == State.Disputed || p.state == State.Undecided);
-        require(toPayee <= p.amount, "Toman: more than the part");
+        _check(toPayee <= p.amount, "Toman: more than the part");
         bytes32 digest = splitDigest(id, partId, toPayee);
         require(
             _signed(_payer(d, p), digest, payerSig) && _signed(_confirmer(d, p), digest, confirmerSig),
@@ -675,7 +689,7 @@ contract TomanEscrow {
 
     /// @notice Apply what time means. Anyone, once {dueAt} has passed:
     ///   Waiting past the deal's time  -> back to the owner
-    ///   Sent, no answer, both hashes   -> received: confirmed, and paid out
+    ///   Sent, no answer, both hashes   -> counted as received, and paid out
     ///                                     with the deal's other parts
     ///   Sent, no answer, cash or a hash missing -> disputed
     ///   Disputed, judges silent        -> Undecided
@@ -849,7 +863,7 @@ contract TomanEscrow {
     }
 
     function _requireParty(D storage d, P storage p) internal view {
-        require(msg.sender == _payer(d, p) || msg.sender == _confirmer(d, p), "Toman: not a party");
+        _check(msg.sender == _payer(d, p) || msg.sender == _confirmer(d, p), "Toman: not a party");
     }
 
     function _part(uint256 id, uint256 partId) internal view returns (P storage) {
@@ -892,8 +906,10 @@ contract TomanEscrow {
         _close(id, partId, d, p, 0);
     }
 
-    function _requireSent(P storage p, uint8 reason) internal view {
-        _requireState(p.state == State.Sent);
+    /// Marked sent and the confirmer never said it arrived: still Sent, or
+    /// counted as received by silence and not paid out yet.
+    function _requireUnanswered(P storage p, uint8 reason) internal view {
+        _requireState(p.state == State.Sent || (p.state == State.Confirmed && p.silenceReleases));
         require(reason >= 1 && reason <= 4, "Toman: reason");
     }
 
@@ -902,7 +918,8 @@ contract TomanEscrow {
     }
 
     function _openDispute(uint256 id, uint256 partId, P storage p, uint8 reason, address by) internal {
-        _deals[id].open -= 1;
+        if (p.state == State.Sent) _deals[id].open -= 1;
+        else _deals[id].confirmed -= 1; // counted by silence, not paid yet
         p.disputedAt = uint64(block.timestamp);
         p.reason = reason;
         // Judges come from the hash of a block not yet made ({drawJudges}).

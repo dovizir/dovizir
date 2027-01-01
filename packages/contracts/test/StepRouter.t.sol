@@ -284,6 +284,67 @@ contract StepRouterTest is PaymasterBase {
         assertEq(uint8(toman.partOf(id, 0).state), uint8(TomanEscrow.State.Disputed));
     }
 
+    /// "Not received" is a due step until the hawala is paid out: also once
+    /// silence counted as receipt, while the deal's other part is still open.
+    function test_toman_disputeAfterSilence_isStillSponsored() public {
+        TomanEscrow.Leg[] memory l = new TomanEscrow.Leg[](2);
+        l[0] = TomanEscrow.Leg(60e6, rep, sarrafA);
+        l[1] = TomanEscrow.Leg(40e6, rep, sarrafA);
+        vm.prank(cust);
+        iou.safeTransferFrom(cust, address(toman), _id(sarrafA), 100e6, abi.encode(uint8(1), sarrafA, uint256(7 days), l));
+        uint256 id = toman.dealCount();
+        vm.startPrank(rep);
+        toman.markSent(id, 0, keccak256("r0"), keccak256("c0"));
+        toman.markSent(id, 1, keccak256("r1"), keccak256("c1"));
+        vm.stopPrank();
+        vm.warp(block.timestamp + 3 days);
+        toman.settle(id, 0);
+        vm.prank(sarrafA);
+        registry.removeMember(cust);
+        _run(_op(cust, _disputeCall(id)));
+        bytes4 step = toman.dispute.selector;
+        assertEq(router.partyStep(id, 0, sarrafA, step), address(0), "a sale's hawala is not the sarraf's");
+        // Once the last open part is confirmed both are paid out: no step any more.
+        vm.prank(cust);
+        toman.confirm(id, 1);
+        assertEq(router.partyStep(id, 0, cust, step), address(0));
+        assertEq(router.partyStep(id, 1, cust, step), address(0));
+    }
+
+    /// When a customer buys, the sarraf whose hawala it is may stop its
+    /// release: from its own tank, and if it lost its certificate and its tank
+    /// is empty, at the maintainer's cost. It has none of the two sides' steps.
+    function test_toman_purchase_theSarrafsOwnDispute() public {
+        pool.initHandOutEscrow(address(toman));
+        TomanEscrow.Leg[] memory l = new TomanEscrow.Leg[](1);
+        l[0] = TomanEscrow.Leg(50e6, rep, address(0));
+        vm.prank(sarrafA);
+        iou.safeTransferFrom(sarrafA, address(toman), _id(sarrafA), 50e6, abi.encode(uint8(2), cust, uint256(0), l));
+        uint256 id = toman.dealCount();
+        bytes4 step = toman.dispute.selector;
+        assertEq(router.partyStep(id, 0, sarrafA, step), address(0), "not marked sent yet");
+        assertEq(router.partyStep(id, 0, sarrafA, toman.markSent.selector), address(0));
+        vm.prank(cust);
+        toman.markSent(id, 0, keccak256("r"), keccak256("c"));
+        assertEq(router.partyStep(id, 0, sarrafA, step), sarrafA);
+        assertEq(router.partyStep(id, 0, sarrafB, step), address(0));
+        uint256 tank = pm.tankOf(sarrafA);
+        uint256 cost = _run(_op(sarrafA, _disputeCall(id)));
+        assertLe(pm.tankOf(sarrafA), tank - cost, "its own tank");
+        vm.prank(sarrafA);
+        pm.withdraw(payable(sarrafA), type(uint256).max);
+        vm.mockCall(
+            address(sarrafRegistry), abi.encodeCall(ICertification.isCertified, (sarrafA)), abi.encode(false)
+        );
+        uint256 fund = pm.maintainerFund();
+        cost = _run(_op(sarrafA, _disputeCall(id)));
+        assertLe(pm.maintainerFund(), fund - cost, "the maintainer pays");
+        vm.prank(sarrafA);
+        toman.dispute(id, 0, 1, 0);
+        assertEq(router.partyStep(id, 0, sarrafA, toman.addEvidence.selector), address(0));
+        assertEq(router.partyStep(id, 0, sarrafA, toman.refuseJudge.selector), address(0));
+    }
+
     /// With the tank able to pay, only the per-account budgets apply.
     function test_toman_tankPaidSteps_noSharedCap() public {
         uint256 n = router.MAINTAINER_STEPS_PER_DAY() + 1;
