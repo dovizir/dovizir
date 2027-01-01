@@ -7,6 +7,8 @@ export interface SarrafRequestInput {
   sarrafName: string;
   sarrafContact: string;
   visitorContact: string;
+  /** The visitor agreed that we tell the sarraf who asked. */
+  mayTellSarraf: boolean;
   /** The spam trap: people never see this field. */
   topic: string;
 }
@@ -19,8 +21,15 @@ export interface SarrafRequest {
   createdAt: number;
   contactedAt: number | null;
   /** null: the row does not open with the server's current key. */
-  details: { city: string; sarrafName: string; sarrafContact: string | null; visitorContact: string | null } | null;
+  details: { city: string; sarrafName: string; sarrafContact: string | null; visitorContact: string | null; mayTellSarraf: boolean } | null;
 }
+
+/** The tick belongs to a contact: with the contact removed, it is gone too. */
+export const withVisitorContact = <T extends { mayTellSarraf: boolean }>(r: T, visitorContact: string): T => ({
+  ...r,
+  visitorContact,
+  mayTellSarraf: !!visitorContact.trim() && r.mayTellSarraf,
+});
 
 /** The first required field that is missing, as the indexer will judge it. */
 export function missingField(r: Pick<SarrafRequestInput, "city" | "sarrafName">): "city" | "sarrafName" | null {

@@ -444,6 +444,7 @@ ops/prod/stack.sh start indexer        # needs the SAME indexer-secrets.env (the
 ## The form for people whose sarraf does not use Dovizir
 `/ask` (`$PROD_ORIGIN/ask`; videos name it, so it must not change) takes a city, a sarraf's name and two optional
 contacts. The maintainer reads the list on `/admin?tab=requests`, marks an entry as contacted or deletes it.
+Each entry says whether the sarraf may be told who asked: only if the visitor ticked the box, otherwise never.
 - **Stored** encrypted under `SARRAF_REQUEST_KEY` (`env.sh` generates it in `indexer-secrets.env`). Without the key the
   form refuses submissions. If the key is lost, the stored entries cannot be read, only deleted.
 - **Deleted** 90 days after they are sent: at indexer start, hourly, and before each read.

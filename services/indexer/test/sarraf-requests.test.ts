@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Fastify from "fastify";
 import { ipKey, mountSarrafRequests, openSarrafRequestsDb, RETENTION_SECONDS, type SarrafRequest } from "../src/sarraf-requests.js";
-import { loadDataKey } from "../src/toman-crypto.js";
+import { loadDataKey, seal } from "../src/toman-crypto.js";
 
 const MAINTAINER = "0x1111111111111111111111111111111111111111";
 const STRANGER = "0x2222222222222222222222222222222222222222";
@@ -61,12 +61,35 @@ describe("sending the form", () => {
     expect(requests(await s.list(MAINTAINER))[0]).toMatchObject({ createdAt: s.clock.t, contactedAt: null, details: good });
   });
 
+  it.each([
+    ["ticked", { mayTellSarraf: true }, true],
+    ["not ticked", { mayTellSarraf: false }, false],
+    ["no answer", {}, false],
+    ["ticked without a contact", { mayTellSarraf: true, visitorContact: " " }, false],
+  ])("may we tell the sarraf who asked: %s", async (_n, extra, answer) => {
+    const s = setup();
+    expect((await s.post({ ...good, ...extra })).statusCode).toBe(201);
+    expect(requests(await s.list(MAINTAINER))[0].details?.mayTellSarraf).toBe(answer);
+    // Encrypted with the rest: the row has no column that gives it away.
+    expect(Object.keys(s.rows()[0]).sort()).toEqual(["contacted_at", "created_at", "details", "id"]);
+    expect(s.rows()[0].details).toMatch(/^v1\./);
+  });
+
+  it("an entry stored without the answer reads as no", async () => {
+    const s = setup();
+    const id = "1".repeat(24);
+    s.db
+      .prepare("INSERT INTO sarraf_requests (id, created_at, details) VALUES (?, ?, ?)")
+      .run(id, s.clock.t, seal(KEY, JSON.stringify(good), `sarraf-request|${id}`));
+    expect(requests(await s.list(MAINTAINER))[0].details).toEqual({ ...good, mayTellSarraf: false });
+  });
+
   it("needs only the city and the name", async () => {
     const s = setup();
     expect((await s.post({ city: "Herat", sarrafName: "Ahmad" })).statusCode).toBe(201);
     expect((await s.post({ city: "Herat", sarrafName: "Ahmad", sarrafContact: " ", visitorContact: "" })).statusCode).toBe(201);
     for (const x of requests(await s.list(MAINTAINER)))
-      expect(x.details).toEqual({ city: "Herat", sarrafName: "Ahmad", sarrafContact: null, visitorContact: null });
+      expect(x.details).toEqual({ city: "Herat", sarrafName: "Ahmad", sarrafContact: null, visitorContact: null, mayTellSarraf: false });
   });
 
   it("without a key it refuses, and stores nothing", async () => {
@@ -86,6 +109,7 @@ describe("sending the form", () => {
     ["long sarraf contact", { ...good, sarrafContact: "a".repeat(201) }],
     ["long own contact", { ...good, visitorContact: "a".repeat(201) }],
     ["a number", { ...good, city: 5 }],
+    ["a tick that is not yes or no", { ...good, mayTellSarraf: "aaaa" }],
     ["an extra field", { ...good, card: "aaaa" }],
   ])("refuses %s without echoing input", async (_n, body) => {
     const s = setup();

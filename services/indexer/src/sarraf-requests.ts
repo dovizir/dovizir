@@ -49,6 +49,8 @@ const requestBody = z
     sarrafName: required(100),
     sarrafContact: text(200).optional(),
     visitorContact: text(200).optional(),
+    /** Yes only if the visitor ticked the box: we may tell the sarraf who asked. */
+    mayTellSarraf: z.boolean().optional(),
     /** The spam trap: a field people cannot see. Filled in = not a person. */
     topic: z.string().optional(),
   })
@@ -59,6 +61,7 @@ interface Details {
   sarrafName: string;
   sarrafContact: string | null;
   visitorContact: string | null;
+  mayTellSarraf: boolean;
 }
 
 /** `details` is null when the row does not open with the current key. */
@@ -156,6 +159,8 @@ export function mountSarrafRequests(app: FastifyInstance, deps: SarrafRequestDep
       sarrafName: b.data.sarrafName,
       sarrafContact: b.data.sarrafContact || null,
       visitorContact: b.data.visitorContact || null,
+      // Without a contact there is nobody to name, so the answer stays "no".
+      mayTellSarraf: !!b.data.visitorContact && b.data.mayTellSarraf === true,
     };
     db.prepare("INSERT INTO sarraf_requests (id, created_at, details) VALUES (?, ?, ?)").run(
       id,
@@ -187,7 +192,10 @@ export function mountSarrafRequests(app: FastifyInstance, deps: SarrafRequestDep
 
   const read = (id: string, blob: string): Details | null => {
     const plain = key ? open(key, blob, aad(id)) : null;
-    return plain === null ? null : (JSON.parse(plain) as Details);
+    if (plain === null) return null;
+    const d = JSON.parse(plain) as Details;
+    // Anything but an explicit yes, a missing field included, is a no.
+    return { ...d, mayTellSarraf: d.mayTellSarraf === true };
   };
 
   app.get("/admin/sarraf-requests", async (req, reply) => {

@@ -4,9 +4,9 @@ import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { Msg, btn2Cls, btnCls, inputCls } from "@/components/v1d-ui";
-import { MAX, missingField, sendSarrafRequest, type SarrafRequestInput } from "@/lib/ask/api";
+import { MAX, missingField, sendSarrafRequest, withVisitorContact, type SarrafRequestInput } from "@/lib/ask/api";
 
-const EMPTY: SarrafRequestInput = { city: "", sarrafName: "", sarrafContact: "", visitorContact: "", topic: "" };
+const EMPTY: SarrafRequestInput = { city: "", sarrafName: "", sarrafContact: "", visitorContact: "", mayTellSarraf: false, topic: "" };
 type State = "idle" | "busy" | "ok" | "errCity" | "errName" | "errLimit" | "errClosed" | "errFailed";
 
 /**
@@ -21,9 +21,9 @@ export default function AskPage() {
   const city = useRef<HTMLInputElement>(null);
   const sarrafName = useRef<HTMLInputElement>(null);
 
-  const set = (field: keyof SarrafRequestInput) => (e: { target: { value: string } }) => {
+  const set = (field: Exclude<keyof SarrafRequestInput, "mayTellSarraf">) => (e: { target: { value: string } }) => {
     const { value } = e.target;
-    setForm((f) => ({ ...f, [field]: value }));
+    setForm((f) => (field === "visitorContact" ? withVisitorContact(f, value) : { ...f, [field]: value }));
     if (state !== "busy") setState("idle");
   };
 
@@ -86,6 +86,16 @@ export default function AskPage() {
                 <input name="visitorContact" dir="auto" autoComplete="off" maxLength={MAX.visitorContact} className={inputCls}
                   value={form.visitorContact} onChange={set("visitorContact")} />
               </Text>
+              {form.visitorContact.trim() ? (
+                <div data-testid="ask-may-tell">
+                  <label className="flex min-h-11 items-center gap-sm text-sm text-foreground">
+                    <input name="mayTellSarraf" type="checkbox" className="h-5 w-5 shrink-0" aria-describedby="may-tell-hint"
+                      checked={form.mayTellSarraf} onChange={(e) => setForm((f) => ({ ...f, mayTellSarraf: e.target.checked }))} />
+                    <span>{t("mayTell")}</span>
+                  </label>
+                  <p id="may-tell-hint" className="text-xs leading-relaxed text-muted">{t("mayTellHint")}</p>
+                </div>
+              ) : null}
               {/* The spam trap: off screen, out of the tab order and hidden from screen readers. */}
               <div aria-hidden="true" className="pointer-events-none fixed top-0 h-px w-px overflow-hidden opacity-0">
                 <input name="topic" tabIndex={-1} autoComplete="off" value={form.topic} onChange={set("topic")} />

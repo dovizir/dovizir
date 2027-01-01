@@ -55,6 +55,9 @@ export function SarrafRequests() {
                   </p>
                   <Contact label={t("adminSarrafContact")} value={r.details.sarrafContact} />
                   <Contact label={t("adminVisitorContact")} value={r.details.visitorContact} />
+                  <p className={`font-medium ${r.details.mayTellSarraf ? "text-success" : "text-danger"}`} data-testid="may-tell">
+                    {t(r.details.mayTellSarraf ? "adminMayTell" : "adminDontTell")}
+                  </p>
                 </>
               ) : (
                 <p className="text-danger">{t("adminUnreadable")}</p>

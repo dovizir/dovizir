@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { missingField, sendSarrafRequest } from "./api";
+import { missingField, sendSarrafRequest, withVisitorContact } from "./api";
 
-const input = { city: "Herat", sarrafName: "Ahmad", sarrafContact: "", visitorContact: "", topic: "" };
+const input = { city: "Herat", sarrafName: "Ahmad", sarrafContact: "", visitorContact: "", mayTellSarraf: false, topic: "" };
 
 describe("missingField", () => {
   it("wants a letter or a digit in the city, then in the name", () => {
@@ -9,6 +9,16 @@ describe("missingField", () => {
     expect(missingField({ city: " - ", sarrafName: "x" })).toBe("city");
     expect(missingField({ city: "مشهد", sarrafName: " " })).toBe("sarrafName");
     expect(missingField({ city: "مشهد", sarrafName: "صرافی ۲" })).toBeNull();
+  });
+});
+
+describe("withVisitorContact", () => {
+  it("keeps the tick while there is a contact, and never sets it", () => {
+    const ticked = { ...input, visitorContact: "a@b.org", mayTellSarraf: true };
+    expect(withVisitorContact(ticked, "c@b.org")).toMatchObject({ visitorContact: "c@b.org", mayTellSarraf: true });
+    const emptied = withVisitorContact(ticked, " ");
+    expect(emptied.mayTellSarraf).toBe(false);
+    expect(withVisitorContact(emptied, "a@b.org").mayTellSarraf).toBe(false);
   });
 });
 
