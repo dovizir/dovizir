@@ -46,6 +46,11 @@ const isOurs = (d) => KINDS.includes(d.kind) && !d.closedAt && ADDRESS.test(d.su
 /** Not looked at in the last days. Changed details come as a new decision, so the evidence of one is about one version of them. */
 export const isDue = (decision, now) => isOurs(decision) && !decision.evidence.some((e) => CHECKS.includes(e.check) && now - e.checkedAt < AGAIN_AFTER);
 
+const backing = (d) => (/^\d{1,30}$/.test(d.facts?.backing ?? "") ? BigInt(d.facts.backing) : 0n);
+/** The approved ones first, then whoever has most in the pool: a long list of small ones keeps nobody waiting. */
+export const inOrder = (list) =>
+  [...list].sort((a, b) => KINDS.indexOf(b.kind) - KINDS.indexOf(a.kind) || (backing(a) < backing(b) ? 1 : backing(a) > backing(b) ? -1 : 0));
+
 /** The server's two routes for this program, and the details a sarraf gave there. */
 export function connect({ base, token, fetchApi = fetch }) {
   const call = async (path, what, body) => {
@@ -67,7 +72,7 @@ export function connect({ base, token, fetchApi = fetch }) {
 /** @returns {{posted: number, failed: number}} */
 export async function run({ server, businesses = new Map(), get, now = () => Math.floor(Date.now() / 1000), dryRun = false, force = false, log = console.log }) {
   let posted = 0, failed = 0;
-  for (const d of (await server.open()).filter((d) => (force ? isOurs(d) : isDue(d, now())))) {
+  for (const d of inOrder((await server.open()).filter((d) => (force ? isOurs(d) : isDue(d, now()))))) {
     try {
       const { details, mark } = await server.details(d.subject);
       const found = await gather({ subject: d.subject, details: details ?? businesses.get(d.subject.toLowerCase()), mark, get, now });

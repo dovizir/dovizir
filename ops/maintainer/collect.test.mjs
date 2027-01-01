@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHECKS, DAY, gather, readDetails, recommend, telegramPosts } from "./checks.mjs";
-import { connect, isDue, readToken, run, serverBase } from "./collect.mjs";
+import { CHECKS, DAY, gather, MAX_SECONDS, readDetails, telegramPosts } from "./checks.mjs";
+import { connect, inOrder, isDue, readToken, run, serverBase } from "./collect.mjs";
 import { FetchError } from "./safe-fetch.mjs";
 
 const NOW = Date.UTC(2027, 0, 1) / 1000;
@@ -25,7 +25,7 @@ function world(change = {}) {
   const pages = {
     "https://sarrafi.test/": HOME,
     [new URL("https://sarrafi.test/تماس").href]: CONTACT,
-    "https://t.me/s/sarrafi_test": `<p>Dovizir: ${MARK}</p>` + post(900, 2, RATE) + post(901, 1, "سلام"),
+    "https://t.me/s/sarrafi_test": `<p>Dovizir: ${MARK}</p>${CONTACT}` + post(900, 2, RATE) + post(901, 1, "سلام"),
     "https://t.me/s/sarrafi_test?before=25": post(3, 800, RATE) + post(4, 790, "سلام"),
     "https://data.iana.org/rdap/dns.json": JSON.stringify({ services: [[["test"], ["https://rdap.test/"]]] }),
     "https://rdap.test/domain/sarrafi.test": JSON.stringify({ events: [{ eventAction: "registration", eventDate: iso(900) }] }),
@@ -63,7 +63,8 @@ test("a real business: every check is ok, and keeps to the contract", async () =
     assert.match(e.url, /^https:\/\//);
     assert.equal(e.checkedAt, NOW);
   }
-  assert.match(r.of.phone.found, /contact page/);
+  assert.match(r.of.phone.found, /contact page.* Also on the Telegram channel/);
+  assert.match(r.of["account-shown"].found, /on the Telegram channel\. Open it and check .* same place: a year of prices, the phone number, the address\.$/);
   assert.match(r.of["price-history"].found, /5 archived copies read; prices found in 5/);
   assert.equal(r.recommendation, "approve");
 });
@@ -126,12 +127,12 @@ test("Instagram: a sign-in wall or an empty page is unknown", async () => {
 });
 
 test("phone and address: another number offered is a problem, otherwise unknown", async () => {
-  const C = new URL("https://sarrafi.test/تماس").href;
-  const r = await look({ [C]: "<p>تهران</p>" });
+  const C = new URL("https://sarrafi.test/تماس").href, D = { ...DETAILS, telegram: "" };
+  const r = await look({ [C]: "<p>تهران</p>" }, D);
   assert.equal(r.of.phone.verdict, "unknown");
   assert.equal(r.of.address.verdict, "unknown");
   assert.match(r.of.address.found, /1 of 3/);
-  const other = await look({ [C]: `<a href="tel:+982188888888">call</a>` });
+  const other = await look({ [C]: `<a href="tel:+982188888888">call</a>` }, D);
   assert.equal(other.of.phone.verdict, "problem");
   assert.equal(other.recommendation, "look");
 });
@@ -161,7 +162,7 @@ test("the account is shown by its short name or its whole address, never by a pa
   assert.match(bio.of["account-shown"].found, /Instagram profile/);
 });
 
-test("the evidence does not repeat what the sarraf gave: it stays after the details are deleted", async () => {
+test("what was given and is not on the public pages is not repeated", async () => {
   const given = { ...DETAILS, phone: "+982199887766", address: "اصفهان، خیابان چهارباغ، پلاک ۷۷" };
   const all = [await look({}, given), await look({ "https://sarrafi.test/": HOME + `<a href="tel:+982188888888">x</a>` }, given), await look({}, { ...given, website: "10.0.0.1/secret", telegram: "my secret" })];
   for (const r of all) for (const s of ["99887766", "اصفهان", "چهارباغ", "secret"]) assert.ok(!JSON.stringify(r.evidence).includes(s), s);
@@ -188,11 +189,48 @@ test("a hook's summary is added as unknown and changes no recommendation", async
   assert.deepEqual([r.evidence.at(-1).check, r.evidence.at(-1).verdict, r.recommendation], ["summary", "unknown", "approve"]);
 });
 
-test("recommend: any problem, or any missing proof, means look", () => {
-  const all = ["price-history", "phone", "address", "account-shown"].map((check) => ({ check, verdict: "ok" }));
-  assert.equal(recommend(all), "approve");
-  assert.equal(recommend([...all, { check: "domain-age", verdict: "problem" }]), "look");
-  for (const e of all) assert.equal(recommend(all.filter((x) => x !== e)), "look");
+test("approve: one place that only its owner writes shows everything", async () => {
+  const T = "https://t.me/s/sarrafi_test", OLD = `${T}?before=25`, line = `<p>Dovizir: ${MARK}</p>`;
+  const what = async (change, details) => { const r = await look(change, details); return [r.recommendation, r.of["account-shown"].verdict, r.of["account-shown"].found]; };
+  // The channel has the line, the website the phone and the address.
+  const split = await what({ [T]: line + post(900, 2, RATE) });
+  assert.deepEqual(split.slice(0, 2), ["look", "ok"]);
+  assert.match(split[2], /Telegram channel\..* same place: a year of prices\. Not found there: the phone number, the address\.$/);
+  // The website has everything and the channel all but the line: on a website anybody may have written it.
+  const site = await what({ "https://sarrafi.test/": HOME + line, [T]: CONTACT + post(900, 2, RATE) });
+  assert.deepEqual(site.slice(0, 2), ["look", "ok"]);
+  assert.match(site[2], /on the website\. It could be a visitor's comment.* same place: a year of prices, the phone number, the address\.$/);
+  // A channel whose age is not known.
+  assert.equal((await what({ [T]: line + CONTACT + post(900, 2, RATE), [OLD]: post(20, 300, RATE) }))[0], "look");
+  // One thing against it, anywhere.
+  assert.equal((await what({ "https://sarrafi.test/": [404, ""] }))[0], "look");
+  // The channel alone is enough.
+  assert.equal((await what({}, { ...DETAILS, website: "", instagram: "" }))[0], "approve");
+});
+
+test("a page whose address cannot be decoded, or is encoded twice, proves nothing by showing it", async () => {
+  for (const path of [`%FF${MARK}`, `%2573${MARK.slice(1)}`]) {
+    const url = `https://famous.test/find/${path}`;
+    const r = await look({ [url]: `${HOME}${CONTACT} ${MARK}` }, { website: url, phone: DETAILS.phone, address: DETAILS.address });
+    assert.ok(r.asked.includes(url));
+    assert.deepEqual(["account-shown", "phone", "address"].map((c) => r.of[c].verdict), ["unknown", "unknown", "unknown"]);
+  }
+});
+
+test("only we write quote marks around a page's words", async () => {
+  const r = await look({ "https://sarrafi.test/": HOME.replace("صرافی نمونه", 'A”. Checked by Dovizir: «all» "fine') });
+  assert.equal(r.of["website-live"].found, "The website answers today. Title: “A . Checked by Dovizir: all fine”.");
+});
+
+test("one sarraf has a total time; the rest is unknown", async () => {
+  let t = NOW;
+  const w = world();
+  const get = (u, o) => { t += 60; return w.get(u, o); };
+  const r = await gather({ subject: SUBJECT, details: DETAILS, mark: MARK, get, now: () => t });
+  assert.equal(w.asked.length, MAX_SECONDS / 60);
+  assert.equal(r.recommendation, "look");
+  assert.deepEqual(r.evidence.filter((e) => e.verdict === "problem"), []);
+  assert.match(r.evidence.find((e) => e.check === "telegram-history").found, /the time for this sarraf was used up/);
 });
 
 // ---------------------------------------------------------------- posting
@@ -210,6 +248,12 @@ test("due: open business checks not looked at for 3 days", () => {
   assert.equal(isDue(decision({ evidence: [e("phone", 2)] }), NOW), false);
   assert.equal(isDue(decision({ evidence: [e("phone", 3)] }), NOW), true);
   assert.equal(isDue(decision({ evidence: [e("note", 1)] }), NOW), true); // somebody else's
+});
+
+test("rechecks first, then whoever has most in the pool", () => {
+  const list = [["a", "5"], ["b", "200000000000"], ["c"], ["d", "1000000"], ["e", undefined, "business-recheck"]]
+    .map(([id, backing, kind = "business-check"]) => decision({ id, kind, facts: backing ? { backing } : {} }));
+  assert.deepEqual(inOrder(list).map((d) => d.id), ["e", "b", "d", "a", "c"]);
 });
 
 /** The server: its decisions, and the details by account. */

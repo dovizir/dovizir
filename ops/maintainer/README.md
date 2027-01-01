@@ -28,9 +28,9 @@ Node 20 or newer, no packages to install.
   { "0x<sarraf account>": { "website": "https://…", "telegram": "@…", "instagram": "@…", "phone": "+98…", "address": "…" } }
   ```
 
-Details that were changed come as a new decision, so what was found for earlier ones is never shown with them. The text
-says what the public pages show and never repeats the phone number or address that was given, because it stays with the
-decision after the sarraf has deleted the details.
+Details that were changed come as a new decision, so what was found for earlier ones is never shown with them. What was
+found stays with the decision after the sarraf has deleted the details. It quotes the public pages, with a phone number
+or address that they show; one that was given and is not on them is not repeated.
 
 ## What it reports
 `ok`: the page itself shows it. `problem`: the page itself shows the opposite. `unknown`: anything else, which is
@@ -52,12 +52,17 @@ normal: many Iranian sites refuse visitors from abroad, and that is not the sarr
 | `account-shown` | the sarraf's short Dovizir name (`s-…`) or its account address is written on a page | |
 
 **`account-shown` matters most.** Anyone can name a well-known exchanger's website, phone and address. So the app asks
-the sarraf to write its short name there until the check is over. An Instagram profile often cannot be read without a
+the sarraf to write its short name there until the check is over. It speaks only for the site or channel it is written
+on: the text says which one, and what else was found on that same one. **A person has to open the page and see that the
+owner wrote it**: on a website it can be a visitor's comment. An Instagram profile often cannot be read without a
 sign-in: look for the name there by hand. If two accounts ever had the same short name, the server asks for the whole
 address instead.
 
-The recommendation is `approve` only when there is no `problem` and a year of prices, the phone, the address and
-`account-shown` are all `ok`. Otherwise it is `look`. It is never `reject`.
+A page whose own address holds what is looked for, or cannot be decoded, proves nothing by showing it.
+
+The recommendation is `approve` only when there is no `problem` and the Telegram channel alone shows all of it:
+`account-shown`, a year of posts with prices, the phone and the address. Its public page holds only what the channel
+posted. Otherwise it is `look`, also when a website shows everything. It is never `reject`.
 
 Not proven by any of this: that the shop exists at the address, that the phone is answered, that the site had the same
 owner a year ago. `.ir` domains have no RDAP; look them up at whois.nic.ir.
@@ -70,7 +75,9 @@ web archive and the domain registry see which business is looked up, and this se
 What was found is a stranger's text: plain, at most 500 characters, never to be shown as HTML.
 
 ## On a timer
-Not installed by anything here. Once an hour is enough: a decision is looked at again after 3 days. For example:
+Not installed by anything here. Once an hour is enough: a decision is looked at again after 3 days. One sarraf takes 4
+minutes at most (`MAX_SECONDS`), and what was not read by then is `unknown`. Yearly rechecks come first, then whoever has
+most USDT in the pool, so a run that is stopped has done those. For example:
 ```ini
 # dovizir-collector.service
 [Service]

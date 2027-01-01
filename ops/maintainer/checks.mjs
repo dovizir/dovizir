@@ -4,13 +4,15 @@
 //   unknown  everything else: not found, not reachable, not given
 // and says in plain words what was seen, no more. A blocked or slow page is
 // "unknown", never "problem": many Iranian sites refuse visitors from abroad.
-import { checkUrl } from "./safe-fetch.mjs";
+import { checkUrl, FetchError } from "./safe-fetch.mjs";
 import { clean, findAddress, findPhone, findPrices, htmlToText, links, normalise, phoneLinks, words } from "./text.mjs";
 
 export const DAY = 86_400;
 export const YEAR = 365 * DAY;
 /** A channel or capture this recent counts as "now". */
 const FRESH = 30 * DAY;
+/** Looking up one sarraf takes no longer than this (and the request then running); what is left is "unknown". */
+export const MAX_SECONDS = 240;
 
 /** Every `check` name this program can post; the app has the words for them. */
 export const CHECKS = [
@@ -22,7 +24,9 @@ const day = (t) => new Date(t * 1000).toISOString().slice(0, 10);
 const daysAgo = (t, now) => Math.floor((now - t) / DAY);
 const bare = (host) => host.replace(/^www\./, "");
 const sameSite = (a, b) => bare(a) === bare(b);
-const quote = (list) => list.map((s) => `“${s}”`).join(", ");
+/** A page's own words, between quote marks that only we write. */
+const quoted = (s) => `“${s.replace(/["“”„‟«»＂″]/g, " ").replace(/\s+/g, " ").trim()}”`;
+const quote = (list) => list.map(quoted).join(", ");
 
 // ---------------------------------------------------------------- input
 
@@ -75,9 +79,9 @@ async function website(url, get, add) {
   }
   const text = htmlToText(r.body);
   const title = htmlToText(/<title[^>]{0,200}>([^<]{0,300})/i.exec(r.body)?.[1] ?? "");
-  if (text.length < 80) add("website-live", "unknown", `The website answers, but its page has almost no text without running its programs. Title: “${title}”.`, r.url);
-  else add("website-live", "ok", `The website answers today. Title: “${title}”.`, r.url);
-  const pages = [{ url: r.url, name: "the website", html: r.body, text }];
+  if (text.length < 80) add("website-live", "unknown", `The website answers, but its page has almost no text without running its programs. Title: ${quoted(title)}.`, r.url);
+  else add("website-live", "ok", `The website answers today. Title: ${quoted(title)}.`, r.url);
+  const pages = [{ source: "website", url: r.url, asked: url, name: "the website", html: r.body, text }];
 
   // Phone and address are often only on a contact page: read at most two more.
   const more = new Set();
@@ -92,7 +96,7 @@ async function website(url, get, add) {
   for (const u of more) {
     try {
       const p = await get(u, { hosts: [bare(last), `www.${bare(last)}`, last] });
-      if (p.status === 200) pages.push({ url: p.url, name: "the website's contact page", html: p.body, text: htmlToText(p.body) });
+      if (p.status === 200) pages.push({ source: "website", url: p.url, asked: u, name: "the website's contact page", html: p.body, text: htmlToText(p.body) });
     } catch { /* an extra page; its absence says nothing */ }
   }
   const prices = findPrices(text);
@@ -148,7 +152,7 @@ async function archive(url, get, add, now) {
   const proven = priced.length >= 3 && now - stampTime([...priced].sort()[0]) >= YEAR;
   add("price-history", proven ? "ok" : "unknown",
     read.length === 0 ? "The web archive has copies, but none could be read now."
-      : `${read.length} archived copies read; prices found in ${priced.length}${priced.length ? `: ${[...priced].sort().map((s) => day(stampTime(s))).join(", ")}. Oldest example: “${sample}”` : ""}.`,
+      : `${read.length} archived copies read; prices found in ${priced.length}${priced.length ? `: ${[...priced].sort().map((s) => day(stampTime(s))).join(", ")}. Oldest example: ${quoted(sample)}` : ""}.`,
     link([...priced].sort()[0] ?? copies[0]));
 }
 
@@ -227,7 +231,7 @@ async function telegram(name, get, add, now) {
   }
   const all = [...posts.values()].filter((p) => p.at <= now).sort((a, b) => a.at - b.at);
   const oldest = all[0];
-  const pages = [{ url: page, name: "the Telegram channel", html: first.body, text: htmlToText(first.body) }];
+  const pages = [{ source: "telegram", url: page, name: "the Telegram channel", html: first.body, text: htmlToText(first.body) }];
   if (!oldest) { both("unknown", "The posts have no usable dates."); return pages; }
   const latest = all.at(-1);
   const months = new Set(all.map((p) => day(p.at).slice(0, 7)));
@@ -245,7 +249,7 @@ async function telegram(name, get, add, now) {
   const priced = all.filter((p) => !p.edited && findPrices(p.text, 1).length);
   const then = priced.find((p) => now - p.at >= YEAR);
   const today = priced.findLast((p) => now - p.at <= FRESH);
-  const example = (p) => `${day(p.at)}: “${findPrices(p.text, 1)[0]}”`;
+  const example = (p) => `${day(p.at)}: ${quoted(findPrices(p.text, 1)[0])}`;
   const shown = [then, today].filter(Boolean).map(example).join("; ");
   add("telegram-prices", then && today ? "ok" : "unknown",
     then && today ? `Prices over a year ago and now. ${shown}.`
@@ -267,31 +271,46 @@ async function instagram(name, get, add) {
   const said = meta(/property\s*=\s*["']og:description["']/i);
   // Only the profile's own summary counts; the page for a missing profile also answers 200.
   if (!/\d[\d.,]*[km]?\s+followers/i.test(said)) return unknown("Instagram shows nothing about this profile without a sign-in.");
-  add("instagram-public", "ok", `The profile exists: “${said}”. This says nothing about its age.`, url);
+  add("instagram-public", "ok", `The profile exists: ${quoted(said)}. This says nothing about its age.`, url);
   const text = `${said} ${meta(/\sname\s*=\s*["']description["']/i)}`; // the second one can hold what the owner wrote about themselves
-  return [{ url, name: "the Instagram profile", html: text, text }];
+  return [{ source: "instagram", url, name: "the Instagram profile", html: text, text }];
 }
 
 // ---------------------------------------------------------------- phone, address, account
 
 /**
  * Some pages repeat words of their own address ("nothing found for …"). A page
- * whose address already holds what we look for proves nothing by showing it.
+ * whose address already holds what we look for proves nothing by showing it, and
+ * neither does one whose address cannot be read to the end.
  */
 function repeats(page, wanted) {
-  let url = page.url;
-  try { url = decodeURIComponent(url); } catch { /* as it is */ }
-  return wanted(normalise(url));
+  return [page.url, page.asked ?? page.url].some((raw) => {
+    let url;
+    try { url = decodeURIComponent(raw); } catch { return true; }
+    return /%[0-9a-f]{2}/i.test(url) || wanted(normalise(url));
+  });
 }
+
+/** The first page of each source, with what was found there. */
+const perSource = (pages, find) => {
+  const out = new Map();
+  for (const p of pages) {
+    const hit = out.has(p.source) ? null : find(p);
+    if (hit) out.set(p.source, { p, hit });
+  }
+  return [...out.values()];
+};
+const also = (rest) => (rest.length ? ` Also on ${rest.map(({ p }) => p.name).join(" and ")}.` : "");
 
 function phone(given, all, add) {
   const tail = normalise(given).replace(/\D/g, "").slice(-7);
   const pages = all.filter((p) => !repeats(p, (u) => u.replace(/\D/g, "").includes(tail)));
-  for (const p of pages) {
-    const hit = findPhone(`${p.text} ${phoneLinks(links(p.html)).join(" | ")}`, given);
-    if (hit) return add("phone", "ok", `The phone number given is shown on ${p.name}, as “${hit}”. Nobody called it.`, p.url);
+  const hits = perSource(pages, (p) => findPhone(`${p.text} ${phoneLinks(links(p.html)).join(" | ")}`, given));
+  if (hits.length) {
+    const [{ p, hit }, ...rest] = hits;
+    return add("phone", "ok", `The phone number given is shown on ${p.name}, as ${quoted(hit)}.${also(rest)} Nobody called it.`, p.url, hits.map((h) => h.p.source));
   }
-  if (!pages.length) return add("phone", "unknown", "No page could be read to compare the phone number with.");
+  if (!pages.length) return add("phone", "unknown", "There was no page to compare the phone number with.");
   const other = pages.map((p) => [p, phoneLinks(links(p.html))]).find(([, l]) => l.length);
   if (other) return add("phone", "problem", `The phone number given is not on the pages read. ${other[0].name[0].toUpperCase()}${other[0].name.slice(1)} offers other numbers: ${quote(other[1])}.`, other[0].url);
   add("phone", "unknown", `The phone number given was not found on the pages read.`, pages[0].url);
@@ -300,40 +319,66 @@ function phone(given, all, add) {
 function address(given, all, add) {
   const want = new Set(words(given));
   const pages = all.filter((p) => !repeats(p, (u) => words(u).filter((w) => want.has(w)).length >= 2));
-  const best = pages.map((p) => ({ p, ...findAddress(p.text, given) })).sort((a, b) => b.found - a.found)[0];
-  if (!best) return add("address", "unknown", "No page could be read to compare the address with.");
+  const looked = pages.map((p) => ({ p, ...findAddress(p.text, given) })).sort((a, b) => b.found - a.found);
+  const best = looked[0];
+  if (!best) return add("address", "unknown", "There was no page to compare the address with.");
   if (best.of < 3) return add("address", "unknown", "The address given is too short to compare. It needs the street and the number.", best.p.url);
-  if (best.found === best.of) return add("address", "ok", `The address given is shown on ${best.p.name}: “${best.excerpt}”. Nobody visited it.`, best.p.url);
-  add("address", "unknown", best.found ? `Only part of the address given (${best.found} of ${best.of} words) was found on ${best.p.name}: “${best.excerpt}”.` : "The address given was not found on the pages read.", best.p.url);
+  if (best.found === best.of) {
+    const full = perSource(looked.filter((l) => l.found === l.of).map((l) => l.p), () => true);
+    return add("address", "ok", `The address given is shown on ${best.p.name}: ${quoted(best.excerpt)}.${also(full.slice(1))} Nobody visited it.`, best.p.url, full.map((h) => h.p.source));
+  }
+  add("address", "unknown", best.found ? `Only part of the address given (${best.found} of ${best.of} words) was found on ${best.p.name}: ${quoted(best.excerpt)}.` : "The address given was not found on the pages read.", best.p.url);
 }
 
 /**
  * Without this, all the rest may describe somebody else's business: anyone can
  * give a well-known exchanger's website. `mark` is the short name the app asks
  * the sarraf to write there (the server makes sure nobody else has the same);
- * its whole account address counts too.
+ * its whole account address counts too. It speaks only for the site or channel
+ * it is written on, so the text says what else was found on that one.
  */
-function account(subject, mark, pages, add) {
+function account(subject, mark, pages, add, proved) {
   const names = [mark, subject].map((s) => s?.toLowerCase()).filter((s) => /^(s-[0-9a-f]{12}|0x[0-9a-f]{40})$/.test(s ?? ""));
   const inside = (text) => names.some((s) => new RegExp(`(?<![a-z0-9-])${s}(?![a-z0-9-])`, "i").test(text));
-  const hit = pages.find((p) => inside(p.html) && !repeats(p, inside));
-  if (hit) add("account-shown", "ok", `This sarraf's Dovizir name or account is written on ${hit.name}. Check that the owner wrote it, not a visitor in a comment.`, hit.url);
-  else add("account-shown", "unknown", `Nothing found connects this Dovizir account with these pages: they could belong to somebody else. The app asks the sarraf to write ${names[0] ?? "the account's address"} there until the check is over.`);
+  const hits = perSource(pages, (p) => inside(p.html) && !repeats(p, inside));
+  if (!hits.length) return add("account-shown", "unknown", `Nothing found connects this Dovizir account with these pages: they could belong to somebody else. The app asks the sarraf to write ${names[0] ?? "the account's address"} there until the check is over.`);
+  // Where most is proven comes first.
+  const score = ({ p }) => NEEDED.filter(([, has]) => has(proved[p.source])).length;
+  hits.sort((a, b) => score(b) - score(a));
+  const [{ p }, ...rest] = hits;
+  const list = (yes) => NEEDED.filter(([, has]) => has(proved[p.source]) === yes).map(([name]) => name).join(", ");
+  add("account-shown", "ok",
+    `This sarraf's Dovizir name or account is written on ${p.name}.${also(rest)} ${OWNER_ONLY.has(p.source) ? "Open it and check that the owner wrote it" : "It could be a visitor's comment: open the page and check that the owner wrote it"}. Found in the same place: ${list(true) || "nothing else"}.${list(false) ? ` Not found there: ${list(false)}.` : ""}`,
+    p.url, hits.map((h) => h.p.source));
 }
+
+// ---------------------------------------------------------------- what was proven where
+
+/** What one site or channel has to show besides the account. Its `proved` holds the checks that were ok there. */
+const NEEDED = [
+  ["a year of prices", (on) => on.has("price-history") || (on.has("telegram-history") && on.has("telegram-prices"))],
+  ["the phone number", (on) => on.has("phone")],
+  ["the address", (on) => on.has("address")],
+];
+/** Where nobody but the owner can write: t.me/s/ shows a channel's posts without the comments. Any part of a website's page can be a visitor's. */
+const OWNER_ONLY = new Set(["telegram"]);
 
 // ---------------------------------------------------------------- all together
 
 /**
  * What is found is kept with the decision, even after the sarraf deletes the
- * details: it says what the pages show, and does not repeat the phone number,
- * address or other text that was given.
+ * details. It quotes the public pages, so it holds a phone number or address
+ * that they show; what was given and is not on them is not repeated.
  * @param get from createFetcher(); one request at a time.
  * @param summarise the unused hook of the README: (evidence) => Promise<string>.
  */
 export async function gather({ subject, details, mark = null, get, now = () => Math.floor(Date.now() / 1000), summarise = null }) {
   const d = readDetails(details);
   const evidence = [];
-  const add = (check, verdict, found, url) => {
+  const proved = { website: new Set(), telegram: new Set(), instagram: new Set() };
+  /** `sources`: where an "ok" was seen. */
+  const add = (check, verdict, found, url, sources = []) => {
+    if (verdict === "ok") for (const s of sources) proved[s].add(check);
     let safe;
     try { safe = url && checkUrl(url).href; } catch { /* no link then */ }
     evidence.push({ check, verdict, found: clean(found), ...(safe && safe.length <= 2000 ? { url: safe } : {}), checkedAt: now() });
@@ -345,30 +390,36 @@ export async function gather({ subject, details, mark = null, get, now = () => M
   }
   const pages = [];
   const t = now();
+  const inTime = async (...a) => {
+    if (now() - t >= MAX_SECONDS) throw new FetchError("timeout", "the time for this sarraf was used up");
+    return get(...a);
+  };
+  const on = (source) => (check, verdict, found, url) => add(check, verdict, found, url, [source]);
   if (d.website) {
-    pages.push(...(await website(d.website, get, add)));
-    await archive(d.website, get, add, t);
-    await domainAge(d.website, get, add, t);
+    pages.push(...(await website(d.website, inTime, on("website"))));
+    await archive(d.website, inTime, on("website"), t);
+    await domainAge(d.website, inTime, on("website"), t);
   }
-  if (d.telegram) pages.push(...(await telegram(d.telegram, get, add, t)));
-  if (d.instagram) pages.push(...(await instagram(d.instagram, get, add)));
+  if (d.telegram) pages.push(...(await telegram(d.telegram, inTime, on("telegram"), t)));
+  if (d.instagram) pages.push(...(await instagram(d.instagram, inTime, on("instagram"))));
   if (d.phone) phone(d.phone, pages, add); else add("phone", "unknown", "No phone number was given.");
   if (d.address) address(d.address, pages, add); else add("address", "unknown", "No address was given.");
-  account(subject, mark, pages, add);
+  account(subject, mark, pages, add, proved);
 
-  const recommendation = recommend(evidence);
+  const recommendation = recommend(evidence, proved);
   if (summarise) add("summary", "unknown", await summarise(evidence));
   return { evidence, recommendation };
 }
 
 /**
- * "approve" only when nothing speaks against it and the pages prove a year of
- * prices, the phone, the address and the link to the account. Never "reject":
- * a program that cannot open a page must not turn a business away.
+ * "approve" only when nothing speaks against it and ONE place, where only its
+ * owner can write, shows the account, a year of prices, the phone and the
+ * address. Never "reject": a program that cannot open a page must not turn a
+ * business away.
+ * @param proved source → the checks that were ok there.
  */
-export function recommend(evidence) {
-  const ok = (c) => evidence.some((e) => e.check === c && e.verdict === "ok");
+export function recommend(evidence, proved) {
   if (evidence.some((e) => e.verdict === "problem")) return "look";
-  const year = ok("price-history") || (ok("telegram-history") && ok("telegram-prices"));
-  return year && ok("phone") && ok("address") && ok("account-shown") ? "approve" : "look";
+  const whole = ([source, on]) => OWNER_ONLY.has(source) && on.has("account-shown") && NEEDED.every(([, has]) => has(on));
+  return Object.entries(proved).some(whole) ? "approve" : "look";
 }
