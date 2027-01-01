@@ -170,8 +170,9 @@ export function buildBusinessChangeRequestTypedData(r: BusinessChangeRequest, ch
 
 /**
  * Whatever happened last: nothing (or deleted), sent, approved, or asked to
- * change (an approval withdrawn counts as that). "waiting": sent, and the check
- * starts once the sarraf has put USDT in the pool.
+ * change (an approval withdrawn counts as that). An approval counts for the
+ * version the approver had on the screen; a later one stays "checking".
+ * "waiting": sent, and the check starts once the sarraf has 1 USDT in the pool.
  */
 export type BusinessState = "none" | "waiting" | "checking" | "approved" | "change";
 

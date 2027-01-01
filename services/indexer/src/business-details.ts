@@ -5,6 +5,8 @@
  *   POST /business-details           set or delete, signed by the sarraf itself
  *   POST /business-details/request   what has to change ("" takes it back), signed by whoever decides:
  *                                    the business approver, or the maintainer while nobody is named
+ *   POST /business-details/seen      read session of whoever decides: this version is on the screen that an
+ *                                    approval is about to be signed from
  *   GET  /business-details/:sarraf   read session of that sarraf, the maintainer or the approver;
  *                                    the evidence collector's token while a check of it is open
  *
@@ -14,7 +16,9 @@
  *
  * Every version is kept with its time, so whoever decides sees what changed
  * after an approval, and `businessChanges` says which ones still need an
- * answer: each opens its own check (maintainer-decisions.ts). Deleting wipes
+ * answer: each opens its own check (maintainer-decisions.ts). The chain does
+ * not say which version an approval was about, so the app records the one the
+ * approver had on the screen; an approval answers that one only. Deleting wipes
  * the contents of every version. The times stay, and with them the last
  * issuedAt: an old signature cannot bring anything back.
  */
@@ -49,7 +53,7 @@ import type { IndexedEvent } from "./types.js";
 
 /** New versions per sarraf in 24 hours. A deletion is always possible. */
 export const CHANGES_PER_DAY = 10;
-/** Anyone with a key can sign for its own account. Past this many, only accounts that have put USDT in the pool. */
+/** Anyone with a key can sign for its own account. Past this many, only those whose business can come up for a check. */
 export const MAX_ACCOUNTS = 10_000;
 /** Signed requests per client IP (each costs a signature check on the chain). */
 export const POST_RATE = { burst: 20, perSecond: 1 / 30 };
@@ -74,6 +78,12 @@ export function initBusinessSchema(db: DB): void {
       issued_at INTEGER NOT NULL,
       at        INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS business_seen (
+      sarraf    TEXT PRIMARY KEY,
+      version   INTEGER NOT NULL,            -- the last one that whoever decides had on the screen when signing
+      reviewer  TEXT NOT NULL,
+      at        INTEGER NOT NULL             -- chain clock, the first time
+    );
   `);
 }
 
@@ -93,6 +103,18 @@ function lastVerdict(events: IndexedEvent[], sarraf: string): { approved: boolea
   return v;
 }
 
+/**
+ * The last word that answers the details as they stand. An approval does only if
+ * their newest version was recorded as seen before it; without a record it was
+ * not seen. A withdrawal always does: it lets nothing through.
+ */
+function answer(db: DB, events: IndexedEvent[], sarraf: string, last: Row | undefined): ReturnType<typeof lastVerdict> {
+  const v = lastVerdict(events, sarraf);
+  if (!v?.approved || !last) return v;
+  const seen = db.prepare(`SELECT version, at FROM business_seen WHERE sarraf = ?`).get(sarraf) as { version: number; at: number } | undefined;
+  return seen && seen.version === last.version && seen.at <= v.at ? v : undefined;
+}
+
 /** Whatever happened last counts. In the same second, the sarraf's change: it is checked once more rather than not at all. */
 export function businessState(
   change: { at: number; given: boolean } | undefined,
@@ -110,13 +132,13 @@ export function businessState(
 
 /**
  * For the rules that open decisions: what was given, changed or deleted and not
- * answered since by an approval or a withdrawal. Each version has its own `ref`,
+ * answered since by an approval of that very version or a withdrawal. Each version has its own `ref`,
  * so a new check starts without the evidence found for the one before.
  */
 export function businessChanges(db: DB, events: IndexedEvent[]): BusinessChange[] {
   return [...checkable(events)].flatMap((sarraf) => {
     const last = lastRow(db, sarraf);
-    if (!last || last.at < (lastVerdict(events, sarraf)?.at ?? 0)) return [];
+    if (!last || last.at < (answer(db, events, sarraf, last)?.at ?? 0)) return [];
     return [{ sarraf, ref: `details-${last.version}`, changedAt: last.at, deleted: last.deleted === 1 }];
   });
 }
@@ -153,6 +175,8 @@ const requestBody = z.object({
   signature,
 });
 
+const seenBody = z.object({ sarraf: address, version: z.number().int().min(1).max(1e9) }).strict();
+
 export function registerBusinessDetails(app: FastifyInstance, deps: BusinessDeps): void {
   const { db, key, chainId } = deps;
   const guard = deps.guard as `0x${string}`;
@@ -182,7 +206,7 @@ export function registerBusinessDetails(app: FastifyInstance, deps: BusinessDeps
   const view = (sarraf: string, decider = false, events = allEvents(db)): BusinessDetailsReply => {
     const last = lastRow(db, sarraf);
     const details = detailsOf(sarraf, last);
-    const { state, request } = businessState(last && { at: last.at, given: !!details }, askedOf(sarraf, last?.version), lastVerdict(events, sarraf));
+    const { state, request } = businessState(last && { at: last.at, given: !!details }, askedOf(sarraf, last?.version), answer(db, events, sarraf, last));
     const history = decider
       ? (db.prepare(`SELECT * FROM business_details WHERE sarraf = ? ORDER BY version`).all(sarraf) as Row[])
           .map((r) => ({ version: r.version, at: r.at, deleted: r.deleted === 1, details: detailsOf(sarraf, r) }))
@@ -207,6 +231,11 @@ export function registerBusinessDetails(app: FastifyInstance, deps: BusinessDeps
       if (code === 500) console.error(`[business] ${e.name} ${e.code ?? ""}`);
       void reply.code(code).send({ error: code === 500 ? "internal error" : "bad request" });
     },
+  };
+  /** Null: not known now. */
+  const whoDecides = async () => {
+    const { maintainer, approver } = await deps.roles();
+    return approver === undefined ? null : approver ?? maintainer;
   };
   /** What every signed request needs first; a reply was sent if this is false. */
   const admit = (ip: string, reply: FastifyReply, issuedAt: number | undefined): boolean => {
@@ -257,7 +286,7 @@ export function registerBusinessDetails(app: FastifyInstance, deps: BusinessDeps
     const today = db.prepare(`SELECT COUNT(*) AS n FROM business_details WHERE sarraf = ? AND deleted = 0 AND at > ?`).get(sarraf, t - 86_400) as { n: number };
     if (today.n >= CHANGES_PER_DAY) return reply.code(429).send({ error: "changed too often today" });
     const accounts = db.prepare(`SELECT COUNT(DISTINCT sarraf) AS n FROM business_details`).get() as { n: number };
-    if (!last && accounts.n >= MAX_ACCOUNTS && !knownSarrafs(events).includes(sarraf)) return reply.code(503).send({ error: "not available" });
+    if (!last && accounts.n >= MAX_ACCOUNTS && !checkable(events).has(sarraf)) return reply.code(503).send({ error: "not available" });
     db.prepare(`INSERT INTO business_details (sarraf, version, slug, sealed, issued_at, at) VALUES (?, ?, ?, ?, ?, ?)`)
       .run(sarraf, version, sarrafSlug(sarraf), seal(key, JSON.stringify(given), `business|${sarraf}|${version}`), issuedAt, t);
     return reply.code(201).send(view(sarraf, false, events));
@@ -269,8 +298,7 @@ export function registerBusinessDetails(app: FastifyInstance, deps: BusinessDeps
     const r = b.data!.request;
     const sarraf = r.sarraf.toLowerCase();
     if (plainLine(r.text) !== r.text || r.text.length > BUSINESS_MAX.request) return reply.code(400).send({ error: "bad request" });
-    const { maintainer, approver } = await deps.roles();
-    const decider = approver === undefined ? null : approver ?? maintainer;
+    const decider = await whoDecides();
     if (!decider) return reply.code(503).send({ error: "roles unknown" });
     if (!same(r.reviewer, decider)) return reply.code(403).send({ error: "not the one who decides" });
     const typed = buildBusinessChangeRequestTypedData(
@@ -287,6 +315,26 @@ export function registerBusinessDetails(app: FastifyInstance, deps: BusinessDeps
        ON CONFLICT(sarraf) DO UPDATE SET version = excluded.version, sealed = excluded.sealed, issued_at = excluded.issued_at, at = excluded.at`,
     ).run(sarraf, r.version, r.text ? seal(key, r.text, `business-request|${sarraf}|${r.version}`) : null, r.issuedAt, chainNow(allEvents(db), now()));
     return reply.code(201).send(view(sarraf, true));
+  });
+
+  app.post("/business-details/seen", route, async (req, reply) => {
+    void reply.header("cache-control", "no-store");
+    const who = deps.reader(req)?.toLowerCase();
+    if (!who) return reply.code(401).send({ error: "sign in first" });
+    const decider = await whoDecides();
+    if (!decider) return reply.code(503).send({ error: "roles unknown" });
+    if (!same(who, decider)) return reply.code(403).send({ error: "not the one who decides" });
+    const b = seenBody.safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: "bad request" });
+    const sarraf = b.data.sarraf.toLowerCase();
+    const { version } = b.data;
+    if (lastRow(db, sarraf)?.version !== version) return reply.code(409).send({ error: "the details have changed" });
+    // The first time stays: looking again later does not undo an approval given since.
+    db.prepare(
+      `INSERT INTO business_seen (sarraf, version, reviewer, at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(sarraf) DO UPDATE SET version = excluded.version, reviewer = excluded.reviewer, at = excluded.at WHERE version <> excluded.version`,
+    ).run(sarraf, version, who, chainNow(allEvents(db), now()));
+    return view(sarraf, true);
   });
 
   app.get("/business-details/:sarraf", route, async (req, reply) => {

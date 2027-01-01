@@ -82,7 +82,9 @@ function server(change: Partial<Parameters<typeof registerBusinessDetails>[1]> =
   const post = (payload: unknown, url = "/business-details") => app.inject({ method: "POST", url, payload: payload as object });
   const get = (who?: string, headers: Record<string, string> = {}) =>
     app.inject({ url: `/business-details/${sarraf.address}`, headers: { ...(who ? { "x-who": who } : {}), ...headers } });
-  return { app, db, clock, deps, post, get };
+  const see = async (version: number, who: string | undefined = approver.address) =>
+    (await app.inject({ method: "POST", url: "/business-details/seen", headers: who ? { "x-who": who } : {}, payload: { sarraf: sarraf.address, version } })).statusCode;
+  return { app, db, clock, deps, post, get, see };
 }
 
 async function signed(
@@ -350,12 +352,12 @@ describe("limits", () => {
     expect(verify).toHaveBeenCalledTimes(POST_RATE.burst);
   });
 
-  it("when strangers' keys have filled the list, an account with USDT in the pool still gets in", async () => {
+  it("when strangers' keys have filled the list, an account with 1 USDT in the pool still gets in", async () => {
     const { db, post, get } = server({}, false);
     const add = db.prepare("INSERT INTO business_details (sarraf, version, slug, issued_at, at) VALUES (?, 1, '', 1, 1)");
     db.transaction(() => { for (let i = 0; i < MAX_ACCOUNTS; i++) add.run(`0x${i.toString(16).padStart(40, "0")}`); })();
     expect((await post(await signed())).statusCode).toBe(503);
-    upsertEvents(db, [event("Deposited", NOW, { amount: "1" }, "reservePool")]);
+    upsertEvents(db, [event("Deposited", NOW, { amount: "1000000" }, "reservePool")]);
     expect((await post(await signed())).statusCode).toBe(201);
     // And a read does not hash them all.
     hashed.mockClear();
@@ -387,11 +389,12 @@ describe("the check", () => {
   });
 
   it("waits for an answer from the first sending, and again after every change, each with its own ref", async () => {
-    const { clock, db, post, get } = server();
+    const { clock, db, post, get, see } = server();
     const waiting = () => businessChanges(db, allEvents(db));
     expect(waiting()).toEqual([]);
     await post(await signed());
     expect(waiting()).toEqual([{ sarraf: SARRAF, ref: "details-1", changedAt: NOW, deleted: false }]);
+    await see(1);
     upsertEvents(db, [event("BusinessApproved", NOW + 50, { at: at(NOW + 50) })]);
     expect((await get(sarraf.address)).json()).toMatchObject({ state: "approved", approvedAt: NOW + 50 });
     expect(waiting()).toEqual([]);
@@ -403,6 +406,7 @@ describe("the check", () => {
     await post(await signed({ website: "https://newer-site.com/" }, { at: NOW + 200 }));
     expect(waiting().map((c) => c.ref)).toEqual(["details-3"]);
 
+    await see(3);
     upsertEvents(db, [event("BusinessApproved", NOW + 300, { at: at(NOW + 300) })]);
     expect(waiting()).toEqual([]);
     clock.t = NOW + 400;
@@ -417,6 +421,63 @@ describe("the check", () => {
     clock.t = NOW + 600;
     await post(await signed({}, { at: NOW + 600 }));
     expect(waiting()).toMatchObject([{ ref: "details-5", deleted: false }]);
+  });
+
+  it("an approval answers only the version the approver had on the screen", async () => {
+    const { clock, db, post, get, see } = server();
+    const waiting = () => businessChanges(db, allEvents(db)).map((c) => c.ref);
+    const approve = (t: number) => upsertEvents(db, [event("BusinessApproved", t, { at: at(t) })]);
+    await post(await signed());
+    expect(await see(1)).toBe(200);
+    clock.t = NOW + 10;
+    await post(await signed({ name: "نام دیگر" }, { at: NOW + 10 }));
+    approve(NOW + 20); // signed with version 1 on the screen
+    expect(waiting()).toEqual(["details-2"]);
+    expect((await get(sarraf.address)).json()).toMatchObject({ state: "checking", approvedAt: NOW + 20 });
+
+    clock.t = NOW + 30;
+    expect(await see(1)).toBe(409);
+    expect(await see(2)).toBe(200); // looked at after that approval: still no answer to it
+    expect(waiting()).toEqual(["details-2"]);
+    approve(NOW + 40);
+    expect(waiting()).toEqual([]);
+    expect((await get(sarraf.address)).json().state).toBe("approved");
+    clock.t = NOW + 50;
+    expect(await see(2)).toBe(200); // and once more: the approval stands
+    expect(waiting()).toEqual([]);
+  });
+
+  it("an approval without a record of what was seen leaves the check open; reading alone makes no record", async () => {
+    const { db, post, get } = server();
+    await post(await signed());
+    expect((await get(approver.address)).statusCode).toBe(200);
+    upsertEvents(db, [event("BusinessApproved", NOW + 5, { at: at(NOW + 5) })]);
+    expect(businessChanges(db, allEvents(db)).map((c) => c.ref)).toEqual(["details-1"]);
+  });
+
+  it("only whoever decides records what was seen", async () => {
+    const codes = async (roles: { maintainer: string | null; approver: string | null | undefined }) => {
+      const { post, see } = server({ roles: async () => roles });
+      await post(await signed());
+      return [await see(1, ""), await see(1, sarraf.address), await see(1, maintainer.address), await see(1, approver.address)];
+    };
+    expect(await codes({ maintainer: maintainer.address, approver: approver.address })).toEqual([401, 403, 403, 200]);
+    expect(await codes({ maintainer: maintainer.address, approver: null })).toEqual([401, 403, 200, 403]);
+    expect(await codes({ maintainer: maintainer.address, approver: undefined })).toEqual([401, 503, 503, 503]);
+  });
+
+  it("less than 1 USDT in the pool opens no check, and taking it out again closes it", async () => {
+    const { db, post, get } = server({}, false);
+    await post(await signed());
+    const pool = (name: string, t: number, args: Record<string, string>) => upsertEvents(db, [event(name, t, args, "reservePool")]);
+    const open = () => businessChanges(db, allEvents(db)).length;
+    pool("Deposited", NOW + 1, { amount: "1000000" });
+    pool("IssuanceFeeCharged", NOW + 1, { amount: "1000000", fee: "1" });
+    expect([open(), (await get(sarraf.address)).json().state]).toEqual([0, "waiting"]);
+    pool("Deposited", NOW + 2, { amount: "1" });
+    expect([open(), (await get(sarraf.address)).json().state]).toEqual([1, "checking"]);
+    pool("Redeemed", NOW + 3, { amount: "1", holder: SARRAF, fee: "0" });
+    expect(open()).toBe(0);
   });
 
   it("an account without USDT in the pool can send them, and its check starts with the first deposit", async () => {
@@ -502,6 +563,10 @@ describe("asking for a change", () => {
 describe("from the form to the decision", () => {
   it("one open check at a time, whatever the sarraf sends, deposits or deletes", async () => {
     const clock = { t: NOW };
+    const FACTS = ["backing", "average", "minimum", "changedAt", "approvedAt", "deleted"];
+    const { since: _, ...words } = GIVEN;
+    const PRIVATE = Object.values(words).filter(Boolean);
+    expect(PRIVATE.length).toBeGreaterThan(4);
     const db = openDb(":memory:");
     const app = Fastify();
     const service = mountMaintainer(app, {
@@ -520,6 +585,10 @@ describe("from the form to the decision", () => {
       clock.t += 60;
       await service.afterSync();
       const { decisions } = (await app.inject({ url: "/maintainer/decisions", headers: as.approver })).json();
+      // Facts are stored in clear and survive a deletion: none of what was given may get there.
+      for (const d of decisions) expect(FACTS).toEqual(expect.arrayContaining(Object.keys(d.facts)));
+      const stored = JSON.stringify(db.prepare("SELECT * FROM maintainer_decisions").all());
+      for (const v of PRIVATE) expect(stored).not.toContain(v);
       return decisions.map((d: { kind: string; ref: string; evidence: unknown[] }) => `${d.kind} ${d.ref} ${d.evidence.length}`.trim());
     };
     const evidence = (ref: string) => app.inject({
@@ -544,6 +613,7 @@ describe("from the form to the decision", () => {
     await send({});
     expect(await open()).toEqual(["business-check details-4 0"]);
 
+    expect((await app.inject({ method: "POST", url: "/business-details/seen", headers: as.approver, payload: { sarraf: SARRAF, version: 4 } })).statusCode).toBe(200);
     chain(["BusinessApproved", clock.t, { at: String(clock.t) }]);
     expect([await open(), await collected()]).toEqual([[], 404]);
     await send({ since: 2014 });

@@ -287,6 +287,7 @@ describe("the paid RPC URL never leaves the process", () => {
         const signature = await sarraf.signTypedData(buildBusinessDetailsTypedData({ ...update, issuedAt: BigInt(update.issuedAt) }, CHAIN_ID, GUARD) as never);
         await call("POST", "/business-details", { update, signature });
         await call("POST", "/business-details/request", { request: { reviewer: maintainer.address, sarraf: S, version: 1, text: "x", issuedAt: now() }, signature });
+        await call("POST", "/business-details/seen", { sarraf: S, version: 1 }, maintainer.address);
         for (const who of [S, maintainer.address, C]) await call("GET", `/business-details/${S}`, undefined, who);
       }
       // online shopping

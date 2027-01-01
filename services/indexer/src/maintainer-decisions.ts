@@ -5,7 +5,8 @@
  *
  *   business-check    an unapproved sarraf has sent its business details, or
  *                     backs the certification minimum. The chain has no
- *                     request for it, so either one is the request
+ *                     request for it, so either one is the request. Less
+ *                     than MIN_CHECK_BACKING in the pool opens none
  *   business-recheck  an approval in force is a year old, or the sarraf has
  *                     changed what it told about its business since
  *   order-appeal      a shop order only the maintainer can judge now
@@ -20,7 +21,6 @@ import {
   certificationFloors,
   certStatus,
   exitFloor,
-  knownSarrafs,
   supplyCheckpoints,
   suspensionOf,
   twab,
@@ -50,11 +50,26 @@ export interface BusinessChange {
   deleted: boolean;
 }
 
-/** Whose business can come up for a check: whoever has put USDT in the pool, or was approved once. Sending details costs a stranger nothing, so alone it opens none. */
+/** 1 USDT, after the deposit charge: what the chain asks of a sarraf before it can add members (MemberRegistry.MIN_NEW_SARRAF_BACKING). */
+export const MIN_CHECK_BACKING = 1_000_000n;
+
+/** Whose business can come up for a check: whoever backs MIN_CHECK_BACKING now, or was approved once. Sending details costs a stranger nothing, so alone it opens none. */
 export function checkable(events: IndexedEvent[]): Set<string> {
-  const sarrafs = new Set(knownSarrafs(events));
-  for (const e of events) if (e.contract === "sarrafRegistry" && e.event === "BusinessApproved") sarrafs.add(e.args.sarraf.toLowerCase());
-  return sarrafs;
+  const backing = new Map<string, bigint>();
+  const approved: string[] = [];
+  const add = (sarraf: string, by: bigint) => backing.set(sarraf.toLowerCase(), (backing.get(sarraf.toLowerCase()) ?? 0n) + by);
+  for (const { contract, event, args } of events) {
+    if (contract === "sarrafRegistry" && event === "BusinessApproved") approved.push(args.sarraf.toLowerCase());
+    if (contract !== "reservePool") continue;
+    if (event === "Deposited") add(args.sarraf, BigInt(args.amount));
+    else if (event === "Redeemed") add(args.sarraf, -BigInt(args.amount));
+    else if (event === "IssuanceFeeCharged") add(args.sarraf, -BigInt(args.fee));
+    else if (event === "Migrated") {
+      add(args.fromSarraf, -BigInt(args.amount));
+      add(args.toSarraf, BigInt(args.amount));
+    }
+  }
+  return new Set([...[...backing].filter(([, b]) => b >= MIN_CHECK_BACKING).map(([s]) => s), ...approved]);
 }
 
 /** At most one decision per sarraf. `changes` null: they could not be read, so these decisions stay as they are. */
