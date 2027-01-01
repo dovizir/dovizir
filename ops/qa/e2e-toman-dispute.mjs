@@ -13,20 +13,25 @@
 // /desk/judge. Four flow-1 sales are marked sent, then each dispute runs to one
 // ending:
 //   1. give-way: the customer says the toman did not arrive (with a photo, after
-//      the legal warning); the shop adds a note, then sends the hawala back.
+//      the legal warning); the shop adds a note, then sends the hawala back. The
+//      customer's account is at its limit by then, so the hawala waits in the
+//      escrow, shows on the home screen and is taken there once there is room.
 //   2. the first judge: the customer refuses one drawn judge (another is drawn);
 //      the shop adds a photo; after the 24 hours of evidence the first judge
 //      decides that half the toman arrived, with a written reason.
 //   3. the second judge: the customer taps "Not received" while nobody can pay
 //      for its step (the bundler is cut off): it signs, the server's key sends
-//      it; the first judge lets its 3 days pass; the second decides that all of
-//      it arrived.
+//      it (its gas is measured); the first judge lets its 3 days pass; the
+//      second decides that all of it arrived.
 //   4. Undecided, then split: neither judge decides; the part is Undecided; the
 //      shop signs a split (EIP-712), the customer accepts it on chain.
 // And one sale without a dispute:
 //   5. silence: the customer never answers a sale with a receipt and its
-//      tracking code; the home screen gives the exact release time, and after 3
-//      days the keeper releases the hawala.
+//      tracking code. The home screen of an app just opened says that a payment
+//      waits and until when; one tap signs in and shows it. After 3 days the
+//      keeper has no gas left: the shop releases the hawala itself, and its
+//      books say that nobody confirmed this toman.
+// A sixth sale then shows the keeper doing it by itself.
 // After every ending the customer downloads the Persian evidence PDF; its
 // records.json and embedded images are checked against the escrow (part state,
 // amounts, reason, every Evidence hash, each image's keccak). Every new screen
@@ -65,6 +70,7 @@ const abi = parseAbi([
   "function backingOf(address) view returns (uint256)",
   "function dealCount() view returns (uint256)",
   "function usedEvidence(bytes32) view returns (bool)",
+  "function owed(address,uint256) view returns (uint256)",
   "function judgePoolSize() view returns (uint256)",
   "function dueAt(uint256,uint256) view returns (uint256)",
   "function partOf(uint256 id, uint256 partId) view returns ((uint256 amount, uint256 toPayee, address payer, address confirmer, address payee, uint8 state, uint64 since, uint64 disputedAt, uint8 reason, uint64 drawBlock, address judge1, address judge2, address refusedByPayer, address refusedByConfirmer))",
@@ -391,14 +397,18 @@ try {
   ok("three judges in the pool");
 
   step("setup: a customer of A (name checked, 20 USDT, a card), a shop of B holding 20,000,000 toman");
+  async function issue(addr, usdt) {
+    const want = (await bal(addr)) + BigInt(usdt) * 1_000_000n;
+    await A.desk.goto(`${BASE}/desk/counter`);
+    await A.desk.getByPlaceholder("@handle / 0x…").fill(addr);
+    await A.desk.getByPlaceholder("0.00").fill(String(usdt));
+    await A.desk.getByRole("button", { name: "Send to customer" }).click();
+    await until(async () => (await bal(addr)) >= want, `issue ${usdt} to the customer`);
+  }
   const stamp = Date.now().toString(36).slice(-5);
   const { page: cust, addr: custAddr } = await member(browser, A, "customer", `sara-${stamp}`);
   const { page: shop, addr: shopAddr } = await member(browser, B, "shop", `corner-${stamp}`);
-  await A.desk.goto(`${BASE}/desk/counter`);
-  await A.desk.getByPlaceholder("@handle / 0x…").fill(custAddr);
-  await A.desk.getByPlaceholder("0.00").fill("20");
-  await A.desk.getByRole("button", { name: "Send to customer" }).click();
-  await until(async () => (await bal(custAddr)) >= 20_000_000n, "issue to the customer");
+  await issue(custAddr, 20);
   await A.desk.goto(`${BASE}/desk/names`);
   await A.desk.getByTestId("names-who").fill(custAddr);
   await A.desk.getByTestId("names-name").fill("Sara Karimi");
@@ -540,26 +550,36 @@ try {
   const s1 = await saleSent();
   await go(cust, s1.saleUrl);
   await shot(cust, "customer-sale-problem-link", "[data-testid=problem-link]");
-  const custBefore1 = await bal(custAddr);
   await openDispute(s1, 1, true, true);
   await shotDispute(cust, "customer-dispute-disputed", "[data-testid=dispute-judges]");
   await shopView(s1);
   await addNote(shop, "I paid at 10:42 from my Melli account; tracking code 887650001 is on my statement.");
   await shotDispute(shop, "shop-dispute-evidence", "[data-testid=dispute-give-way]");
+  // Without saved recovery words an account holds less than 1,000. With 999 in it, 1 more cannot go in.
+  await issue(custAddr, 980);
   await shop.getByTestId("give-way-sure").check();
   await shop.getByTestId("give-way-go").click();
   await dispute(shop, "closed").waitFor({ timeout: 120_000 });
   await shop.locator("[data-testid=dispute-result][data-by=payer-gave-way]").waitFor();
-  await until(async () => (await bal(custAddr)) - custBefore1 === 1_000_000n, "the hawala is back with the customer");
+  const owed = () => read(DEP.tomanEscrow, "owed", [custAddr, BigInt(A.addr)]);
+  await until(async () => (await owed()) === 1_000_000n && (await bal(custAddr)) === 999_000_000n, "the hawala waits for the customer");
+  await go(cust, "/");
+  await cust.getByTestId("toman-claim").waitFor();
+  await shotDispute(cust, "customer-home-owed", "[data-testid=toman-claim]");
   await go(cust, `/toman-dispute?deal=${s1.dealId}&part=0`);
   await dispute(cust, "closed").waitFor();
   await shotDispute(cust, "customer-dispute-gave-way", "[data-testid=dispute-result]");
   await pdfMatches(cust, s1.dealId, { tag: "give-way", outcome: "payer-gave-way", toPayee: 0n, images: 2, steps: ["sent", "disputed", "evidence", "returned"] });
-  ok("given way: 1 USDT back to the customer");
+  ok("given way: 1 USDT waits for the customer");
 
   // ------------------------------------------------------------------ 2. first judge
   step("2. the first judge: a refusal, a photo, then judge 1 decides that half arrived");
   const s2 = await saleSent();
+  // This sale made room: the hawala that waited goes in now.
+  await go(cust, "/");
+  await cust.getByTestId("toman-claim").click();
+  await until(async () => (await owed()) === 0n && (await bal(custAddr)) === 999_000_000n, "the customer took what waited");
+  await until(async () => (await cust.getByTestId("toman-claim").count()) === 0, "nothing waits any more");
   const b2 = await bal(B.addr);
   const c2 = await bal(custAddr);
   await openDispute(s2, 2, false);
@@ -614,6 +634,9 @@ try {
   if (opened?.args.by.toLowerCase() !== custAddr.toLowerCase()) problems.push("the signed answer is not recorded as the customer's");
   const sentBy = (await pub.getTransaction({ hash: opened.transactionHash })).from.toLowerCase();
   if (sentBy !== KEEPER) problems.push(`the signed answer was sent by ${sentBy}, not by the keeper`);
+  const { gasUsed } = await pub.getTransactionReceipt({ hash: opened.transactionHash });
+  console.log(`  the signed answer took ${gasUsed} gas`);
+  if (gasUsed > 500_000n) problems.push(`the signed answer took ${gasUsed} gas: too near the server's limit (RELAY_GAS)`);
   await go(cust, `/toman-dispute?deal=${s3.dealId}&part=0`);
   await cust.locator("[data-testid=dispute-reason][data-reason='1']").waitFor();
   await shotDispute(cust, "customer-dispute-signed", "[data-testid=dispute-judges]");
@@ -662,7 +685,7 @@ try {
   ok("split signed by both: 0.3 USDT to B, 0.7 back");
 
   // ------------------------------------------------------------------ 5. silence
-  step("5. silence: no answer for 3 days, the keeper releases the hawala");
+  step("5. silence: no answer for 3 days; the keeper has no gas, so the shop releases the hawala");
   const s5 = await saleSent();
   const b5 = await bal(B.addr);
   // The chain is weeks ahead of this computer by now; the server gives people their own clock's time.
@@ -674,22 +697,46 @@ try {
   await until(async () => near(await note.getAttribute("data-release-at"), release), "the sale gives the release time");
   if ((await note.getAttribute("data-on-silence")) !== "release") problems.push("the sale does not say silence releases");
   await shot(cust, "customer-sale-silence", "[data-testid=silence-note]");
-  await go(cust, "/");
+  await cust.goto(`${BASE}/`); // the app just opened: nobody is signed in
+  const waits = cust.getByTestId("answers-waiting");
+  await waits.waitFor({ timeout: 60_000 });
+  if ((await waits.getAttribute("data-count")) !== "1") problems.push(`${await waits.getAttribute("data-count")} payments wait, want 1`);
+  await until(async () => near(await waits.getAttribute("data-release-at"), release), "the home screen gives the release time before any sign-in");
+  await shotDispute(cust, "customer-home-waiting", "[data-testid=answers-waiting]");
+  await cust.getByTestId("answers-sign-in").click();
   await cust.locator(`[data-testid=awaiting-answer][data-deal="${s5.dealId}"]`).waitFor({ timeout: 30_000 });
   await shotDispute(cust, "customer-home-awaiting", "[data-testid=awaiting-answer]");
   console.log("  " + sh("warp.sh", String(3 * 86400 - 1800)));
   await sleep(40_000); // several keeper passes
   mine();
   if ((await part(s5.dealId)).state !== 1) problems.push("released before the 3 days ended");
+  const gasOf = (wei) => execFileSync("cast", ["rpc", "anvil_setBalance", KEEPER, toHex(wei), "--rpc-url", RPC], { encoding: "utf8" });
+  const keeperGas = await pub.getBalance({ address: KEEPER });
+  gasOf(0n);
+  await go(shop, "/representative");
+  if (await shop.getByTestId("release-now").count()) problems.push("“Release now” before the 3 days ended");
   console.log("  " + sh("warp.sh", "1900"));
-  await until(async () => { mine(); return (await part(s5.dealId)).state === 5; }, "the keeper released it", 180_000);
+  await shop.getByTestId("release-now").first().waitFor();
+  await shot(shop, "shop-release-now", "[data-testid=release-now]");
+  await shop.getByTestId("release-now").first().click();
+  await until(async () => { mine(); return (await part(s5.dealId)).state === 5; }, "the shop released it", 120_000);
+  gasOf(keeperGas);
   await until(async () => (await bal(B.addr)) - b5 === 1_000_000n, "1 USDT to B");
+  await shop.getByTestId("entry-unconfirmed").first().waitFor({ timeout: 60_000 });
+  await shot(shop, "shop-books-unconfirmed", "[data-testid=entry-unconfirmed]");
   await go(cust, s5.saleUrl);
   await cust.locator("[data-testid=sale][data-state=done]").waitFor({ timeout: 60_000 });
   await until(async () => { await go(cust, "/"); return (await cust.getByTestId("awaiting-answer").count()) === 0; }, "nothing waits any more");
   ok("silence for 3 days: 1 USDT to B");
 
-  step("6. the lists: the customer's disputes, and “My disputes” on the home screen");
+  step("6. the same with gas: the keeper releases it by itself");
+  const s6 = await saleSent();
+  console.log("  " + sh("warp.sh", String(3 * 86400 + 60)));
+  await until(async () => { mine(); return (await part(s6.dealId)).state === 5; }, "the keeper released it", 180_000);
+  await until(async () => (await bal(B.addr)) - b5 === 2_000_000n, "1 more USDT to B");
+  ok("the keeper: 1 USDT to B");
+
+  step("7. the lists: the customer's disputes, and “My disputes” on the home screen");
   await go(cust, "/toman-dispute");
   await cust.locator("[data-testid=dispute-item]").nth(3).waitFor();
   await shotDispute(cust, "customer-disputes-list", "[data-testid=dispute-item]");
