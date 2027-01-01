@@ -26,6 +26,7 @@ import net from "node:net";
 import type { FastifyInstance } from "fastify";
 import webpush from "web-push";
 import { z } from "zod";
+import { MAINTAINER_PUSH_TYPES } from "@dovizir/sdk";
 import type { DB } from "./db.js";
 import { tokenBucket } from "./rate-limit.js";
 
@@ -51,7 +52,8 @@ export const PUSH_TYPES = [
   "device-added", // a passkey or backup key became an owner of the account (on-chain AddOwner)
   "recovery-contacts", // the phone/email used for recovery was set, moved or removed
 ] as const;
-export type PushType = (typeof PUSH_TYPES)[number];
+/** PUSH_TYPES go to customers and desks; the maintainer app's two are its own (sdk/maintainer.ts). */
+export type PushType = (typeof PUSH_TYPES)[number] | (typeof MAINTAINER_PUSH_TYPES)[number];
 
 /** Fire-and-forget. Never throws, never awaits a network call. */
 export type Notifier = (account: string, type: PushType, id?: string, opts?: { once?: string }) => void;
@@ -92,8 +94,13 @@ export function pushPayload(type: PushType, id?: string): string {
   return JSON.stringify(id && ID_RE.test(id) ? { t: type, id } : { t: type });
 }
 
+type SendOptions = { TTL: number; urgency: "normal" | "high"; topic?: string };
+
 /** Recovery alerts outlive a phone that is off for a few days; the rest are stale after a day. */
-function sendOptions(type: PushType): { TTL: number; urgency: "normal" | "high" } {
+function sendOptions(type: PushType): SendOptions {
+  // `topic`: repeats that waited for a phone that was off arrive as one.
+  if (type === "maintainer-urgent") return { TTL: 86400, urgency: "high", topic: type };
+  if (type === "maintainer-daily") return { TTL: 86400, urgency: "normal", topic: type };
   return type === "recovery" || type === "device-added" || type === "recovery-contacts"
     ? { TTL: 7 * 86400, urgency: "high" }
     : { TTL: 86400, urgency: "normal" };
@@ -325,7 +332,7 @@ export function firstTime(db: DB, key: string, now: number): boolean {
 interface Job {
   sub: PushSubscriptionRow;
   payload: string;
-  opts: { TTL: number; urgency: "normal" | "high" };
+  opts: SendOptions;
   attempt: number;
   due: number; // ms
   /** Outcome sink of a tracked delivery (deliver()). */

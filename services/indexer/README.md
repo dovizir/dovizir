@@ -46,6 +46,44 @@ pnpm start          # API on :4000, background sync loop
 | `DIRECTORY_PEPPER` | unset                      | keys phone/email hashes; unset = phone/email off |
 | `DIRECTORY_ADMIN_TOKEN` | unset                 | operator registration of a phone/email             |
 | `TOMAN_DATA_KEY` | unset                        | 32 bytes (64 hex or base64): encrypts checked names, shared cards and business details (AES-256-GCM); unset = those refused |
+| `MAINTAINER_COLLECTOR_TOKEN` | unset            | the evidence collector's token, 32 characters or more: it reads the open business checks and adds evidence to them; unset = no collector |
+| `MAINTAINER_DAILY_HOUR_UTC` | `6`               | hour of the maintainer app's daily summary         |
+| `APP_URL`, `BUNDLER_URL` | unset                | also watched by the maintainer app's health decisions |
+| `MIN_PAYMASTER`, `MIN_EXECUTOR`, `MIN_UTILITY`, `MIN_KEEPER`, `MAX_LAG` | as `ops/prod/health.mjs` (keeper: 1 CELO) | when it opens a gas or health decision |
+
+## Maintainer app
+
+`src/maintainer.ts` watches the indexed events and a few live reads and keeps a list of decisions for the person who
+maintains Dovizir. It holds no key, sends no transaction and serves no calldata.
+
+| route | who |
+| --- | --- |
+| `GET /maintainer/decisions?state=open\|closed` | read session of `ProtocolGuard.maintainer()` (all) or `SarrafRegistry.businessApprover()` (business checks only) |
+| `GET /maintainer/decisions?state=open` | the evidence collector's token (`Authorization: Bearer …`): business checks only |
+| `POST /maintainer/decisions/:id/ack` | the one who decides that kind; stops its alerts, closes nothing |
+| `POST /maintainer/decisions/:id/evidence` | the collector's token: adds evidence to an open business check; a check sent again replaces its earlier result |
+
+| kind | opens | closes |
+| --- | --- | --- |
+| `business-check` | an unapproved sarraf backs the certification minimum | approved, suspended, or below 90% of the minimum |
+| `business-recheck` | an approval is a year old, or the sarraf changed its business details since (`businessRechecks` in `src/business-details.ts`, if that file is there) | approved again or withdrawn |
+| `order-appeal` | a shop order is appealed, or its sarraf cannot or did not judge; urgent in the last 3 days | the order is closed on chain |
+| `cost-claim` | a filed claim can be paid, or was voted down | paid or withdrawn; voted down: after 30 days |
+| `gas-low` | under the minimum or 7 days of use; urgent under a quarter or 2 days | a quarter above the line |
+| `suspicious` | `findSuspicious` in `src/maintainer-rules.ts`, if that file is there | the pattern is over **and** somebody acknowledged it |
+| `health` | `chain`, `sync`, `rules`, `app` or `bundler` fails for 3 minutes | it works again |
+
+A rule that cannot read what it needs leaves its decisions as they are. The watch rules also need `JudgeRefused` of
+TomanEscrow, which the sync does not index: `src/maintainer-refusals.ts` reads the last 31 days of it, 5,000 blocks at a
+time and 20 such ranges a pass, and keeps it in SQLite. Until that has caught up (about 15 minutes on the first start
+on Celo) no `suspicious` decision closes.
+
+Evidence is text from strangers' web pages. It is kept as plain text with a length limit and never interpreted: the
+recommendation is a separate field of the request.
+
+Alerts need web push (`PUSH_SECRETS_FILE`) and a device signed up by that account: urgent at once, then every 10 minutes
+until acknowledged, 12 times at most; the rest in one daily summary. A push says only `maintainer-urgent` or
+`maintainer-daily`. Run one indexer per database: two would both send.
 
 ## Sync model
 
