@@ -128,6 +128,12 @@ interface ITankSwap {
 /// ({MemberRegistry.budgetOf}). What a sarraf's own tank pays is counted
 /// against that sarraf alone.
 ///
+/// Every sponsored op ENDS. `paymasterAndData` = this address followed by the
+/// op's end time (6 bytes, unix seconds, signed by the account with the rest of
+/// the op) and nothing else; without one it is refused. The EntryPoint refuses
+/// the op after that time, so a copy left in the calldata of a reverted bundle
+/// cannot be run later.
+///
 /// Top-up with USDT ("fuel"). `paymasterAndData` = this address followed by
 /// abi.encode({Fuel}), with an empty executeBatch as callData. Validation takes
 /// the USDT from the account at once (EIP-3009, signed by the account), so the
@@ -394,10 +400,13 @@ contract DovizirPaymaster {
         c.maxFeePerGas = op.maxFeePerGas;
         c.maxPriorityFeePerGas = op.maxPriorityFeePerGas;
 
-        if (op.paymasterAndData.length > 20) {
+        bytes calldata extra = op.paymasterAndData[20:];
+        if (extra.length > 6) {
             validationData = _takeFuel(op, c);
         } else {
-            validationData = _sponsor(op, c);
+            uint256 validUntil = uint48(bytes6(extra));
+            require(validUntil != 0, "Paymaster: no end time");
+            validationData = _sponsor(op, c) | validUntil << 160;
         }
         context = abi.encode(c);
     }
@@ -581,8 +590,8 @@ contract DovizirPaymaster {
         return true;
     }
 
-    /// validAfter = next midnight after the budget's day; validUntil 0 = no
-    /// expiry. v0.6 layout: aggregator | validUntil<<160 | validAfter<<208.
+    /// validAfter = next midnight after the budget's day. v0.6 layout:
+    /// aggregator | validUntil<<160 | validAfter<<208.
     function _notBefore(uint256 day) internal pure returns (uint256) {
         return ((day + 1) * 1 days) << 208;
     }

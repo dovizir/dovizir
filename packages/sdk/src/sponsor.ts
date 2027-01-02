@@ -7,8 +7,9 @@
  * taken WITHOUT the paymaster (the bundler overrides the zero-ETH sender's
  * balance for simulation), then the paymaster's own validation overhead is
  * added, everything is clamped to the caps, and only then is the op signed.
- * No paymaster signing service exists: paymasterAndData is just its address,
- * except for a USDT top-up, which appends a signed token authorization
+ * No paymaster signing service exists: paymasterAndData is its address and the
+ * operation's end time ({@link sponsoredPaymasterAndData}), or, for a USDT
+ * top-up, its address and a signed token authorization
  * ({@link sendFuelUserOperation}). Members pay nothing: the paymaster charges
  * the gas to their sarraf's tank (tank.ts).
  */
@@ -70,16 +71,47 @@ export interface GasEstimate {
 
 export class SponsorshipError extends Error {}
 
+/** How long a sponsored operation can run after it was made, in seconds of
+ *  chain time. The bundler guard asks for two minutes when it gets it. */
+export const OP_LIFETIME_S = 300n;
+
+/** The one nonce key of everything the app sends from an account. With viem's
+ *  own choice (the time) an operation sent again was a second payment that
+ *  could run next to the first; with one key at most one of them can. */
+export const OP_NONCE_KEY = 0n;
+
+/** paymasterAndData of a sponsored operation: the paymaster, then the last
+ *  second (unix, 6 bytes) in which it may run. The paymaster refuses an
+ *  operation without one, and the EntryPoint one that is over. */
+export function sponsoredPaymasterAndData(paymaster: Address, validUntil: bigint): Hex {
+  return (paymaster + toHex(validUntil, { size: 6 }).slice(2)) as Hex;
+}
+
+/** The end time of an operation made now, by the chain's clock. */
+export async function operationEnd(client: any): Promise<bigint> {
+  return (await client.getBlock()).timestamp + OP_LIFETIME_S;
+}
+
+/** An operation as it was signed: enough to find out how it ended. */
+export interface SignedOperation {
+  hash: Hex;
+  nonce: bigint;
+  /** The last second in which it may run. */
+  validUntil: bigint;
+}
+
 /**
  * Pure: turn an unsponsored estimate + fees into sponsored fields within caps.
  * Throws SponsorshipError when the op cannot fit (the caller can then fall
  * back to self-paid gas or split the batch) — never silently under-provisions.
+ * `validUntil`: see {@link operationEnd}; without it, by this machine's clock.
  */
 export function sponsoredGasFields(
   est: GasEstimate,
   fees: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint },
   paymaster: Address,
   caps: PaymasterCaps = DEFAULT_PAYMASTER_CAPS,
+  validUntil: bigint = BigInt(Math.floor(Date.now() / 1000)) + OP_LIFETIME_S,
 ) {
   const pad = (g: bigint) => (g * 115n) / 100n; // 15% headroom on the estimate
   const preVerificationGas = pad(est.preVerificationGas);
@@ -106,13 +138,15 @@ export function sponsoredGasFields(
     callGasLimit,
     maxFeePerGas,
     maxPriorityFeePerGas: tip,
-    paymasterAndData: paymaster as Hex,
+    paymasterAndData: sponsoredPaymasterAndData(paymaster, validUntil),
   };
 }
 
 /**
  * Send a sponsored op. `bundler` is a viem BundlerClient created WITHOUT a
- * paymaster and with `account` set; `fees` gives the chain's fees (sponsor clamps them to the caps).
+ * paymaster, with `account` and `client` set; `fees` gives the chain's fees (sponsor clamps them to the caps).
+ * `onSigned` is told about the operation BEFORE it is sent: if the bundler's
+ * answer is lost, the caller can still find out what became of it.
  */
 export async function sendSponsoredUserOperation(args: {
   bundler: any;
@@ -121,6 +155,7 @@ export async function sendSponsoredUserOperation(args: {
   paymaster: Address;
   fees: () => Promise<{ maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }>;
   caps?: PaymasterCaps;
+  onSigned?: (op: SignedOperation) => void;
 }): Promise<Hex> {
   const { bundler, account, calls, paymaster } = args;
   const fees = await args.fees();
@@ -129,6 +164,7 @@ export async function sendSponsoredUserOperation(args: {
   const draft = await bundler.prepareUserOperation({
     account,
     calls,
+    nonce: await account.getNonce({ key: OP_NONCE_KEY }),
     paymasterAndData: "0x",
     ...fees,
     parameters: ["factory", "fees", "nonce", "signature"],
@@ -141,14 +177,25 @@ export async function sendSponsoredUserOperation(args: {
   });
   Object.assign(draft, est);
   // 2. sponsor within caps, 3. sign, 4. send as-is (no re-estimation)
+  const validUntil = await operationEnd(bundler.client);
   const op = {
     ...draft,
-    ...sponsoredGasFields(draft, fees, paymaster, args.caps),
+    ...sponsoredGasFields(draft, fees, paymaster, args.caps, validUntil),
   };
   op.signature = await account.signUserOperation(op);
   // Send EXACTLY the signed op. viem's sendUserOperation re-prepares when given
   // an account, which can re-estimate gas after signing and void the signature.
-  const { formatUserOperationRequest } = await import("viem/account-abstraction");
+  const { formatUserOperationRequest, getUserOperationHash } = await import("viem/account-abstraction");
+  args.onSigned?.({
+    hash: getUserOperationHash({
+      chainId: bundler.client.chain.id,
+      entryPointAddress: account.entryPoint.address,
+      entryPointVersion: account.entryPoint.version,
+      userOperation: { ...op, sender: account.address },
+    }),
+    nonce: op.nonce,
+    validUntil,
+  });
   return bundler.request({
     method: "eth_sendUserOperation",
     params: [formatUserOperationRequest(op), account.entryPoint.address],
@@ -288,6 +335,7 @@ export async function sendFuelUserOperation(args: {
   const draft = await bundler.prepareUserOperation({
     account,
     calls: [],
+    nonce: await account.getNonce({ key: OP_NONCE_KEY }),
     paymasterAndData: "0x",
     ...fees,
     parameters: ["factory", "fees", "nonce", "signature"],

@@ -219,6 +219,7 @@ contract FinalReviewDesk is Test {
         UserOperation memory op;
         op.sender = desk;
         op.verificationGasLimit = 100_000;
+        op.paymasterAndData = abi.encodePacked(address(v.paymaster), uint48(block.timestamp + 10 minutes));
         op.callData = abi.encodeWithSelector(
             bytes4(0xb61d27f6), address(v.sarrafRegistry), uint256(0), abi.encodeWithSignature("evaluate()")
         );

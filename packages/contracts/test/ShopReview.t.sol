@@ -97,8 +97,8 @@ contract ShopBuyerStepSponsorTest is PaymasterBase {
         for (uint256 i; i < OPS; ++i) {
             _run(_op(memberA1, _exec(address(iou), 0, abi.encodeCall(iou.setApprovalForAll, (handles, true)))));
         }
-        (, uint256 validAfter) = _validate(_op(memberA1, _call(escrow.reportProblem.selector, id)));
-        assertEq(validAfter, 0, "not deferred to tomorrow");
+        (, uint256 vd) = _validate(_op(memberA1, _call(escrow.reportProblem.selector, id)));
+        assertEq(_due(vd), 0, "not deferred to tomorrow");
     }
 
     function test_onlyTheBuyersDueStep_isSponsored() public {

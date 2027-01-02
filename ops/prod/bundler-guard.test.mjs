@@ -28,9 +28,11 @@ const PASSKEY = "0x" + "ab".repeat(32) + "cd".repeat(32);
 const CSW = parseAbi(["function ownerAtIndex(uint256) view returns (bytes)"]);
 const FACTORY = parseAbi(["function createAccount(bytes[] owners, uint256 nonce) payable returns (address)"]);
 
+/** An op's end time as the paymaster reads it: 6 bytes, `seconds` from now. */
+const end = (seconds) => Math.floor(Date.now() / 1000 + seconds).toString(16).padStart(12, "0");
 const base = (o = {}) => ({
   sender: SENDER, nonce: "0x0", initCode: "0x", callData: "0xb61d27f6", callGasLimit: "0x1", verificationGasLimit: "0x1",
-  preVerificationGas: "0x1", maxFeePerGas: "0x1", maxPriorityFeePerGas: "0x1", paymasterAndData: PM, signature: wrap(0, "0x" + "11".repeat(200)), ...o,
+  preVerificationGas: "0x1", maxFeePerGas: "0x1", maxPriorityFeePerGas: "0x1", paymasterAndData: PM + end(300), signature: wrap(0, "0x" + "11".repeat(200)), ...o,
 });
 /** An op signed by EOA (owner index 0), with the guard's own hash. */
 const signed = async (o = {}) => {
@@ -57,7 +59,7 @@ test("methods: app + health pass, debug and send-now are refused", async () => {
 
 test("sponsored by DovizirPaymaster, deployed CB account, passkey owner: forwarded", async () => {
   assert.equal(await guardCall(send(base()), ctx()), null);
-  assert.equal(await guardCall(send(base({ paymasterAndData: PM.toLowerCase() })), ctx()), null);
+  assert.equal(await guardCall(send(base({ paymasterAndData: PM.toLowerCase() + end(300) })), ctx()), null);
 });
 
 test("self-paid CB account (the app's fallback) is allowed", async () => {
@@ -105,6 +107,16 @@ test("a top-up passes only from a passkey owner", async () => {
   assert.match(await msg(send(op), c), /passkey/);
   const first = await signed({ ...topUp(3600), initCode: initFor([addrOwner(EOA.address)]) });
   assert.match(await msg(send(first), ctx()), /passkey/);
+});
+
+// An op that ends between Alto's simulation and the bundle reverts the whole handleOps (AA32).
+test("a sponsored op names its end time, and it is not too near", async () => {
+  for (const s of [-5, 0, 60, 115]) assert.match(await msg(send(base({ paymasterAndData: PM + end(s) })), ctx()), /ends too soon/, String(s));
+  assert.equal(await guardCall(send(base({ paymasterAndData: PM + end(130) })), ctx()), null);
+  for (const bad of ["", "00", end(300) + "00"]) assert.match(await msg(send(base({ paymasterAndData: PM + bad })), ctx()), /paymaster not allowed/, bad);
+  // An end time is not a top-up: an address owner may sign it.
+  const c = ctx(chain(CB_PROXY_CODE, implSlot, addrOwner(EOA.address)));
+  assert.equal(await guardCall(send(await signed()), c), null);
 });
 
 test("another paymaster, or paymaster data appended, is refused", async () => {
@@ -223,7 +235,7 @@ test("rc4 lanes: known = sponsored send of a known sender; other sends; everythi
   assert.equal(laneOf(send(base()), c), "known");
   assert.equal(laneOf(send(base({ sender: SENDER.toUpperCase().replace("0X", "0x") })), c), "known");
   assert.equal(laneOf(send(base({ paymasterAndData: "0x" })), c), "send"); // self-paid: not the known lane
-  assert.equal(laneOf(send(base({ paymasterAndData: PM + "00" })), c), "send");
+  assert.equal(laneOf(send(base({ paymasterAndData: PM })), c), "send");
   for (const m of ["eth_estimateUserOperationGas", "eth_getUserOperationReceipt", "eth_getUserOperationByHash", "eth_chainId",
     "eth_supportedEntryPoints", "pimlico_getUserOperationGasPrice", "pimlico_getUserOperationStatus", "debug_bundler_clearState"]) {
     assert.equal(laneOf({ method: m, params: [] }, c), "read", m);

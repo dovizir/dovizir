@@ -69,6 +69,7 @@ contract SealedNewSarrafsTest is Test {
         vm.prank(payer);
         v.iou.safeTransferFrom(payer, address(v.sealedPay), id, 1e6, abi.encode(seal));
         op.sender = opener;
+        op.paymasterAndData = abi.encodePacked(address(v.paymaster), uint48(block.timestamp + 10 minutes));
         op.callData = abi.encodeWithSelector(
             bytes4(0xb61d27f6),
             address(v.sealedPay),

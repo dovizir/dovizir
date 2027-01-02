@@ -23,7 +23,7 @@ const { privateKeyToAccount } = require("viem/accounts");
 const { toCoinbaseSmartAccount, createBundlerClient, formatUserOperationRequest } = require("viem/account-abstraction");
 const vreq = createRequire(require.resolve("viem"));
 const { P256, PublicKey, Signature, WebAuthnP256, Hex: OxHex } = vreq("ox");
-const { sponsoredGasFields, readPaymasterCaps, sendFuelUserOperation } = await import("../../packages/sdk/src/sponsor.ts");
+const { operationEnd, sponsoredGasFields, readPaymasterCaps, sendFuelUserOperation } = await import("../../packages/sdk/src/sponsor.ts");
 const { tankAbi, tankSwapAbi, minimumOut } = await import("../../packages/sdk/src/tank.ts");
 
 const dep = JSON.parse(readFileSync(process.env.E2E_DEPLOYMENT, "utf8"));
@@ -83,7 +83,7 @@ async function measure(label, account, calls) {
   const draft = await bundler.prepareUserOperation({ account, calls, paymasterAndData: "0x", ...f, parameters: ["factory", "fees", "nonce", "signature"] });
   const est = await bundler.estimateUserOperationGas({ ...draft, account, paymasterAndData: "0x", stateOverride: [{ address: account.address, balance: 10n ** 18n }] });
   Object.assign(draft, est);
-  const op = { ...draft, ...sponsoredGasFields(draft, f, dep.paymaster, caps) };
+  const op = { ...draft, ...sponsoredGasFields(draft, f, dep.paymaster, caps, await operationEnd(pub)) };
   op.signature = await account.signUserOperation(op);
   const hash = await bundler.request({ method: "eth_sendUserOperation", params: [formatUserOperationRequest(op), account.entryPoint.address] });
   const r = await bundler.waitForUserOperationReceipt({ hash, timeout: 60_000 });

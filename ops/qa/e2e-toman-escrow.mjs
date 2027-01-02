@@ -28,7 +28,7 @@ const {
 } = require("viem");
 const { privateKeyToAccount } = require("viem/accounts");
 const { toCoinbaseSmartAccount, createBundlerClient, formatUserOperationRequest } = require("viem/account-abstraction");
-const { sponsoredGasFields, readPaymasterCaps } = await import("../../packages/sdk/src/sponsor.ts");
+const { operationEnd, sponsoredGasFields, readPaymasterCaps } = await import("../../packages/sdk/src/sponsor.ts");
 
 const RPC = process.env.E2E_RPC, BUNDLER = process.env.E2E_BUNDLER, DEP_FILE = process.env.E2E_DEPLOYMENT;
 if (!RPC || !BUNDLER || !DEP_FILE) throw new Error("usage: E2E_RPC=… E2E_BUNDLER=… E2E_DEPLOYMENT=… e2e-toman-escrow.mjs");
@@ -142,7 +142,7 @@ async function sponsored(what, call) {
   const calls = [{ to: dep.tomanEscrow, data: encodeFunctionData({ abi: A, ...call }) }];
   const draft = await bc.prepareUserOperation({ account, calls, paymasterAndData: "0x", ...f, parameters: ["factory", "fees", "nonce", "signature"] });
   const est = await bc.estimateUserOperationGas({ ...draft, account, paymasterAndData: "0x", stateOverride: [{ address: cust, balance: 10n ** 18n }] });
-  const op = { ...draft, ...est, ...sponsoredGasFields({ ...est }, f, dep.paymaster, caps) };
+  const op = { ...draft, ...est, ...sponsoredGasFields({ ...est }, f, dep.paymaster, caps, await operationEnd(pub)) };
   op.signature = await account.signUserOperation(op);
   let hash;
   try { hash = await bc.request({ method: "eth_sendUserOperation", params: [formatUserOperationRequest(op), EP] }); }

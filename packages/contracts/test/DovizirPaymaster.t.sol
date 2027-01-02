@@ -11,6 +11,8 @@ import {RecoveryModule} from "../src/RecoveryModule.sol";
 contract DovizirPaymasterTest is PaymasterBase {
     function _vd(UserOperation memory op) internal returns (uint256 vd) {
         (, vd) = _validate(op);
+        assertEq(uint48(vd >> 160), block.timestamp + 10 minutes, "ends when the op says");
+        vd &= ~(uint256(type(uint48).max) << 160);
     }
 
     function _pin(address sender) internal {

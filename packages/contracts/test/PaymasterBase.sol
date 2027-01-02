@@ -147,14 +147,14 @@ abstract contract PaymasterBase is ArmBase {
         pm.depositFor{value: 1 ether}(sarrafA);
     }
 
-    function _op(address sender, bytes memory callData) internal pure returns (UserOperation memory op) {
+    function _op(address sender, bytes memory callData) internal view returns (UserOperation memory op) {
         op.sender = sender;
         op.callData = callData;
         op.callGasLimit = 100_000;
         op.verificationGasLimit = VGL;
         op.preVerificationGas = 50_000;
         op.maxFeePerGas = PRICE;
-        op.paymasterAndData = "";
+        op.paymasterAndData = abi.encodePacked(address(pm), uint48(block.timestamp + 10 minutes));
     }
 
     function _exec(address target, uint256 value, bytes memory data) internal pure returns (bytes memory) {
@@ -171,6 +171,11 @@ abstract contract PaymasterBase is ArmBase {
 
     function _validate(UserOperation memory op) internal returns (bytes memory ctx, uint256 vd) {
         return ep.validate(pm, op);
+    }
+
+    /// From when the EntryPoint lets an op run that is validated now (0: at once).
+    function _due(uint256 validationData) internal pure returns (uint256) {
+        return validationData >> 208;
     }
 
     /// Validate and settle one op; returns what the EntryPoint took.
