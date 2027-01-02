@@ -18,6 +18,7 @@
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
+import { confirmAction } from "./confirm-action.mjs";
 
 const pwReq = createRequire(process.env.PLAYWRIGHT_FROM ?? "/home/dovizir/tools/pw/package.json");
 const { chromium } = pwReq("playwright-core");
@@ -228,10 +229,12 @@ try {
   await open(admin);
   await admin.getByTestId("admin-approver-new").fill(APPROVER.address);
   await admin.getByTestId("admin-approver-set").click();
+  await confirmAction(admin);
   await until(async () => (await read(DEP.sarrafRegistry, "businessApprover")) === APPROVER.address, "approver set");
   await admin.getByTestId("admin-new-gas").fill("50");
   await admin.getByTestId("admin-new-gas-set").click();
-  await admin.getByText(/^50 /).first().waitFor();
+  await confirmAction(admin);
+  await admin.getByTestId("admin-new-gas-now").getByText(/50 /).waitFor();
   await shot(admin, "admin-maintainer", '[data-testid="admin-business"]');
 
   step("the maintainer takes a handle away");
@@ -256,11 +259,13 @@ try {
   ok((await approver.getByTestId("admin-new-gas").count()) === 0, "the approver sees only the business check");
   await approver.getByTestId("admin-business-who").fill(D);
   await approver.getByTestId("admin-business-approve").click();
+  await confirmAction(approver);
   await until(async () => (await read(DEP.sarrafRegistry, "businessApprovedAt", [D])) > 0n, "approved on chain");
   await approver.getByText(/Last checked on/).waitFor();
   await shot(approver, "approver-approved", '[data-testid="admin-business-withdraw"]');
   await approver.getByTestId("admin-business-reason").fill("The shop has closed");
   await approver.getByTestId("admin-business-withdraw").click();
+  await confirmAction(approver);
   await until(async () => (await read(DEP.sarrafRegistry, "approvalEndsAt", [D])) > 0n, "the withdrawal has a date");
   await approver.getByText(/The approval ends on/).waitFor();
   await shot(approver, "approver-withdrawn", '[data-testid="admin-business-state"]');

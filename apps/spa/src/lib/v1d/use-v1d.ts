@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
 import { useAccount, usePublicClient, useWriteContract, useSignTypedData } from "wagmi";
 import { isAddress, type Abi, type Hex } from "viem";
 import { buildDeskAccessTypedData, getChainId, getProtocolGuard } from "@dovizir/sdk";
@@ -8,6 +9,7 @@ import { useAddresses } from "@/lib/hooks/use-addresses";
 import { INDEXER_URL } from "@/lib/indexer";
 import { scrub } from "@/lib/directory";
 import type { JoinRow } from "@/lib/v1h/verify-join";
+import { followSent, forgetSent, LATE_MS, rememberedSent, rememberSent, sentKey, type Sent } from "./sent";
 
 export const fmt6 = (v: bigint) =>
   (Number(v) / 1e6).toLocaleString("en-US", { maximumFractionDigits: 2 });
@@ -28,31 +30,112 @@ export function parseAccount(raw: string): Hex | null {
   return m ? (m[0] as Hex) : null;
 }
 
-export type TxState = { status: "idle" | "pending" | "done" | "error"; hash?: Hex; error?: string };
+export type TxState = {
+  status: "idle" | "pending" | "done" | "error";
+  /** With "pending": it is sent, and can no longer be taken back here. */
+  hash?: Hex;
+  /** Sent, and taking longer than usual. */
+  late?: boolean;
+  error?: string;
+  /** `error` is a whole sentence in the reader's language. */
+  plain?: boolean;
+};
 
-/** One write at a time with visible state: wallet prompt -> mined -> done/error. */
-export function useTx() {
+/** An end that already has its words. `shown`: this page still shows that transaction. */
+class Ended extends Error {
+  constructor(words: string, readonly shown: boolean) {
+    super(words);
+  }
+}
+
+/**
+ * One write at a time with visible state: wallet prompt -> mined -> done/error.
+ * Once there is a hash it stays "pending" until the chain says how that
+ * transaction ended, however long it takes (sent.ts).
+ *
+ * `keep` names an action to remember: after a reload it is still pending, and
+ * send() refuses a second one meanwhile. `onKept` runs when one that was
+ * picked up again is done.
+ */
+export function useTx(keep?: string, onKept?: () => void) {
   const publicClient = usePublicClient();
+  const { address } = useAccount();
   const { writeContractAsync } = useWriteContract();
+  const t = useTranslations("v1d");
   const [state, setState] = useState<TxState>({ status: "idle" });
+  const key = keep && address ? sentKey(getChainId(), address, keep) : null;
+  /** What is being waited for here, and shown. */
+  const following = useRef<{ hash: Hex; key: string | null } | null>(null);
 
-  async function send(req: { address: Hex; abi: Abi; functionName: string; args?: readonly unknown[] }) {
+  async function follow(sent: Sent, k: string | null, onDone?: () => void): Promise<Hex> {
+    const here = { hash: sent.hash, key: k };
+    following.current = here;
+    const mine = () => following.current === here;
+    setState({ status: "pending", hash: sent.hash, late: Date.now() - sent.at > LATE_MS });
+    const r = await followSent(publicClient!, sent, {
+      late: () => mine() && setState({ status: "pending", hash: sent.hash, late: true }),
+      learned: k ? (s) => void (rememberedSent(k)?.hash === s.hash && rememberSent(k, s)) : undefined,
+    });
+    if (k) forgetSent(k, sent.hash);
+    const shown = mine();
+    if (shown) following.current = null;
+    if (r.end === "done") {
+      if (shown) {
+        setState({ status: "done", hash: r.hash });
+        onDone?.();
+      }
+      return r.hash;
+    }
+    throw new Ended(t(r.end === "refused" ? "txRefused" : r.end === "cancelled" ? "txCancelled" : "txUnknown"), shown);
+  }
+
+  function fail(e: unknown) {
+    if (e instanceof Ended && !e.shown) return;
+    // viem calls anything our connector throws "unknown": its own words are in `details`.
+    const err = e as { shortMessage?: string; details?: string; message: string };
+    const msg = (err.shortMessage?.startsWith("An unknown RPC error") && err.details) || err.shortMessage || err.message;
+    setState({ status: "error", error: scrub(msg).slice(0, 240), plain: e instanceof Ended });
+  }
+
+  /** One sent before a reload, or from another tab. */
+  function pickUp(k: string, sent: Sent) {
+    if (following.current?.hash === sent.hash) return;
+    follow(sent, k, onKept).catch(fail);
+  }
+
+  useEffect(() => {
+    // Another account, or another sarraf in the same form: what is shown belongs to the one before.
+    if (following.current && following.current.key !== key) {
+      following.current = null;
+      setState({ status: "idle" });
+    }
+    const sent = key && rememberedSent(key);
+    if (sent && publicClient) pickUp(key, sent);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, !publicClient]);
+
+  async function send(req: { address: Hex; abi: Abi; functionName: string; args?: readonly unknown[]; value?: bigint; chainId?: number }) {
+    const before = key && rememberedSent(key);
+    if (before) {
+      pickUp(key, before);
+      return undefined;
+    }
     setState({ status: "pending" });
     try {
       const hash = await writeContractAsync(req as never);
-      setState({ status: "pending", hash });
-      await publicClient!.waitForTransactionReceipt({ hash });
-      setState({ status: "done", hash });
-      return hash;
+      const sent: Sent = { hash, at: Date.now() };
+      if (key) rememberSent(key, sent);
+      return await follow(sent, key);
     } catch (e) {
-      // viem calls anything our connector throws "unknown": its own words are in `details`.
-      const err = e as { shortMessage?: string; details?: string; message: string };
-      const msg = (err.shortMessage?.startsWith("An unknown RPC error") && err.details) || err.shortMessage || err.message;
-      setState({ status: "error", error: scrub(msg).slice(0, 240) });
+      fail(e);
       return undefined;
     }
   }
-  return { state, send, reset: () => setState({ status: "idle" }) };
+  /** Clears what an ended one said; one that is remembered and still on its way stays. */
+  const reset = () => {
+    if (!(keep && following.current)) setState({ status: "idle" });
+  };
+  return { state, send, reset };
 }
 
 /** Desk access signature, cached ~9 minutes in memory (server TTL is 10). */

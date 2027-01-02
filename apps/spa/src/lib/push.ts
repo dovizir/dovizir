@@ -24,10 +24,13 @@ export const PUSH_STRING_KEYS = [
   "tomanAnswer", "tomanAnswerDispute", "tomanAnswerOwner", "tomanCounted", "tomanReleased", "generic",
 ] as const;
 export type PushStringKey = (typeof PUSH_STRING_KEYS)[number];
+/** The maintainer app's two alerts (catalogue: maintainer.push). */
+export const MAINTAINER_PUSH_KEYS = ["maintainerUrgent", "maintainerDaily"] as const;
+type MaintainerPushKey = (typeof MAINTAINER_PUSH_KEYS)[number];
 export interface PushStrings {
   locale: string;
   dir: "rtl" | "ltr";
-  n: Record<PushStringKey, { title: string; body: string }>;
+  n: Record<PushStringKey | MaintainerPushKey, { title: string; body: string }>;
 }
 
 export type PushState = "unsupported" | "unavailable" | "denied" | "off" | "on";

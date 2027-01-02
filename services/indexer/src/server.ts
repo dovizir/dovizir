@@ -21,6 +21,7 @@
  *   POST /sarraf-requests, * /admin/sarraf-requests   "my sarraf does not use Dovizir" form (sarraf-requests.ts)
  *   POST /members/shop           desk-signed shop mark;  GET /members/:addr/shop
  *   GET  /push/key, POST|DELETE /push/subscribe   web push (push.ts; best effort)
+ *   *    /maintainer/decisions…    the maintainer app's decisions (maintainer-routes.ts)
  *   *    /toman/*, POST /admin/toman-settings   toman through representatives (toman-routes.ts)
  */
 import { dirname, join } from "node:path";
@@ -54,6 +55,7 @@ import { registerAdminRoutes } from "./admin-routes.js";
 import { registerShopRoutes } from "./shop.js";
 import { mountPledges } from "./pledges.js";
 import { mountSarrafRequests, openSarrafRequestsDb } from "./sarraf-requests.js";
+import { businessChanges, registerBusinessDetails } from "./business-details.js";
 import { registerOpsRoutes } from "./ops.js";
 import { redactErrorReplies, redactProcessOutput } from "./redact.js";
 import { paymasterViews, entryPointViews, issuanceViews } from "./ops-abi.js";
@@ -66,7 +68,13 @@ import {
   registerPushRoutes,
   webPushSender,
   type Notifier,
+  type PushService,
 } from "./push.js";
+import { mountMaintainer, optional, type GasSource } from "./maintainer.js";
+import { viemMaintainerChain, viemRefusalChain } from "./maintainer-chain.js";
+import { collectorFrom } from "./maintainer-routes.js";
+import { dailyHour } from "./maintainer-alerts.js";
+import type { FindSuspicious } from "./maintainer-suspicious.js";
 import { createRecoveryAlerter, initRecoveryAlertSchema } from "./recovery-alerts.js";
 import { createCodeSender } from "./code-sender.js";
 import { registerRecoveryRoutes, type ModuleRequest } from "./recovery-routes.js";
@@ -77,7 +85,7 @@ import { loadDataKey } from "./toman-crypto.js";
 import { keeperStore, keeperTick, viemEscrowChain, viemKeeperChain, watchDeal } from "./toman-escrow-chain.js";
 import { viemDisputeChain } from "./toman-disputes.js";
 import { viemAnswerChain } from "./toman-answers.js";
-import { createWalletClient, defineChain, http } from "viem";
+import { createWalletClient, defineChain, http, parseEther } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
 const guardAbi = parseAbi(["function maintainer() view returns (address)"]);
@@ -106,6 +114,7 @@ async function main() {
   // stack scripts point it at indexer-secrets.env / qa secrets.env) and are
   // generated there on first start. Unset = push off; the app works without it.
   let notify: Notifier | undefined;
+  let pushService: PushService | undefined;
   let recoveryTick: (() => void) | undefined;
   let vapidPublic: string | null = null;
   const vapidFile = process.env.PUSH_SECRETS_FILE;
@@ -119,6 +128,7 @@ async function main() {
         log: (m) => console.log(`[push] ${m}`),
       });
       notify = push.notify;
+      pushService = push;
       // Recovery alerts: durable schedule in sqlite, ticked after each sync pass
       // and every minute (so reminders still go out while the RPC is down).
       const alerter = createRecoveryAlerter({ db, push, log: (m) => console.log(`[push] ${m}`) });
@@ -143,12 +153,14 @@ async function main() {
   const configured = addressesConfigured(cfg);
   const stop = { stopped: false };
   let afterRecovery: (() => void) | undefined;
+  let afterMaintainer: (() => void) | undefined;
   if (configured) {
     const client = makeClient(cfg.rpcUrl);
     const sources = buildSources(cfg);
     void runSyncLoop({ db, cfg, client, sources, notify, afterSync: () => {
       recoveryTick?.();
       afterRecovery?.();
+      afterMaintainer?.();
     }, log: (m) => console.log(`[sync] ${m}`) }, stop);
   } else {
     console.warn(
@@ -570,6 +582,69 @@ async function main() {
     },
   });
   afterRecovery = () => void recovery.tick().catch((e) => console.log(`[recovery] ${(e as Error).name}`));
+
+  // The maintainer app (maintainer.ts). Thresholds: the names and defaults of ops/prod/health.mjs.
+  const celo = cfg.chainId === 42220 || cfg.chainId === 11142220;
+  const gasMin = (name: string, onCelo: string, other: string) => {
+    const set = process.env[name]?.trim() ?? "";
+    return parseEther(/^\d+(\.\d+)?$/.test(set) ? set : celo ? onCelo : other);
+  };
+  const gasSources: GasSource[] = [
+    ["executor", cfg.bundlerExecutor, gasMin("MIN_EXECUTOR", "20", "0.02")] as const,
+    ["utility", cfg.bundlerUtility, gasMin("MIN_UTILITY", "5", "0.01")] as const,
+    ["keeper", keeperAccount?.address ?? ZERO, gasMin("MIN_KEEPER", "1", "0.001")] as const,
+  ].map(([role, address, minimum]) => ({ role, address, minimum, balance: () => chainClient.getBalance({ address: address as `0x${string}` }) }));
+  gasSources.push({
+    role: "paymaster",
+    address: A.paymaster,
+    minimum: gasMin("MIN_PAYMASTER", "20", "0.05"),
+    balance: () => chainClient.readContract({ address: A.paymaster, abi: paymasterViews, functionName: "maintainerFund" }),
+  });
+  const services: Record<string, () => Promise<unknown>> = {};
+  const appUrl = process.env.APP_URL?.trim();
+  const bundlerUrl = process.env.BUNDLER_URL?.trim();
+  const ask = async (url: string, init: RequestInit = {}) => {
+    const r = await fetch(url, { ...init, signal: AbortSignal.timeout(10_000) });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r;
+  };
+  if (appUrl) services.app = async () => void (await (await ask(appUrl)).body?.cancel());
+  if (bundlerUrl)
+    services.bundler = async () => {
+      const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_supportedEntryPoints", params: [] });
+      const r = (await (await ask(bundlerUrl, { method: "POST", headers: { "content-type": "application/json" }, body })).json()) as { result?: string[] };
+      if (!r.result?.some((e) => e.toLowerCase() === A.entryPoint)) throw new Error("EntryPoint not served");
+    };
+  const warn = (m: string) => console.warn(`[maintainer] ${m}`);
+  const part = <T>(file: string, name: string) => optional<T>(new URL(file, import.meta.url), name, warn);
+  const collector = collectorFrom(process.env.MAINTAINER_COLLECTOR_TOKEN, warn);
+  const maintainerApp = mountMaintainer(app, {
+    db,
+    startBlock: cfg.startBlock,
+    reader,
+    maintainer,
+    guard: cfg.protocolGuard,
+    chain: viemMaintainerChain(chainClient, A),
+    gas: () => gasSources.filter((g) => g.address !== ZERO),
+    services,
+    findSuspicious: await part<FindSuspicious>("./maintainer-rules.ts", "findSuspicious"),
+    businessChanges: (events) => businessChanges(db, events),
+    refusals: cfg.tomanEscrow === ZERO ? null : viemRefusalChain(chainClient, cfg.tomanEscrow, cfg.startBlock),
+    names: () => {
+      const profiles = loadProfiles(profilesPath);
+      return (s) => profiles[s]?.name;
+    },
+    push: pushService,
+    collector,
+    dailyHour: dailyHour(process.env.MAINTAINER_DAILY_HOUR_UTC),
+    maxLag: Number(process.env.MAX_LAG) || undefined,
+    log: (m) => console.log(`[maintainer] ${m}`),
+  });
+  registerBusinessDetails(app, { db, chainId: cfg.chainId, guard: cfg.protocolGuard, chain: chainClient, reader, roles: maintainerApp.roles, collector, key: tomanKey });
+  if (configured) {
+    afterMaintainer = () => void maintainerApp.afterSync();
+    setInterval(() => void maintainerApp.tick(), 60_000).unref();
+  }
 
   // Offline notes are out of v1: off unless explicitly enabled.
   registerSerialRoutes(app, { db, now, enabled: process.env.INDEXER_ENABLE_NOTES === "1" });

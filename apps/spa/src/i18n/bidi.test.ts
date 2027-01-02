@@ -95,7 +95,8 @@ describe("RTL catalogues carry no stray English", () => {
       const stray = flatten(msgs)
         .filter(([k]) => !LEGACY.test(k) && !NEEDS_NATIVE[locale]?.has(k))
         .flatMap(([k, v]) => {
-          const text = v.replace(/\{\s*\w+\s*,/g, "{").replace(/\{[^{}]*\}/g, "").replace(/https?:\/\/\S+/g, "").replace(/0x[0-9a-fA-F…]+/g, "");
+          // A tag (<sum>…</sum>) names a component: only what is inside it reaches the reader.
+          const text = v.replace(/<\/?[a-z]+>/g, "").replace(/\{\s*\w+\s*,/g, "{").replace(/\{[^{}]*\}/g, "").replace(/https?:\/\/\S+/g, "").replace(/0x[0-9a-fA-F…]+/g, "");
           const words = (text.match(/[A-Za-z][A-Za-z0-9-]*/g) ?? []).filter((w) => !LATIN_OK.has(w));
           return words.length ? [`${k}: ${words.join(" ")}`] : [];
         });
