@@ -638,7 +638,7 @@ try {
   if (sentBy !== KEEPER) problems.push(`the signed answer was sent by ${sentBy}, not by the keeper`);
   const { gasUsed } = await pub.getTransactionReceipt({ hash: opened.transactionHash });
   console.log(`  the signed answer took ${gasUsed} gas`);
-  if (gasUsed > 500_000n) problems.push(`the signed answer took ${gasUsed} gas: too near the server's limit (RELAY_GAS)`);
+  if (gasUsed > 200_000n) problems.push(`the signed answer took ${gasUsed} gas: too near the server's limit (RELAY_GAS)`);
   await go(cust, `/toman-dispute?deal=${s3.dealId}&part=0`);
   await cust.locator("[data-testid=dispute-reason][data-reason='1']").waitFor();
   await shotDispute(cust, "customer-dispute-signed", "[data-testid=dispute-judges]");

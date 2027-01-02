@@ -162,8 +162,11 @@ part is Confirmed (event `ReceivedBySilence`) and paid like any other.
   `StepRouter` (below). If that is used up or down, the receiver signs
   `NotReceived(dealId, partId, reason)` (EIP-712) and anyone sends it with
   `disputeBySignature`; the indexer does so from the keeper's key
-  (`POST /toman/disputes/:deal/:part/not-received`), with at most 1,000,000 gas
-  each and 12 a day per account.
+  (`POST /toman/disputes/:deal/:part/not-received`), with at most 250,000 gas
+  each and 12 a day per account. All accounts together get 100 a day for deals
+  the server recorded, and 24 a day for other deals, where the part must be at
+  least 1 USDT. The server never spends the last 3,000,000 gas' worth of the
+  keeper's balance on them: that is kept for the keeper's own steps.
 - **Anyone may call `settle`** and pays its gas; the keeper does it normally.
   If it has not, the payer's app offers "Release the hawala now" once the time
   has passed.
@@ -300,9 +303,14 @@ refusal commits (so a reroll needs both sides to stay silent AND the keeper
 to be down), `settle` once `dueAt` has passed, and `payOut` for confirmed
 parts held back by a dispute. It follows every part from the escrow's own
 events, also one added by a split, and looks first at the part that has waited
-longest. A part that was never marked sent, in a deal this server does not
-know, is dropped once its time has passed (its owner settles it); linking the
-deal brings it back. It also sends signed "not received" answers
+longest. Anybody can open worthless deals in the escrow,
+so a deal this server did not record gets little: a part that was never marked
+sent is dropped once its time has passed (its owner settles it), a part below
+1 USDT is dropped at once, and all such deals together get 20 transactions a
+day. The parties can take the same steps themselves, and linking the deal brings
+it back. One pass pays for at most 10 transactions, also counting those that
+were mined and failed; a part whose transaction failed waits 1 minute, then 2,
+then 4, up to a day. It also sends signed "not received" answers
 (`disputeBySignature`) for receivers whose own step could not be paid. It sends from its own key,
 `TOMAN_KEEPER_KEY` in the indexer's secrets: an EOA holding a little gas
 coin, never a party's key and never the paymaster. Unset or malformed: the
