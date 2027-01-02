@@ -1,5 +1,6 @@
 "use client";
 
+import { plainError } from "@/lib/embedded/sponsor-message";
 import { RecipientBlockedNote } from "@/components/recovery/holding-note";
 import { useRecipientBlocked } from "@/lib/recovery/state";
 import { FiatAmount } from "@/components/fiat-amount";
@@ -122,7 +123,7 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
       onChange();
       await detail.refetch();
     } catch (e) {
-      setError((e as Error).message);
+      setError(plainError(e));
     } finally {
       setBusy(false);
     }

@@ -1,17 +1,19 @@
 /**
- * Waits for an operation the bundler has taken. A slow network or a failed read
+ * How an operation ended, by the chain itself.
+ * Waits for one the bundler has taken. A slow network or a failed read
  * says nothing about it, so the wait goes on until the chain itself shows how it
  * ended: a receipt, or a block after its end time in which its nonce is unused.
  * Only then can it never run, and only then is the person told to try again. If
  * the chain cannot say within WAIT_MS, they are told that nobody knows.
  */
-import type { Hex } from "viem";
+import { parseAbi, type Address, type Hex, type PublicClient } from "viem";
 import type { UserOperationReceipt } from "viem/account-abstraction";
+import { OP_NONCE_KEY } from "@dovizir/sdk";
+import { MAX_TAIL_BLOCKS } from "@/lib/v1c/recovery-opt";
 import { sponsorMessage } from "./sponsor-message";
 
 export const WAIT_MS = 10 * 60_000;
-/** An operation whose nonce is used has run, or another one has in its place.
- *  Its receipt may come this much later. */
+/** Nobody can say how it ended although the chain was asked: its receipt may still come this much later. */
 export const RECEIPT_MS = 60_000;
 
 /** "open": it can still run. "used": its nonce is used. "over": it can never run. */
@@ -21,6 +23,61 @@ export type Fate = "open" | "used" | "over";
 export function fateAt(op: { nonce: bigint; validUntil?: bigint }, block: { nonce: bigint; timestamp: bigint }): Fate {
   if (block.nonce > op.nonce) return "used";
   return op.validUntil !== undefined && block.timestamp > op.validUntil ? "over" : "open";
+}
+
+/** It can never run: trying again is safe. */
+export class NeverRan extends Error {
+  constructor() {
+    super(sponsorMessage("ended"));
+  }
+}
+
+const entryPointAbi = parseAbi([
+  "function getNonce(address, uint192) view returns (uint256)",
+  "event UserOperationEvent(bytes32 indexed userOpHash, address indexed sender, address indexed paymaster, uint256 nonce, bool success, uint256 actualGasCost, uint256 actualGasUsed)",
+]);
+
+export type End =
+  | { end: "open" | "never" | "unknown" }
+  | { end: "ran"; success: boolean; tx: Hex; block: bigint };
+
+/** Blocks to look through at most, in steps the RPC allows. */
+const LOOK_STEPS = 50n;
+
+type Asked = { hash: Hex; nonce: bigint; validUntil?: bigint; block: bigint };
+
+/**
+ * How it ended, from the chain alone, now. A used nonce names the operation
+ * that used it in the EntryPoint's event: only finding THAT one settles
+ * whether it was ours. Finding nothing settles nothing (a node that is behind).
+ * Throws when the chain could not be asked at all.
+ */
+export async function endOf(pub: Pick<PublicClient, "getBlock" | "readContract" | "getLogs">, entryPoint: Address, sender: Address, op: Asked): Promise<End> {
+  const { number, timestamp } = await pub.getBlock();
+  const nonce = await pub.readContract({ address: entryPoint, abi: entryPointAbi, functionName: "getNonce", args: [sender, OP_NONCE_KEY], blockNumber: number });
+  const fate = fateAt(op, { nonce, timestamp });
+  if (fate !== "used") return { end: fate === "over" ? "never" : "open" };
+  try {
+    let from = op.block;
+    for (let i = 0n; i < LOOK_STEPS && from <= number; i++, from += MAX_TAIL_BLOCKS) {
+      const to = from + MAX_TAIL_BLOCKS - 1n;
+      const logs = await pub.getLogs({ address: entryPoint, event: entryPointAbi[1], args: { sender }, fromBlock: from, toBlock: to < number ? to : number });
+      const it = logs.find((l) => l.args.nonce === op.nonce);
+      if (!it) continue;
+      if (it.args.userOpHash?.toLowerCase() !== op.hash.toLowerCase()) return { end: "never" };
+      return { end: "ran", success: !!it.args.success, tx: it.transactionHash!, block: it.blockNumber! };
+    }
+  } catch {
+    /* these logs cannot be read here */
+  }
+  return { end: "unknown" };
+}
+
+/** The bundler holds ANOTHER operation with the same nonce, and so did not take this one. */
+export function conflicts(e: unknown): boolean {
+  for (let x = e as { message?: string; cause?: unknown } | undefined; x; x = x.cause as typeof x)
+    if (/already (present )?in (the )?mempool|same sender and nonce|another deployment operation/i.test(x.message ?? "")) return true;
+  return false;
 }
 
 /**
@@ -37,27 +94,34 @@ export function unanswered(e: unknown): boolean {
   return false;
 }
 
+/** What the callers need of a receipt. */
+export type Mined = { success: boolean; receipt: { blockNumber: bigint; transactionHash: Hex } };
+
 export async function mined(
   bundler: { waitForUserOperationReceipt(a: { hash: Hex; timeout?: number }): Promise<UserOperationReceipt> },
   hash: Hex,
-  o: { fate?: () => Promise<Fate>; pause?: (ms: number) => Promise<unknown>; now?: () => number } = {},
-): Promise<UserOperationReceipt> {
+  o: { end?: () => Promise<End>; waitMs?: number; pause?: (ms: number) => Promise<unknown>; now?: () => number } = {},
+): Promise<Mined> {
   const pause = o.pause ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   const now = o.now ?? Date.now;
-  let until = now() + WAIT_MS;
+  let until = now() + (o.waitMs ?? WAIT_MS);
   let used = false;
+  let last = false;
   for (;;) {
     // Before the receipt is asked for: one that came in between is then seen.
-    const fate = (await o.fate?.().catch(() => undefined)) ?? "open";
+    const e: End = (await o.end?.().catch(() => undefined)) ?? { end: "open" };
+    if (e.end === "ran") return { success: e.success, receipt: { blockNumber: e.block, transactionHash: e.tx } };
     try {
-      return await bundler.waitForUserOperationReceipt({ hash, timeout: fate === "over" ? 1_000 : 15_000 });
+      return await bundler.waitForUserOperationReceipt({ hash, timeout: e.end === "never" ? 1_000 : 15_000 });
     } catch {
-      if (fate === "over") throw new Error(sponsorMessage("ended"));
-      if (fate === "used" && !used) {
+      if (e.end === "never") throw new NeverRan();
+      if (e.end === "unknown" && !used) {
         used = true;
         until = Math.min(until, now() + RECEIPT_MS);
       }
-      if (now() >= until) throw new Error(sponsorMessage("unconfirmed"));
+      // A phone that slept past the end asks once more: what it knows is from before.
+      if (last) throw new Error(sponsorMessage("unconfirmed"));
+      last = now() >= until;
       await pause(2_000);
     }
   }

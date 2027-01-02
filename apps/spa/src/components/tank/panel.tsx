@@ -13,7 +13,8 @@ import { sendBatch, sendFuel } from "@/lib/embedded/send";
 import { erc20Abi } from "@/lib/v1d/abi";
 import { fmt6, useV1 } from "@/lib/v1d/use-v1d";
 import { formatNative } from "@/lib/v1d/desk-math";
-import { BAD_PRICE, takeBackCalls, takeBackMinimum } from "@/lib/tank/price";
+import { sponsorMessage, unconfirmed } from "@/lib/embedded/sponsor-message";
+import { BAD_PRICE, NO_PRICE, takeBackCalls, takeBackMinimum } from "@/lib/tank/price";
 import { useTank } from "@/lib/tank/use-tank";
 import { scrub } from "@/lib/directory";
 
@@ -69,7 +70,13 @@ export function TankPanel() {
       setStatus({ kind: "ok", text: done });
     } catch (e) {
       const why = (e as { shortMessage?: string }).shortMessage ?? (e as Error).message;
-      setStatus({ kind: "error", text: why === "top-up-failed" ? failed : why === BAD_PRICE ? t("badPrice") : `${t("error")} ${scrub(why).slice(0, 160)}` });
+      const text =
+        why === "top-up-failed" ? failed
+        : why === BAD_PRICE ? t("badPrice")
+        : why === NO_PRICE ? t("unavailable")
+        : unconfirmed(e) ? sponsorMessage("unconfirmed") // it may have gone through
+        : `${t("error")} ${scrub(why).slice(0, 160)}`;
+      setStatus({ kind: "error", text });
     }
     refresh();
   }
@@ -86,7 +93,7 @@ export function TankPanel() {
         takeBackMinimum(pc!, tank!.swap!, tank!.withdrawable, maxCostPerOp!),
         pc!.readContract({ address: a.usdt, abi: erc20Abi, functionName: "balanceOf", args: [address!] }),
       ]);
-      await sendBatch(takeBackCalls({ paymaster: a.paymaster, swap: tank!.swap!, usdt: a.usdt, me: address!, held, least }));
+      await sendBatch(takeBackCalls({ paymaster: a.paymaster, swap: tank!.swap!, usdt: a.usdt, me: address!, held, least }), "tank.take-back");
     });
 
   const level = tank.level;

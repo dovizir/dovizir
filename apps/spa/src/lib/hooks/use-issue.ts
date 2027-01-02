@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { useAccount, usePublicClient, useWriteContract } from "wagmi";
 import { getChainId, reservePoolAbi, type Hex } from "@dovizir/sdk";
 import { followSent, forgetSent, rememberedSent, rememberSent, sentKey } from "@/lib/v1d/sent";
+import { pendingAction, sendAs } from "@/lib/embedded/pending";
 import { useAddresses } from "./use-addresses";
 
 /**
@@ -29,12 +30,8 @@ export function useIssue(orderId: string) {
     let sent = rememberedSent(key);
     if (sent?.done) return sent.hash;
     if (!sent) {
-      const hash = await writeContractAsync({
-        address: addresses.reservePool,
-        abi: reservePoolAbi,
-        functionName: "issue",
-        args: [customer, amount],
-      });
+      const req = { address: addresses.reservePool, abi: reservePoolAbi, functionName: "issue", args: [customer, amount] } as const;
+      const hash = await sendAs(req, { action: key, remembered: true }, () => writeContractAsync(req));
       sent = { hash, at: Date.now() };
       rememberSent(key, sent);
     }
@@ -50,5 +47,5 @@ export function useIssue(orderId: string) {
     throw new Error(t(r.end === "refused" ? "txRefused" : r.end === "cancelled" ? "txCancelled" : "txUnknown"));
   }
 
-  return { issue, isPending, sent: !!key && !!rememberedSent(key) };
+  return { issue, isPending, sent: !!key && (!!rememberedSent(key) || !!pendingAction(address!, key)) };
 }

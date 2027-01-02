@@ -9,6 +9,8 @@ import { useAddresses } from "@/lib/hooks/use-addresses";
 import { INDEXER_URL } from "@/lib/indexer";
 import { scrub } from "@/lib/directory";
 import type { JoinRow } from "@/lib/v1h/verify-join";
+import { finish } from "@/lib/embedded/send";
+import { pendingAction, replaceable, sendAs } from "@/lib/embedded/pending";
 import { sponsorMessage, unconfirmed } from "@/lib/embedded/sponsor-message";
 import { followSent, forgetSent, LATE_MS, rememberedSent, rememberSent, sentKey, type Sent } from "./sent";
 
@@ -71,6 +73,8 @@ export function useTx(keep?: string, onKept?: () => void, hold = false) {
   const key = keep && address ? sentKey(getChainId(), address, keep) : null;
   /** What is being waited for here, and shown. */
   const following = useRef<{ hash: Hex; key: string | null } | null>(null);
+  /** Whose state this is. */
+  const shownKey = useRef(key);
 
   async function follow(sent: Sent, k: string | null, onDone?: () => void): Promise<Hex> {
     const here = { hash: sent.hash, key: k };
@@ -110,15 +114,41 @@ export function useTx(keep?: string, onKept?: () => void, hold = false) {
     follow(sent, k, onKept).catch(fail);
   }
 
+  /** One that a phone account signed (pending.ts) and whose transaction nobody here has seen yet. True: there is one. */
+  function pickUpSigned(k: string): boolean {
+    const op = address && pendingAction(address, k);
+    if (!op) return false;
+    if (following.current?.hash === op.hash) return true;
+    const here = { hash: op.hash, key: k };
+    following.current = here;
+    setState({ status: "pending", hash: op.hash, late: true });
+    finish(address, op).then(
+      (tx) => {
+        if (following.current !== here) return;
+        following.current = null;
+        if (tx) pickUp(k, rememberedSent(k) ?? { hash: tx, at: op.at, ...(op.note ? { note: op.note } : {}) });
+        else setState({ status: "error", error: sponsorMessage("ended"), plain: true });
+      },
+      (e) => {
+        if (following.current !== here) return;
+        following.current = null;
+        fail(e);
+      },
+    );
+    return true;
+  }
+
   useEffect(() => {
-    // Another account, or another sarraf in the same form: what is shown belongs to the one before.
-    if (following.current && following.current.key !== key) {
+    // Another account, order or sarraf in the same form: what is shown belongs to the one before.
+    if (shownKey.current !== key) {
+      shownKey.current = key;
       following.current = null;
       setState({ status: "idle" });
     }
     const sent = key ? rememberedSent(key) : null;
     if (sent?.done) onKept?.();
     else if (sent && publicClient) pickUp(key!, sent);
+    else if (key && publicClient) pickUpSigned(key);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, !publicClient]);
 
@@ -129,10 +159,16 @@ export function useTx(keep?: string, onKept?: () => void, hold = false) {
       pickUp(key!, before);
       return undefined;
     }
+    const signed = key && address ? pendingAction(address, key) : undefined;
+    // One that may wait for ever is not waited for: the new one takes its place, and only one can run.
+    if (signed && !replaceable(signed) && pickUpSigned(key!)) return undefined;
     setState({ status: "pending" });
     try {
-      const hash = await writeContractAsync(req as never);
-      const sent: Sent = { hash, at: Date.now(), ...(note ? { note } : {}) };
+      const write = () => writeContractAsync(req as never);
+      const hash = await (key ? sendAs(req, { action: key, note, remembered: true }, write) : write());
+      // It may be an earlier one of this action, kept with its own note.
+      const earlier = key ? rememberedSent(key) : null;
+      const sent: Sent = earlier?.hash === hash ? earlier : { hash, at: Date.now(), ...(note ? { note } : {}) };
       if (key) rememberSent(key, sent);
       return await follow(sent, key);
     } catch (e) {

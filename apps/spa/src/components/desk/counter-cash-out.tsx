@@ -99,6 +99,11 @@ export function CounterCashOut() {
   const over = amount > held;
   const lockedUntil = s ? redeemLockedUntil(s.lastDepositAt, s.now) : 0;
 
+  function change(to: string) {
+    if (tx.state.unknown) tx.reset();
+    setAmt(to);
+  }
+
   async function redeem() {
     const h = await tx.send({ address: a.reservePool, abi: poolAbi, functionName: "redeem", args: [address!, amount] });
     if (!h) return;
@@ -142,9 +147,9 @@ export function CounterCashOut() {
             aria-label={t("amount")}
             data-testid="desk-redeem-amount"
             value={amt}
-            onChange={(e) => setAmt(e.target.value)}
+            onChange={(e) => change(e.target.value)}
           />
-          <button type="button" className={btn2Cls} disabled={held === 0n} onClick={() => setAmt(formatUsdt(held))}>
+          <button type="button" className={btn2Cls} disabled={held === 0n} onClick={() => change(formatUsdt(held))}>
             {t("max")}
           </button>
         </div>
@@ -169,7 +174,7 @@ export function CounterCashOut() {
         <button
           type="button"
           className={`${btnCls} mt-md`}
-          disabled={amount === 0n || over || !!lockedUntil || tx.state.status === "pending"}
+          disabled={amount === 0n || over || !!lockedUntil || tx.state.status === "pending" || !!tx.state.unknown}
           onClick={redeem}
         >
           {t("redeemCta", { amount: formatUsdt(q.amount), net: formatUsdt(q.net) })}

@@ -36,6 +36,12 @@ export async function sealOpenerAccount(client: PublicClient, key: Hex) {
 const stepData = (step: SealStep, r: SealRow): Hex =>
   step === "open" ? openSealData({ ...r, to: r.recipient }) : refundSealData(r, r.seal);
 
+/** When a step sent now ends: as every operation, but never at or after `before`. */
+export const lastSecond = (now: bigint, before?: bigint): bigint => {
+  const end = now + OP_LIFETIME_S;
+  return before !== undefined && before <= end ? before - 1n : end;
+};
+
 export function viemSealChain(o: {
   client: PublicClient;
   chainId: number;
@@ -83,7 +89,7 @@ export function viemSealChain(o: {
     accepts: (r, block) =>
       dry(o.sealedPay, o.iou, encodeFunctionData({ abi: iouTokenAbi, functionName: "safeTransferFrom", args: [o.sealedPay, r.recipient, r.id, r.amount, "0x"] }), DELIVERY_CALL_GAS, block),
     works: async (step, r, block) => dry((await ready()).account.address, o.sealedPay, stepData(step, r), STEP_DRY_GAS, block),
-    async send(step, r, lane) {
+    async send(step, r, lane, before) {
       const { account, bundler, caps } = await ready();
       const block = await client.getBlock();
       const tip = 1_000_000n; // 0.001 gwei, as the app; sponsoredGasFields clamps both to the caps
@@ -103,7 +109,7 @@ export function viemSealChain(o: {
         ...draft,
         ...sponsoredGasFields(
           { ...est, verificationGasLimit: wanted < room ? wanted : room, callGasLimit: STEP_CALL_GAS },
-          fees, o.paymaster, caps, block.timestamp + OP_LIFETIME_S,
+          fees, o.paymaster, caps, lastSecond(block.timestamp, before),
         ),
       };
       op.signature = await account.signUserOperation({ ...op, chainId: o.chainId } as never);

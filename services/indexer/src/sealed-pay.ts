@@ -215,8 +215,9 @@ export interface SealChain {
   accepts(row: SealRow, block: bigint): Promise<Answer>;
   /** Would this call go through (not while paused, for one)? */
   works(step: SealStep, row: SealRow, block: bigint): Promise<Answer>;
-  /** Hand it to the bundler. Resolves once accepted, not once included. */
-  send(step: SealStep, row: SealRow, lane: number): Promise<void>;
+  /** Hand it to the bundler. Resolves once accepted, not once included. `before`:
+   *  it must not run from that second on (chain time). */
+  send(step: SealStep, row: SealRow, lane: number, before?: bigint): Promise<void>;
 }
 export type SealStep = "open" | "refund";
 
@@ -349,7 +350,8 @@ export class SealKeeper {
         lane = this.freeLane(lanes);
         if (lane === null) return; // next second, and not counted as a try
         this.lanes.set(lane, { seal: r.seal, until: this.ms() + IN_FLIGHT_MS });
-        await chain.send(step, r, lane);
+        // An opening that runs too late would publish the recipient and pay nobody.
+        await chain.send(step, r, lane, step === "open" ? refundAt : undefined);
         sent = true;
       }
     } catch (e) {
