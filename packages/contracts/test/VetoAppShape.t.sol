@@ -33,7 +33,7 @@ contract VetoAppShapeTest is Test {
     uint256 constant EST_VGL = 123_834;
     uint256 constant EST_CGL = 95_231;
     // sdk sponsor.ts
-    uint256 constant PAYMASTER_VALIDATION_OVERHEAD = 130_000;
+    uint256 constant PAYMASTER_VALIDATION_OVERHEAD = 160_000;
     // connector.ts fees(): tip 0.001 gwei; Celo base fee 200 gwei (2026-12).
     uint256 constant TIP = 1_000_000;
     uint256 constant CELO_BASE_FEE = 200 gwei;

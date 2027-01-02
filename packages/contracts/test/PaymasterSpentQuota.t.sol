@@ -62,4 +62,26 @@ contract PaymasterSpentQuotaTest is PaymasterBase {
         _run(_removeKey());
         assertEq(pm.securityOpsUsed(memberA1), 0);
     }
+
+    function _newKey() internal view returns (UserOperation memory) {
+        return _op(memberA1, _exec(memberA1, 0, abi.encodeWithSelector(bytes4(0x89625b57), uint256(0), bytes(""))));
+    }
+
+    /// A quota spent on an EARLIER day: one lifetime security op at most is
+    /// used before the count is fresh again.
+    function test_oldSpentQuota_usesAtMostOneLifetimeOp() public {
+        for (uint256 i; i <= OPS; ++i) _run(_op(memberA1, _exec(address(iou))));
+        vm.warp(block.timestamp + 30 days);
+        for (uint256 i; i < OPS; ++i) _run(_newKey());
+        assertLe(pm.securityOpsUsed(memberA1), 1);
+    }
+
+    /// And an op too large for the security path takes the ordinary one.
+    function test_oldSpentQuota_largeSecurityOpIsNotRefused() public {
+        for (uint256 i; i <= OPS; ++i) _run(_op(memberA1, _exec(address(iou))));
+        vm.warp(block.timestamp + 30 days);
+        UserOperation memory op = _newKey();
+        op.callGasLimit = 350_000;
+        _validate(op);
+    }
 }

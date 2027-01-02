@@ -33,7 +33,7 @@ describe("sponsored gas fields", () => {
 
   it("near the cap the paymaster's allowance shrinks to what a payment needs, and no further", () => {
     const at = (verificationGasLimit: bigint) => sponsoredGasFields({ ...est, verificationGasLimit }, fees, PM).verificationGasLimit;
-    expect(at(1_000_000n)).toBe(1_150_000n + 130_000n);
+    expect(at(1_000_000n)).toBe(1_150_000n + 160_000n);
     expect(at(1_200_000n)).toBe(C.maxVerificationGasLimit); // 1,380,000 + 120,000
     expect(() => at(1_230_000n)).toThrow(/verificationGasLimit/); // 1,414,500 + 90,000
   });

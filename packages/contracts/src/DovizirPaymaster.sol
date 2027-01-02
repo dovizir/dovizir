@@ -460,7 +460,7 @@ contract DovizirPaymaster {
             if (
                 short
                     || (
-                        securityOpsUsed[op.sender] < SECURITY_OPS_PER_ACCOUNT
+                        securityOpsUsed[op.sender] < SECURITY_OPS_PER_ACCOUNT && op.callGasLimit <= SECURITY_CALL_GAS
                             && _onlySecurityCalls(op.sender, op.callData, true)
                     )
             ) return _security(op, c, c.payer, true);
@@ -650,6 +650,11 @@ contract DovizirPaymaster {
             _movePending[c.sender] = false;
         } else if (c.kind == PAY_SECURITY || c.kind == PAY_RESERVE) {
             _roll(securityUsageOf[c.bucket], today);
+            // A quota spent on an earlier day must not send the next op here too.
+            if (c.payer != address(0)) {
+                _roll(usageOf[c.sender], today);
+                _roll(sarrafUsageOf[c.payer], today);
+            }
         }
         bool tanked = c.kind == PAY_TANK || c.kind == PAY_RESERVE;
         // Read BEFORE the cost is measured, so those reads are in it.

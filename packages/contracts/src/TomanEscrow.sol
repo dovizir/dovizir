@@ -16,8 +16,8 @@ interface ITomanMembers {
     function sarrafOf(address member) external view returns (address);
     /// The sarraf of the current membership, else of the last one.
     function lastSarrafOf(address account) external view returns (address);
-    /// Whether `account` is, or ever was, `sarraf`'s member.
-    function everMemberOf(address account, address sarraf) external view returns (bool);
+    /// Whether `sarraf` has `account` as a member, or ever removed it.
+    function boundTo(address account, address sarraf) external view returns (bool);
 }
 
 interface ITomanSarrafs {
@@ -647,7 +647,7 @@ contract TomanEscrow {
         _check(toPayee <= p.amount, "Toman: more than the part");
         require(msg.sender == judgeNow(id, partId), "Toman: not the judge");
         D storage d = _deals[id];
-        require(_mayJudge(msg.sender, d, p), "Toman: judge not eligible");
+        require(_active(msg.sender), "Toman: judge not eligible");
         emit PartStatus(id, partId, State.Disputed, msg.sender, reasonHash);
         _close(id, partId, d, p, toPayee);
     }
@@ -949,7 +949,7 @@ contract TomanEscrow {
 
     /// Fill the empty judge slots from the pool: in it before block `at` (the
     /// one whose hash is the seed), certified, not suspended, not the deal's
-    /// sarraf, never a sarraf of the customer ({_mayJudge}), not a party, not
+    /// sarraf, not a sarraf of the customer ({_mayJudge}), not a party, not
     /// already drawn or refused for this part. Uniform over those that pass; a
     /// slot stays empty when nobody is left.
     ///
@@ -996,11 +996,15 @@ contract TomanEscrow {
         }
     }
 
-    /// The parties (customer, `who`, the sarraf) are never judges, nor is any
-    /// sarraf the customer belongs to or ever belonged to: it cannot remove the
-    /// customer, or pass it on to another sarraf, to become one.
+    /// Who can be drawn. Never the parties (customer, `who`, the sarraf), the
+    /// customer's sarraf when the deal opened or now, or one that ever removed
+    /// the customer: taking it off the list does not make a sarraf its judge.
+    /// A sarraf the customer left by itself can be drawn, or the customer could
+    /// use up the honest ones. Asked at the draw only: joining a judge that was
+    /// drawn must not take the case from it.
     function _mayJudge(address j, D storage d, P storage p) internal view returns (bool) {
-        return j != d.sarraf && j != d.customer && j != p.who && !members.everMemberOf(d.customer, j) && _active(j);
+        return j != d.sarraf && j != d.customer && j != p.who && j != d.custSarraf
+            && !members.boundTo(d.customer, j) && _active(j);
     }
 
     function _removeJudge(address sarraf, uint256 idx) internal {

@@ -93,6 +93,9 @@ contract MemberRegistry is IMemberRegistry {
     mapping(address => mapping(address => uint256)) public placeOf;
     mapping(address => uint256) public placesGiven;
 
+    /// sarraf => account => that sarraf took the account off its own list, at least once.
+    mapping(address => mapping(address => bool)) public removedBy;
+
     /// The paymaster (set once): tanks and the account factory.
     address public paymaster;
 
@@ -301,6 +304,7 @@ contract MemberRegistry is IMemberRegistry {
     function removeMember(address member) external {
         require(_sarrafOf[member] == msg.sender, "MemberRegistry: caller not sponsor");
         delete _sarrafOf[member];
+        removedBy[msg.sender][member] = true;
         --memberCount[msg.sender];
         ++membershipEpochOf[member];
         emit MemberRemoved(member, msg.sender);
@@ -381,10 +385,18 @@ contract MemberRegistry is IMemberRegistry {
     }
 
     /// @notice Whether `account` is, or ever was, `sarraf`'s member. A place is
-    /// never taken back: {TomanEscrow} lets no sarraf judge a customer it has
-    /// had, whatever memberships came after.
+    /// never taken back.
     function everMemberOf(address account, address sarraf) external view returns (bool) {
         return placeOf[sarraf][account] != 0;
+    }
+
+    /// @notice Whether `sarraf` has `account` as a member, or ever removed it:
+    /// then it may not be drawn to judge that account's deal ({TomanEscrow}).
+    /// Removing its customer does not make a sarraf a judge. A membership the
+    /// account itself ended says nothing here: else a customer could join and
+    /// leave honest sarrafs until only the judge it wants is left.
+    function boundTo(address account, address sarraf) external view returns (bool) {
+        return _sarrafOf[account] == sarraf || removedBy[sarraf][account];
     }
 
     /// `account` is now `sarraf`'s. Its place there is given once: removing it

@@ -61,8 +61,9 @@ export const DEFAULT_PAYMASTER_CAPS: PaymasterCaps = {
 };
 
 /** Paymaster validation (membership, quota and step-budget reads and writes, cold) on top
- *  of the account's own. The largest is a toman step for two parts (StepRouter). */
-export const PAYMASTER_VALIDATION_OVERHEAD = 130_000n;
+ *  of the account's own. The largest is a toman step for two parts (StepRouter) that the
+ *  maintainer pays: about 137,000 over the account's padded estimate. */
+export const PAYMASTER_VALIDATION_OVERHEAD = 160_000n;
 /** What an ordinary payment's validation needs: an operation near the cap may go out with this. */
 export const PAYMASTER_VALIDATION_LEAST = 90_000n;
 

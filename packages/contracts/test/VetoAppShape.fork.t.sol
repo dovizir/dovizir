@@ -92,7 +92,7 @@ contract VetoAppShapeForkTest is Test {
         );
         // sponsor.ts on the measured Alto estimate (PVG 70,485 / VGL 123,834 / CGL 95,231)
         op.preVerificationGas = 81_057; // 70,485 x 1.15
-        op.verificationGasLimit = 142_409 + 130_000; // 123,834 x 1.15 + overhead
+        op.verificationGasLimit = 142_409 + 160_000; // 123,834 x 1.15 + overhead
         op.callGasLimit = 109_515; // 95,231 x 1.15
         uint256 maxFee = 2 * block.basefee + 1_000_000;
         if (maxFee > dep.maxFeePerGas()) maxFee = dep.maxFeePerGas();

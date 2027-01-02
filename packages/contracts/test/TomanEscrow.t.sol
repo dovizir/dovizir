@@ -861,15 +861,16 @@ contract TomanEscrowTest is TomanBase {
         assertFalse(escrow.isJudging(j1));
     }
 
-    function test_judgeWhoBecameTheCustomersSarraf_cannotDecide() public {
+    /// The customer cannot take the case from a drawn judge by joining it.
+    function test_judgeWhoBecameTheCustomersSarraf_stillDecides() public {
         _optIn(4);
         uint256 id = _disputed(100e6);
         address j1 = escrow.partOf(id, 0).judge1;
         vm.warp(block.timestamp + 24 hours);
-        vm.mockCall(address(registry), abi.encodeCall(ITomanMembers.everMemberOf, (cust, j1)), abi.encode(true));
+        vm.mockCall(address(registry), abi.encodeCall(ITomanMembers.boundTo, (cust, j1)), abi.encode(true));
         vm.prank(j1);
-        vm.expectRevert("Toman: judge not eligible");
         escrow.decide(id, 0, 0, 0);
+        _is(id, 0, TomanEscrow.State.Closed);
     }
 
     function test_setJudging_rules() public {
