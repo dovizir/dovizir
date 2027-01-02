@@ -88,6 +88,11 @@ contract MemberRegistry is IMemberRegistry {
     /// The sarraf of an account's current or last membership.
     mapping(address => address) public lastSarrafOf;
 
+    /// sarraf => account => in which order it first became that sarraf's member
+    /// (from 1; see {budgetOf}), and how many places each sarraf has given.
+    mapping(address => mapping(address => uint256)) public placeOf;
+    mapping(address => uint256) public placesGiven;
+
     /// The paymaster (set once): tanks and the account factory.
     address public paymaster;
 
@@ -286,9 +291,7 @@ contract MemberRegistry is IMemberRegistry {
             require(block.timestamp >= e.until || msg.sender == e.nextSarraf, "MemberRegistry: rejoin reserved");
             delete exitOf[member];
         }
-        _sarrafOf[member] = msg.sender;
-        lastSarrafOf[member] = msg.sender;
-        ++memberCount[msg.sender];
+        _sponsor(member, msg.sender);
         emit MemberAdded(member, msg.sender);
         require(kyc != address(0), "MemberRegistry: KYC not wired");
         IKyc(kyc).record(member, level);
@@ -332,10 +335,8 @@ contract MemberRegistry is IMemberRegistry {
         address fromSarraf = _sarrafOf[member];
         require(fromSarraf != address(0), "MemberRegistry: not a member");
         require(newSarraf != address(0), "MemberRegistry: zero sarraf");
-        _sarrafOf[member] = newSarraf;
-        lastSarrafOf[member] = newSarraf;
         --memberCount[fromSarraf];
-        ++memberCount[newSarraf];
+        _sponsor(member, newSarraf);
         ++membershipEpochOf[member];
         if (recovery != address(0)) IRecoveryOnLeave(recovery).onMove(member, fromSarraf);
         emit MemberRehomed(member, fromSarraf, newSarraf);
@@ -361,16 +362,31 @@ contract MemberRegistry is IMemberRegistry {
         exitOf[holder] = Exit(toSarraf, uint64(block.timestamp + REJOIN_COOLDOWN));
     }
 
-    /// @notice Whose daily budget an op of `account` uses when the MAINTAINER
-    /// pays its gas: `sarraf`'s own (zero: that of all departed members), if it
-    /// and the account's last sarraf were ever certified. Becoming a sarraf
-    /// costs almost nothing, so all others share ONE budget: a thousand fake
-    /// sarrafs, or members they added and dropped, get no more than one. Reads
-    /// no clock (ERC-7562).
-    function budgetOf(address account, address sarraf) external view returns (address) {
-        ISarrafStatus status = _status();
-        return status.firstCertifiedAt(lastSarrafOf[account]) != 0
-            && (sarraf == address(0) || status.firstCertifiedAt(sarraf) != 0) ? sarraf : NEW_SARRAFS;
+    /// @notice Which daily budget an op of `account` outside the ordinary
+    /// quotas uses: that of its GROUP at its last sarraf. An account's place is
+    /// the order in which that sarraf first took it in, kept for good; places 1,
+    /// 2-3, 4-7, 8-15 and so on are the groups. So accounts a sarraf adds now
+    /// cannot use up the budget of members in a full group, and the spoilers it
+    /// put there earlier each run out of ops for good. N accounts make only
+    /// about log2(N) groups, which bounds what the maintainer pays.
+    /// What the MAINTAINER pays for accounts whose last sarraf was never
+    /// certified comes out of ONE budget: becoming a sarraf costs almost
+    /// nothing. Reads no clock (ERC-7562).
+    function budgetOf(address account, bool maintainerPays) external view returns (address) {
+        address sarraf = lastSarrafOf[account];
+        if (maintainerPays && _status().firstCertifiedAt(sarraf) == 0) return NEW_SARRAFS;
+        uint256 group;
+        for (uint256 place = placeOf[sarraf][account]; place > 1; place >>= 1) ++group;
+        return address(uint160(uint256(keccak256(abi.encode(sarraf, group)))));
+    }
+
+    /// `account` is now `sarraf`'s. Its place there is given once: removing it
+    /// and adding it again does not move it to a later group.
+    function _sponsor(address account, address sarraf) internal {
+        _sarrafOf[account] = sarraf;
+        lastSarrafOf[account] = sarraf;
+        ++memberCount[sarraf];
+        if (placeOf[sarraf][account] == 0) placeOf[sarraf][account] = ++placesGiven[sarraf];
     }
 
     /// @inheritdoc IMemberRegistry

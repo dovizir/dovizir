@@ -100,17 +100,17 @@ contract PaymasterMoveTest is PaymasterBase {
         _refused(_move(outsider), "Paymaster: not a member");
     }
 
-    function test_move_boundedPerSarrafPerDay() public {
+    function test_move_boundedPerGroupPerDay() public {
         _drainTank();
-        uint256 perDay = pm.MOVES_PER_DAY();
         uint256 accepted;
-        for (uint256 i; i < 3 * perDay; ++i) {
+        for (uint256 i; i < 200; ++i) {
             address m = _holder(i);
             try ep.validate(pm, _move(m)) returns (bytes memory, uint256) {
                 accepted++;
             } catch {}
         }
-        assertEq(accepted, 2 * perDay);
+        // Places 2-3, 4-7, 8-15, 16-31, 32-63: one op each; 64-127, 128-201: full.
+        assertEq(accepted, 62 + 2 * (2 * pm.MOVES_PER_DAY()));
     }
 
     function test_move_onlyWhenNothingElseRidesAlong() public {
@@ -149,7 +149,7 @@ contract PaymasterMoveTest is PaymasterBase {
         _refused(_move(memberA1), "Paymaster: move limit");
     }
 
-    /// Accounts that are nobody's member count against the sarraf they leave.
+    /// Accounts that are nobody's member count against the sarraf they were with.
     function test_move_budgetOfNonMembers_isPerSarrafLeft() public {
         address evil = makeAddr("evil");
         _certify(evil);
