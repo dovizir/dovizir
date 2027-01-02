@@ -422,7 +422,7 @@ try {
   const deskSees = (await desk.getByTestId("join-code").textContent()).trim();
   if (deskSees !== joinCode) throw new Error(`check codes differ: desk ${deskSees}, customer ${joinCode}`);
   console.log("  ✓ the desk and the newcomer see the same check code");
-  await desk.getByLabel("ID checked").check();
+  await desk.getByTestId("join-level").first().selectOption("1"); // checked the ID
   await shot(desk, "desk-join-queue");
   await desk.getByRole("button", { name: "Approve" }).first().click();
   await desk.getByText("Sara Karimi").waitFor({ state: "detached", timeout: 120_000 });
@@ -615,8 +615,8 @@ try {
   await desk.goto(`${BASE}/desk/members`);
   const row = desk.locator(`[data-testid=member-kyc-row][data-member="${custAddr.toLowerCase()}"]`);
   await row.waitFor({ timeout: 60_000 });
-  await row.locator("select").selectOption({ index: 2 });
-  await row.getByRole("button").last().click();
+  await row.locator("select").selectOption("2");
+  await row.getByRole("button", { name: "Set level" }).click();
   for (let i = 0; ; i++) {
     const tier = await r(dep.kycRegistry, ["tierOf", ["address"], "uint8"], [custAddr]);
     if (Number(tier) === 2) { console.log("  ✓ KycRegistry.tierOf(customer) = 2"); break; }
@@ -1149,6 +1149,7 @@ try {
   console.log("  " + sh("warp.sh", "73h")); // leave(0): nobody may add the account for 72 h
   await desk.goto(`${BASE}/desk/members`);
   await desk.getByRole("textbox", { name: "@handle / 0x…", exact: true }).fill(custAddr); // the scan card's input
+  await desk.getByTestId("manual-level").selectOption("1");
   await desk.getByRole("button", { name: "Approve", exact: true }).click();
   await until("rejoined", async () => (await sarrafOf()).toLowerCase() === deskAddr.toLowerCase());
   const prompt = phone2.getByTestId("recovery-prompt");
@@ -1396,7 +1397,7 @@ try {
       await page.goto(`${BASE}/desk/members`);
       await page.getByRole("button", { name: /Show requests|Show/ }).first().click();
       await page.getByText("Sara Karimi").first().waitFor({ timeout: 60_000 });
-      await page.getByLabel("ID checked").first().check();
+      await page.getByTestId("join-level").first().selectOption("1");
       await page.getByRole("button", { name: "Approve" }).first().click();
       await until("approved by the new sarraf", async () => (await sarrafOf()) === addr.toLowerCase());
     };

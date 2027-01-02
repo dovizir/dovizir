@@ -258,6 +258,8 @@ contract DeployV1 is Script {
         v.memberRegistry.initRecovery(address(v.recoveryModule));
         // A new sarraf adds members only with gas in its tank.
         v.memberRegistry.initPaymaster(address(v.paymaster));
+        // No membership without a KYC level.
+        v.memberRegistry.initKyc(address(v.kycRegistry));
         v.iou.initGuard(address(v.guard));
         // No recovery words, under 1,000 hawala. The pool and the DEAD vault
         // slot are exempt inside IouToken; the shop escrow holds buyers' money

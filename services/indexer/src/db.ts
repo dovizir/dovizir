@@ -7,6 +7,7 @@ export type DB = Database.Database;
 export function openDb(path: string): DB {
   const db = new Database(path);
   db.pragma("journal_mode = WAL");
+  db.pragma("secure_delete = ON"); // a deleted name is overwritten, not just unlinked
   db.exec(`
     CREATE TABLE IF NOT EXISTS meta (
       key   TEXT PRIMARY KEY,
@@ -120,6 +121,14 @@ export function allEvents(db: DB): IndexedEvent[] {
       "SELECT * FROM events ORDER BY block_number ASC, log_index ASC",
     )
     .all() as Parameters<typeof rowToEvent>[0][];
+  return rows.map(rowToEvent);
+}
+
+/** One contract's events, in chain order. */
+export function eventsOf(db: DB, contract: IndexedEvent["contract"]): IndexedEvent[] {
+  const rows = db
+    .prepare("SELECT * FROM events WHERE contract = ? ORDER BY block_number ASC, log_index ASC")
+    .all(contract) as Parameters<typeof rowToEvent>[0][];
   return rows.map(rowToEvent);
 }
 

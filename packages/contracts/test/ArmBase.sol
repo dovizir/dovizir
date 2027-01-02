@@ -8,6 +8,7 @@ import {MemberRegistry} from "../src/MemberRegistry.sol";
 import {ReservePool, IUsdt} from "../src/ReservePool.sol";
 import {InsuranceFund, IUsdtLike} from "../src/InsuranceFund.sol";
 import {SarrafRegistry} from "../src/SarrafRegistry.sol";
+import {KycRegistry} from "../src/KycRegistry.sol";
 import {NoteVault} from "../src/NoteVault.sol";
 import {IIouToken} from "dovizir-acceptance/interfaces/IDovizir.sol";
 import {Business} from "./Business.sol";
@@ -27,6 +28,7 @@ abstract contract ArmBase is Test {
     InsuranceFund internal fund;
     SarrafRegistry internal sarrafRegistry;
     NoteVault internal vault;
+    KycRegistry internal kycRegistry;
 
     address internal sarrafA;
     uint256 internal sarrafAPk;
@@ -58,6 +60,8 @@ abstract contract ArmBase is Test {
         sarrafRegistry.init(address(pool));
         sarrafRegistry.initBusinessApprover(address(0xB12));
         registry.init(address(pool));
+        kycRegistry = new KycRegistry(registry, sarrafRegistry);
+        registry.initKyc(address(kycRegistry));
         fund.init(address(pool), address(vault));
 
         (sarrafA, sarrafAPk) = makeAddrAndKey("sarrafA");
@@ -82,6 +86,12 @@ abstract contract ArmBase is Test {
         usdt.approve(address(pool), amount);
         pool.deposit(amount);
         vm.stopPrank();
+    }
+
+    /// `sarraf` also checked its member's business: the member may be a shop.
+    function _checkShop(address sarraf, address member) internal {
+        vm.prank(sarraf);
+        kycRegistry.attest(member, 2);
     }
 
     function _certify(address sarraf) internal {

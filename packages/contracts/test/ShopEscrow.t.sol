@@ -46,6 +46,7 @@ abstract contract ShopBase is ArmBase {
         _certify(sarrafA);
         _addMember(sarrafA, buyer);
         _addMember(sarrafA, shop);
+        _checkShop(sarrafA, shop);
         tid = _id(sarrafA);
         vm.prank(sarrafA);
         pool.issue(buyer, 900e6);
@@ -358,6 +359,7 @@ contract ShopEscrowTest is ShopBase {
         iou.safeTransferFrom(buyer, sarrafB, tid, 200e6, "");
         _certify(sarrafB);
         _addMember(sarrafB, recipient1);
+        _checkShop(sarrafB, recipient1);
         vm.prank(sarrafB);
         escrow.setShop(recipient1, true);
         vm.prank(sarrafB);
@@ -412,6 +414,26 @@ contract ShopEscrowTest is ShopBase {
         vm.prank(buyer);
         vm.expectRevert("Shop: not a shop");
         iou.safeTransferFrom(buyer, address(escrow), tid, 1e6, _data(shop, 7));
+    }
+
+    /// A shop's business is checked first; lowering the level closes it to new
+    /// orders and leaves the open ones alone.
+    function test_shopNeedsLevelTwo() public {
+        vm.prank(sarrafA);
+        vm.expectRevert("Shop: business not checked");
+        escrow.setShop(buyer, true);
+
+        uint256 id = _shipped(100e6);
+        vm.prank(sarrafA);
+        kycRegistry.attest(shop, 1);
+        assertFalse(escrow.isOpen(shop));
+        vm.prank(buyer);
+        vm.expectRevert("Shop: not a shop");
+        iou.safeTransferFrom(buyer, address(escrow), tid, 1e6, _data(shop, 7));
+        vm.prank(shop);
+        escrow.delivered(id);
+        _settleAt(id);
+        _closed(id, 800e6, 100e6);
     }
 
     function test_closingTheShop_doesNotTouchOpenOrders() public {

@@ -7,7 +7,7 @@
  */
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import type { DB } from "./db.js";
+import { eventsOf, getLastBlock, type DB } from "./db.js";
 import type { Notifier } from "./push.js";
 import { consumeOnce, initAuthSchema } from "./auth.js";
 import {
@@ -29,6 +29,7 @@ export function initMembersSchema(db: DB): void {
       signature TEXT,
       consent_deadline  INTEGER,
       consent_signature TEXT,
+      seen_block INTEGER,            -- the last block read when it came
       PRIMARY KEY (account, sarraf)
     );
     CREATE TABLE IF NOT EXISTS shop_marks (
@@ -45,6 +46,10 @@ export function initMembersSchema(db: DB): void {
   if (!cols.some((c) => c.name === "consent_signature")) {
     db.exec(`ALTER TABLE join_requests ADD COLUMN consent_deadline INTEGER`);
     db.exec(`ALTER TABLE join_requests ADD COLUMN consent_signature TEXT`);
+  }
+  if (!cols.some((c) => c.name === "seen_block")) {
+    db.exec(`ALTER TABLE join_requests ADD COLUMN seen_block INTEGER`);
+    db.prepare(`UPDATE join_requests SET seen_block = ?`).run(Number(getLastBlock(db, 0n)));
   }
 }
 
@@ -72,6 +77,59 @@ const accessBody = z.object({
   dismiss: address.optional(),
 });
 
+/** Nobody answered: the request, and the name in it, go after this long. */
+export const JOIN_REQUEST_TTL_SECONDS = 30 * 86400;
+
+/**
+ * Databases whose write-ahead log holds no deleted request. A deleted row is
+ * overwritten in the database file (secure_delete), but earlier copies of its
+ * page stay in the log until the log is emptied. A new process empties it once.
+ */
+const logEmptied = new WeakSet<DB>();
+
+function emptyLog(db: DB): void {
+  const wait = db.pragma("busy_timeout", { simple: true });
+  db.pragma("busy_timeout = 0"); // a backup may be reading: try again at the next purge, do not hold the server up
+  try {
+    const [r] = db.pragma("wal_checkpoint(TRUNCATE)") as { busy: number }[];
+    if (r.busy === 0) logEmptied.add(db);
+  } finally {
+    db.pragma(`busy_timeout = ${wait}`);
+  }
+}
+
+/**
+ * Forget join requests that are over: the sarraf added the account (by the
+ * chain's events; the desk app also dismisses, but may be closed before it
+ * can), or 30 days passed. Added since the request came is enough: the account
+ * may have left again. Then empties the log, also after a dismissal. Returns
+ * how many went.
+ */
+export function purgeJoinRequests(db: DB, now: number): number {
+  let gone = db.prepare(`DELETE FROM join_requests WHERE created_at <= ?`).run(now - JOIN_REQUEST_TTL_SECONDS).changes;
+  const waiting = db.prepare(`SELECT account, sarraf, seen_block AS seenBlock FROM join_requests`).all() as
+    { account: string; sarraf: string; seenBlock: number }[];
+  if (waiting.length) {
+    const home = new Map<string, string>(); // account → its sarraf now
+    const added = new Map<string, number>(); // account + sarraf → the last block that joined them
+    for (const e of eventsOf(db, "memberRegistry")) {
+      const sarraf = e.event === "MemberAdded" ? e.args.sarraf : e.event === "MemberRehomed" ? e.args.toSarraf : undefined;
+      const account = e.args.member?.toLowerCase();
+      if (sarraf) {
+        home.set(account, sarraf.toLowerCase());
+        added.set(`${account} ${sarraf.toLowerCase()}`, e.blockNumber);
+      } else if (e.event === "MemberRemoved" || e.event === "MemberLeft") home.delete(account);
+    }
+    const drop = db.prepare(`DELETE FROM join_requests WHERE account = ? AND sarraf = ?`);
+    for (const r of waiting)
+      if (home.get(r.account) === r.sarraf || (added.get(`${r.account} ${r.sarraf}`) ?? -1) > r.seenBlock)
+        gone += drop.run(r.account, r.sarraf).changes;
+  }
+  if (gone) logEmptied.delete(db);
+  if (!logEmptied.has(db)) emptyLog(db);
+  return gone;
+}
+
 const shopBody = z.object({
   mark: z.object({
     sarraf: address,
@@ -91,6 +149,8 @@ export interface MembersDeps {
   now?: () => number; // seconds
   /** MemberRegistry.sarrafOf(member) on-chain; null/throw = unknown (fails closed). */
   sarrafOf?: (member: string) => Promise<string | null>;
+  /** MemberRegistry.kycLevelOf(member) on-chain: a shop needs 2. Throw = unknown (fails closed). */
+  kycLevelOf?: (member: string) => Promise<number>;
   /** Web push (push.ts), fire-and-forget. */
   notify?: Notifier;
   /** Read-session holder; without one the shop mark is not readable. */
@@ -128,13 +188,13 @@ export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): 
     if (!consumeOnce(db, typed, Number(r.issuedAt) + DESK_ACCESS_TTL_SECONDS, now()))
       return reply.code(409).send({ error: "join request already used; sign again" });
     db.prepare(
-      `INSERT INTO join_requests (account, sarraf, name, issued_at, created_at, signature, consent_deadline, consent_signature)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(account, sarraf) DO UPDATE SET name=excluded.name, issued_at=excluded.issued_at, signature=excluded.signature,
-         consent_deadline=excluded.consent_deadline, consent_signature=excluded.consent_signature`,
+      `INSERT INTO join_requests (account, sarraf, name, issued_at, created_at, signature, consent_deadline, consent_signature, seen_block)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(account, sarraf) DO UPDATE SET name=excluded.name, issued_at=excluded.issued_at, created_at=excluded.created_at, signature=excluded.signature,
+         consent_deadline=excluded.consent_deadline, consent_signature=excluded.consent_signature, seen_block=excluded.seen_block`,
     ).run(
       r.account.toLowerCase(), r.sarraf.toLowerCase(), r.name, Number(r.issuedAt), now(), b.data.signature,
-      b.data.consent ? Number(b.data.consent.deadline) : null, b.data.consent?.signature ?? null,
+      b.data.consent ? Number(b.data.consent.deadline) : null, b.data.consent?.signature ?? null, Number(getLastBlock(db, 0n)),
     );
     try {
       // Anyone can sign a JoinRequest (no session, no rate limit), so a burst
@@ -158,6 +218,14 @@ export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): 
     }
   };
 
+  const shopChecked = async (member: string): Promise<boolean> => {
+    try {
+      return (await deps.kycLevelOf?.(member)) === 2;
+    } catch {
+      return false;
+    }
+  };
+
   /**
    * The desk marks one of ITS members as a shop (or clears the mark). Signed
    * by the sarraf; the member's on-chain sarraf must be the signer, so no desk
@@ -175,6 +243,8 @@ export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): 
     const sarraf = m.sarraf.toLowerCase();
     const member = m.member.toLowerCase();
     if ((await homeOf(member)) !== sarraf) return reply.code(403).send({ error: "not this sarraf's member" });
+    if (m.shop && !(await shopChecked(member)))
+      return reply.code(403).send({ error: "the sarraf has not checked this member's business (KYC level 2)" });
     const prev = db.prepare(`SELECT issued_at FROM shop_marks WHERE member = ?`).get(member) as
       | { issued_at: number }
       | undefined;
@@ -189,7 +259,7 @@ export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): 
   });
 
   /** For the member, its sarraf and the maintainer. A mark counts only while
-   *  the member still banks with the marking sarraf. */
+   *  the member still banks with the marking sarraf, at KYC level 2. */
   app.get("/members/:addr/shop", async (req, reply) => {
     const p = address.safeParse((req.params as { addr: string }).addr);
     if (!p.success) return reply.code(400).send({ error: "bad address" });
@@ -204,7 +274,7 @@ export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): 
       | undefined;
     if (!row) return { member, shop: false, sarraf: null };
     const home = await homeOf(member);
-    return { member, shop: row.shop === 1 && home === row.sarraf, sarraf: row.sarraf };
+    return { member, shop: row.shop === 1 && home === row.sarraf && (await shopChecked(member)), sarraf: row.sarraf };
   });
 
   /** Read (and optionally dismiss one entry of) the caller's own queue. */
@@ -222,8 +292,11 @@ export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): 
     // within its 10-minute freshness window, which the desk relies on.)
     if (b.data.dismiss && !consumeOnce(db, typed, Number(a.issuedAt) + DESK_ACCESS_TTL_SECONDS, now()))
       return reply.code(409).send({ error: "desk access already used for a change; sign again" });
+    let gone = 0;
     if (b.data.dismiss)
-      db.prepare(`DELETE FROM join_requests WHERE account = ? AND sarraf = ?`).run(b.data.dismiss.toLowerCase(), sarraf);
+      gone += db.prepare(`DELETE FROM join_requests WHERE account = ? AND sarraf = ?`).run(b.data.dismiss.toLowerCase(), sarraf).changes;
+    gone += db.prepare(`DELETE FROM join_requests WHERE created_at <= ?`).run(now() - JOIN_REQUEST_TTL_SECONDS).changes;
+    if (gone) logEmptied.delete(db); // the next purge empties it
     const rows = db
       .prepare(`SELECT account, name, issued_at AS issuedAt, signature, consent_deadline AS consentDeadline, consent_signature AS consentSignature, created_at AS createdAt FROM join_requests WHERE sarraf = ? ORDER BY created_at`)
       .all(sarraf) as { account: string; consentDeadline: number | null; consentSignature: string | null }[];

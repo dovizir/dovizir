@@ -149,6 +149,8 @@ else {
   ok(!eq(signer, await r(d.iouToken, "deployer() view returns (address)")), "Dovizir recovery signer is not the deployer");
 }
 
+ok(eq(await r(d.memberRegistry, "kyc() view returns (address)"), d.kycRegistry), "MemberRegistry.kyc = kycRegistry (no membership without a level)");
+
 console.log("paymaster");
 const P = d.paymaster;
 ok(eq(await r(P, "entryPoint() view returns (address)"), d.entryPoint), "Paymaster.entryPoint");

@@ -17,6 +17,7 @@ import {MemberRegistry} from "arm-a/MemberRegistry.sol";
 import {ReservePool, IUsdt} from "arm-a/ReservePool.sol";
 import {InsuranceFund, IUsdtLike} from "arm-a/InsuranceFund.sol";
 import {SarrafRegistry} from "arm-a/SarrafRegistry.sol";
+import {KycRegistry} from "arm-a/KycRegistry.sol";
 import {NoteVault} from "arm-a/NoteVault.sol";
 
 /// @title ArmADeployer — Arm A's IAcceptanceDeployer (dual-build experiment)
@@ -51,6 +52,8 @@ contract ArmADeployer is IAcceptanceDeployer {
         sarrafRegistry.init(address(pool));
         sarrafRegistry.initBusinessApprover(BUSINESS_APPROVER);
         memberRegistry.init(address(pool));
+        // Adding a member records what its sarraf checked.
+        memberRegistry.initKyc(address(new KycRegistry(memberRegistry, sarrafRegistry)));
         fund.init(address(pool), address(vault));
 
         system = DovizirSystem({

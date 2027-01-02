@@ -9,6 +9,7 @@ interface IShopIou {
 
 interface IShopMembers {
     function sarrafOf(address member) external view returns (address);
+    function kycLevelOf(address member) external view returns (uint8);
 }
 
 interface IShopSarrafs {
@@ -96,6 +97,9 @@ contract ShopEscrow {
         bool enabled;
     }
 
+    /// The KYC level of a member whose address and business its sarraf checked.
+    uint8 internal constant SHOP_LEVEL = 2;
+
     IShopIou public immutable iou;
     IShopMembers public immutable members;
     IShopSarrafs public immutable sarrafs;
@@ -168,6 +172,7 @@ contract ShopEscrow {
         if (enabled) {
             require(sarrafs.isCertified(msg.sender) && !_suspended(msg.sender), "Shop: sarraf not certified");
             require(members.sarrafOf(shop) == msg.sender, "Shop: not your member");
+            require(members.kycLevelOf(shop) == SHOP_LEVEL, "Shop: business not checked");
         } else {
             require(
                 msg.sender == shop || msg.sender == shops[shop].sarraf || msg.sender == members.sarrafOf(shop),
@@ -190,7 +195,8 @@ contract ShopEscrow {
     /// @notice Whether a payment to `shop` would be accepted now.
     function isOpen(address shop) public view returns (bool) {
         Shop storage s = shops[shop];
-        return s.enabled && members.sarrafOf(shop) == s.sarraf && sarrafs.isCertified(s.sarraf)
+        return s.enabled && members.sarrafOf(shop) == s.sarraf && members.kycLevelOf(shop) == SHOP_LEVEL
+            && sarrafs.isCertified(s.sarraf)
             && !_suspended(s.sarraf);
     }
 

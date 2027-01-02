@@ -44,6 +44,7 @@ const pub = createPublicClient({ chain, transport: http(RPC) });
 const wallet = (account) => createWalletClient({ account, chain, transport: http(RPC) });
 const abi = parseAbi([
   "function sarrafOf(address) view returns (address)",
+  "function kycLevelOf(address) view returns (uint8)",
   "function isCertified(address) view returns (bool)",
   "function backingOf(address) view returns (uint256)",
   "function totalBalanceOf(address) view returns (uint256)",
@@ -171,6 +172,8 @@ try {
   await desk.getByRole("button", { name: /Show/ }).first().click();
   await desk.getByText("Sara", { exact: true }).waitFor();
   await shot(desk, "desk-request", "text=Sara");
+  if (await desk.getByRole("button", { name: "Approve" }).first().isEnabled()) throw new Error("FAIL: approval without a check");
+  await desk.getByTestId("join-level").first().selectOption("1"); // checked the ID
   await desk.getByRole("button", { name: "Approve" }).first().click();
   await until(async () => (await read(DEP.memberRegistry, "sarrafOf", [C])).toLowerCase() === D.toLowerCase(), "the customer is a member");
   await desk.goto(`${BASE}/desk/counter`);
@@ -178,6 +181,7 @@ try {
   await desk.getByPlaceholder("0.00").fill("20");
   await desk.getByRole("button", { name: "Send to customer" }).click();
   await until(async () => (await read(DEP.iouToken, "totalBalanceOf", [C])) === 20_000_000n, "the customer holds 20 USDT of hawala");
+  ok((await read(DEP.memberRegistry, "kycLevelOf", [C])) === 1, "added with KYC level 1, in the same step");
   ok(!(await read(DEP.sarrafRegistry, "isCertified", [D])), "the sarraf is not certified");
   const snapshot = await (await fetch(`${BASE}/_indexer/snapshot`)).text();
   ok(!snapshot.toLowerCase().includes(D.toLowerCase()), "the public list does not name it");

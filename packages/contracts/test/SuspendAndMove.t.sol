@@ -246,7 +246,7 @@ contract SuspendAndMoveTest is Test {
         vm.expectRevert("MemberRegistry: consent needed");
         v.memberRegistry.addMember(other);
         vm.expectRevert("MemberRegistry: suspended");
-        v.memberRegistry.addMemberWithConsent(other, block.timestamp + 1, "");
+        v.memberRegistry.addMemberWithConsent(other, 1, block.timestamp + 1, "");
         vm.expectRevert("ReservePool: suspended");
         v.pool.issue(member, 1e6);
         vm.expectRevert("ReservePool: suspended");
