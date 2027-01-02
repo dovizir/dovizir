@@ -1339,11 +1339,18 @@ try {
     await expectChecklist(other, { words: "done", backing: "todo" }, "second desk: words written");
     await other.getByPlaceholder("0.00").first().fill("10000");
     await other.getByRole("button", { name: "Deposit USDT" }).click();
+    // On the chain first: the checklist reloads the page, which would cut a deposit short.
+    for (let i = 0; (await r(d.reservePool, ["backingOf", ["address"], "uint256"], [otherAddr])) === 0n; i++) {
+      if (i === 60) throw new Error("the second desk's deposit never landed");
+      await other.waitForTimeout(2000);
+    }
     await expectChecklist(other, { backing: "done" }, "second desk: deposited");
     console.log("  " + sh("warp.sh", "twab"));
     await other.reload();
-    await expectChecklist(other, { certified: "todo" }, "second desk: average reached");
+    await expectChecklist(other, { certified: "waiting" }, "second desk: average reached, business not checked");
     sh("approve-business.sh", otherAddr); // the business check, done by hand in real life
+    await other.reload();
+    await expectChecklist(other, { certified: "todo" }, "second desk: business approved");
     await other.getByRole("button", { name: "Evaluate" }).click();
     await expectChecklist(other, { certified: "done" }, "second desk: certified");
     const accept = async (page) => {
