@@ -62,7 +62,8 @@ the new sarraf; a desk pays for its own ops, certified or not (so does any accou
 The maintainer's own balance (`maintainerFund`, filled by `deposit()`, taken back by `withdrawTo`, never more than
 itself) pays only: recovery vetoes (3 per request), and, when a sarraf's tank cannot, other account-security calls
 (owner keys, recovery opt-in and opt-out, backup keys, leaving the sarraf, moving a balance off a decertified desk;
-6 per account for good, 20 per sarraf per day). It also floats a top-up's gas until the swap settles, so **an empty maintainer balance stops USDT top-ups**.
+6 per account for good, 20 per day per group of a sarraf's members, `MemberRegistry.budgetOf`), and moves to another
+sarraf (same limits). It also floats a top-up's gas until the swap settles, so **an empty maintainer balance stops USDT top-ups**.
 
 **Top-up with USDT.** The desk signs one op that carries a token authorization (EIP-3009): the paymaster takes the
 USDT in validation, swaps it in `postOp` through `DovizirTankSwap` (Uniswap v3 CELO/USDT 0.01% on Celo) and credits the
@@ -189,6 +190,10 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
      component, the public `:4437`; Alto itself listens on the private `:4438`) admits only Coinbase Smart Wallet senders,
      only DovizirPaymaster or self-paid ops, and only the app's methods. It replaces what safe mode did against strangers'
      entities. `node --test ops/prod/bundler-guard.test.mjs` covers it.
+   - Every sponsored op carries its end time (`paymasterAndData` = the paymaster's address and 6 bytes; the app gives it
+     five minutes), and the guard refuses one with less than 2 minutes left: an op that ends before its bundle lands
+     reverts the whole bundle. Contracts, guard, app and indexer must be deployed together: the paymaster before this
+     change refuses the new format, and this one refuses the old.
      - The CSW's code is fixed but its **owners** are not: an owner that is a contract is asked through ERC-1271, which is
        arbitrary code. So the signing owner must be a passkey (64 bytes) or an address whose plain 65-byte ECDSA signature
        recovers over the op's hash, checked by the guard (Solady tries ecrecover before ERC-1271, so that is final
