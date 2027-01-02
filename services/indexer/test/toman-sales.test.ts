@@ -63,7 +63,7 @@ function setup(answers?: AnswerChain) {
   const app = Fastify({ bodyLimit: 12 * 1024 * 1024 });
   const dataKey = loadDataKey({ TOMAN_DATA_KEY: "ab".repeat(32) });
   // The fake escrow: deals opened by "transactions", parts moved by the test.
-  const chain = { funded: new Map<string, FundedDeal[]>(), parts: new Map<bigint, PartNow[]>(), used: new Set<string>(), next: 1n };
+  const chain = { funded: new Map<string, FundedDeal[]>(), parts: new Map<bigint, PartNow[]>(), used: new Set<string>(), next: 1n, opened: [] as { dealId: bigint; owner: string; amount: bigint; txHash: `0x${string}` }[], down: false };
   const escrow: EscrowChain = {
     address: ESCROW,
     fundedIn: async (h) => chain.funded.get(h) ?? [],
@@ -73,6 +73,10 @@ function setup(answers?: AnswerChain) {
     floatSetIn: async () => [],
     floatDealsFrom: async (b: bigint) => ({ deals: [], next: b }),
     hawalaSent: async () => null,
+    openedFrom: async (b: bigint) => {
+      if (chain.down) throw new Error("rpc");
+      return { deals: chain.opened.slice(Number(b)), next: BigInt(chain.opened.length), atHead: true };
+    },
   };
   const linked: [bigint, number][] = [];
   const routes = registerTomanRoutes(app, {
@@ -154,6 +158,7 @@ function setup(answers?: AnswerChain) {
     const d: FundedDeal = { dealId: id, owner: lo(cust), sarraf: lo(sarrafB), customer: lo(cust), trancheId: BigInt(sarrafA.address), amount: BigInt(sale.usdt), payBy: clock.t + 7 * 86_400 + 900, customerPays: false, floatRep: "0x0000000000000000000000000000000000000000", block: 10, blockTime: clock.t + 7 * 86_400, parts };
     tweak(d);
     chain.funded.set(tx, [d]);
+    chain.opened.push({ dealId: id, owner: d.owner, amount: d.amount, txHash: tx as `0x${string}` });
     chain.parts.set(id, parts.map((p) => ({ id: p.id, state: "waiting", amount: p.amount, toPayee: 0n, paid: false, drawBlock: 0n, judge1: "0x0000000000000000000000000000000000000000" })));
     return { tx, id };
   };
@@ -451,6 +456,57 @@ describe("escrow, card, receipt, confirmation, ledger", () => {
     const { tx } = s.fund(sale);
     expect((await s.post(`/toman/sales/${sale.id}/sync`, cust, { txHash: tx })).json().sale.state).toBe("funded");
     expect((await s.get("/toman/rep", shop)).json().figures.reserved).toBe("1450000");
+  });
+
+  it("a funding that was never reported is found in the escrow, before and after the request lapsed", async () => {
+    const s = setup();
+    s.rate(sarrafB, "2900000");
+    await s.nameCheck();
+    const { code } = await s.ready("20000000");
+    const sale = (await sell(s, code, "5000000")).json().sale;
+    const view = async (id: string) => (await s.get(`/toman/sales/${id}`, cust)).json();
+    // A stranger's deal of the same size says nothing about this sale.
+    s.fund(sale, `0x${"c1".repeat(32)}`, (d) => void (d.owner = lo(key(77))));
+    await s.routes.syncSales();
+    expect((await view(sale.id)).state).toBe("accepted");
+    const { id } = s.fund(sale, `0x${"c2".repeat(32)}`);
+    await s.routes.syncSales();
+    expect(await view(sale.id)).toMatchObject({ state: "funded", escrow: { dealId: String(id) } });
+    expect(s.linked).toContainEqual([id, 1]);
+
+    // The node was down while the next one was funded and ran out of time.
+    s.clock.t += 86_400;
+    const two = (await sell(s, code, "4000000")).json().sale;
+    expect(two.state).toBe("accepted");
+    s.fund(two, `0x${"c3".repeat(32)}`);
+    s.chain.down = true;
+    s.clock.t += 1_200;
+    await s.routes.syncSales();
+    // "Nothing was locked" is not said before the search has passed its time.
+    expect(await view(two.id)).toMatchObject({ state: "expired", searching: true });
+    s.chain.down = false;
+    await s.routes.syncSales();
+    expect((await view(two.id)).state).toBe("funded");
+
+    // Nobody funded this one: once the search has passed its time, the app may say so.
+    s.clock.t += 86_400;
+    const three = (await sell(s, code, "3000000")).json().sale;
+    s.clock.t += 601;
+    expect(await view(three.id)).toMatchObject({ state: "expired", searching: true });
+    s.clock.t += 60;
+    await s.routes.syncSales();
+    expect((await view(three.id)).searching).toBeUndefined();
+  });
+
+  it("a deal older than the request is not taken for its funding", async () => {
+    const s = setup();
+    s.rate(sarrafB, "2900000");
+    await s.nameCheck();
+    const { code } = await s.ready("20000000");
+    const sale = (await sell(s, code, "5000000")).json().sale;
+    s.fund(sale, `0x${"c4".repeat(32)}`, (d) => void (d.headTime = d.blockTime + 7_200));
+    await s.routes.syncSales();
+    expect((await s.get(`/toman/sales/${sale.id}`, cust)).json().state).toBe("accepted");
   });
 
   it("a late confirmation is checked again: one that no longer fits is only given back", async () => {

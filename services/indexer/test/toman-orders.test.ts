@@ -97,8 +97,10 @@ function setup() {
     floatSetIn: async () => [],
     floatDealsFrom: async (b: bigint) => ({ deals: [], next: b }),
     hawalaSent: async () => null,
+    openedFrom: async (b: bigint) => ({ deals: opened.slice(Number(b)), next: BigInt(opened.length), atHead: true }),
   };
-  registerTomanRoutes(app, {
+  const opened: { dealId: bigint; owner: string; amount: bigint; txHash: `0x${string}` }[] = [];
+  const routes = registerTomanRoutes(app, {
     db,
     chainId: CHAIN,
     guard: GUARD,
@@ -189,6 +191,7 @@ function setup() {
         parts,
       },
     ]);
+    opened.push({ dealId: id, owner: sells ? lo(cust) : lo(sarraf), amount: BigInt(o.usdt), txHash: tx as `0x${string}` });
     chain.parts.set(id, parts.map((p) => ({ id: p.id, state: "waiting", amount: p.amount, toPayee: 0n, paid: false, drawBlock: 0n, judge1: ZERO, payer: p.who })));
     return { id, finish: Number(finish), legs: legs as any[] };
   };
@@ -202,7 +205,7 @@ function setup() {
     if (ps.some((p) => p.state === "waiting" || p.state === "sent")) return;
     for (const p of ps) if (p.state === "confirmed") Object.assign(p, { state: "closed", paid: true, toPayee: p.amount });
   };
-  return { db, app, home, certified, clock, chain, linked, get, post, nameCheck, appoint, account, signAll, fund, setPart, release };
+  return { db, app, home, certified, clock, chain, linked, get, post, nameCheck, appoint, account, signAll, fund, setPart, release, routes };
 }
 
 /** The sarraf (its own branch), a branch, three shops, each with toman and accounts that can send it. */
@@ -657,6 +660,23 @@ describe("what the reviewer found", () => {
     s.fund(cv, cv.fund, tx);
     s.chain.funded.get(tx)![0]!.payBy = s.clock.t + 900; // the contract's shortest lock
     expect((await s.post(`/toman/orders/${cv.id}/sync`, cust, { txHash: tx })).json().code).toBe("not-linked");
+  });
+
+  it("a large sale funded and never reported is found in the escrow; one that lapsed first is given back", async () => {
+    const s = setup();
+    const a = await quoted(s);
+    s.fund(a, a.fund, `0x${"d1".repeat(32)}`);
+    await s.routes.syncSales();
+    expect((await s.get(`/toman/orders/${a.id}`, cust)).json()).toMatchObject({ state: "funded" });
+    expect(s.linked).toHaveLength(1);
+
+    const s2 = setup();
+    const b = await quoted(s2);
+    s2.clock.t += 16 * 60;
+    expect((await s2.get(`/toman/orders/${b.id}`, cust)).json()).toMatchObject({ state: "expired", searching: true });
+    s2.fund(b, b.fund, `0x${"d2".repeat(32)}`);
+    await s2.routes.syncSales();
+    expect((await s2.get(`/toman/orders/${b.id}`, cust)).json()).toMatchObject({ state: "funded", late: true });
   });
 
   it("a firm price is not changed once given", async () => {

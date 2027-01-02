@@ -295,6 +295,23 @@ key from `TOMAN_DATA_KEY` (HMAC-SHA256 of the normalised code: any digit
 script, spaces and dashes dropped), and the receipt image's hash is its
 keccak256.
 
+## Hawala sent, but never reported
+
+The app sends the hawala to the escrow and then tells the server the
+transaction's hash. That second step can be lost (the app was closed, no
+connection). So:
+
+- The app keeps the hash until the server took it (`use-reported-tx.ts`). While
+  it is kept, the button only reports and never sends again.
+- The server also looks at every deal the escrow opens (`toman-scan.ts`). A deal
+  it does not know is linked if it fits an open or just ended QR sale or large
+  order of the same owner, with the same checks as a reported hash. Linked too
+  late, it is only given back.
+- A request that ran out of time is shown as "still checking" until that search
+  has passed its time. Only then does the app say that nothing was locked.
+- A representative's hawala to its sarraf counts when it was sent within the
+  quote's 15 minutes, however late it is reported.
+
 ## Keeper
 
 The keeper (`services/indexer/src/toman-escrow-chain.ts`, run by the

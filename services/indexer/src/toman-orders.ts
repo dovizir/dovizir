@@ -255,6 +255,19 @@ export function openOrderOf(db: DB, customer: string): Order | undefined {
   return x && rowToOrder(x);
 }
 
+/** Priced orders whose hawala comes from `funder`, for this much, that no deal is linked to: the one still open first, then the newest. */
+export function unfundedOrders(db: DB, funder: string, usdt: bigint): Order[] {
+  return (
+    db
+      .prepare(
+        `SELECT * FROM toman_orders WHERE ((direction = 'sell' AND customer = ?) OR (direction = 'buy' AND sarraf = ?)) AND usdt = ? AND escrow_id IS NULL
+           AND quoted_at IS NOT NULL AND state IN ('quoted','expired','cancelled','declined')
+         ORDER BY state = 'quoted' DESC, created_at DESC LIMIT 10`,
+      )
+      .all(lc(funder), lc(funder), usdt.toString()) as Row[]
+  ).map(rowToOrder);
+}
+
 export function linkedOpenOrders(db: DB): Order[] {
   return (db.prepare("SELECT * FROM toman_orders WHERE escrow_id IS NOT NULL AND state = 'funded'").all() as Row[]).map(rowToOrder);
 }

@@ -189,6 +189,18 @@ export function linkedOpenSales(db: DB): Sale[] {
   return (db.prepare("SELECT * FROM toman_sales WHERE escrow_id IS NOT NULL AND (state IN ('funded','sent','disputed') OR (state = 'returned' AND parts LIKE '%\"state\":\"waiting\"%'))").all() as Row[]).map(rowToSale);
 }
 
+/** Accepted sales of `customer` for this much that no deal is linked to: the one still open first, then the newest. */
+export function unfundedSales(db: DB, customer: string, usdt: bigint): Sale[] {
+  return (
+    db
+      .prepare(
+        `SELECT * FROM toman_sales WHERE customer = ? AND usdt = ? AND escrow_id IS NULL AND (state = 'accepted' OR (state = 'expired' AND answer_by IS NULL))
+         ORDER BY state = 'accepted' DESC, created_at DESC LIMIT 10`,
+      )
+      .all(lc(customer), usdt.toString()) as Row[]
+  ).map(rowToSale);
+}
+
 export function saleByEscrowId(db: DB, escrowId: bigint): Sale | undefined {
   const x = db.prepare("SELECT * FROM toman_sales WHERE escrow_id = ?").get(escrowId.toString()) as Row | undefined;
   return x && rowToSale(x);
