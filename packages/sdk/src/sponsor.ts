@@ -60,8 +60,9 @@ export const DEFAULT_PAYMASTER_CAPS: PaymasterCaps = {
   maxPriorityFeePerGas: 10_000_000n, // 0.01 gwei
 };
 
-/** Paymaster validation (membership + quota reads, cold) on top of the account's own. */
-export const PAYMASTER_VALIDATION_OVERHEAD = 90_000n;
+/** Paymaster validation (membership, quota and step-budget reads and writes, cold) on top
+ *  of the account's own. The largest is a toman step for two parts (StepRouter). */
+export const PAYMASTER_VALIDATION_OVERHEAD = 130_000n;
 
 export interface GasEstimate {
   preVerificationGas: bigint;

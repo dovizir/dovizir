@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {UserOperation} from "../src/DovizirPaymaster.sol";
 import {PaymasterBase} from "./PaymasterBase.sol";
 import {ShopEscrow, IShopIou, IShopMembers, IShopSarrafs} from "../src/ShopEscrow.sol";
 import {TomanEscrow, ITomanIou, ITomanMembers, ITomanSarrafs} from "../src/TomanEscrow.sol";
@@ -18,6 +19,7 @@ contract StepRouterTest is PaymasterBase {
 
     address internal cust; // memberA1
     address internal rep; //  memberA2
+    address internal sarrafC = makeAddr("sarrafC");
 
     function setUp() public override {
         super.setUp();
@@ -449,6 +451,162 @@ contract StepRouterTest is PaymasterBase {
         assertLe(pm.lockedOf(sarrafA), held - cost);
         assertEq(pm.maintainerFund(), fund);
         assertEq(router.maintainerStepsOn(sarrafA, block.timestamp / 1 days), 1, "counted for the sarraf");
+    }
+
+    // ------------------------------------------------------ toman, visitors
+
+    /// An account with hawala that opens a sale at sarrafA with `parts` parts,
+    /// all marked sent: each is a dispute it may have sponsored.
+    function _visitor(string memory name, address home, uint256 parts) internal returns (address x, uint256 id) {
+        x = makeAddr(name);
+        if (home != address(0)) _addMember(home, x);
+        vm.prank(cust);
+        iou.safeTransferFrom(cust, x, _id(sarrafA), parts, "");
+        TomanEscrow.Leg[] memory l = new TomanEscrow.Leg[](parts);
+        uint256[] memory ids = new uint256[](parts);
+        for (uint256 i; i < parts; ++i) (l[i], ids[i]) = (TomanEscrow.Leg(1, rep, sarrafA), i);
+        vm.prank(x);
+        iou.safeTransferFrom(x, address(toman), _id(sarrafA), parts, abi.encode(uint8(1), sarrafA, uint256(0), l));
+        id = toman.dealCount();
+        vm.prank(rep);
+        toman.markSentMany(id, ids, 0, 0);
+    }
+
+    function _disputePart(address who, uint256 id, uint256 part) internal view returns (UserOperation memory) {
+        return _op(who, _exec(address(toman), 0, abi.encodeCall(toman.dispute, (id, part, uint8(1), bytes32(0)))));
+    }
+
+    /// The audit's drain: accounts that cost nothing, each with its own daily
+    /// budget, and the deal's sarraf paying for all of them.
+    function test_visitor_accountsFromNowhere_getNothing() public {
+        uint256 tank = pm.tankOf(sarrafA);
+        uint256 fund = pm.maintainerFund();
+        for (uint256 a; a < 12; ++a) {
+            (address x, uint256 id) = _visitor(string.concat("nobody", vm.toString(a)), address(0), 10);
+            for (uint256 i; i < 10; ++i) _refused(_disputePart(x, id, i), "Paymaster: not a member");
+        }
+        assertEq(pm.tankOf(sarrafA), tank);
+        assertEq(pm.maintainerFund(), fund);
+    }
+
+    /// The same from a sarraf nobody certified: anyone can be one.
+    function test_visitor_ofANeverCertifiedSarraf_getsNothing() public {
+        (address x, uint256 pk) = makeAddrAndKey("puppet");
+        _deposit(sarrafC, 1e6);
+        DovizirPaymaster(payable(registry.paymaster())).depositFor{value: 100 ether}(sarrafC);
+        uint256 until = block.timestamp + 1 days;
+        (uint8 v, bytes32 r, bytes32 s_) = vm.sign(pk, registry.consentDigest(x, sarrafC, until));
+        vm.prank(sarrafC);
+        registry.addMemberWithConsent(x, 1, until, abi.encodePacked(r, s_, v));
+        (, uint256 id) = _visitor("puppet", address(0), 1);
+        uint256 tank = pm.tankOf(sarrafA);
+        _refused(_disputePart(x, id, 0), "Paymaster: tank empty");
+        vm.prank(sarrafC);
+        registry.removeMember(x);
+        _refused(_disputePart(x, id, 0), "Paymaster: not a member");
+        assertEq(pm.tankOf(sarrafA), tank);
+    }
+
+    /// An honest customer of another sarraf whose tank is empty: the deal's
+    /// sarraf pays, also after its own sarraf removed it.
+    function test_visitor_honestCustomer_isSponsored() public {
+        _certify(sarrafB);
+        (address x, uint256 id) = _visitor("honest", sarrafB, 1);
+        uint256 tank = pm.tankOf(sarrafA);
+        uint256 cost = _run(_disputePart(x, id, 0));
+        assertLe(pm.tankOf(sarrafA), tank - cost, "the deal's sarraf pays");
+        vm.prank(sarrafB);
+        registry.removeMember(x);
+        _run(_disputePart(x, id, 0));
+        assertEq(router.visitorStepsOn(sarrafA, sarrafB, block.timestamp / 1 days), 2);
+        // With its own sarraf's tank filled the router is not asked at all.
+        (address y, uint256 id2) = _visitor("covered", sarrafB, 1);
+        pm.depositFor{value: 1 ether}(sarrafB);
+        tank = pm.tankOf(sarrafA);
+        _run(_disputePart(y, id2, 0));
+        assertEq(pm.tankOf(sarrafA), tank);
+    }
+
+    /// Many accounts of one certified sarraf share one budget, and use up
+    /// neither another sarraf's customers' nor the members'.
+    function test_visitor_budgetPerSarraf_othersKeepTheirs() public {
+        _certify(sarrafB);
+        _certify(sarrafC);
+        uint256 each = router.VISITOR_STEPS_PER_ACCOUNT();
+        uint256 n = router.VISITOR_STEPS_PER_SARRAF() / each;
+        uint256 tank = pm.tankOf(sarrafA);
+        uint256 cost;
+        for (uint256 a; a < n; ++a) {
+            (address x, uint256 id) = _visitor(string.concat("b", vm.toString(a)), sarrafB, each + 1);
+            for (uint256 i; i < each; ++i) cost += _run(_disputePart(x, id, i));
+            _refused(_disputePart(x, id, each), "Toman: step budget");
+        }
+        (address late, uint256 lateId) = _visitor("late", sarrafB, 1);
+        _refused(_disputePart(late, lateId, 0), "Toman: visitor budget");
+        assertLe(tank - pm.tankOf(sarrafA), 2 * cost, "no more than those steps");
+
+        (address other, uint256 otherId) = _visitor("other", sarrafC, 1);
+        _run(_disputePart(other, otherId, 0));
+        uint256 own = _sentSale();
+        vm.prank(sarrafA);
+        registry.removeMember(cust);
+        _run(_op(cust, _disputeCall(own)));
+        // The next day it starts again.
+        vm.warp(block.timestamp + 1 days);
+        _run(_disputePart(late, lateId, 0));
+    }
+
+    /// The end of a tank, and what it holds back, is the members'. The
+    /// maintainer pays a few visitors then, out of a budget apart.
+    function test_visitor_neverTakesTheEndOfTheTank() public {
+        _certify(sarrafB);
+        _certify(sarrafC);
+        uint256 line = router.VISITOR_TANK_OPS() * pm.maxCostPerOp();
+        uint256 over = pm.withdrawable(sarrafA) - line + 1;
+        vm.prank(sarrafA);
+        pm.withdraw(payable(sarrafA), over);
+        uint256 tank = pm.tankOf(sarrafA);
+        uint256 fund = pm.maintainerFund();
+        uint256 most = router.MAINTAINER_VISITOR_STEPS_PER_DAY();
+        for (uint256 k; k < most; ++k) {
+            (address x, uint256 id) = _visitor(string.concat("v", vm.toString(k)), k % 2 == 0 ? sarrafB : sarrafC, 1);
+            _run(_disputePart(x, id, 0));
+        }
+        assertEq(pm.tankOf(sarrafA), tank, "the tank is left alone");
+        assertLt(pm.maintainerFund(), fund, "the maintainer paid");
+        (address y, uint256 last) = _visitor("one more", sarrafB, 1);
+        _refused(_disputePart(y, last, 0), "Toman: visitor budget");
+
+        // The members' steps are paid as before, with an empty tank too.
+        uint256 own = _sentSale();
+        vm.startPrank(sarrafA);
+        registry.removeMember(cust);
+        pm.withdraw(payable(sarrafA), type(uint256).max);
+        vm.stopPrank();
+        _run(_op(cust, _disputeCall(own)));
+        assertEq(router.maintainerStepsOn(sarrafA, block.timestamp / 1 days), 1);
+        _assertSolvent(_desks(sarrafA));
+    }
+
+    /// A member the sarraf removed is not a visitor, also once another sarraf
+    /// has it.
+    function test_visitor_notSomebodyWhoWasTheSarrafsMember() public {
+        _certify(sarrafB);
+        uint256 id = _sentSale();
+        vm.prank(sarrafA);
+        registry.removeMember(cust);
+        _addMember(sarrafB, cust);
+        _run(_op(cust, _disputeCall(id)));
+        assertEq(router.visitorStepsOn(sarrafA, sarrafB, block.timestamp / 1 days), 0);
+        assertEq(router.stepsOn(sarrafA, cust, block.timestamp / 1 days), 1);
+    }
+
+    /// While a draw waits a judge cannot be refused, so that is no step then.
+    function test_toman_refusal_isAStepOnlyOnceDrawn() public {
+        uint256 id = _sentSale();
+        vm.prank(cust);
+        toman.dispute(id, 0, 1, 0);
+        assertEq(router.partyStep(id, 0, cust, toman.refuseJudge.selector), address(0));
     }
 
     // ----------------------------------------------------------------- shop

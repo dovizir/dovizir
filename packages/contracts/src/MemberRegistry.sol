@@ -380,6 +380,13 @@ contract MemberRegistry is IMemberRegistry {
         return address(uint160(uint256(keccak256(abi.encode(sarraf, group)))));
     }
 
+    /// @notice Whether `account` is, or ever was, `sarraf`'s member. A place is
+    /// never taken back: {TomanEscrow} lets no sarraf judge a customer it has
+    /// had, whatever memberships came after.
+    function everMemberOf(address account, address sarraf) external view returns (bool) {
+        return placeOf[sarraf][account] != 0;
+    }
+
     /// `account` is now `sarraf`'s. Its place there is given once: removing it
     /// and adding it again does not move it to a later group.
     function _sponsor(address account, address sarraf) internal {
