@@ -28,8 +28,8 @@ import {
 } from "@dovizir/sdk";
 import { topUpMinimum } from "@/lib/tank/price";
 import { conflicts, endOf, mined, NeverRan, unanswered, WAIT_MS, type End, type Mined } from "./mined";
-import { dropOps, handOver, keepOp, nameOf, nameOfAction, pendingOps, REPLACE_MS, replaceable, tooOld, type Name, type PendingOp } from "./pending";
-import { sponsorMessage } from "./sponsor-message";
+import { doneOf, doneSince, dropOps, handOver, keepDone, keepOp, nameOf, nameOfAction, pendingOps, REPLACE_MS, replaceable, tooOld, type Name, type PendingOp } from "./pending";
+import { sponsorMessage, wentBefore } from "./sponsor-message";
 // @ts-expect-error — plain-JS config module, tested standalone (aa-config.test.mjs)
 import { resolveAaConfig } from "./aa-config.mjs";
 import { getSmartAccount, peekCredential } from "./passkey";
@@ -112,30 +112,59 @@ export function sendFromAccount(account: SmartAccount, calls: Call[], action?: s
   return afterEarlier(account, action ? { what: nameOfAction(action) } : nameOf(calls), (ctx) => sendNow(account, calls, ctx));
 }
 
+/** The same had gone through before it was asked for: nothing was sent now. */
+class WentBefore extends Error {
+  constructor(readonly tx: Hex) {
+    super(sponsorMessage("earlier"));
+  }
+}
+
 interface Turn {
   name: Name;
   /** To take the place of an earlier one that has no end time. */
   floor?: Fees;
+  /** The number of an earlier copy of this very payment that could still run when our turn came. */
+  replaces?: bigint;
 }
 
 function afterEarlier(account: SmartAccount, name: Name, send: (turn: Turn) => Promise<Hex>, earlierDone: (tx: Hex) => Promise<Hex> = async (tx) => tx): Promise<Hex> {
   const me = account.address;
-  // What the person could not know the end of when they asked; it may be settled by our turn.
-  const seen = pendingOps(me).filter((op) => op.what === name.what && !op.refused);
+  const asked = Date.now();
+  const before = pendingOps(me).filter((op) => op.what === name.what && !op.refused).map((op) => op.hash);
   sendingHere.set(me, (sendingHere.get(me) ?? 0) + 1);
   return inTurn(me, async () => {
-    const all = [...seen, ...pendingOps(me).filter((op) => !seen.some((s) => s.hash === op.hash))];
+    const done = (): Hex | undefined => {
+      // Asked for twice, before the first one was signed: that one is meant.
+      const it = doneSince(me, name.what, asked);
+      if (it) return it;
+      // Signed before we were asked, and somebody else has seen its end meanwhile.
+      const old = doneOf(me, before);
+      if (old && !name.action) throw new WentBefore(old);
+      return old;
+    };
+    let tx = done();
+    if (tx) return earlierDone(tx);
     let unsure = false;
-    for (const op of all) {
-      const tx = await finish(me, op).catch(() => {
+    let replaces: bigint | undefined;
+    for (const op of pendingOps(me)) {
+      const same = op.what === name.what && !op.refused;
+      try {
+        // An order is paid once. Anything else may be wanted again: say that the one before is done.
+        tx = (await finish(me, op, same ? { again: !name.action } : { other: true })) ?? undefined;
+      } catch (e) {
+        if (wentBefore(e)) throw e;
         // This very payment may have gone through. Another one only keeps its nonce.
-        unsure ||= op.what === name.what;
-        return null;
-      });
-      if (tx && op.what === name.what) return earlierDone(tx);
+        unsure ||= same;
+        continue;
+      }
+      if (!same) continue;
+      if (tx) return earlierDone(tx);
+      if (pendingOps(me).some((x) => x.hash === op.hash)) replaces = op.nonce;
     }
+    // Another tab may have settled it while we looked.
+    if ((tx = done())) return earlierDone(tx);
     if (unsure) throw new Error(sponsorMessage("unconfirmed"));
-    return send({ name, floor: floorOf(pendingOps(me)) });
+    return send({ name, floor: floorOf(pendingOps(me)), replaces });
   }).finally(() => void sendingHere.set(me, sendingHere.get(me)! - 1));
 }
 
@@ -179,7 +208,10 @@ function file(me: Address, op: PendingOp, e: End): Hex | null {
   }
   // The page that started it finds its transaction, and nothing else with its nonce can run.
   // Only the first to see it hands it over: the page may already have done with it.
-  if (e.success && pendingOps(me).some((x) => x.hash === op.hash)) handOver(op, e.tx);
+  if (e.success && pendingOps(me).some((x) => x.hash === op.hash)) {
+    handOver(op, e.tx);
+    keepDone(me, op, e.tx);
+  }
   dropOps(me, (x) => x.nonce === op.nonce);
   return e.success ? e.tx : null;
 }
@@ -188,17 +220,23 @@ function file(me: Address, op: PendingOp, e: End): Hex | null {
  * Waits for the end of an earlier operation. Its transaction if it went
  * through; null if the same payment may be sent again: it never ran and never
  * will, it was undone, or it has no end time and the next operation takes its
- * place. Throws `unconfirmed` while nobody can say.
+ * place (then it is still remembered). Throws `unconfirmed` while nobody can say.
+ * `again`: the same may be wanted twice. One that had gone through before we
+ * looked is then not the answer: throws `earlier`, and the next tap sends.
+ * `other`: a different payment is waiting. Once the number is used, how this one
+ * ended does not matter to it, so it does not wait for that.
  */
-export async function finish(me: Address, op: PendingOp): Promise<Hex | null> {
+export async function finish(me: Address, op: PendingOp, o: { again?: boolean; other?: boolean } = {}): Promise<Hex | null> {
   const pub = client();
   const end = () => endOf(pub, entryPoint06Address, me, op);
   const now = () => end().catch((): End => ({ end: "unknown" }));
   // Never taken itself: it only stands for one that is not ours to follow, until that nonce is used.
   if (op.refused) return (await end().catch((): End => ({ end: "open" }))).end === "open" ? null : file(me, op, { end: "never" });
-  let e = await now();
+  const first = await end().catch(() => undefined);
+  let e: End = first ?? { end: "unknown" };
+  if (o.again && e.end === "ran" && file(me, op, e)) throw new WentBefore(e.tx);
   const left = op.validUntil === undefined ? Math.min(op.at + REPLACE_MS - Date.now(), WAIT_MS) : WAIT_MS;
-  if (left > 0 && (e.end === "open" || e.end === "unknown")) {
+  if (left > 0 && !(o.other && first?.end === "unknown") && (e.end === "open" || e.end === "unknown")) {
     e = await mined(bundlerFor(pub), op.hash, { end, waitMs: left }).then(
       (m): End => ({ end: "ran", success: m.success, tx: m.receipt.transactionHash, block: m.receipt.blockNumber }),
       (x) => (x instanceof NeverRan ? ({ end: "never" } as const) : now()),
@@ -206,7 +244,8 @@ export async function finish(me: Address, op: PendingOp): Promise<Hex | null> {
   }
   if (e.end === "ran" || e.end === "never") return file(me, op, e);
   if (e.end === "open" && op.validUntil === undefined) return null;
-  if (tooOld(op)) return file(me, op, { end: "never" });
+  const time = await pub.getBlock().then((b) => b.timestamp, () => null);
+  if (time !== null && tooOld(op, time)) return file(me, op, { end: "never" });
   throw new Error(sponsorMessage("unconfirmed"));
 }
 
@@ -224,11 +263,11 @@ async function sendNow(account: SmartAccount, calls: Call[], turn: Turn): Promis
     : createBundlerClient({ client: pub, transport, paymaster: aa.paymasterUrl ? true : undefined });
   /** Self-paid: it has no end time, so only the next operation, with the same nonce, ends it. */
   const selfPaid = (extra?: Fees) =>
-    submitted(pub, b, account, turn.name, (onSigned) => sendSelfPaidUserOperation({ bundler: b, account, calls, fees: extra, onSigned }));
+    submitted(pub, b, account, turn, (onSigned) => sendSelfPaidUserOperation({ bundler: b, account, calls, fees: extra, onSigned }));
   if (!paymaster) return selfPaid(turn.floor && (await fees()));
   const paymasterCaps = await caps(pub, paymaster);
   try {
-    return await submitted(pub, b, account, turn.name, (onSigned) =>
+    return await submitted(pub, b, account, turn, (onSigned) =>
       sendSponsoredUserOperation({ bundler: b, account, calls, paymaster, fees, caps: paymasterCaps, onSigned }));
   } catch (e) {
     if (!(e instanceof Refused)) throw e;
@@ -249,16 +288,16 @@ class Refused extends Error {}
 
 /** Signs, remembers, sends and waits for one operation. */
 async function submitted(
-  pub: Pub, b: any, account: SmartAccount, name: Name, send: (onSigned: (op: SignedOperation) => void) => Promise<Hex>,
+  pub: Pub, b: any, account: SmartAccount, { name, replaces }: Turn, send: (onSigned: (op: SignedOperation) => void) => Promise<Hex>,
 ): Promise<Hex> {
   const me = account.address;
   let op: PendingOp | undefined;
-  const block = await pub.getBlockNumber();
+  const { number: block, timestamp: time } = await pub.getBlock();
   try {
     await send((s) => {
       // An earlier copy without an end time was still waiting a moment ago. Its number is used now: it may have run.
-      if (pendingOps(me).some((x) => x.what === name.what && !x.refused && x.nonce < s.nonce)) throw new Error(sponsorMessage("unconfirmed"));
-      op = { hash: s.hash, nonce: s.nonce, validUntil: s.validUntil, block, at: Date.now(), ...name, fee: s.maxFeePerGas, tip: s.maxPriorityFeePerGas };
+      if (replaces !== undefined && s.nonce > replaces) throw new Error(sponsorMessage("unconfirmed"));
+      op = { hash: s.hash, nonce: s.nonce, validUntil: s.validUntil, block, time, at: Date.now(), ...name, fee: s.maxFeePerGas, tip: s.maxPriorityFeePerGas };
       keepOp(me, op);
     });
   } catch (e) {
@@ -340,7 +379,11 @@ export async function sendFuel(usdtAmount: bigint): Promise<Hex> {
     { what: nameOfAction(`fuel.${usdtAmount}`) },
     (turn) => sendFuelNow(account, paymaster, aa.bundlerUrls[0], usdtAmount, turn),
     (tx) => swapped(client(), paymaster, account.address, tx),
-  );
+  ).catch(async (e) => {
+    // The one before went through; its exchange may still have failed, and that is what to say then.
+    if (e instanceof WentBefore) await swapped(client(), paymaster, account.address, e.tx);
+    throw e;
+  });
 }
 
 const fuelEvents = parseAbi([
@@ -373,7 +416,7 @@ async function sendFuelNow(account: SmartAccount, paymaster: Address, bundlerUrl
   ]);
   const minCeloOut = await topUpMinimum(pub, swap, usdtAmount);
   const paymasterCaps = await caps(pub, paymaster);
-  const tx = await submitted(pub, b, account, turn.name, (onSigned) =>
+  const tx = await submitted(pub, b, account, turn, (onSigned) =>
     sendFuelUserOperation({
       bundler: b,
       account,

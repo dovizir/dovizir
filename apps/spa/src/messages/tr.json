@@ -815,7 +815,8 @@
     "txCancelled": "Cüzdanınızda iptal edildi. Hiçbir işlem yapılmadı.",
     "txUnknown": "Bunun gerçekleşip gerçekleşmediğini doğrulayamadık. Yeniden göndermeden önce son duruma bakın.",
     "earlierDone": "Daha önce gönderdiğiniz işlem tamamlandı.",
-    "earlierEnded": "Daha önce gönderdiğiniz işlem gerçekleşmedi. Hiçbir şey aktarılmadı."
+    "earlierEnded": "Daha önce gönderdiğiniz işlem gerçekleşmedi. Hiçbir şey aktarılmadı.",
+    "earlierWent": "Daha önce gönderdiğiniz işlem zaten tamamlanmıştı, bu yüzden şimdi bir şey gönderilmedi. Yeniden göndermek için bir kez daha dokunun."
   },
   "v1g1": {
     "balanceIrr": "≈ {amount}",

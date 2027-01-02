@@ -71,8 +71,8 @@ describe("the payer's call", () => {
     expect(s.indexOf("await sendAs(sealedRequest")).toBeGreaterThan(s.indexOf("addSealed(address, item)"));
     expect(s.match(/request\(to\.account/g)).toHaveLength(1);
     // One whose page was closed is looked for before a new seal is asked for: two seals are two payments.
-    expect(s.indexOf("await finish(address, earlier)")).toBeGreaterThan(0);
-    expect(s.indexOf("await finish(address, earlier)")).toBeLessThan(s.indexOf("await askSeal("));
+    expect(s.indexOf("await finish(address, earlier, ")).toBeGreaterThan(0);
+    expect(s.indexOf("await finish(address, earlier, ")).toBeLessThan(s.indexOf("await askSeal("));
   });
 });
 

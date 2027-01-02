@@ -26,7 +26,7 @@ async function until<T>(p: Promise<T>): Promise<T> {
   return p;
 }
 const pay = (calls?: readonly { to: string }[]) => until(start(calls));
-const said = (p: Promise<unknown>) => p.then(() => "went through", (e: Error) => ((["unconfirmed", "ended", "tankEmpty"] as const).find((k) => page.words.sponsorMessage(k) === e.message) ?? e.message));
+const said = (p: Promise<unknown>) => p.then(() => "went through", (e: Error) => ((["unconfirmed", "ended", "tankEmpty", "earlier"] as const).find((k) => page.words.sponsorMessage(k) === e.message) ?? e.message));
 /** Time passes on the phone and on the chain. */
 async function pass(ms: number) {
   for (let t = 0; t < ms; t += 20_000) {
@@ -50,7 +50,7 @@ describe("sending from an account", () => {
     expect(await pay()).toBe(w.ran[0].tx);
     expect(w.received[0].end).toBe(1_900_000_000n + OP_LIFETIME_S);
     expect(new Set(keys)).toEqual(new Set([OP_NONCE_KEY]));
-    expect(kept.m.size).toBe(0);
+    expect(page.ops.pendingOps(ME)).toEqual([]);
   });
 
   it("two sends at once go one after the other, with different nonces", async () => {
@@ -131,11 +131,14 @@ describe("the page is closed while a payment is on its way", () => {
     expect(w.received).toHaveLength(1);
   });
 
-  it("it went through before the tap was settled: still not a second one", async () => {
+  it("it went through before the tap: nobody knows which one is meant, so that is said, and the next tap is a new one", async () => {
     await closeWhileWaiting();
     w.include();
-    expect(await pay()).toBe(w.ran[0].tx);
+    w.quick = true;
+    expect(await said(pay())).toBe("earlier");
     expect(w.ran).toHaveLength(1);
+    await pay();
+    expect(w.ran).toHaveLength(2);
   });
 
   it("another payment waits for it, then goes out by itself", async () => {
@@ -197,22 +200,21 @@ describe("nobody can say how it ended", () => {
 
   it("another payment is not held up by it", async () => {
     await unsure();
-    const other = said(start(SARA));
-    await pass(6 * MINUTE);
-    await until(other);
+    await until(said(start(SARA)));
     expect(w.ran).toHaveLength(2);
   });
 
   it("the chain can say it later: then it is settled", async () => {
     await unsure();
     w.forgetful = false;
-    expect(await pay()).toBe(w.ran[0].tx);
+    expect(await said(pay())).toBe("earlier");
     expect(w.ran).toHaveLength(1);
   });
 
   it("it does not hold the payment for ever: after a day it is forgotten", async () => {
     await unsure();
     vi.setSystemTime(Date.now() + 25 * 60 * MINUTE);
+    w.later(25n * 3600n);
     const again = said(start());
     await pass(4 * MINUTE);
     await until(again);
@@ -239,13 +241,13 @@ describe("a self-paid one without an end time", () => {
     const [old, next] = [w.received[1], w.received.at(-1)!];
     expect(next.nonce).toBe(old.nonce);
     expect(next.fee * 100n >= old.fee * 110n && next.tip * 100n >= old.tip * 110n).toBe(true);
-    expect(kept.m.size).toBe(0);
+    expect(page.ops.pendingOps(ME)).toEqual([]);
   });
 
   it("it ran after all: the same payment again is that one", async () => {
     await stuck();
     w.include();
-    expect(await pay()).toBe(w.ran[0].tx);
+    expect(await said(pay())).toBe("earlier");
     expect(w.ran).toHaveLength(1);
   });
 
@@ -254,7 +256,7 @@ describe("a self-paid one without an end time", () => {
     (account as unknown as { getNonce: () => Promise<bigint> }).getNonce = async () => (w.include(), w.nonce);
     expect(await said(pay())).toBe("unconfirmed");
     expect(w.ran).toHaveLength(1);
-    expect(await pay()).toBe(w.ran[0].tx);
+    expect(await said(pay())).toBe("earlier");
     expect(w.ran).toHaveLength(1);
   });
 
@@ -284,7 +286,7 @@ describe("where it is kept", () => {
     w.guard = () => ((atSending = [...kept.m.values()].join()), null);
     await pay();
     const [op] = JSON.parse(atSending);
-    expect(Object.keys(op).sort()).toEqual(["at", "block", "fee", "hash", "nonce", "tip", "validUntil", "what"]);
+    expect(Object.keys(op).sort()).toEqual(["at", "block", "fee", "hash", "nonce", "time", "tip", "validUntil", "what"]);
     expect(atSending).not.toContain(ALI[0].to.slice(2));
   });
 
@@ -305,7 +307,7 @@ describe("where it is kept", () => {
     await pass(3 * MINUTE);
     expect(await until(first)).toBe("unconfirmed");
     w.forgetful = false;
-    await pay();
+    expect(await said(pay())).toBe("earlier");
     expect(w.ran).toHaveLength(1);
   });
 });
@@ -358,7 +360,17 @@ describe("a top-up", () => {
     await vi.waitFor(() => expect(w.waiting).toHaveLength(1));
     await open();
     w.include();
-    expect(await fuel()).toBe("went through");
+    expect(await fuel()).toBe("earlier");
     expect(w.received).toHaveLength(1);
+  });
+
+  it("whose page was closed and whose exchange failed: that is said", async () => {
+    w.quick = false;
+    void page.send.sendFuel(5_000_000n).catch(() => {});
+    await vi.waitFor(() => expect(w.waiting).toHaveLength(1));
+    await open();
+    w.fuelled = false;
+    w.include();
+    expect(await fuel()).toBe("top-up-failed");
   });
 });

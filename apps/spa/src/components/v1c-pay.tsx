@@ -21,7 +21,7 @@ import { addSealed, loadSealed, type SealedItem } from "@/lib/sealed/pending";
 import { pendingAction, sendAs } from "@/lib/embedded/pending";
 import { finish } from "@/lib/embedded/send";
 import { useSealed } from "@/lib/sealed/use-sealed";
-import { unconfirmed } from "@/lib/embedded/sponsor-message";
+import { unconfirmed, wentBefore } from "@/lib/embedded/sponsor-message";
 import { SealedPayments } from "@/components/sealed-payment";
 
 const HAS_ADDRESS = /0x[0-9a-fA-F]{40}/;
@@ -41,7 +41,7 @@ export function V1cPay({ initial }: { initial: { to: string; amount: string; mem
   const [amount, setAmount] = useState(initial.amount);
   const [memo, setMemo] = useState(initial.memo);
   const [scanning, setScanning] = useState(false);
-  const [status, setStatus] = useState<"idle" | "looking" | "busy" | "sealed" | "unsure" | "done" | "error">("idle");
+  const [status, setStatus] = useState<"idle" | "looking" | "busy" | "sealed" | "unsure" | "before" | "done" | "error">("idle");
   const resolve = useResolve();
   const askSeal = useSeal();
   const sealed = useSealed();
@@ -122,7 +122,7 @@ export function V1cPay({ initial }: { initial: { to: string; amount: string; mem
       if (earlier) {
         const item = loadSealed(address).find((x) => x.seal === earlier.note) ?? null;
         setSent(item);
-        if (await finish(address, earlier)) {
+        if (await finish(address, earlier, { again: true })) {
           setStatus("sealed");
           void sealed.refetch();
           return;
@@ -143,7 +143,7 @@ export function V1cPay({ initial }: { initial: { to: string; amount: string; mem
         setProblem(e.problem);
         setStatus("idle");
         // It may have gone through: "failed, try again" would make the person pay twice.
-      } else setStatus(unconfirmed(e) ? "unsure" : "error");
+      } else setStatus(unconfirmed(e) ? "unsure" : wentBefore(e) ? "before" : "error");
     }
   }
 
@@ -218,6 +218,7 @@ export function V1cPay({ initial }: { initial: { to: string; amount: string; mem
         </p>
       )}
       {status === "error" && <p className="text-sm text-danger">{t("payFailed")}</p>}
+      {status === "before" && <p role="status" data-testid="pay-before" className="text-sm text-foreground">{tx("earlierWent")}</p>}
       {blocked && <RecipientBlockedNote />}
       <button
         type="button"

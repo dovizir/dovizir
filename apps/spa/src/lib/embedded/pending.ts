@@ -21,6 +21,8 @@ export interface PendingOp {
   block: bigint;
   /** Unix milliseconds on this device. */
   at: number;
+  /** That block's own time, in seconds: a phone's clock can be set to anything. */
+  time?: bigint;
   /** Which payment it is: the same one again has the same name. */
   what: Hex;
   /** sent.ts: where the page that started it looks for its transaction, and what it needs besides. */
@@ -37,14 +39,15 @@ const key = (account: Address) => `dovizir.ops.${getChainId()}.${account}`.toLow
 /** What the browser would not store (private mode, full): good until the page is closed. */
 const unstored = new Map<string, PendingOp[]>();
 
-const NUMBERS = ["nonce", "validUntil", "block", "fee", "tip"] as const;
+const NUMBERS = ["nonce", "validUntil", "block", "time", "fee", "tip"] as const;
+const OPTIONAL: readonly string[] = ["validUntil", "time"];
 const isHash = (x: unknown): x is Hex => typeof x === "string" && /^0x[0-9a-f]{64}$/i.test(x);
 
 function parse(x: Record<string, unknown>): PendingOp | null {
   try {
     if (!isHash(x.hash) || !isHash(x.what) || !Number.isFinite(x.at)) return null;
     const op = { ...x } as Record<string, unknown>;
-    for (const n of NUMBERS) if (n !== "validUntil" || x[n] !== undefined) op[n] = BigInt(x[n] as string);
+    for (const n of NUMBERS) if (!OPTIONAL.includes(n) || x[n] !== undefined) op[n] = BigInt(x[n] as string);
     return op as unknown as PendingOp;
   } catch {
     return null;
@@ -82,8 +85,10 @@ export const dropOps = (account: Address, gone: (op: PendingOp) => boolean) => {
 };
 
 /** (A clock that was set back since must not hold anything for ever either.)
- *  After a day nobody waits any more for the end of one that the chain will not tell. */
-export const tooOld = (op: PendingOp, now = Date.now()) => Math.abs(now - op.at) > FORGOTTEN_MS;
+ *  After a day nobody waits any more for the end of one that the chain will not tell.
+ *  `chainNow`: the latest block's time; the phone's clock only counts for a note without one. */
+export const tooOld = (op: PendingOp, chainNow: bigint) =>
+  (op.time !== undefined ? Number(chainNow - op.time) * 1000 : Math.abs(Date.now() - op.at)) > FORGOTTEN_MS;
 
 /** Waiting for ten minutes without an end time: it may wait for ever, so the next one may take its place (send.ts). */
 export const REPLACE_MS = 10 * 60_000;
@@ -93,6 +98,47 @@ export const replaceable = (op: PendingOp, now = Date.now()) => op.validUntil ==
 export function handOver(op: PendingOp, tx: Hex): void {
   if (op.action && rememberedSent(op.action)?.hash !== tx) rememberSent(op.action, { hash: tx, at: op.at, ...(op.note ? { note: op.note } : {}) });
 }
+
+/** The last ones that went through: a second tap may have been waiting for its turn meanwhile. */
+interface Done {
+  what: Hex;
+  hash: Hex;
+  tx: Hex;
+  /** When it was signed (this device's clock). */
+  at: number;
+}
+const doneKey = (account: Address) => `dovizir.done.${getChainId()}.${account}`.toLowerCase();
+const DONE_MS = 3_600_000;
+const unstoredDone = new Map<string, Done[]>();
+
+function doneOps(account: Address): Done[] {
+  const k = doneKey(account);
+  const kept = unstoredDone.get(k);
+  if (kept) return kept;
+  try {
+    const all = JSON.parse(localStorage.getItem(k) ?? "[]") as Done[];
+    return Array.isArray(all) ? all.filter((x) => isHash(x?.what) && isHash(x?.hash) && isHash(x?.tx) && Number.isFinite(x?.at)) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function keepDone(account: Address, { what, hash, at }: PendingOp, tx: Hex): void {
+  const k = doneKey(account);
+  // Nobody waits longer than that for a turn: what was paid is not kept any longer either.
+  const next = [...doneOps(account).filter((x) => x.hash !== hash && Date.now() - x.at < DONE_MS), { what, hash, tx, at }];
+  unstoredDone.delete(k);
+  try {
+    localStorage.setItem(k, JSON.stringify(next));
+  } catch {
+    unstoredDone.set(k, next);
+  }
+}
+
+/** That payment was signed at `since` or later, and went through: who asked for it at `since` asked for that one. */
+export const doneSince = (account: Address, what: Hex, since: number): Hex | undefined =>
+  doneOps(account).find((x) => x.what === what && x.at >= since)?.tx;
+export const doneOf = (account: Address, hashes: Hex[]): Hex | undefined => doneOps(account).find((x) => hashes.includes(x.hash))?.tx;
 
 // ------------------------------------------------------------------- names
 
@@ -107,9 +153,11 @@ type Call = { to: Address; data?: Hex; value?: bigint };
 const callKey = (to: Address, data: Hex) => `${to}:${data}`.toLowerCase();
 const named = new Map<string, Name>();
 
-/** A payment nobody named is told apart by what it does. */
+/** A payment nobody named is told apart by what it does. A name is for one send: an equal one later is another payment. */
 export function nameOf(calls: readonly Call[]): Name {
-  const own = calls.length === 1 ? named.get(callKey(calls[0].to, calls[0].data ?? "0x")) : undefined;
+  const k = calls.length === 1 ? callKey(calls[0].to, calls[0].data ?? "0x") : "";
+  const own = named.get(k);
+  named.delete(k);
   return own ?? {
     what: keccak256(encodeAbiParameters(
       [{ type: "tuple[]", components: [{ type: "address" }, { type: "uint256" }, { type: "bytes" }] }] as never,

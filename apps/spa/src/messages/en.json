@@ -815,7 +815,8 @@
     "txCancelled": "It was cancelled in your wallet. Nothing was done.",
     "txUnknown": "We could not confirm whether this went through. Check how things stand before you send it again.",
     "earlierDone": "What you sent earlier went through.",
-    "earlierEnded": "What you sent earlier did not go through. Nothing moved."
+    "earlierEnded": "What you sent earlier did not go through. Nothing moved.",
+    "earlierWent": "What you sent before already went through, so nothing was sent now. To send it again, tap once more."
   },
   "v1g1": {
     "balanceIrr": "≈ {amount}",

@@ -13,7 +13,7 @@ import { sendBatch, sendFuel } from "@/lib/embedded/send";
 import { erc20Abi } from "@/lib/v1d/abi";
 import { fmt6, useV1 } from "@/lib/v1d/use-v1d";
 import { formatNative } from "@/lib/v1d/desk-math";
-import { sponsorMessage, unconfirmed } from "@/lib/embedded/sponsor-message";
+import { sponsorMessage, unconfirmed, wentBefore } from "@/lib/embedded/sponsor-message";
 import { BAD_PRICE, NO_PRICE, takeBackCalls, takeBackMinimum } from "@/lib/tank/price";
 import { useTank } from "@/lib/tank/use-tank";
 import { scrub } from "@/lib/directory";
@@ -75,6 +75,7 @@ export function TankPanel() {
         : why === BAD_PRICE ? t("badPrice")
         : why === NO_PRICE ? t("unavailable")
         : unconfirmed(e) ? sponsorMessage("unconfirmed") // it may have gone through
+        : wentBefore(e) ? sponsorMessage("earlier")
         : `${t("error")} ${scrub(why).slice(0, 160)}`;
       setStatus({ kind: "error", text });
     }

@@ -10,7 +10,7 @@ import { formatIou, parseIou } from "@dovizir/sdk";
 import { AmountField } from "@/components/amount-field";
 import { NotDeployedBanner } from "@/components/not-deployed-banner";
 import { useIouBalance, useRedeem } from "@/lib/hooks";
-import { unconfirmed } from "@/lib/embedded/sponsor-message";
+import { unconfirmed, wentBefore } from "@/lib/embedded/sponsor-message";
 import { useRedeemBps, useRedeemPct } from "@/components/desk/issuance-fee";
 
 /** Redeem: burn tranche IOU for USDT, previewing the redeem fee. */
@@ -60,7 +60,7 @@ export default function RedeemPage() {
         setStatus("idle");
         setAmount("");
         setError(tx("txUnknown"));
-      } else setError(tCommon("error"));
+      } else setError(wentBefore(e) ? tx("earlierWent") : tCommon("error"));
     }
   }
 

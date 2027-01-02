@@ -10,8 +10,8 @@ import { INDEXER_URL } from "@/lib/indexer";
 import { scrub } from "@/lib/directory";
 import type { JoinRow } from "@/lib/v1h/verify-join";
 import { finish } from "@/lib/embedded/send";
-import { pendingAction, replaceable, sendAs } from "@/lib/embedded/pending";
-import { sponsorMessage, unconfirmed } from "@/lib/embedded/sponsor-message";
+import { pendingAction, pendingOps, replaceable, sendAs } from "@/lib/embedded/pending";
+import { sponsorMessage, unconfirmed, wentBefore } from "@/lib/embedded/sponsor-message";
 import { followSent, forgetSent, LATE_MS, rememberedSent, rememberSent, sentKey, type Sent } from "./sent";
 
 export const fmt6 = (v: bigint) =>
@@ -103,6 +103,7 @@ export function useTx(keep?: string, onKept?: () => void, hold = false) {
     if (e instanceof Ended && !e.shown) return;
     // viem calls anything our connector throws "unknown": its own words are in `details`.
     if (unconfirmed(e)) return setState({ status: "error", error: sponsorMessage("unconfirmed"), plain: true, unknown: true });
+    if (wentBefore(e)) return setState({ status: "error", error: sponsorMessage("earlier"), plain: true });
     const err = e as { shortMessage?: string; details?: string; message: string };
     const msg = (err.shortMessage?.startsWith("An unknown RPC error") && err.details) || err.shortMessage || err.message;
     setState({ status: "error", error: scrub(msg).slice(0, 240), plain: e instanceof Ended });
@@ -127,7 +128,8 @@ export function useTx(keep?: string, onKept?: () => void, hold = false) {
         if (following.current !== here) return;
         following.current = null;
         if (tx) pickUp(k, rememberedSent(k) ?? { hash: tx, at: op.at, ...(op.note ? { note: op.note } : {}) });
-        else setState({ status: "error", error: sponsorMessage("ended"), plain: true });
+        // Still remembered: it has no end time and may still run. It can be sent again, in its place.
+        else setState({ status: "error", error: sponsorMessage(pendingOps(address).some((x) => x.hash === op.hash) ? "unconfirmed" : "ended"), plain: true });
       },
       (e) => {
         if (following.current !== here) return;

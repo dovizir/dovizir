@@ -63,7 +63,13 @@ export async function endOf(pub: Pick<PublicClient, "getBlock" | "readContract" 
       const to = from + MAX_TAIL_BLOCKS - 1n;
       const logs = await pub.getLogs({ address: entryPoint, event: entryPointAbi[1], args: { sender }, fromBlock: from, toBlock: to < number ? to : number });
       const it = logs.find((l) => l.args.nonce === op.nonce);
-      if (!it) continue;
+      if (!it) {
+        // Past its end time there is nothing to find. If its number was still free then, another one used it later.
+        if (to >= number || op.validUntil === undefined) continue;
+        if ((await pub.getBlock({ blockNumber: to })).timestamp <= op.validUntil) continue;
+        const then = await pub.readContract({ address: entryPoint, abi: entryPointAbi, functionName: "getNonce", args: [sender, OP_NONCE_KEY], blockNumber: to });
+        return { end: then <= op.nonce ? "never" : "unknown" };
+      }
       if (it.args.userOpHash?.toLowerCase() !== op.hash.toLowerCase()) return { end: "never" };
       return { end: "ran", success: !!it.args.success, tx: it.transactionHash!, block: it.blockNumber! };
     }

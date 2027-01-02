@@ -47,8 +47,8 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     document.documentElement.lang = locale;
     document.documentElement.dir = dirOf(locale);
     // send.ts runs outside React.
-    const words = messagesFor(locale) as { v1d: { txUnknown: string }; v1c: { requestFailed: string } };
-    setSponsorMessages({ unconfirmed: words.v1d.txUnknown, ended: words.v1c.requestFailed });
+    const words = messagesFor(locale) as { v1d: { txUnknown: string; earlierWent: string }; v1c: { requestFailed: string } };
+    setSponsorMessages({ unconfirmed: words.v1d.txUnknown, ended: words.v1c.requestFailed, earlier: words.v1d.earlierWent });
   }, [locale]);
 
   const setLocale = useCallback((next: Locale) => {

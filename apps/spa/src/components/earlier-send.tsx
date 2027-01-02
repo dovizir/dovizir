@@ -8,6 +8,8 @@ import { isSendingHere, lookAt, type Earlier } from "@/lib/embedded/send";
 import { pendingOps } from "@/lib/embedded/pending";
 
 const ASK_MS = 5_000;
+/** One whose end the chain cannot tell now. */
+const ASK_UNKNOWN_MS = 60_000;
 
 /**
  * Something this account sent before the page was opened (or in another tab),
@@ -45,7 +47,7 @@ export function EarlierSend() {
       if (gone) return;
       // Nothing left to ask about: the last answer stays until it was read. One sent from here says for itself.
       setShown((before) => now ?? (before === "done" || before === "ended" ? before : null));
-      timer = setTimeout(ask, ASK_MS);
+      timer = setTimeout(ask, now === "unknown" ? ASK_UNKNOWN_MS : ASK_MS);
     };
     void ask();
     return () => {

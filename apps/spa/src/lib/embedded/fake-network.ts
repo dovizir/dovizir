@@ -89,6 +89,8 @@ export function network() {
     return { result: op.hash };
   }
 
+  const nonceAt = (block?: string) => block?.startsWith("0x") && BigInt(block) < w.block ? w.nonce - BigInt(w.ran.filter((x) => x.block > BigInt(block)).length) : w.nonce;
+
   function answer(method: string, params: any[]): object {
     const receipt = (op: (typeof w.ran)[number]) => ({ blockNumber: hex(op.block), transactionHash: op.tx, status: "0x1", type: "0x2", logs: fuelLog(op.block, op.tx) });
     switch (method) {
@@ -104,13 +106,14 @@ export function network() {
       case "eth_chainId": return { result: hex(CHAIN) };
       case "eth_blockNumber": return { result: hex(w.block + 1n) };
       case "eth_getBalance": return { result: hex(w.coin) };
-      case "eth_getBlockByNumber": return { result: { number: hex(w.block), timestamp: hex(w.time), baseFeePerGas: "0x1", transactions: [], hash: `0x${"1".repeat(64)}`, gasLimit: "0x1", gasUsed: "0x1" } };
+      // One second a block.
+      case "eth_getBlockByNumber": return { result: { number: params[0].startsWith("0x") ? params[0] : hex(w.block), timestamp: hex(params[0].startsWith("0x") ? w.time - (w.block - BigInt(params[0])) : w.time), baseFeePerGas: "0x1", transactions: [], hash: `0x${"1".repeat(64)}`, gasLimit: "0x1", gasUsed: "0x1" } };
       case "eth_getTransactionReceipt": {
         const op = w.ran.find((x) => x.tx === params[0]);
         return { result: op ? receipt(op) : null };
       }
       case "eth_call": if (params[0].data.startsWith("0x06fdde03")) return { result: encodeAbiParameters([{ type: "string" }], ["Tether USD"]) };
-      return { result: params[0].to.toLowerCase() === EP.toLowerCase() ? word(w.nonce) : word(10n ** 18n) };
+      return { result: params[0].to.toLowerCase() === EP.toLowerCase() ? word(nonceAt(params[1])) : word(10n ** 18n) };
       case "eth_getLogs": return {
         result: (w.forgetful ? [] : w.ran).filter((x) => x.block >= BigInt(params[0].fromBlock) && x.block <= BigInt(params[0].toBlock)).map((x) => ({
           address: EP, blockNumber: hex(x.block), transactionHash: x.tx, logIndex: "0x0", transactionIndex: "0x0", blockHash: `0x${"1".repeat(64)}`, removed: false,
