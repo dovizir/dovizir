@@ -13,11 +13,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { decodeAbiParameters, type Hex } from "viem";
 import { iouTokenAbi } from "@dovizir/sdk";
 import { Card, Field, Msg, TxStatus, btn2Cls, btnCls, inputCls } from "@/components/v1d-ui";
-import { ReceiptImage, ReceiptInput, Toman, Usdt, emptyReceipt, receiptBody, useTomanErrorText } from "@/components/toman/ui";
+import { FinishReport, ReceiptImage, ReceiptInput, Toman, Usdt, emptyReceipt, receiptBody, useTomanErrorText } from "@/components/toman/ui";
 import { parseTomanInput } from "@/lib/fiat-amount";
 import { useAddresses, useIouBalance } from "@/lib/hooks";
-import { useTx } from "@/lib/v1d/use-v1d";
-import { tomanCall, useFloat, useHandovers, usePeers, type Figures, type HandoverView, type HawalaQuote, type MyRep } from "@/lib/toman/api";
+import { useReportedTx } from "@/lib/v1d/use-reported-tx";
+import { tomanCall, TomanError, useFloat, useHandovers, usePeers, type Figures, type HandoverView, type HawalaQuote, type MyRep } from "@/lib/toman/api";
 import { useBankName } from "@/lib/toman/cards";
 
 function useRun() {
@@ -114,32 +114,41 @@ function SendToman({ rep, me }: { rep: MyRep; me: Hex }) {
   );
 }
 
-function BuyWithHawala({ me }: { me: Hex }) {
+export function BuyWithHawala({ me }: { me: Hex }) {
   const t = useTranslations("toman.settle");
   const { address } = useAccount();
   const { addresses } = useAddresses();
   const { byTranche } = useIouBalance();
-  const tx = useTx();
   const { busy, error, run } = useRun();
   const [amount, setAmount] = useState("");
   const [quote, setQuote] = useState<HawalaQuote | null>(null);
   const [done, setDone] = useState(false);
+  // Kept until the server has it: this hawala clears the representative's toman only once it is reported.
+  const tx = useReportedTx(
+    `toman.settle.${me}`,
+    async (txHash, quoteId) => {
+      await tomanCall(`/toman/reps/${me}/hawala`, { txHash, quote: quoteId }).catch((e) => {
+        if (!(e instanceof TomanError && e.code === "recorded" && e.body.reported)) throw e;
+      });
+      setQuote(null);
+      setAmount("");
+      setDone(true);
+    },
+    // Another payment needs another quote, asked for on purpose.
+    () => setQuote(null),
+  );
   const typed = parseTomanInput(amount);
   const usdt = quote ? BigInt(quote.usdt) : 0n;
   const tranche = byTranche.find((x) => x.balance >= usdt);
   async function ask() {
     setDone(false);
+    tx.reset();
     setQuote(await tomanCall<HawalaQuote>(`/toman/reps/${me}/hawala/quote`, { amount: typed }));
   }
   async function pay() {
     if (!quote || !tranche || !address) return;
     const [sarraf] = decodeAbiParameters([{ type: "address" }], quote.payTo);
-    const hash = await tx.send({ address: addresses.iouToken, abi: iouTokenAbi, functionName: "safeTransferFrom", args: [address, sarraf, tranche.id, usdt, "0x"] });
-    if (!hash) return;
-    await tomanCall(`/toman/reps/${me}/hawala`, { txHash: hash, quote: quote.quote });
-    setQuote(null);
-    setAmount("");
-    setDone(true);
+    await tx.send({ address: addresses.iouToken, abi: iouTokenAbi, functionName: "safeTransferFrom", args: [address, sarraf, tranche.id, usdt, "0x"] }, quote.quote);
   }
   return (
     <div className="flex flex-col gap-sm" data-testid="settle-hawala">
@@ -158,7 +167,8 @@ function BuyWithHawala({ me }: { me: Hex }) {
           }}
         />
       </Field>
-      {!quote ? (
+      <FinishReport unreported={tx.unreported} busy={busy} onFinish={() => run(tx.again)} />
+      {tx.unreported ? null : !quote ? (
         <button type="button" className={btn2Cls} data-testid="settle-hawala-quote" disabled={busy || !typed} onClick={() => run(ask)}>
           {t("quote")}
         </button>
@@ -181,7 +191,7 @@ function BuyWithHawala({ me }: { me: Hex }) {
             </p>
           </div>
           {!tranche ? <Msg tone="danger">{t("notEnoughHawala")}</Msg> : null}
-          <button type="button" className={btnCls} data-testid="settle-hawala-pay" disabled={busy || !tranche || tx.state.status === "pending"} onClick={() => run(pay)}>
+          <button type="button" className={btnCls} data-testid="settle-hawala-pay" disabled={busy || !tranche || tx.locked} onClick={() => run(pay)}>
             {t("payHawala")}
           </button>
         </>

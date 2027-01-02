@@ -6,9 +6,10 @@ import { useAccount } from "wagmi";
 import { useQueryClient } from "@tanstack/react-query";
 import { iouTokenAbi, tomanEscrowAbi } from "@dovizir/sdk";
 import { Card, Msg, TxStatus, btn2Cls, btnCls } from "@/components/v1d-ui";
-import { Countdown, Toman, Usdt, useNow, useTomanErrorText } from "@/components/toman/ui";
+import { Countdown, FinishReport, Toman, Usdt, useNow, useTomanErrorText } from "@/components/toman/ui";
 import { useAddresses, useIouBalance } from "@/lib/hooks";
 import { useTx } from "@/lib/v1d/use-v1d";
+import { useReportedTx } from "@/lib/v1d/use-reported-tx";
 import { tomanCall, tomanImage, type SaleView } from "@/lib/toman/api";
 import { TOMAN_ESCROW_ADDRESS } from "@/lib/toman/flag";
 import { ProblemLink } from "@/components/toman/problem-link";
@@ -104,17 +105,17 @@ export function CustomerSale({ sale }: { sale: SaleView }) {
     }
   }
 
+  const funding = useReportedTx(`toman.sale.${sale.id}`, sync);
   const usdt = BigInt(sale.usdt);
   const tranche = byTranche.find((x) => x.balance >= usdt);
   async function fund() {
     if (!sale.fund || !tranche || !address) return;
-    const hash = await tx.send({
+    await funding.send({
       address: addresses.iouToken,
       abi: iouTokenAbi,
       functionName: "safeTransferFrom",
       args: [address, sale.fund.escrow, tranche.id, BigInt(sale.fund.usdt), sale.fund.data],
     });
-    if (hash) await sync(hash);
   }
   async function eachPart(state: "sent" | "waiting", functionName: "confirm" | "settle") {
     if (!sale.escrow) return;
@@ -178,7 +179,7 @@ export function CustomerSale({ sale }: { sale: SaleView }) {
             <p className="text-xs text-muted">{t("escrowNote")}</p>
             <BeforeFunding />
             {!tranche ? <Msg tone="danger">{t("notEnough")}</Msg> : null}
-            <button type="button" className={btnCls} data-testid="sell-confirm" disabled={busy || !tranche || !sale.fund || tx.state.status === "pending"} onClick={() => run(fund)}>
+            <button type="button" className={btnCls} data-testid="sell-confirm" disabled={busy || !tranche || !sale.fund || funding.locked || funding.unreported} onClick={() => run(fund)}>
               {t("confirm")}
             </button>
             {sale.fundBy ? (
@@ -236,7 +237,8 @@ export function CustomerSale({ sale }: { sale: SaleView }) {
           </>
         ) : null}
         {sale.state === "declined" ? <Msg tone="danger">{t("declined")}</Msg> : null}
-        {sale.state === "expired" ? <Msg tone="danger">{t("expired")}</Msg> : null}
+        {sale.state === "expired" ? <Msg tone="danger">{t(sale.searching || funding.unreported || funding.locked ? "searching" : "expired")}</Msg> : null}
+        <FinishReport unreported={funding.unreported} busy={busy} onFinish={() => run(funding.again)} />
         {sale.state === "returned" ? <Msg>{t("returned")}</Msg> : null}
         {sale.state === "disputed" ? (
           <>
@@ -247,6 +249,7 @@ export function CustomerSale({ sale }: { sale: SaleView }) {
 
         {/* The sale's own state says what happened; only a transaction still on its way or failed needs a line. */}
         {tx.state.status === "error" || (tx.state.status === "pending" && ["accepted", "funded", "sent"].includes(sale.state)) ? <TxStatus state={tx.state} /> : null}
+        {funding.state.status === "error" || (funding.state.status === "pending" && ["accepted", "expired"].includes(sale.state)) ? <TxStatus state={funding.state} /> : null}
         {error ? <Msg tone="danger">{error}</Msg> : null}
       </div>
     </Card>

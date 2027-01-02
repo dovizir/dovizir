@@ -632,6 +632,28 @@ describe("settling with the sarraf", () => {
     expect(e).toMatchObject({ kind: "buy-with-hawala", onChain: true, signedBy: { representative: true, sarraf: false } });
   });
 
+  it("hawala that left within the quote's 15 minutes counts, however late it is reported; sent later it does not", async () => {
+    const s = setup();
+    await s.nameCheck();
+    const { account } = await s.ready();
+    await s.post(`/toman/reps/${shop.address}/ledger`, shop, { entries: [{ kind: "receive", amount: "29100000", account, method: "transfer", ref: "from-sarraf" }] });
+    await s.signAll(shop);
+    await s.signAll(sarraf);
+    expect((await s.post(`/toman/reps/${shop.address}/settle`, sarraf, {})).statusCode).toBe(201);
+    const quote = (await s.post(`/toman/reps/${shop.address}/hawala/quote`, shop, { amount: "29100000" })).json().quote as string;
+    const claim = (b: string) => s.post(`/toman/reps/${shop.address}/hawala`, shop, { txHash: `0x${b.repeat(32)}`, quote });
+    s.clock.t += 7_200;
+    // Landed an hour ago: an hour after the quote.
+    s.chain.hawala.set(`0x${"b1".repeat(32)}`, { from: lo(shop), to: lo(sarraf), amount: 100n * M, age: 3_600 });
+    expect((await claim("b1")).json().code).toBe("quote-ended");
+    // Landed ten minutes after the quote.
+    s.chain.hawala.set(`0x${"b2".repeat(32)}`, { from: lo(shop), to: lo(sarraf), amount: 100n * M, age: 6_600 });
+    expect((await claim("b2")).statusCode).toBe(201);
+    // The answer was lost: asked again, the server says that it has it.
+    expect((await claim("b2")).json()).toMatchObject({ code: "recorded", reported: true });
+    expect((await claim("b1")).json().reported).toBeUndefined();
+  });
+
   it("the float: the shop sees how much is set aside, the sarraf by tranche", async () => {
     const s = setup();
     await s.nameCheck();

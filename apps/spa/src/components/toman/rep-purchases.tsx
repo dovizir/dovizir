@@ -16,8 +16,9 @@ import { decodeFunctionData } from "viem";
 import { tomanEscrowAbi } from "@dovizir/sdk";
 import { Card, Msg, TxStatus, btn2Cls, btnCls, inputCls } from "@/components/v1d-ui";
 import { V1cScanner } from "@/components/v1c-scanner";
-import { Countdown, ReceiptImage, ReceiptInput, Toman, Usdt, emptyReceipt, receiptBody, useTomanErrorText } from "@/components/toman/ui";
+import { Countdown, FinishReport, ReceiptImage, ReceiptInput, Toman, Usdt, emptyReceipt, receiptBody, useTomanErrorText } from "@/components/toman/ui";
 import { useTx } from "@/lib/v1d/use-v1d";
+import { useReportedTx } from "@/lib/v1d/use-reported-tx";
 import { tomanCall, usePurchases, useTomanSigner, type MyRep, type PurchaseView } from "@/lib/toman/api";
 import { TOMAN_ESCROW_ADDRESS } from "@/lib/toman/flag";
 
@@ -81,14 +82,13 @@ export function PosRisks({ rep }: { rep: MyRep }) {
 function HoldRow({ p }: { p: PurchaseView }) {
   const t = useTranslations("toman.rp");
   const way = useWay();
-  const tx = useTx();
+  const tx = useReportedTx(`toman.hold.${p.id}`, (txHash) => tomanCall(`/toman/purchases/${p.id}/sync`, { txHash }));
   const { busy, error, run } = useRun();
   async function hold() {
     if (!p.hold) return;
     const call = decodeFunctionData({ abi: tomanEscrowAbi, data: p.hold.data });
     if (call.functionName !== "openFromFloat") return;
-    const hash = await tx.send({ address: p.hold.escrow, abi: tomanEscrowAbi, functionName: "openFromFloat", args: call.args as readonly unknown[] });
-    if (hash) await tomanCall(`/toman/purchases/${p.id}/sync`, { txHash: hash });
+    await tx.send({ address: p.hold.escrow, abi: tomanEscrowAbi, functionName: "openFromFloat", args: call.args as readonly unknown[] });
   }
   return (
     <li className="flex flex-col gap-sm py-md" data-testid="rep-buy-request" data-state={p.state}>
@@ -109,11 +109,12 @@ function HoldRow({ p }: { p: PurchaseView }) {
       ) : null}
       <p className="text-xs text-muted">{t("holdHint")}</p>
       <BeforeFunding />
+      <FinishReport unreported={tx.unreported} busy={busy} onFinish={() => run(tx.again)} />
       <div className="flex gap-sm">
-        <button type="button" className={btnCls} data-testid="rep-hold" disabled={busy || !p.hold || tx.state.status === "pending"} onClick={() => run(hold)}>
+        <button type="button" className={btnCls} data-testid="rep-hold" disabled={busy || !p.hold || tx.locked || tx.unreported} onClick={() => run(hold)}>
           {t("hold")}
         </button>
-        <button type="button" className={btn2Cls} data-testid="rep-decline" disabled={busy} onClick={() => run(() => tomanCall(`/toman/purchases/${p.id}/answer`, { accept: false }))}>
+        <button type="button" className={btn2Cls} data-testid="rep-decline" disabled={busy || tx.locked || tx.unreported} onClick={() => run(() => tomanCall(`/toman/purchases/${p.id}/answer`, { accept: false }))}>
           {t("decline")}
         </button>
       </div>

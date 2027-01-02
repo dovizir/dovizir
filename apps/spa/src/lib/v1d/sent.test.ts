@@ -99,9 +99,11 @@ describe("remembering it", () => {
     forgetSent("k", NEXT, s);
     expect(rememberedSent("k", s)).toBeNull();
   });
-  it("does without storage, and ignores what it cannot read", () => {
+  it("without storage it is known until the page is closed; ignores what it cannot read", () => {
     const broken = { getItem: () => { throw new Error("x"); }, setItem: () => { throw new Error("x"); }, removeItem: () => {} };
     rememberSent("k", sent, broken);
+    expect(rememberedSent("k", broken)).toEqual(sent);
+    forgetSent("k", HASH, broken);
     expect(rememberedSent("k", broken)).toBeNull();
     for (const junk of ["{", "1", '{"hash":"0x1","at":1}', `{"hash":"${HASH}"}`]) expect(rememberedSent("k", { ...broken, getItem: () => junk })).toBeNull();
   });

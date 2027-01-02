@@ -54,6 +54,8 @@ export interface Label {
 
 export interface SaleView {
   id: string;
+  /** It ran out of time, and the server is still looking whether its hawala went into the escrow. */
+  searching?: boolean;
   role: "customer" | "representative" | "sarraf";
   state: SaleState;
   method: SaleMethod;
@@ -504,6 +506,8 @@ export interface OrderPartView {
 
 export interface OrderView {
   id: string;
+  /** It ran out of time, and the server is still looking whether its hawala went into the escrow. */
+  searching?: boolean;
   role: "customer" | "sarraf" | "representative";
   direction: OrderDirection;
   state: OrderState;

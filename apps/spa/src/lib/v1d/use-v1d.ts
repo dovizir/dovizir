@@ -9,6 +9,7 @@ import { useAddresses } from "@/lib/hooks/use-addresses";
 import { INDEXER_URL } from "@/lib/indexer";
 import { scrub } from "@/lib/directory";
 import type { JoinRow } from "@/lib/v1h/verify-join";
+import { sponsorMessage, unconfirmed } from "@/lib/embedded/sponsor-message";
 import { followSent, forgetSent, LATE_MS, rememberedSent, rememberSent, sentKey, type Sent } from "./sent";
 
 export const fmt6 = (v: bigint) =>
@@ -39,6 +40,8 @@ export type TxState = {
   error?: string;
   /** `error` is a whole sentence in the reader's language. */
   plain?: boolean;
+  /** With "error": handed to the network, and nobody knows how it ended. It must not be offered again. */
+  unknown?: boolean;
 };
 
 /** An end that already has its words. `shown`: this page still shows that transaction. */
@@ -55,9 +58,11 @@ class Ended extends Error {
  *
  * `keep` names an action to remember: after a reload it is still pending, and
  * send() refuses a second one meanwhile. `onKept` runs when one that was
- * picked up again is done.
+ * picked up again is done. `hold`: it stays remembered once it is done, for a
+ * step that comes after it (use-reported-tx.ts), and send() answers with it
+ * instead of sending again, until that step forgets it.
  */
-export function useTx(keep?: string, onKept?: () => void) {
+export function useTx(keep?: string, onKept?: () => void, hold = false) {
   const publicClient = usePublicClient();
   const { address } = useAccount();
   const { writeContractAsync } = useWriteContract();
@@ -76,7 +81,8 @@ export function useTx(keep?: string, onKept?: () => void) {
       late: () => mine() && setState({ status: "pending", hash: sent.hash, late: true }),
       learned: k ? (s) => void (rememberedSent(k)?.hash === s.hash && rememberSent(k, s)) : undefined,
     });
-    if (k) forgetSent(k, sent.hash);
+    if (k && hold && r.end === "done") rememberSent(k, { ...sent, hash: r.hash, done: true });
+    else if (k) forgetSent(k, sent.hash);
     const shown = mine();
     if (shown) following.current = null;
     if (r.end === "done") {
@@ -92,6 +98,7 @@ export function useTx(keep?: string, onKept?: () => void) {
   function fail(e: unknown) {
     if (e instanceof Ended && !e.shown) return;
     // viem calls anything our connector throws "unknown": its own words are in `details`.
+    if (unconfirmed(e)) return setState({ status: "error", error: sponsorMessage("unconfirmed"), plain: true, unknown: true });
     const err = e as { shortMessage?: string; details?: string; message: string };
     const msg = (err.shortMessage?.startsWith("An unknown RPC error") && err.details) || err.shortMessage || err.message;
     setState({ status: "error", error: scrub(msg).slice(0, 240), plain: e instanceof Ended });
@@ -109,21 +116,23 @@ export function useTx(keep?: string, onKept?: () => void) {
       following.current = null;
       setState({ status: "idle" });
     }
-    const sent = key && rememberedSent(key);
-    if (sent && publicClient) pickUp(key, sent);
+    const sent = key ? rememberedSent(key) : null;
+    if (sent?.done) onKept?.();
+    else if (sent && publicClient) pickUp(key!, sent);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, !publicClient]);
 
-  async function send(req: { address: Hex; abi: Abi; functionName: string; args?: readonly unknown[]; value?: bigint; chainId?: number }) {
-    const before = key && rememberedSent(key);
+  async function send(req: { address: Hex; abi: Abi; functionName: string; args?: readonly unknown[]; value?: bigint; chainId?: number }, note?: string) {
+    const before = key ? rememberedSent(key) : null;
+    if (before?.done) return before.hash;
     if (before) {
-      pickUp(key, before);
+      pickUp(key!, before);
       return undefined;
     }
     setState({ status: "pending" });
     try {
       const hash = await writeContractAsync(req as never);
-      const sent: Sent = { hash, at: Date.now() };
+      const sent: Sent = { hash, at: Date.now(), ...(note ? { note } : {}) };
       if (key) rememberSent(key, sent);
       return await follow(sent, key);
     } catch (e) {

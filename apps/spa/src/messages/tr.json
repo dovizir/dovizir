@@ -2118,6 +2118,7 @@
       "toRep": "Temsilciye giden havale (kendi tümeni için)",
       "declined": "Temsilci kabul etmedi. Hiçbir şey kilitlenmedi.",
       "expired": "Bu istek anlaşmasız bitti. Hiçbir şey kilitlenmedi.",
+      "searching": "Süre doldu. Havalenizin kilitlenip kilitlenmediğine hâlâ bakıyoruz. Yeniden göndermeden önce birkaç dakika bekleyin.",
       "returned": "Havaleniz size geri döndü.",
       "disputed": "Bu işlem itirazda. İkinci bir sarraf karar verene kadar havale emanette kalır."
     },
@@ -2665,6 +2666,7 @@
       "returned": "Hiçbir şey ödenmedi; havale geri döndü.",
       "cancelled": "İptal edildi.",
       "expired": "Havale emanete girmeden fiyatın süresi doldu.",
+      "searching": "Süre doldu. Havalenizin kilitlenip kilitlenmediğine hâlâ bakıyoruz. Yeniden göndermeden önce birkaç dakika bekleyin.",
       "declined": "Sarrafınız bu sefer fiyat vermedi.",
       "partN": "Parça {n}",
       "method": {
@@ -2997,7 +2999,9 @@
         "s1h": "Genellikle bir saat içinde yanıt veriyorsunuz.",
         "s1d": "Genellikle bir gün içinde yanıt veriyorsunuz.",
         "s3d": "Yanıt vermeniz genellikle bir günden uzun sürüyor."
-      }
+      },
+      "reportLeft": "Havaleniz gönderildi. Tekrar göndermeyin: yalnızca buraya kaydedilmesi kaldı.",
+      "finishReport": "Kaydı tamamla"
     }
   },
   "business": {

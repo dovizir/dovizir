@@ -68,7 +68,8 @@ export interface EscrowChain {
   /**
    * Hawala that moved from `from` to `to` in one successful transaction (IouToken
    * TransferSingle / TransferBatch events): what "the hawala arrived" means when a
-   * representative buys toman with hawala. null = the transaction failed or is unknown.
+   * representative buys toman with hawala. null = the transaction failed.
+   * Throws while no node knows it.
    */
   hawalaSent(txHash: Hex, from: string, to: string): Promise<{ amount: bigint; trancheIds: bigint[]; byTranche: { trancheId: bigint; amount: bigint }[]; blockTime: number; headTime: number } | null>;
   /**
@@ -78,6 +79,8 @@ export interface EscrowChain {
    * every such deal so none escapes the ledger.
    */
   floatDealsFrom(fromBlock: bigint): Promise<{ deals: Omit<FundedDeal, "parts" | "headTime">[]; next: bigint }>;
+  /** The other deals (no float), from `fromBlock` one page on; `atHead`: that page ends at the newest block (toman-scan.ts). */
+  openedFrom?(fromBlock: bigint): Promise<{ deals: { dealId: bigint; owner: string; amount: bigint; txHash: Hex }[]; next: bigint; atHead: boolean }>;
 }
 
 const ZERO = "0x0000000000000000000000000000000000000000";
@@ -187,8 +190,9 @@ export function viemEscrowChain(client: PublicClient, address: `0x${string}`, io
     },
     async hawalaSent(txHash, from, to) {
       if (!iouToken) return null;
-      const r = await client.getTransactionReceipt({ hash: txHash }).catch(() => null);
-      if (!r || r.status !== "success") return null;
+      // Not known (yet, or to this node): an error, so that the caller asks again.
+      const r = await client.getTransactionReceipt({ hash: txHash });
+      if (r.status !== "success") return null;
       let amount = 0n;
       const ids = new Set<bigint>();
       const per = new Map<bigint, bigint>();
@@ -210,6 +214,16 @@ export function viemEscrowChain(client: PublicClient, address: `0x${string}`, io
       }
       const [b, h] = await Promise.all([client.getBlock({ blockNumber: r.blockNumber }), client.getBlock({ blockTag: "latest" })]);
       return { amount, trancheIds: [...ids], byTranche: [...per].map(([trancheId, a]) => ({ trancheId, amount: a })), blockTime: Number(b.timestamp), headTime: Number(h.timestamp) };
+    },
+    async openedFrom(fromBlock) {
+      const head = await client.getBlockNumber({ cacheTime: 0 });
+      if (fromBlock > head) return { deals: [], next: fromBlock, atHead: true };
+      const to = fromBlock + 4_999n < head ? fromBlock + 4_999n : head;
+      const logs = await client.getLogs({ address, event: OPENED_EVENT, fromBlock, toBlock: to });
+      const deals = logs
+        .filter((l) => lc(l.args.floatRep ?? ZERO) === ZERO)
+        .map((l) => ({ dealId: l.args.id!, owner: lc(l.args.owner!), amount: l.args.amount!, txHash: l.transactionHash! }));
+      return { deals, next: to + 1n, atHead: to === head };
     },
     async floatDealsFrom(fromBlock) {
       const head = await client.getBlockNumber({ cacheTime: 0 });
