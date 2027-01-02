@@ -19,6 +19,12 @@ import {
 import {TranscriptLib} from "../src/TranscriptLib.sol";
 import {AuthLib} from "../src/AuthLib.sol";
 
+/// The business check certification needs besides the 7-day average.
+interface IBusinessCheck {
+    function businessApprover() external view returns (address);
+    function approveBusiness(address sarraf) external;
+}
+
 /// @title AcceptanceBase — shared fixture for the referee suite
 /// @notice Every acceptance test contract extends this. The system under test
 /// is produced by an IAcceptanceDeployer resolved from the DOVIZIR_DEPLOYER
@@ -117,7 +123,7 @@ abstract contract AcceptanceBase is Test {
     /// Deposit USDT into the sarraf's backing. NOTE (spec resolution recorded
     /// in README.md): deposit() must be callable by NOT-yet-certified sarrafs,
     /// otherwise certification (7-day TWAB of deposit >= floor) is unreachable
-    /// once floor > 0. Only issue() is certification-gated.
+    /// once floor > 0.
     function _deposit(address sarraf, uint256 amount) internal {
         _fund(sarraf, amount);
         vm.startPrank(sarraf);
@@ -126,11 +132,19 @@ abstract contract AcceptanceBase is Test {
         vm.stopPrank();
     }
 
-    /// Certify via the spec path: deposit, hold for the full 7-day TWAB
-    /// window, self-evaluate (interpretation recorded in README.md:
+    /// The business approver says the sarraf is a real business.
+    function _approveBusiness(address sarraf) internal {
+        IBusinessCheck check = IBusinessCheck(address(sarrafRegistry));
+        vm.prank(check.businessApprover());
+        check.approveBusiness(sarraf);
+    }
+
+    /// Certify via the spec path: deposit, business check, hold for the full
+    /// 7-day TWAB window, self-evaluate (interpretation recorded in README.md:
     /// evaluate() evaluates msg.sender; the 24h rate limit is per sarraf).
     function _certify(address sarraf) internal {
         _deposit(sarraf, CERT_DEPOSIT);
+        _approveBusiness(sarraf);
         vm.warp(block.timestamp + 7 days);
         vm.prank(sarraf);
         sarrafRegistry.evaluate();

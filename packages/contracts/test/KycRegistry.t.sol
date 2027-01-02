@@ -59,13 +59,25 @@ contract KycRegistryTest is ArmBase {
         kyc.attest(memberA1, 1);
     }
 
-    function test_decertifiedSarraf_cannotAttest() public {
-        // certification is the maintainer's lever (tier 3): losing it must
-        // also revoke the power to vouch for others
+    /// Every sarraf checks its own customers, certified or not.
+    function test_decertifiedSarraf_stillAttests() public {
         _decertify(sarrafA);
         vm.prank(sarrafA);
-        vm.expectRevert(bytes("Kyc: not certified"));
         kyc.attest(memberA1, 1);
+        assertEq(kyc.tierOf(memberA1), 1);
+    }
+
+    /// Suspension is the maintainer's lever: it stops vouching, never lowering.
+    function test_suspendedSarraf_mayLowerButNotRaise() public {
+        vm.prank(sarrafA);
+        kyc.attest(memberA1, 1);
+        vm.mockCall(address(sarrafRegistry), abi.encodeCall(sarrafRegistry.isSuspended, (sarrafA)), abi.encode(true));
+        vm.startPrank(sarrafA);
+        vm.expectRevert("Kyc: suspended");
+        kyc.attest(memberA1, 2);
+        kyc.attest(memberA1, 0);
+        vm.stopPrank();
+        assertEq(kyc.tierOf(memberA1), 0);
     }
 
     function test_tierAboveShop_rejected() public {

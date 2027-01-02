@@ -18,8 +18,9 @@ import {SarrafRegistry} from "./SarrafRegistry.sol";
 /// protocol exists to avoid, so the interface cannot even express PII.
 ///
 /// Accountability: only the sarraf who SPONSORS a member may vouch for them,
-/// and only while certified — losing certification (the maintainer's tier-3
-/// lever) also revokes the power to vouch. Tier-1 losses land on the voucher.
+/// certified or not: a new sarraf checks its own customers too. A suspended one
+/// (the maintainer's lever) may lower a level but not raise it. Tier-1 losses
+/// land on the voucher.
 ///
 /// Enforcement of tier ceilings is desk/app-side in the pilot. The frozen
 /// token interfaces cannot gain KYC gates without breaking the referee suite;
@@ -53,7 +54,7 @@ contract KycRegistry {
     function attest(address member, uint8 tier) external {
         require(tier <= MAX_TIER, "Kyc: bad tier");
         require(memberRegistry.sarrafOf(member) == msg.sender, "Kyc: not their sarraf");
-        require(sarrafRegistry.isCertified(msg.sender), "Kyc: not certified");
+        require(tier <= tierOf(member) || !sarrafRegistry.isSuspended(msg.sender), "Kyc: suspended");
         _attestations[member] = Attestation({
             tier: tier,
             by: msg.sender,
@@ -71,7 +72,7 @@ contract KycRegistry {
     /// The vouch also lapses when the membership it was made in ends, even if
     /// the same sarraf adds the member back (MemberRegistry.membershipEpochOf).
     /// attestationOf still returns the last record, whoever made it.
-    function tierOf(address member) external view returns (uint8) {
+    function tierOf(address member) public view returns (uint8) {
         Attestation storage a = _attestations[member];
         // ...and only within the membership it was made in: a remove + re-add
         // (or leave + rejoin) by the same sarraf starts from 0 again.

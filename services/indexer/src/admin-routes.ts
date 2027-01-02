@@ -2,6 +2,8 @@
  * Maintainer console endpoints.
  *
  *   GET  /admin/sarrafs          every known sarraf: indexed book + stored profile
+ *                                (only the certified ones without the maintainer's
+ *                                read session: the others are by invitation only)
  *   POST /admin/sarraf-profile   maintainer-signed name / logo / listed
  *   GET  /sarraf-logos/:file     uploaded logos (content-addressed)
  *
@@ -68,6 +70,8 @@ export interface AdminDeps {
   /** That ProtocolGuard's address: the signed domain's verifyingContract. */
   guard: string;
   profilesPath: string;
+  /** Read-session holder, or null. */
+  reader?: (req: { headers: Record<string, unknown> }) => string | null;
   now?: () => number;
 }
 
@@ -76,17 +80,21 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AdminDeps): void
   const now = deps.now ?? (() => Math.floor(Date.now() / 1000));
   const verifier = verifierOf(deps.chain);
 
-  app.get("/admin/sarrafs", async () => {
+  app.get("/admin/sarrafs", async (req) => {
+    const who = deps.reader?.(req) ?? null;
+    const all = !!who && (await deps.maintainer().catch(() => null))?.toLowerCase() === who;
     const events = allEvents(db);
     const store = loadProfileStore(profilesPath);
     const addrs = new Set([...knownSarrafs(events), ...Object.keys(store)]);
     const t = now();
     return {
-      sarrafs: [...addrs].map((a) => {
-        const v = sarrafView(events, a, t);
+      all,
+      sarrafs: [...addrs].map((a) => sarrafView(events, a, t)).filter((v) => all || v.certifiedOnChain).map((v) => {
+        const a = v.sarraf;
         return {
           sarraf: a,
           certifiedOnChain: v.certifiedOnChain,
+          ...(v.business ? { business: v.business } : {}),
           supply: v.supply,
           memberCount: v.memberCount,
           feesGenerated: v.pnl.feesGenerated,

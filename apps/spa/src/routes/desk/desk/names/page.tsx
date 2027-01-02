@@ -1,6 +1,7 @@
 /**
  * /desk/names: the sarraf checks a member's name in person (the ID card in
- * hand), signs it, and the app keeps it encrypted. No check, no toman deal.
+ * hand), signs it, and the app keeps it encrypted. No check, no toman deal; and
+ * only a certified sarraf's check counts.
  */
 "use client";
 
@@ -10,6 +11,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { Hex } from "viem";
 import { Card, Field, Msg, btnCls, inputCls } from "@/components/v1d-ui";
 import { useTomanErrorText } from "@/components/toman/ui";
+import { useSarrafState } from "@/components/v1d-ledger";
 import { useAccountInput } from "@/lib/v1d/use-account-input";
 import { useNameOf, useTomanSigner } from "@/lib/toman/api";
 
@@ -27,8 +29,9 @@ export default function DeskNamesPage() {
   const [saved, setSaved] = useState(false);
   const target = useAccountInput(who);
   const status = useNameOf(target.address?.toLowerCase());
+  const notCertified = useSarrafState().data?.certified === false;
   const clean = name.trim().replace(/\s+/g, " ");
-  const ready = !busy && !!target.address && clean.length > 0 && clean.length <= 100;
+  const ready = !busy && !notCertified && !!target.address && clean.length > 0 && clean.length <= 100;
 
   async function check() {
     setBusy(true);
@@ -51,6 +54,11 @@ export default function DeskNamesPage() {
     <div className="flex flex-col gap-xl">
       <Card title={t("namesTitle")} hint={t("namesHint")}>
         <div className="flex flex-col gap-md">
+          {notCertified ? (
+            <div data-testid="names-not-certified">
+              <Msg tone="danger">{t("notCertified")}</Msg>
+            </div>
+          ) : null}
           <Field label={t("member")}>
             <input dir="ltr" data-testid="names-who" className={inputCls} value={who} onChange={(e) => setWho(e.target.value)} placeholder={tu("handleOrAddress")} />
           </Field>

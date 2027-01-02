@@ -53,6 +53,13 @@ export const LIMITS = {
   lookupIp: [30, 200],
 } as const;
 export const DEFAULT_SENDS_PER_DAY = 500;
+/**
+ * Anybody can become a sarraf and add members. While a sarraf has never been
+ * certified, its members do not spend the limits others need: their messages and
+ * open requests have small ones of their own, a fifth of the normal size for all
+ * such sarrafs together and (messages) a 25th for each.
+ */
+export const NEWCOMER_SHARE = { all: 5, sarraf: 25 };
 
 const ZERO = "0x0000000000000000000000000000000000000000";
 
@@ -122,6 +129,12 @@ export interface RecoveryDeps {
   chain: RecoveryChain;
   /** May this account have codes sent for it (an approved member or certified sarraf)? */
   eligible: (account: string) => Promise<boolean>;
+  /**
+   * The account's sarraf (its last one, if it left; itself, if it has none) when
+   * that one has never been certified: whose small budget pays for the messages.
+   * Null = the daily budget.
+   */
+  newSarrafOf: (account: string) => string | null;
   maintainer: () => Promise<string | null>;
   sarrafOf: (account: string) => Promise<string>;
   notify?: Notifier;
@@ -174,25 +187,38 @@ export function registerRecoveryRoutes(app: FastifyInstance, deps: RecoveryDeps)
   const bad = (reply: FastifyReply) => reply.code(400).send({ error: "bad request" });
   const wrong = (reply: FastifyReply) => reply.code(401).send({ error: "wrong or expired code" });
 
+  type Buckets = Array<[string, readonly [number, number] | readonly number[]]>;
+  const hasRoom = (buckets: Buckets): boolean => {
+    const t = now();
+    const count = db.prepare(`SELECT COUNT(*) AS n FROM recovery_limits WHERE bucket = ? AND at > ?`);
+    return buckets.every(
+      ([bucket, [hour, day]]) =>
+        (count.get(bucket, t - 3600) as { n: number }).n < hour! && (count.get(bucket, t - 86_400) as { n: number }).n < day!,
+    );
+  };
   /** Spend one unit from every bucket, or none. */
-  const spend = (buckets: Array<[string, readonly [number, number] | readonly number[]]>): boolean =>
+  const spend = (buckets: Buckets): boolean =>
     db.transaction(() => {
       const t = now();
       db.prepare(`DELETE FROM recovery_limits WHERE at <= ?`).run(t - 86_400);
-      const count = db.prepare(`SELECT COUNT(*) AS n FROM recovery_limits WHERE bucket = ? AND at > ?`);
-      for (const [bucket, [hour, day]] of buckets) {
-        if ((count.get(bucket, t - 3600) as { n: number }).n >= hour) return false;
-        if ((count.get(bucket, t - 86_400) as { n: number }).n >= day) return false;
-      }
+      if (!hasRoom(buckets)) return false;
       const add = db.prepare(`INSERT INTO recovery_limits (bucket, at) VALUES (?, ?)`);
       for (const [bucket] of buckets) add.run(bucket, t);
       return true;
     })();
 
-  /** The provider bill's ceiling: counted per message actually sent. */
-  const send = async (channel: "sms" | "email", to: string, kind: MessageKind, c?: string) => {
+  /** Whose daily budget pays for a message about `account`. */
+  const budgetOf = (account: string): Buckets => {
     const cap = deps.sendsPerDay ?? DEFAULT_SENDS_PER_DAY;
-    if (!spend([["sends", [cap, cap]]])) return log("[recovery] daily send cap reached");
+    const part = (n: number) => [Math.ceil(cap / n), Math.ceil(cap / n)];
+    const sarraf = deps.newSarrafOf(account);
+    if (!sarraf) return [["sends", part(1)]];
+    return [["sends:new", part(NEWCOMER_SHARE.all)], [`sends:${sarraf}`, part(NEWCOMER_SHARE.sarraf)]];
+  };
+
+  /** The provider bill's ceiling: counted per message actually sent. */
+  const send = async (account: string, channel: "sms" | "email", to: string, kind: MessageKind, c?: string) => {
+    if (!spend(budgetOf(account))) return log("[recovery] daily send cap reached");
     try {
       await deps.sender!.send({ channel, to, kind, ...(c ? { code: c } : {}) });
     } catch (e) {
@@ -306,6 +332,7 @@ export function registerRecoveryRoutes(app: FastifyInstance, deps: RecoveryDeps)
     // Codes go to any number typed here, so only known accounts may ask.
     if (!ok) return reply.code(403).send({ error: "members and sarrafs only" });
     if (
+      !hasRoom(budgetOf(account)) || // say so, rather than wait for a code that never comes
       !spend([
         [`acct:${account}`, LIMITS.account],
         [`phone:${mac(phone)}`, LIMITS.contact],
@@ -315,8 +342,8 @@ export function registerRecoveryRoutes(app: FastifyInstance, deps: RecoveryDeps)
     )
       return limited(reply);
     const c = newChallenge("set", account, phone, email);
-    void send("sms", phone, "setup-code", c.codes[0]);
-    void send("email", email, "setup-code", c.codes[1]);
+    void send(account, "sms", phone, "setup-code", c.codes[0]);
+    void send(account, "email", email, "setup-code", c.codes[1]);
     return { challenge: c.id };
   });
 
@@ -383,8 +410,8 @@ export function registerRecoveryRoutes(app: FastifyInstance, deps: RecoveryDeps)
         .optedIn(row.account)
         .then(async (on) => {
           if (!on) return;
-          await send("sms", phone, "recover-code", c.codes[0]);
-          await send("email", email, "recover-code", c.codes[1]);
+          await send(row.account, "sms", phone, "recover-code", c.codes[0]);
+          await send(row.account, "email", email, "recover-code", c.codes[1]);
         })
         .catch(() => log("[recovery] could not read the opt-in"));
     return { challenge: c.id };
@@ -408,8 +435,11 @@ export function registerRecoveryRoutes(app: FastifyInstance, deps: RecoveryDeps)
       return reply.code(503).send({ error: "chain unavailable" });
     }
     if (!on) return wrong(reply);
-    const open = db.prepare(`SELECT COUNT(*) AS n FROM recovery_requests WHERE rejected = 0 AND account <> ?`).get(row.account) as { n: number };
-    if (open.n >= MAX_OPEN_REQUESTS) return limited(reply);
+    // Members of never-certified sarrafs have their own, smaller part of the list too.
+    const isNew = (account: string) => !!deps.newSarrafOf(account);
+    const open = db.prepare(`SELECT account FROM recovery_requests WHERE rejected = 0 AND account <> ?`).all(row.account) as { account: string }[];
+    const alike = open.filter((r) => isNew(r.account) === isNew(row.account)).length;
+    if (alike >= (isNew(row.account) ? MAX_OPEN_REQUESTS / NEWCOMER_SHARE.all : MAX_OPEN_REQUESTS)) return limited(reply);
     const id = randomBytes(12).toString("hex");
     const ticket = randomBytes(32).toString("hex");
     db.transaction(() => {
@@ -428,8 +458,8 @@ export function registerRecoveryRoutes(app: FastifyInstance, deps: RecoveryDeps)
     })();
     contactsOf.set(id, { phone, email });
     deps.notify?.(row.account, "recovery");
-    void send("sms", phone, "recovery-requested");
-    void send("email", email, "recovery-requested");
+    void send(row.account, "sms", phone, "recovery-requested");
+    void send(row.account, "email", email, "recovery-requested");
     return { ticket };
   });
 
@@ -513,8 +543,8 @@ export function registerRecoveryRoutes(app: FastifyInstance, deps: RecoveryDeps)
         const c = contactsOf.get(r.id);
         contactsOf.delete(r.id);
         if (c && deps.sender) {
-          await send("sms", c.phone, "recovery-started");
-          await send("email", c.email, "recovery-started");
+          await send(r.account, "sms", c.phone, "recovery-started");
+          await send(r.account, "email", c.email, "recovery-started");
         }
       }
       // Expiry comes AFTER the start check. A request signed on chain still has

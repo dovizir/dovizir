@@ -164,6 +164,8 @@ async function main() {
   await send(acct.sarraf, A.reservePool, reservePoolAbi, "deposit", [DEPOSIT]);
   await test.increaseTime({ seconds: 604801 });
   await test.mine({ blocks: 1 });
+  // anvil #0 deployed the contracts, so it approves businesses.
+  await send(privateKeyToAccount("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"), A.sarrafRegistry, sarrafRegistryAbi, "approveBusiness", [acct.sarraf.address]);
   await send(acct.sarraf, A.sarrafRegistry, sarrafRegistryAbi, "evaluate", []);
   eq("sarraf certified", await read(A.sarrafRegistry, sarrafRegistryAbi, "isCertified", [acct.sarraf.address]), true);
 

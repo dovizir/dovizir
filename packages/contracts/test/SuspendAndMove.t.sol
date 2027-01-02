@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {Business} from "./Business.sol";
 import {Test} from "forge-std/Test.sol";
 import {DeployV1} from "../script/DeployV1.s.sol";
 import {MockUsdt} from "../src/MockUsdt.sol";
@@ -54,7 +55,7 @@ contract SuspendAndMoveTest is Test {
 
     function _certify(address who) internal {
         vm.startPrank(who);
-        v.sarrafRegistry.evaluate();
+        Business.evaluate(v.sarrafRegistry);
         v.sarrafRegistry.setAccepting(true);
         vm.stopPrank();
     }
@@ -242,11 +243,13 @@ contract SuspendAndMoveTest is Test {
         vm.warp(block.timestamp + 7 days);
         address other = makeAddr("other");
         vm.startPrank(a);
-        vm.expectRevert("MemberRegistry: backing too low");
+        vm.expectRevert("MemberRegistry: consent needed");
         v.memberRegistry.addMember(other);
-        vm.expectRevert("ReservePool: backing too low");
+        vm.expectRevert("MemberRegistry: suspended");
+        v.memberRegistry.addMemberWithConsent(other, block.timestamp + 1, "");
+        vm.expectRevert("ReservePool: suspended");
         v.pool.issue(member, 1e6);
-        vm.expectRevert("ReservePool: backing too low");
+        vm.expectRevert("ReservePool: suspended");
         v.iou.safeTransferFrom(a, member, uint256(uint160(a)), 1e6, "");
         vm.expectRevert("Recovery: backing too low");
         v.recoveryModule.initiate(member, bytes32(uint256(1)), bytes32(uint256(2)));

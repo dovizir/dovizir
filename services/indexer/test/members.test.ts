@@ -46,6 +46,19 @@ describe("join queue", () => {
     expect(d.json().requests).toEqual([]);
   });
 
+  it("carries the account's consent to the desk, and drops it when a later request has none", async () => {
+    const a = app();
+    const consent = { deadline: NOW + 86400, signature: `0x${"ab".repeat(65)}` };
+    await a.inject({ method: "POST", url: "/members/join", payload: { ...(await join()), consent } });
+    const proof = await access();
+    const q = async () => (await a.inject({ method: "POST", url: "/members/queue", payload: proof })).json().requests[0];
+    expect((await q()).consent).toEqual(consent);
+    await a.inject({ method: "POST", url: "/members/join", payload: await join(user, "Sara again") });
+    expect(await q()).not.toHaveProperty("consent");
+    const bad = { ...(await join(user, "Third")), consent: { deadline: -1, signature: "0x12" } };
+    expect((await a.inject({ method: "POST", url: "/members/join", payload: bad })).statusCode).toBe(400);
+  });
+
   it("a dismiss consumes its desk-access signature (no replayed wipes)", async () => {
     const a = app();
     await a.inject({ method: "POST", url: "/members/join", payload: await join() });

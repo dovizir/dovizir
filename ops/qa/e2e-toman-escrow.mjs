@@ -19,6 +19,7 @@
 //   3. the sarraf gives way on the disputed part: the customer holds it all
 //      and the escrow holds nothing of the tranche.
 import { createRequire } from "node:module";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 const require = createRequire(new URL("../../services/indexer/package.json", import.meta.url));
 const {
@@ -107,6 +108,7 @@ await anvil("anvil_stopImpersonatingAccount", [MESH]);
 await tx({ address: dep.usdt, functionName: "approve", args: [dep.reservePool, 6_000_000_000n] });
 await tx({ address: dep.reservePool, functionName: "deposit", args: [6_000_000_000n] });
 await anvil("evm_increaseTime", [7 * 86400 + 1]); await anvil("evm_mine", []);
+execFileSync(new URL("./approve-business.sh", import.meta.url).pathname, [sarraf.address]); // reads E2E_RPC and E2E_DEPLOYMENT
 await tx({ address: dep.sarrafRegistry, functionName: "evaluate" });
 if (!(await read(dep.sarrafRegistry, "isCertified", [sarraf.address]))) fail("sarraf not certified");
 await direct({ address: dep.paymaster, functionName: "depositFor", args: [sarraf.address], value: 20n * 10n ** 18n });

@@ -22,6 +22,8 @@ import { DONOR_PLEDGES } from "@/lib/support/flag";
 import { SHOP_ESCROW } from "@/lib/shop/flag";
 import { ShopAdminSection } from "@/components/shop/admin-section";
 import { TreasuryFigures, useChargeRate, useFeeDate, useRedeemRate } from "@/components/desk/issuance-fee";
+import { BusinessAdmin, NewSarrafGasAdmin, useBusinessApprover } from "@/components/admin-business";
+import { HandleAdmin } from "@/components/admin-handle";
 import { CostClaimsAdmin } from "@/components/desk/cost-claims";
 import { MAX_FEE_BPS, MAX_REDEEM_BPS, bpsPercent } from "@/lib/v1d/issuance-fee";
 
@@ -283,6 +285,7 @@ type Editing = { sarraf: string; name: string; logo?: string; listed: boolean };
 function AllSarrafs({ onEdit }: { onEdit: (e: Editing) => void }) {
   const t = useTranslations("v1g3");
   const td = useTranslations("v1d");
+  const tn = useTranslations("newSarraf");
   const a = useV1();
   const pc = usePublicClient();
   const q = useQuery({
@@ -291,8 +294,8 @@ function AllSarrafs({ onEdit }: { onEdit: (e: Editing) => void }) {
     refetchInterval: 30_000,
     retry: 0,
     queryFn: async ({ signal }) => {
-      const { sarrafs } = await indexerAdmin.sarrafs(signal);
-      return Promise.all(
+      const { sarrafs, all } = await indexerAdmin.sarrafs(signal);
+      const rows = await Promise.all(
         sarrafs.map(async (s) => {
           const addr = s.sarraf as Hex;
           const [cert, supply, cap] = await Promise.all([
@@ -303,12 +306,14 @@ function AllSarrafs({ onEdit }: { onEdit: (e: Editing) => void }) {
           return { ...s, cert, supply, cap, fees: BigInt(s.feesGenerated) };
         }),
       );
+      return { rows, all };
     },
   });
   if (q.isLoading) return <p className="text-sm text-muted">{t("loading")}</p>;
   if (q.isError) return <Msg tone="danger">{t("loadError")}</Msg>;
-  const rows = q.data ?? [];
-  if (!rows.length) return <p className="text-sm text-muted">{t("empty")}</p>;
+  const rows = q.data?.rows ?? [];
+  const hidden = q.data && !q.data.all ? <p className="mt-xs text-xs text-muted">{tn("listHidden")}</p> : null;
+  if (!rows.length) return <><p className="text-sm text-muted">{t("empty")}</p>{hidden}</>;
   const usdt = (v: bigint) => <span dir="ltr">{fmt6(v)}</span>;
   return (
     <div className="overflow-x-auto">
@@ -347,6 +352,7 @@ function AllSarrafs({ onEdit }: { onEdit: (e: Editing) => void }) {
         </tbody>
       </table>
       <p className="mt-xs text-xs text-muted">{t("unitNote")}</p>
+      {hidden}
     </div>
   );
 }
@@ -471,6 +477,9 @@ export default function AdminPage() {
   // The dedicated recovery wallet may open the review queue, and nothing else.
   const signer = useReadContract({ address: a.recoveryModule, abi: recoveryModuleAbi, functionName: "dovizirRecoverer" });
   const isSigner = !!address && signer.data?.toLowerCase() === address.toLowerCase();
+  // So may the business approver its own console.
+  const approver = useBusinessApprover();
+  const isApprover = !!address && approver?.toLowerCase() === address.toLowerCase();
 
   const data = useQuery({
     queryKey: ["v1d-admin", address],
@@ -504,6 +513,13 @@ export default function AdminPage() {
     return (
       <div className="flex flex-col gap-lg">
         <RecoveryReview />
+        <BrowserWalletConnect />
+      </div>
+    );
+  if (isApprover && d && d.maintainer.toLowerCase() !== address.toLowerCase())
+    return (
+      <div className="flex flex-col gap-lg">
+        <BusinessAdmin />
         <BrowserWalletConnect />
       </div>
     );
@@ -596,6 +612,12 @@ export default function AdminPage() {
       <Card title={ts2("adminTitle")} hint={ts2("adminHint")}>
         <SuspendAdmin />
       </Card>
+
+      <BusinessAdmin maintainer />
+
+      <NewSarrafGasAdmin />
+
+      <HandleAdmin />
 
       <Card title={tf("title")} hint={tf("adminHint")}>
         <RateAdmin testid="admin-issuance-fee" useRate={useChargeRate} queryKey="charge-rate" max={MAX_FEE_BPS} raise="raiseIssuanceFee" lower="lowerIssuanceFee" />

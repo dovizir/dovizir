@@ -608,6 +608,9 @@
     "handleRules": "3 to 32 letters (a-z), digits or single hyphens; no hyphen at the start or end.",
     "claimHandle": "Claim handle",
     "handleFailed": "This handle is taken. Try another.",
+    "handleReserved": "This name is kept for Dovizir. Choose another.",
+    "handleTooMany": "You can take at most 3 handles in a year. Try again later.",
+    "handleTooManyToday": "Many new handles were taken today. Try again tomorrow.",
     "payTitle": "Pay",
     "payTo": "Pay to (@handle, phone or email)",
     "badRecipient": "Enter an @handle, phone number or email",
@@ -688,7 +691,7 @@
     "badAddress": "That is not a valid account address.",
     "badKey": "The new device key must be x and y, each 0x followed by 64 hex characters.",
     "becomeTitle": "Become a sarraf",
-    "becomeHint": "Deposit USDT and get the same amount of hawala in your account. Once its 7-day average reaches the floor, you can evaluate and become certified.",
+    "becomeHint": "Deposit USDT and get the same amount of hawala in your account. To be certified, its 7-day average must reach the floor, and Dovizir must confirm your business.",
     "noGasNote": "Your desk pays network fees from the network fee balance above. Add to it from your USDT (from 2 USDT), then deposit.",
     "lowGasWarning": "The network fee balance is empty, so the deposit cannot be sent. Add to it first.",
     "capSarraf": "Sarraf",
@@ -1198,7 +1201,7 @@
       "inviteAction": "Invite",
       "member": "First member approved",
       "memberHint": "Approve a join request after checking the person's ID.",
-      "memberHintLocked": "You can approve members once your desk is certified.",
+      "memberHintLocked": "First deposit USDT and add to your network fee balance.",
       "memberAction": "Members",
       "etaDays": "about {days} d {hours} h",
       "etaHours": "about {hours} h",
@@ -1206,36 +1209,33 @@
       "words": "12 recovery words written down",
       "wordsHint": "Required. Without them your desk cannot hold 1,000, so it cannot be certified.",
       "wordsAction": "Write them down",
-      "gasHintOk": "{n, plural, one {About # payment left.} other {About # payments left.}}"
+      "gasHintOk": "{n, plural, one {About # payment left.} other {About # payments left.}}",
+      "certNotApproved": "To be certified you also need Dovizir to confirm your business. It has not done that yet."
     },
     "invite": {
       "title": "Invite customers",
       "hint": "Share this link or let a customer scan the code. They create a wallet and send you a join request.",
-      "notCertified": "You can share it now; you can approve requests once your desk is certified.",
+      "notCertified": "People who know you can already join through this link. The app does not show you to anyone else.",
       "copy": "Copy link",
       "copied": "Copied",
       "share": "Share",
       "shareText": "Join my desk on Dovizir"
     },
-    "welcome": {
-      "uncertifiedTitle": "This desk is not certified",
-      "uncertifiedBody": "Dovizir could not confirm this desk. Join only if you got this link from your sarraf in person, and do not send money until it shows Certified."
-    },
     "desk": {
       "start": {
         "title": "Getting started with your desk",
         "summary": "The steps from a new account to serving your first customer.",
-        "body": "Your desk runs on your phone. There is no password: your phone's fingerprint, face or screen lock is your key. You also write down 12 recovery words, so you can get back in if the phone is lost.\n\n1. **Create your account.** Open the app, tap Continue without an invite and create your wallet. Then open the desk.\n2. **Fill your network fee balance.** Your desk pays the small network fees for itself and its members. Send at least a few USDT to your desk account (its address is on the Counter page), then tap **Add from my USDT** on the dashboard. Your phone asks twice. You never need any other coin.\n3. **Write down your 12 recovery words** (Recovery page). Without them your desk cannot hold 1,000, so it cannot be certified.\n4. **Deposit USDT.** The same amount of hawala (digital dollars) lands in your desk account. That is what you give to customers.\n5. **Wait for certification.** Your backing must stay in place for 7 days. Then tap Evaluate.\n6. **Post your rates**, so customers see prices in their own currency.\n7. **Invite customers** with your invite link or QR code.\n8. **Approve your first member** in Members.\n\nThe checklist on your dashboard ticks these steps off by itself as you go."
+        "body": "Your desk runs on your phone. There is no password: your phone's fingerprint, face or screen lock is your key. You also write down 12 recovery words, so you can get back in if the phone is lost.\n\n1. **Create your account.** Open the app, tap Continue without an invite and create your wallet. Then open the desk.\n2. **Fill your network fee balance.** Your desk pays the small network fees for itself and its members. Send at least a few USDT to your desk account (its address is on the Counter page), then tap **Add from my USDT** on the dashboard. Your phone asks twice. You never need any other coin.\n3. **Write down your 12 recovery words** (Recovery page). Without them your desk cannot hold 1,000, so it cannot be certified.\n4. **Deposit USDT.** The same amount of hawala (digital dollars) lands in your desk account. That is what you give to customers.\n5. **Get certified.** Dovizir checks your business, and your backing must stay in place for 7 days. Then tap Evaluate. You can invite customers before that.\n6. **Post your rates**, so customers see prices in their own currency.\n7. **Invite customers** with your invite link or QR code.\n8. **Approve your first member** in Members.\n\nThe checklist on your dashboard ticks these steps off by itself as you go."
       },
       "backing": {
         "title": "Depositing and the 7-day wait",
         "summary": "What a deposit gives you, and why certification takes a week.",
-        "body": "**A deposit** is USDT that you put into the Dovizir contract on the Celo network. USDT is a widely used digital currency that follows the US dollar. For every USDT you deposit, one hawala (digital dollar) is created in your desk account. There is no other way to make hawala, and there is never hawala without an owner: at first the owner is you, then the customer you give it to.\n\n**Why 7 days?** Certification looks at the average of your total hawala (what you hold plus what is with others) over the last 7 days, not at one moment. This stops someone from borrowing money for a few minutes just to look big. Keep it in place and the average climbs day by day.\n\n**The floor.** To be certified, your 7-day average must reach the floor: a fixed amount, 5,000 USDT at the start, whatever other desks hold. Dovizir can change it. A lower floor applies at once. A higher one, never above 50,000 USDT, is announced first: it applies to new desks after 30 days and to certified desks after 60.\n\n**Evaluate.** When the bar on your dashboard reaches the floor, tap Evaluate. You can evaluate once every 24 hours.\n\n**Staying certified.** If your average later falls below 90% of the floor on three evaluations in a row, your desk loses certification. Do not wait for that: as soon as your total hawala **right now** is below 90% of the floor, you cannot give hawala to customers, approve new members or start a recovery until you deposit more. Your customers can still send and redeem. Dovizir can also run this evaluation for your desk; nobody else can. It uses up your same 24-hour wait, so it cannot make the drop happen faster.\n\n**Suspension.** Dovizir can suspend a desk, with a public reason, after 7 days' notice. A suspended desk cannot add members, send hawala to customers, start a recovery or take in customers from other desks. No money is touched, and its customers can send, cash out or move as before.\n\n**Getting USDT back.** The only way is to redeem hawala you hold: **Redeem to USDT (optional)** on the Counter page. The fee is 0.2% at first and never more than 0.5%; it pays Dovizir's running costs. You can redeem 24 hours after your last deposit at the earliest, and not while the system is paused. While you are certified nothing is locked, but your certification follows your 7-day average.\n\n**Cap.** By default there is no sarraf cap. Dovizir can set one, and it then limits how much you can deposit. Your dashboard then shows the cap and the room left under it."
+        "body": "**A deposit** is USDT that you put into the Dovizir contract on the Celo network. USDT is a widely used digital currency that follows the US dollar. For every USDT you deposit, one hawala (digital dollar) is created in your desk account. There is no other way to make hawala, and there is never hawala without an owner: at first the owner is you, then the customer you give it to.\n\n**Why 7 days?** Certification looks at the average of your total hawala (what you hold plus what is with others) over the last 7 days, not at one moment. This stops someone from borrowing money for a few minutes just to look big. Keep it in place and the average climbs day by day.\n\n**The floor.** To be certified, your 7-day average must reach the floor: a fixed amount, 5,000 USDT at the start, whatever other desks hold. Dovizir can change it. A lower floor applies at once. A higher one, never above 50,000 USDT, is announced first: it applies to new desks after 30 days and to certified desks after 60.\n\n**Evaluate.** When the bar on your dashboard reaches the floor, tap Evaluate. You can evaluate once every 24 hours.\n\n**The business check.** You also need Dovizir to confirm that your business is real. It checks your address, your phone number, and your Telegram channel, Instagram page or website. Dovizir can withdraw this with 7 days' notice, and your certification then ends. Your customers' money is not affected.\n\n**Staying certified.** If your average later falls below 90% of the floor on three evaluations in a row, your desk loses certification. Do not wait for that: as soon as your total hawala **right now** is below 90% of the floor, until you deposit more, customers can join only through your invitation, and you cannot start a recovery. Your customers can still send and redeem. Dovizir can also run this evaluation for your desk; nobody else can. It uses up your same 24-hour wait, so it cannot make the drop happen faster.\n\n**Suspension.** Dovizir can suspend a desk, with a public reason, after 7 days' notice. A suspended desk cannot add members, send hawala to customers, start a recovery or take in customers from other desks. No money is touched, and its customers can send, cash out or move as before.\n\n**Getting USDT back.** The only way is to redeem hawala you hold: **Redeem to USDT (optional)** on the Counter page. The fee is 0.2% at first and never more than 0.5%; it pays Dovizir's running costs. You can redeem 24 hours after your last deposit at the earliest, and not while the system is paused. While you are certified nothing is locked, but your certification follows your 7-day average.\n\n**Cap.** By default there is no sarraf cap. Dovizir can set one, and it then limits how much you can deposit. Your dashboard then shows the cap and the room left under it."
       },
       "invite": {
         "title": "Inviting your first customers",
         "summary": "Share your link, check the person, approve.",
-        "body": "Customers join through your desk. You can share your invite at any time, but you can approve members only once your desk is certified.\n\n1. Open **Members** and share your invite link, or let the customer scan your invite QR code.\n2. The customer opens it, taps Join with this sarraf and creates a wallet on their phone. It takes a few seconds and needs no password.\n3. They type their name and send you a join request.\n4. In Members, tap **Show requests**. Your phone asks you to sign: this proves to the server that you are the desk.\n5. Check the customer's ID. Tick **ID checked** if you did, and **Shop** if they are a business. Then tap **Approve**.\n\nIf the customer is at your counter, you can skip the request: under **Approve by address**, scan the code on their phone.\n\nAfter approval the customer can choose an **@handle**, a short name such as @sara-shop that people can pay instead of a long address."
+        "body": "Customers join through your desk. You can add people who know you before you are certified too. You then need at least 1 USDT deposited and enough in your network fee balance: the Members page shows how much.\n\n1. Open **Members** and share your invite link, or let the customer scan your invite QR code.\n2. The customer opens it, taps Join with this sarraf and creates a wallet on their phone. It takes a few seconds and needs no password.\n3. They type their name and send you a join request.\n4. In Members, tap **Show requests**. Your phone asks you to sign: this proves to the server that you are the desk.\n5. Check the customer's ID. Tick **ID checked** if you did, and **Shop** if they are a business. Then tap **Approve**.\n\nIf the customer is at your counter, you can skip the request: under **Approve by address**, scan the code on their phone. Before you are certified this is not possible: the customer must agree on their own phone.\n\nAfter approval the customer can choose an **@handle**, a short name such as @sara-shop that people can pay instead of a long address."
       },
       "counter": {
         "title": "Cash in and cash out at the counter",
@@ -1255,7 +1255,7 @@
       "kyc": {
         "title": "KYC levels",
         "summary": "What each level means and who can set it.",
-        "body": "KYC means checking who your customer is. Each member has a KYC level that records what you checked. The documents themselves never go on the blockchain or to Dovizir: they stay with you.\n\n- **0 · Registration:** a member you approved, no documents checked yet.\n- **1 · Legal identity:** you checked their ID document. Ticking ID checked when you approve sets this level.\n- **2 · Shop:** you also checked their address and business.\n\nTo change a level, open **Members**, find the member under KYC level of members, choose the level and tap **Set level**. You can lower a level too, for example when a document expires.\n\nOnly you, as the member's desk, can set their level, and only while your desk is certified. Your desk stands behind every level you set, so set it only after a real check."
+        "body": "KYC means checking who your customer is. Each member has a KYC level that records what you checked. The documents themselves never go on the blockchain or to Dovizir: they stay with you.\n\n- **0 · Registration:** a member you approved, no documents checked yet.\n- **1 · Legal identity:** you checked their ID document. Ticking ID checked when you approve sets this level.\n- **2 · Shop:** you also checked their address and business.\n\nTo change a level, open **Members**, find the member under KYC level of members, choose the level and tap **Set level**. You can lower a level too, for example when a document expires.\n\nOnly you, as the member's desk, can set their level. While your desk is suspended you can lower a level but not raise it. Your desk stands behind every level you set, so set it only after a real check."
       },
       "recovery": {
         "title": "When a customer loses their phone",
@@ -1292,7 +1292,7 @@
       "join": {
         "title": "Joining a sarraf",
         "summary": "From an invite link to your own wallet.",
-        "body": "1. Get the invite link or QR code from your sarraf, in person or from someone you trust.\n2. Open it. Check the sarraf's name and the **Certified** badge, then tap **Join with this sarraf**.\n3. Tap **Create my wallet**. Your phone asks for your fingerprint, face or screen lock. There is no password. After your sarraf approves you, write down your 12 recovery words: until then your account can hold less than 1,000.\n4. Type your name and tap **Send request**. If you are at the desk, the sarraf can scan the code on your screen instead.\n5. When the sarraf approves you, the page updates by itself. Then choose an **@handle**, a short name people can use to pay you.\n\nYour sarraf may ask to see your ID before approving you.\n\n**Leaving your sarraf.** Open **Security** and tap **Leave this sarraf** under Your sarraf. Your balance stays in your wallet and can still be cashed out at that sarraf. Until another sarraf adds you, your @handle does not receive payments and free transactions stop. Your identity check no longer counts, and account recovery is switched off (a recovery in progress is cancelled). For 72 hours, only the sarraf you name can add you.\n\n**Moving to another sarraf.** On the home screen open **Move to another sarraf**. It is free and one for one, at any time (not during an emergency pause). Only sarrafs that accept new customers are listed. Moving ends your membership with the old sarraf; send the new one a join request. Until it approves you, you can move again and protect your account, but you cannot pay from this app without your own network coin. Recovery by your old sarraf is switched off and your identity check does not carry over."
+        "body": "1. Get the invite link or QR code from your sarraf, in person or from someone you trust.\n2. Open it and check the sarraf's name. If the app says that **this sarraf is new**, join only if you know them. Then tap **Join with this sarraf**.\n3. Tap **Create my wallet**. Your phone asks for your fingerprint, face or screen lock. There is no password. After your sarraf approves you, write down your 12 recovery words: until then your account can hold less than 1,000.\n4. Type your name and tap **Send request**. If you are at the desk, the sarraf can scan the code on your screen instead.\n5. When the sarraf approves you, the page updates by itself. Then choose an **@handle**, a short name people can use to pay you.\n\nYour sarraf may ask to see your ID before approving you.\n\n**Leaving your sarraf.** Open **Security** and tap **Leave this sarraf** under Your sarraf. Your balance stays in your wallet and can still be cashed out at that sarraf. Until another sarraf adds you, your @handle does not receive payments and free transactions stop. Your identity check no longer counts, and account recovery is switched off (a recovery in progress is cancelled). For 72 hours, only the sarraf you name can add you.\n\n**Moving to another sarraf.** On the home screen open **Move to another sarraf**. It is free and one for one, at any time (not during an emergency pause). Only sarrafs that accept new customers are listed. Moving ends your membership with the old sarraf; send the new one a join request. Until it approves you, you can move again and protect your account, but you cannot pay from this app without your own network coin. Recovery by your old sarraf is switched off and your identity check does not carry over."
       },
       "pay": {
         "title": "Paying and receiving",
@@ -1317,7 +1317,7 @@
       "safety": {
         "title": "Safety and scams",
         "summary": "How to spot fake desks and fake requests.",
-        "body": "- **Join only through a link or QR code you got from your sarraf in person**, or from someone you trust. Fake desk links exist.\n- **Look for Certified.** When you open an invite, the app shows whether the desk is certified, and warns you if it is not. If you see that warning, do not join and do not send money. A cash-in or cash-out link that points to an uncertified desk is ignored, and the app uses your own sarraf instead.\n- **Your 12 words are your money.** Keep the paper at home. Nobody from Dovizir and no sarraf will ever ask for them. Type them only on your own new phone, in the app, to get back in.\n- **There is no secret word list to steal.** Your key stays in your phone's secure chip. If anyone asks you to type a list of words, it is a scam.\n- **Keep your phone locked**, and do not let others use it unlocked.\n- **A recovery warning you did not expect?** Tap Cancel and call your sarraf.\n- **The app says a different sarraf added you?** Recovery was not switched on for them. Leave that sarraf under **Security** and join the one you chose.\n- **Payments cannot be reversed.** Check the @handle before you pay."
+        "body": "- **Join only through a link or QR code you got from your sarraf in person**, or from someone you trust. Fake desk links exist.\n- **Look for Certified.** When you open an invite, the app shows whether the desk is certified, and tells you if it is not. Join a new sarraf only if you know them. A cash-in or cash-out link that points to an uncertified desk is ignored, and the app uses your own sarraf instead.\n- **Your 12 words are your money.** Keep the paper at home. Nobody from Dovizir and no sarraf will ever ask for them. Type them only on your own new phone, in the app, to get back in.\n- **There is no secret word list to steal.** Your key stays in your phone's secure chip. If anyone asks you to type a list of words, it is a scam.\n- **Keep your phone locked**, and do not let others use it unlocked.\n- **A recovery warning you did not expect?** Tap Cancel and call your sarraf.\n- **The app says a different sarraf added you?** Recovery was not switched on for them. Leave that sarraf under **Security** and join the one you chose.\n- **Payments cannot be reversed.** Check the @handle before you pay."
       },
       "shopping": {
         "title": "Shopping online",
@@ -1724,7 +1724,7 @@
   "cert": {
     "min": "Certification minimum",
     "keep": "Keep at least",
-    "low": "Your total hawala is below {amount}. Until you deposit more you cannot add members, send hawala to customers or start a recovery. Your customers are not affected.",
+    "low": "Your total hawala is below {amount}. Until you deposit more, customers can join only through your invitation, and you cannot start a recovery. Your customers are not affected.",
     "riseCertified": "From {date} the minimum for your desk rises to {amount}.",
     "riseNewcomer": "From {date} the minimum to get certified rises to {amount}.",
     "adminTitle": "Certification minimum",
@@ -1927,6 +1927,7 @@
       "refused": "This representative cannot pay that much now.",
       "name-not-checked": "Your own sarraf must check your name before any toman deal.",
       "name-void": "You changed sarraf: your new sarraf must check your name again.",
+      "sarraf-not-certified": "Toman deals are only for certified sarrafs and their customers. This sarraf is not certified now.",
       "per-deal": "Above the largest toman deal.",
       "customer-7d": "Above your toman deals allowed in 7 days.",
       "representative-paused": "This representative is paused by its sarraf.",
@@ -2103,6 +2104,8 @@
       "whoSees": "In a toman deal, the other side sees this name and who checked it. It never goes on the blockchain.",
       "notChecked": "Your name is not checked yet.",
       "void": "You changed sarraf. Your new sarraf must check your name again.",
+      "notCertified": "Your sarraf is not certified now. Toman deals open for you once it is.",
+      "notCertifiedWhy": "In a toman deal, the other side relies on the name your own sarraf checked. Dovizir accepts that check only from a certified sarraf. Your hawala works as before.",
       "why": "No toman deal is possible until your own sarraf has checked your name. To get it checked:",
       "step1": "Go to your sarraf with your national ID card.",
       "step2": "The sarraf compares the card with you and types your name exactly as on it.",
@@ -2287,6 +2290,7 @@
       "checkedAs": "Checked as «{name}» on {date}.",
       "nameVoid": "Checked by their former sarraf: check again.",
       "notChecked": "Not checked yet.",
+      "notCertified": "You are not certified now, so you cannot check names. Once you are, check your members' names here and they can make toman deals.",
       "nameOnId": "Name exactly as on the ID card",
       "namesStep1": "Look at the national ID card and at the person.",
       "namesStep2": "Type the name exactly as printed.",
@@ -2888,5 +2892,38 @@
         "sarraf": "Sarraf"
       }
     }
+  },
+  "newSarraf": {
+    "joinNotice": "This sarraf is new. Join only if you know them.",
+    "joinLost": "This sarraf is not certified now. Join only if you know them.",
+    "joinUnknown": "We could not check this sarraf. Join only if you know them.",
+    "signTwice": "Your phone asks twice: once for your request, and once to let this sarraf add you.",
+    "deskTitle": "Before you are certified",
+    "deskBody": "You can already add customers who know you and send them hawala. They join through your invitation and agree on their own phone. The app does not show you to anyone else.",
+    "needUsdt": "First deposit at least {amount}.",
+    "needGas": "To add a customer, your network fee balance must hold at least {need}. It now holds {have}.",
+    "noConsent": "The customer's agreement is missing or has expired. Ask them to send the request again.",
+    "inviteOnly": "Until you are certified you cannot add a customer by code. Send them your invitation.",
+    "notApproved": "To be certified you also need Dovizir to confirm your business. It has not done that yet.",
+    "approvalEnds": "Dovizir is withdrawing its confirmation of your business. It ends on {date}, and without it you are not certified. Your customers' money is not affected.",
+    "adminTitle": "Business check",
+    "adminHint": "A sarraf needs this approval and the 7-day average to be certified. Approve only after checking the address, the phone number, and a Telegram channel, Instagram page or website that has shown prices for a year. The business must be at least a year old.",
+    "adminApprover": "Approver",
+    "adminNoApprover": "No approver is set, so nobody can be certified.",
+    "adminNotYou": "Connect the approver's wallet to approve or withdraw.",
+    "adminNone": "Not approved.",
+    "adminApproved": "Last checked on {date}.",
+    "adminEnds": "The approval ends on {date}.",
+    "adminOld": "The last check was more than a year ago. Check again.",
+    "adminDue": "Check these businesses again. The last check was more than a year ago.",
+    "adminApprove": "Approve this business",
+    "adminRenew": "I checked it again",
+    "adminKeep": "Keep the approval",
+    "adminWithdraw": "Withdraw approval (7 days' notice)",
+    "adminSetApprover": "New approver address",
+    "adminSet": "Set",
+    "gasTitle": "Network fees for new sarrafs",
+    "gasHint": "What a sarraf without a certification must hold in its network fee balance to add a customer. From 1 to 1,000 {coin}.",
+    "listHidden": "Sarrafs without a certification appear here after you sign in on the Operations tab."
   }
 }

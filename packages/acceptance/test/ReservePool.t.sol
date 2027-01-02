@@ -33,7 +33,7 @@ contract ReservePoolTest is AcceptanceBase {
     /// Spec resolution (README.md): deposit MUST be callable by a
     /// not-yet-certified sarraf — the 7-day deposit TWAB is the only path to
     /// certification, so gating deposit on certification would deadlock
-    /// ISarrafRegistry.evaluate() once floor > 0. Only issue() is cert-gated.
+    /// ISarrafRegistry.evaluate() once floor > 0.
     function test_deposit_beforeCertification_allowed_buildsTwabBase() public {
         assertFalse(sarrafRegistry.isCertified(sarrafB));
         _deposit(sarrafB, 5_000e6);
@@ -64,19 +64,24 @@ contract ReservePoolTest is AcceptanceBase {
         assertEq(iou1155().balanceOf(sarrafA, _id(sarrafA)), CERT_DEPOSIT - 40_000e6, "given from held balance");
     }
 
-    /// IDovizir.sol: issue only by a CERTIFIED sarraf. sarrafB is certified,
-    /// onboards a member, then loses certification — issuance must then revert.
-    function test_issue_byDecertifiedSarraf_reverts() public {
+    /// IDovizir.sol: issue needs no certification. sarrafB is certified,
+    /// onboards a member, then loses certification — it can still hand out the
+    /// hawala it holds, to that member only.
+    function test_issue_byDecertifiedSarraf_toOwnMember_allowed() public {
         _certify(sarrafB);
         _addMember(sarrafB, memberB1);
         _decertify(sarrafB);
 
         vm.prank(sarrafB);
-        vm.expectRevert();
         pool.issue(memberB1, 1_000e6); // hawala is held; only certification is missing
 
-        assertEq(iou1155().balanceOf(sarrafB, _id(sarrafB)), 1_000e6, "nothing leaves without certification");
-        assertEq(iou1155().balanceOf(memberB1, _id(sarrafB)), 0);
+        assertEq(iou1155().balanceOf(sarrafB, _id(sarrafB)), 0, "certification is not needed to sell");
+        assertEq(iou1155().balanceOf(memberB1, _id(sarrafB)), 1_000e6);
+
+        _deposit(sarrafB, 1_000e6);
+        vm.prank(sarrafB);
+        vm.expectRevert();
+        pool.issue(outsider, 1_000e6); // still to its own members only
     }
 
     /// IDovizir.sol: issue only to the sarraf's OWN member — a non-member

@@ -24,12 +24,12 @@ const MEMBER = "0x2222222222222222222222222222222222222222";
 const chain = { verifyTypedData: (x: any) => verifyTypedData(x) }; // eslint-disable-line @typescript-eslint/no-explicit-any
 const PNG = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.from("rest-of-a-png")]);
 
-function admin(maint: () => Promise<string | null> = async () => maintainer.address) {
+function admin(maint: () => Promise<string | null> = async () => maintainer.address, reading: string | null = null) {
   const db = openDb(":memory:");
   const profilesPath = join(mkdtempSync(join(tmpdir(), "admin-")), "sarraf-profiles.json");
   const app = Fastify();
   const clock = { t: NOW };
-  registerAdminRoutes(app, { db, chainId: CHAIN, chain, maintainer: maint, guard: GUARD, profilesPath, now: () => clock.t });
+  registerAdminRoutes(app, { db, chainId: CHAIN, chain, maintainer: maint, guard: GUARD, profilesPath, now: () => clock.t, reader: () => reading });
   return { app, profilesPath, clock };
 }
 
@@ -46,12 +46,20 @@ async function update(
 
 describe("POST /admin/sarraf-profile", () => {
   it("the maintainer sets name + listing; the file is written", async () => {
-    const { app, profilesPath } = admin();
+    const { app, profilesPath } = admin(undefined, maintainer.address.toLowerCase());
     const r = await app.inject({ method: "POST", url: "/admin/sarraf-profile", payload: await update(maintainer) });
     expect(r.statusCode).toBe(201);
     expect(loadProfiles(profilesPath)[sarraf.address.toLowerCase()]).toEqual({ name: "Sarrafi Golestan" });
     const list = await app.inject({ method: "GET", url: "/admin/sarrafs" });
     expect(list.json().sarrafs[0].profile).toMatchObject({ name: "Sarrafi Golestan", listed: true });
+  });
+
+  it("strangers are not shown a sarraf that is not certified", async () => {
+    for (const who of [null, sarraf.address.toLowerCase(), other.address.toLowerCase()]) {
+      const { app } = admin(undefined, who);
+      await app.inject({ method: "POST", url: "/admin/sarraf-profile", payload: await update(maintainer) });
+      expect((await app.inject({ url: "/admin/sarrafs" })).json(), String(who)).toEqual({ all: false, sarrafs: [] });
+    }
   });
 
   it("anyone else's signature is refused (incl. the sarraf itself)", async () => {

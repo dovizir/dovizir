@@ -202,6 +202,7 @@ try {
   await until(async () => (await read(DEP.iouToken, "totalBalanceOf", [deskAddr])) >= 49_950_000_000n, "deposit"); // less the 0.1% charge
   sh("warp.sh", "twab");
   await desk.reload();
+  sh("approve-business.sh", deskAddr); // the business check, done by hand in real life
   await desk.getByRole("button", { name: "Evaluate" }).click();
   await until(() => read(DEP.sarrafRegistry, "isCertified", [deskAddr]), "certified");
   ok("deposit and certification after the words");

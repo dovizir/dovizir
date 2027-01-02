@@ -608,6 +608,9 @@
     "handleRules": "3–32 karakter: harf (a-z), rakam veya tek kısa çizgi; başta ve sonda kısa çizgi olmaz.",
     "claimHandle": "Kullanıcı adını al",
     "handleFailed": "Bu kullanıcı adı alınmış. Başka bir ad deneyin.",
+    "handleReserved": "Bu ad Dovizir için ayrılmıştır. Başka bir ad seçin.",
+    "handleTooMany": "Bir yılda en fazla 3 kullanıcı adı alabilirsiniz. Daha sonra yeniden deneyin.",
+    "handleTooManyToday": "Bugün çok sayıda yeni kullanıcı adı alındı. Yarın yeniden deneyin.",
     "payTitle": "Öde",
     "payTo": "Alıcı (@kullanıcı adı, telefon veya e-posta)",
     "badRecipient": "Bir @kullanıcı adı, telefon veya e-posta girin",
@@ -688,7 +691,7 @@
     "badAddress": "Bu geçerli bir hesap adresi değil.",
     "badKey": "Yeni cihaz anahtarı x ve y olmalı; her biri 0x ve ardından 64 onaltılık karakter.",
     "becomeTitle": "Sarraf olun",
-    "becomeHint": "USDT yatırın ve hesabınızda aynı tutarda havale alın. 7 günlük ortalaması tabana ulaşınca değerlendirme yapıp onay alabilirsiniz.",
+    "becomeHint": "USDT yatırın ve hesabınızda aynı tutarda havale alın. Onay almak için 7 günlük ortalamasının tabana ulaşması ve Dovizir'in işletmenizi doğrulaması gerekir.",
     "noGasNote": "Masanız ağ ücretlerini yukarıdaki ağ ücreti bakiyesinden öder. Önce USDT’nizden ekleyin (en az 2 USDT), sonra yatırın.",
     "lowGasWarning": "Ağ ücreti bakiyesi boş olduğu için yatırma gönderilemiyor. Önce ekleme yapın.",
     "capSarraf": "Sarraf hesabı",
@@ -1198,7 +1201,7 @@
       "inviteAction": "Davet et",
       "member": "İlk üye onaylandı",
       "memberHint": "Kişinin kimliğini kontrol ettikten sonra bir katılım isteğini onaylayın.",
-      "memberHintLocked": "Masanız onay aldıktan sonra üye onaylayabilirsiniz.",
+      "memberHintLocked": "Önce USDT yatırın ve ağ ücreti bakiyenize ekleme yapın.",
       "memberAction": "Üyeler",
       "etaDays": "yaklaşık {days} gün {hours} saat",
       "etaHours": "yaklaşık {hours} saat",
@@ -1206,36 +1209,33 @@
       "words": "12 kurtarma kelimesi yazıldı",
       "wordsHint": "Zorunlu. Bunlar olmadan masanız 1.000 tutamaz, yani onaylanamaz.",
       "wordsAction": "Yaz",
-      "gasHintOk": "{n, plural, other {Yaklaşık # ödeme kaldı.}}"
+      "gasHintOk": "{n, plural, other {Yaklaşık # ödeme kaldı.}}",
+      "certNotApproved": "Onay almak için Dovizir'in işletmenizi doğrulaması da gerekir. Bunu henüz yapmadı."
     },
     "invite": {
       "title": "Müşteri davet edin",
       "hint": "Bu bağlantıyı paylaşın ya da müşterinin kodu taramasına izin verin. Müşteri bir cüzdan oluşturur ve size katılım isteği gönderir.",
-      "notCertified": "Şimdi paylaşabilirsiniz; istekleri ise masanız onay aldıktan sonra onaylayabilirsiniz.",
+      "notCertified": "Sizi tanıyanlar bu bağlantıyla şimdiden katılabilir. Uygulama sizi başka kimseye göstermez.",
       "copy": "Bağlantıyı kopyala",
       "copied": "Kopyalandı",
       "share": "Paylaş",
       "shareText": "Dovizir'de masama katılın"
     },
-    "welcome": {
-      "uncertifiedTitle": "Bu masa onaylı değil",
-      "uncertifiedBody": "Dovizir bu masayı doğrulayamadı. Bu bağlantıyı sarrafınızdan yüz yüze aldıysanız katılın ve masada Onaylı yazısı görünene kadar para göndermeyin."
-    },
     "desk": {
       "start": {
         "title": "Masanızla ilk adımlar",
         "summary": "Yeni hesaptan ilk müşterinize hizmet etmeye kadar adımlar.",
-        "body": "Masanız telefonunuzda çalışır. Şifre yoktur: parmak iziniz, yüzünüz veya ekran kilidiniz anahtarınızdır. Telefon kaybolursa geri dönebilmek için 12 kurtarma kelimesi de yazarsınız.\n\n1. **Hesabınızı oluşturun.** Uygulamayı açın, Davetsiz devam et düğmesine dokunun ve cüzdanınızı oluşturun. Sonra masayı açın.\n2. **Ağ ücreti bakiyenizi doldurun.** Masanız, kendisinin ve üyelerinin küçük ağ ücretlerini öder. Masa hesabınıza en az birkaç USDT gönderin (adresi Gişe sayfasındadır), sonra ana panelde **USDT’mden ekle** düğmesine dokunun. Telefonunuz iki kez onay ister. Başka hiçbir paraya ihtiyacınız yoktur.\n3. **12 kurtarma kelimenizi yazın** (Hesap kurtarma sayfası). Bunlar olmadan masanız 1.000 tutamaz, yani onaylanamaz.\n4. **USDT yatırın.** Aynı tutarda havale (dijital dolar) masa hesabınıza gelir. Müşterilere verdiğiniz budur.\n5. **Onayı bekleyin.** Teminatınız 7 gün yerinde kalmalı. Sonra Değerlendir düğmesine dokunun.\n6. **Kurlarınızı yayımlayın**; böylece müşteriler fiyatları kendi para birimlerinde görür.\n7. **Müşterileri davet edin**; davet bağlantınızı veya QR kodunuzu kullanın.\n8. **İlk üyenizi onaylayın**; bunu Üyeler sayfasında yaparsınız.\n\nPanonuzdaki kontrol listesi siz ilerledikçe bu adımları kendiliğinden işaretler."
+        "body": "Masanız telefonunuzda çalışır. Şifre yoktur: parmak iziniz, yüzünüz veya ekran kilidiniz anahtarınızdır. Telefon kaybolursa geri dönebilmek için 12 kurtarma kelimesi de yazarsınız.\n\n1. **Hesabınızı oluşturun.** Uygulamayı açın, Davetsiz devam et düğmesine dokunun ve cüzdanınızı oluşturun. Sonra masayı açın.\n2. **Ağ ücreti bakiyenizi doldurun.** Masanız, kendisinin ve üyelerinin küçük ağ ücretlerini öder. Masa hesabınıza en az birkaç USDT gönderin (adresi Gişe sayfasındadır), sonra ana panelde **USDT’mden ekle** düğmesine dokunun. Telefonunuz iki kez onay ister. Başka hiçbir paraya ihtiyacınız yoktur.\n3. **12 kurtarma kelimenizi yazın** (Hesap kurtarma sayfası). Bunlar olmadan masanız 1.000 tutamaz, yani onaylanamaz.\n4. **USDT yatırın.** Aynı tutarda havale (dijital dolar) masa hesabınıza gelir. Müşterilere verdiğiniz budur.\n5. **Onay alın.** Dovizir işletmenizi kontrol eder ve teminatınız 7 gün yerinde kalmalıdır. Sonra Değerlendir düğmesine dokunun. Bundan önce de müşteri davet edebilirsiniz.\n6. **Kurlarınızı yayımlayın**; böylece müşteriler fiyatları kendi para birimlerinde görür.\n7. **Müşterileri davet edin**; davet bağlantınızı veya QR kodunuzu kullanın.\n8. **İlk üyenizi onaylayın**; bunu Üyeler sayfasında yaparsınız.\n\nPanonuzdaki kontrol listesi siz ilerledikçe bu adımları kendiliğinden işaretler."
       },
       "backing": {
         "title": "Yatırma ve 7 günlük bekleme",
         "summary": "Yatırma size ne verir ve onay neden bir hafta sürer.",
-        "body": "**Yatırma**, Celo ağındaki Dovizir sözleşmesine koyduğunuz USDT'dir. USDT, ABD dolarını takip eden ve yaygın kullanılan bir dijital paradır. Yatırdığınız her USDT için masa hesabınızda bir havale (dijital dolar) oluşur. Havale oluşturmanın başka yolu yoktur ve sahipsiz havale olmaz: önce sahibi sizsiniz, sonra verdiğiniz müşteri.\n\n**Neden 7 gün?** Onay, tek bir ana değil, toplam havalenizin (sizde olan ve başkalarında olan) son 7 gündeki ortalamasına bakar. Böylece kimse büyük görünmek için birkaç dakikalığına borç para alamaz. Yerinde tutun, ortalama gün gün yükselir.\n\n**Taban.** Onay almak için 7 günlük ortalamanızın tabana ulaşması gerekir: diğer masalar ne kadar tutarsa tutsun, sabit bir tutar, başlangıçta 5.000 USDT. Dovizir bunu değiştirebilir. Daha düşük taban hemen geçerlidir. Hiçbir zaman 50.000 USDT'yi geçmeyen daha yüksek taban önceden duyurulur: yeni masalara 30 gün, onaylı masalara 60 gün sonra uygulanır.\n\n**Değerlendir.** Panonuzdaki çubuk tabana ulaşınca Değerlendir düğmesine dokunun. 24 saatte bir değerlendirme yapabilirsiniz.\n\n**Onaylı kalmak.** Ortalamanız daha sonra art arda üç değerlendirmede tabanın 90%'ının altına düşerse masanız onayını kaybeder. Bunu beklemeyin: toplam havaleniz **şu anda** tabanın 90%'ının altına düşer düşmez, daha fazla yatırana kadar müşterilere havale veremez, yeni üye onaylayamaz ve kurtarma başlatamazsınız. Müşterileriniz yine gönderebilir ve bozdurabilir. Bu değerlendirmeyi masanız için Dovizir de çalıştırabilir; başka hiç kimse çalıştıramaz. Sizin 24 saatlik beklemenizi kullanır; bu yüzden onay kaybını hızlandıramaz.\n\n**Askıya alma.** Dovizir bir masayı, herkese açık bir gerekçeyle ve 7 gün önceden duyurarak askıya alabilir. Askıdaki masa üye ekleyemez, müşterilere havale veremez, kurtarma başlatamaz ve başka masaların müşterilerini alamaz. Hiçbir paraya dokunulmaz; müşterileri eskisi gibi gönderebilir, para çekebilir veya taşınabilir.\n\n**USDT'yi geri almak.** Tek yol, elinizdeki havaleyi çevirmektir: Gişe sayfasındaki **USDT'ye çevir (isteğe bağlı)**. Komisyon başlangıçta 0.2%'dir, asla 0.5%'i geçmez ve Dovizir'in işletme giderlerini karşılar. En erken son yatırmanızdan 24 saat sonra çevirebilirsiniz; sistem duraklatılmışken çeviremezsiniz. Onaylıyken hiçbir tutar kilitli kalmaz, ama onayınız 7 günlük ortalamanıza bağlıdır.\n\n**Limit.** Varsayılan olarak sarraf limiti yoktur. Dovizir bir limit belirleyebilir; o zaman ne kadar yatırabileceğiniz bununla sınırlanır. Bu durumda panonuz limiti ve altında kalan payı gösterir."
+        "body": "**Yatırma**, Celo ağındaki Dovizir sözleşmesine koyduğunuz USDT'dir. USDT, ABD dolarını takip eden ve yaygın kullanılan bir dijital paradır. Yatırdığınız her USDT için masa hesabınızda bir havale (dijital dolar) oluşur. Havale oluşturmanın başka yolu yoktur ve sahipsiz havale olmaz: önce sahibi sizsiniz, sonra verdiğiniz müşteri.\n\n**Neden 7 gün?** Onay, tek bir ana değil, toplam havalenizin (sizde olan ve başkalarında olan) son 7 gündeki ortalamasına bakar. Böylece kimse büyük görünmek için birkaç dakikalığına borç para alamaz. Yerinde tutun, ortalama gün gün yükselir.\n\n**Taban.** Onay almak için 7 günlük ortalamanızın tabana ulaşması gerekir: diğer masalar ne kadar tutarsa tutsun, sabit bir tutar, başlangıçta 5.000 USDT. Dovizir bunu değiştirebilir. Daha düşük taban hemen geçerlidir. Hiçbir zaman 50.000 USDT'yi geçmeyen daha yüksek taban önceden duyurulur: yeni masalara 30 gün, onaylı masalara 60 gün sonra uygulanır.\n\n**Değerlendir.** Panonuzdaki çubuk tabana ulaşınca Değerlendir düğmesine dokunun. 24 saatte bir değerlendirme yapabilirsiniz.\n\n**İşletme kontrolü.** Dovizir'in işletmenizin gerçek olduğunu doğrulaması da gerekir. Adresinizi, telefon numaranızı ve Telegram kanalınızı, Instagram sayfanızı ya da web sitenizi kontrol eder. Dovizir bunu 7 gün önceden bildirerek geri çekebilir; o zaman onayınız sona erer. Müşterilerinizin parası etkilenmez.\n\n**Onaylı kalmak.** Ortalamanız daha sonra art arda üç değerlendirmede tabanın 90%'ının altına düşerse masanız onayını kaybeder. Bunu beklemeyin: toplam havaleniz **şu anda** tabanın 90%'ının altına düşer düşmez, daha fazla yatırana kadar müşteriler yalnızca davetinizle katılabilir ve kurtarma başlatamazsınız. Müşterileriniz yine gönderebilir ve bozdurabilir. Bu değerlendirmeyi masanız için Dovizir de çalıştırabilir; başka hiç kimse çalıştıramaz. Sizin 24 saatlik beklemenizi kullanır; bu yüzden onay kaybını hızlandıramaz.\n\n**Askıya alma.** Dovizir bir masayı, herkese açık bir gerekçeyle ve 7 gün önceden duyurarak askıya alabilir. Askıdaki masa üye ekleyemez, müşterilere havale veremez, kurtarma başlatamaz ve başka masaların müşterilerini alamaz. Hiçbir paraya dokunulmaz; müşterileri eskisi gibi gönderebilir, para çekebilir veya taşınabilir.\n\n**USDT'yi geri almak.** Tek yol, elinizdeki havaleyi çevirmektir: Gişe sayfasındaki **USDT'ye çevir (isteğe bağlı)**. Komisyon başlangıçta 0.2%'dir, asla 0.5%'i geçmez ve Dovizir'in işletme giderlerini karşılar. En erken son yatırmanızdan 24 saat sonra çevirebilirsiniz; sistem duraklatılmışken çeviremezsiniz. Onaylıyken hiçbir tutar kilitli kalmaz, ama onayınız 7 günlük ortalamanıza bağlıdır.\n\n**Limit.** Varsayılan olarak sarraf limiti yoktur. Dovizir bir limit belirleyebilir; o zaman ne kadar yatırabileceğiniz bununla sınırlanır. Bu durumda panonuz limiti ve altında kalan payı gösterir."
       },
       "invite": {
         "title": "İlk müşterilerinizi davet etmek",
         "summary": "Bağlantınızı paylaşın, kişiyi kontrol edin, onaylayın.",
-        "body": "Müşteriler masanız üzerinden katılır. Davetinizi istediğiniz zaman paylaşabilirsiniz, ama üyeleri ancak masanız onay aldıktan sonra onaylayabilirsiniz.\n\n1. **Üyeler** sayfasını açın ve davet bağlantınızı paylaşın ya da müşterinin davet QR kodunuzu taramasına izin verin.\n2. Müşteri bağlantıyı açar, Bu sarrafla katıl düğmesine dokunur ve telefonunda bir cüzdan oluşturur. Birkaç saniye sürer, şifre gerekmez.\n3. Müşteri adını yazar ve size bir katılım isteği gönderir.\n4. Üyeler sayfasında **İstekleri göster** düğmesine dokunun. Telefonunuz imza ister: bu, sunucuya masanın siz olduğunuzu kanıtlar.\n5. Müşterinin kimliğini kontrol edin. Kontrol ettiyseniz **Kimlik kontrol edildi** kutusunu, müşteri bir işletmeyse **Dükkân** kutusunu işaretleyin. Sonra **Onayla** düğmesine dokunun.\n\nMüşteri gişenizdeyse isteği beklemenize gerek yok: **Adresle onayla** bölümünde müşterinin telefonundaki kodu tarayın.\n\nOnaydan sonra müşteri bir **@kullanıcı adı** seçebilir: uzun bir adres yerine insanların ödeme yapabileceği @sara-shop gibi kısa bir ad."
+        "body": "Müşteriler masanız üzerinden katılır. Onay almadan önce de sizi tanıyan kişileri ekleyebilirsiniz. Bunun için en az 1 USDT yatırmış olmanız ve ağ ücreti bakiyenizin yeterli olması gerekir; ne kadar gerektiğini Üyeler sayfası gösterir.\n\n1. **Üyeler** sayfasını açın ve davet bağlantınızı paylaşın ya da müşterinin davet QR kodunuzu taramasına izin verin.\n2. Müşteri bağlantıyı açar, Bu sarrafla katıl düğmesine dokunur ve telefonunda bir cüzdan oluşturur. Birkaç saniye sürer, şifre gerekmez.\n3. Müşteri adını yazar ve size bir katılım isteği gönderir.\n4. Üyeler sayfasında **İstekleri göster** düğmesine dokunun. Telefonunuz imza ister: bu, sunucuya masanın siz olduğunuzu kanıtlar.\n5. Müşterinin kimliğini kontrol edin. Kontrol ettiyseniz **Kimlik kontrol edildi** kutusunu, müşteri bir işletmeyse **Dükkân** kutusunu işaretleyin. Sonra **Onayla** düğmesine dokunun.\n\nMüşteri gişenizdeyse isteği beklemenize gerek yok: **Adresle onayla** bölümünde müşterinin telefonundaki kodu tarayın. Onay almadan önce bu mümkün değildir: müşteri kendi telefonunda kabul etmelidir.\n\nOnaydan sonra müşteri bir **@kullanıcı adı** seçebilir: uzun bir adres yerine insanların ödeme yapabileceği @sara-shop gibi kısa bir ad."
       },
       "counter": {
         "title": "Gişede para yatırma ve para çekme",
@@ -1255,7 +1255,7 @@
       "kyc": {
         "title": "Kimlik doğrulama seviyeleri",
         "summary": "Her seviye ne anlama gelir ve kim belirleyebilir.",
-        "body": "Kimlik doğrulama, müşterinizin kim olduğunu kontrol etmek demektir. Her üyenin, neyi kontrol ettiğinizi kaydeden bir kimlik doğrulama seviyesi vardır. Belgelerin kendisi asla blokzincire veya Dovizir'e gitmez: sizde kalır.\n\n- **0 · Kayıt:** onayladığınız ama henüz belgesi kontrol edilmemiş üye.\n- **1 · Yasal kimlik:** kimlik belgesini kontrol ettiniz. Onaylarken Kimlik kontrol edildi kutusunu işaretlemek bu seviyeyi verir.\n- **2 · Dükkân:** adresini ve işletmesini de kontrol ettiniz.\n\nSeviyeyi değiştirmek için **Üyeler** sayfasını açın, üyeyi Üyelerin kimlik doğrulama seviyesi bölümünde bulun, seviyeyi seçin ve **Seviyeyi ayarla** düğmesine dokunun. Seviyeyi düşürebilirsiniz de; örneğin bir belgenin süresi dolduğunda.\n\nÜyenin seviyesini yalnızca siz, üyenin masası olarak belirleyebilirsiniz; o da yalnızca masanız onaylıyken. Belirlediğiniz her seviyenin arkasında masanız durur, bu yüzden seviyeyi yalnızca gerçek bir kontrolden sonra belirleyin."
+        "body": "Kimlik doğrulama, müşterinizin kim olduğunu kontrol etmek demektir. Her üyenin, neyi kontrol ettiğinizi kaydeden bir kimlik doğrulama seviyesi vardır. Belgelerin kendisi asla blokzincire veya Dovizir'e gitmez: sizde kalır.\n\n- **0 · Kayıt:** onayladığınız ama henüz belgesi kontrol edilmemiş üye.\n- **1 · Yasal kimlik:** kimlik belgesini kontrol ettiniz. Onaylarken Kimlik kontrol edildi kutusunu işaretlemek bu seviyeyi verir.\n- **2 · Dükkân:** adresini ve işletmesini de kontrol ettiniz.\n\nSeviyeyi değiştirmek için **Üyeler** sayfasını açın, üyeyi Üyelerin kimlik doğrulama seviyesi bölümünde bulun, seviyeyi seçin ve **Seviyeyi ayarla** düğmesine dokunun. Seviyeyi düşürebilirsiniz de; örneğin bir belgenin süresi dolduğunda.\n\nÜyenin seviyesini yalnızca siz, üyenin masası olarak belirleyebilirsiniz. Masanız askıdayken seviyeyi düşürebilir ama yükseltemezsiniz. Belirlediğiniz her seviyenin arkasında masanız durur, bu yüzden seviyeyi yalnızca gerçek bir kontrolden sonra belirleyin."
       },
       "recovery": {
         "title": "Bir müşteri telefonunu kaybederse",
@@ -1292,7 +1292,7 @@
       "join": {
         "title": "Bir sarrafa katılmak",
         "summary": "Davet bağlantısından kendi cüzdanınıza.",
-        "body": "1. Davet bağlantısını veya QR kodunu sarrafınızdan yüz yüze ya da güvendiğiniz birinden alın.\n2. Açın. Sarrafın adını ve **Onaylı** rozetini kontrol edin, sonra **Bu sarrafla katıl** düğmesine dokunun.\n3. **Cüzdanımı oluştur**'a dokunun. Telefonunuz parmak izi, yüz veya ekran kilidi ister. Şifre yoktur. Sarrafınız onayladıktan sonra 12 kurtarma kelimenizi yazın: o zamana kadar hesabınız 1.000'den az tutabilir.\n4. Adınızı yazın ve **İstek gönder** düğmesine dokunun. Masadaysanız sarraf bunun yerine ekranınızdaki kodu tarayabilir.\n5. Sarraf sizi onaylayınca sayfa kendiliğinden güncellenir. Sonra bir **@kullanıcı adı** seçin: insanların size ödeme yaparken kullanabileceği kısa bir ad.\n\nSarrafınız sizi onaylamadan önce kimliğinizi görmek isteyebilir.\n\n**Sarrafınızdan ayrılmak.** **Güvenlik**'i açın ve Sarrafınız bölümünde **Bu sarraftan ayrıl**'a dokunun. Bakiyeniz cüzdanınızda kalır ve o sarrafta yine nakde çevrilebilir. Başka bir sarraf sizi ekleyene kadar @kullanıcı adınız ödeme almaz ve ücretsiz işlemler durur. Kimlik doğrulamanız artık geçerli sayılmaz ve hesap kurtarma kapatılır (devam eden kurtarma iptal edilir). 72 saat boyunca sizi yalnızca belirttiğiniz sarraf ekleyebilir.\n\n**Başka bir sarrafa geçmek.** Ana ekranda **Başka bir sarrafa geç** bölümünü açın. Her zaman ücretsiz ve bire birdir (acil durdurma sırasında olmaz). Yalnızca yeni müşteri kabul eden sarraflar listelenir. Geçince eski sarraftaki üyeliğiniz biter; yenisine katılma isteği gönderin. O onaylayana kadar yeniden taşınabilir ve hesabınızı koruyabilirsiniz, ama kendi ağ coininiz olmadan bu uygulamadan ödeme yapamazsınız. Eski sarrafınız üzerinden kurtarma kapanır ve kimlik onayınız taşınmaz."
+        "body": "1. Davet bağlantısını veya QR kodunu sarrafınızdan yüz yüze ya da güvendiğiniz birinden alın.\n2. Açın ve sarrafın adını kontrol edin. Uygulama **bu sarraf yeni** derse yalnızca onu tanıyorsanız katılın. Sonra **Bu sarrafla katıl** düğmesine dokunun.\n3. **Cüzdanımı oluştur**'a dokunun. Telefonunuz parmak izi, yüz veya ekran kilidi ister. Şifre yoktur. Sarrafınız onayladıktan sonra 12 kurtarma kelimenizi yazın: o zamana kadar hesabınız 1.000'den az tutabilir.\n4. Adınızı yazın ve **İstek gönder** düğmesine dokunun. Masadaysanız sarraf bunun yerine ekranınızdaki kodu tarayabilir.\n5. Sarraf sizi onaylayınca sayfa kendiliğinden güncellenir. Sonra bir **@kullanıcı adı** seçin: insanların size ödeme yaparken kullanabileceği kısa bir ad.\n\nSarrafınız sizi onaylamadan önce kimliğinizi görmek isteyebilir.\n\n**Sarrafınızdan ayrılmak.** **Güvenlik**'i açın ve Sarrafınız bölümünde **Bu sarraftan ayrıl**'a dokunun. Bakiyeniz cüzdanınızda kalır ve o sarrafta yine nakde çevrilebilir. Başka bir sarraf sizi ekleyene kadar @kullanıcı adınız ödeme almaz ve ücretsiz işlemler durur. Kimlik doğrulamanız artık geçerli sayılmaz ve hesap kurtarma kapatılır (devam eden kurtarma iptal edilir). 72 saat boyunca sizi yalnızca belirttiğiniz sarraf ekleyebilir.\n\n**Başka bir sarrafa geçmek.** Ana ekranda **Başka bir sarrafa geç** bölümünü açın. Her zaman ücretsiz ve bire birdir (acil durdurma sırasında olmaz). Yalnızca yeni müşteri kabul eden sarraflar listelenir. Geçince eski sarraftaki üyeliğiniz biter; yenisine katılma isteği gönderin. O onaylayana kadar yeniden taşınabilir ve hesabınızı koruyabilirsiniz, ama kendi ağ coininiz olmadan bu uygulamadan ödeme yapamazsınız. Eski sarrafınız üzerinden kurtarma kapanır ve kimlik onayınız taşınmaz."
       },
       "pay": {
         "title": "Ödeme yapmak ve almak",
@@ -1317,7 +1317,7 @@
       "safety": {
         "title": "Güvenlik ve dolandırıcılık",
         "summary": "Sahte masaları ve sahte istekleri nasıl fark edersiniz.",
-        "body": "- **Yalnızca sarrafınızdan yüz yüze aldığınız bir bağlantı veya QR koduyla katılın**, ya da güvendiğiniz birinden aldığınız. Sahte masa bağlantıları vardır.\n- **Onaylı ibaresine bakın.** Bir daveti açtığınızda uygulama masanın onaylı olup olmadığını gösterir, değilse sizi uyarır. Bu uyarıyı görürseniz katılmayın ve para göndermeyin. Onaysız bir masaya giden para yatırma veya çekme bağlantısı yok sayılır ve uygulama onun yerine kendi sarrafınızı kullanır.\n- **12 kelimeniz paranızdır.** Kâğıdı evde saklayın. Dovizir'den kimse ve hiçbir sarraf bunları istemez. Yalnızca geri dönmek için, kendi yeni telefonunuzda, uygulamanın içinde yazın.\n- **Çalınacak gizli kelime listesi yoktur.** Anahtarınız telefonunuzun güvenli çipinde kalır. Biri sizden bir kelime listesi yazmanızı isterse bu bir dolandırıcılıktır.\n- **Telefonunuzu kilitli tutun** ve başkalarının onu kilidi açıkken kullanmasına izin vermeyin.\n- **Beklemediğiniz bir kurtarma uyarısı mı?** İptal'e dokunun ve sarrafınızı arayın.\n- **Uygulama sizi başka bir sarrafın eklediğini mi söylüyor?** Onun için kurtarma açılmadı. **Güvenlik**'ten o sarraftan ayrılın ve seçtiğiniz sarrafa katılın.\n- **Ödemeler geri alınamaz.** Ödemeden önce @kullanıcı adını kontrol edin."
+        "body": "- **Yalnızca sarrafınızdan yüz yüze aldığınız bir bağlantı veya QR koduyla katılın**, ya da güvendiğiniz birinden aldığınız. Sahte masa bağlantıları vardır.\n- **Onaylı ibaresine bakın.** Bir daveti açtığınızda uygulama masanın onaylı olup olmadığını gösterir, değilse size söyler. Yeni bir sarrafa yalnızca onu tanıyorsanız katılın. Onaysız bir masaya giden para yatırma veya çekme bağlantısı yok sayılır ve uygulama onun yerine kendi sarrafınızı kullanır.\n- **12 kelimeniz paranızdır.** Kâğıdı evde saklayın. Dovizir'den kimse ve hiçbir sarraf bunları istemez. Yalnızca geri dönmek için, kendi yeni telefonunuzda, uygulamanın içinde yazın.\n- **Çalınacak gizli kelime listesi yoktur.** Anahtarınız telefonunuzun güvenli çipinde kalır. Biri sizden bir kelime listesi yazmanızı isterse bu bir dolandırıcılıktır.\n- **Telefonunuzu kilitli tutun** ve başkalarının onu kilidi açıkken kullanmasına izin vermeyin.\n- **Beklemediğiniz bir kurtarma uyarısı mı?** İptal'e dokunun ve sarrafınızı arayın.\n- **Uygulama sizi başka bir sarrafın eklediğini mi söylüyor?** Onun için kurtarma açılmadı. **Güvenlik**'ten o sarraftan ayrılın ve seçtiğiniz sarrafa katılın.\n- **Ödemeler geri alınamaz.** Ödemeden önce @kullanıcı adını kontrol edin."
       },
       "shopping": {
         "title": "İnternetten alışveriş",
@@ -1724,7 +1724,7 @@
   "cert": {
     "min": "Onay tabanı",
     "keep": "En az tutun",
-    "low": "Toplam havaleniz {amount} altında. Daha fazla yatırana kadar üye ekleyemez, müşterilere havale gönderemez ve kurtarma başlatamazsınız. Müşterileriniz etkilenmez.",
+    "low": "Toplam havaleniz {amount} altında. Daha fazla yatırana kadar müşteriler yalnızca davetinizle katılabilir ve kurtarma başlatamazsınız. Müşterileriniz etkilenmez.",
     "riseCertified": "{date} tarihinden itibaren masanız için taban {amount} olur.",
     "riseNewcomer": "{date} tarihinden itibaren onay tabanı {amount} olur.",
     "adminTitle": "Onay tabanı",
@@ -1927,6 +1927,7 @@
       "refused": "Bu temsilci şu an bu kadarını ödeyemez.",
       "name-not-checked": "Herhangi bir tümen işleminden önce kendi sarrafınız adınızı kontrol etmeli.",
       "name-void": "Sarraf değiştirdiniz: yeni sarrafınız adınızı yeniden kontrol etmeli.",
+      "sarraf-not-certified": "Tümen işlemleri yalnızca onaylı sarraflar ve müşterileri içindir. Bu sarraf şu anda onaylı değil.",
       "per-deal": "Tek bir tümen işleminin üst sınırını aşıyor.",
       "customer-7d": "7 günlük tümen işlem sınırınızı aşıyor.",
       "representative-paused": "Bu temsilci sarrafı tarafından durduruldu.",
@@ -2103,6 +2104,8 @@
       "whoSees": "Bir tümen işleminde karşı taraf bu ismi ve kimin kontrol ettiğini görür. Asla blokzincire yazılmaz.",
       "notChecked": "Adınız henüz kontrol edilmedi.",
       "void": "Sarraf değiştirdiniz. Yeni sarrafınız adınızı yeniden kontrol etmeli.",
+      "notCertified": "Sarrafınız şu anda onaylı değil. Onay aldığında tümen işlemi yapabilirsiniz.",
+      "notCertifiedWhy": "Tümen işleminde karşı taraf, kendi sarrafınızın kontrol ettiği ada güvenir. Dovizir bu kontrolü yalnızca onaylı bir sarraftan kabul eder. Havaleniz eskisi gibi çalışır.",
       "why": "Kendi sarrafınız adınızı kontrol edene kadar hiçbir tümen işlemi yapılamaz. Kontrol ettirmek için:",
       "step1": "Nüfus cüzdanınızla sarrafınıza gidin.",
       "step2": "Sarraf kartı sizinle karşılaştırır ve adınızı tam kartta yazdığı gibi yazar.",
@@ -2287,6 +2290,7 @@
       "checkedAs": "{date} tarihinde «{name}» olarak kontrol edildi.",
       "nameVoid": "Önceki sarrafı kontrol etmiş: yeniden kontrol edin.",
       "notChecked": "Henüz kontrol edilmedi.",
+      "notCertified": "Şu anda onaylı değilsiniz, bu yüzden ad kontrol edemezsiniz. Onay aldığınızda üyelerinizin adlarını burada kontrol edin; böylece tümen işlemi yapabilirler.",
       "nameOnId": "Kimlik kartındaki gibi tam isim",
       "namesStep1": "Nüfus cüzdanına ve kişiye bakın.",
       "namesStep2": "İsmi basılı olduğu gibi aynen yazın.",
@@ -2888,5 +2892,38 @@
         "sarraf": "sarraf"
       }
     }
+  },
+  "newSarraf": {
+    "joinNotice": "Bu sarraf yeni. Yalnızca onu tanıyorsanız katılın.",
+    "joinLost": "Bu sarraf şu anda onaylı değil. Yalnızca onu tanıyorsanız katılın.",
+    "joinUnknown": "Bu sarrafı kontrol edemedik. Yalnızca onu tanıyorsanız katılın.",
+    "signTwice": "Telefonunuz iki kez sorar: bir kez isteğiniz için, bir kez de bu sarrafın sizi eklemesine izin vermek için.",
+    "deskTitle": "Onay almadan önce",
+    "deskBody": "Sizi tanıyan müşterileri şimdiden ekleyebilir ve onlara havale gönderebilirsiniz. Davetinizle katılır ve kendi telefonlarında kabul ederler. Uygulama sizi başka kimseye göstermez.",
+    "needUsdt": "Önce en az {amount} yatırın.",
+    "needGas": "Müşteri eklemek için ağ ücreti bakiyenizde en az {need} olmalı. Şu anda {have} var.",
+    "noConsent": "Müşterinin kabulü yok ya da süresi dolmuş. İsteği yeniden göndermesini isteyin.",
+    "inviteOnly": "Onay alana kadar müşteriyi kodla ekleyemezsiniz. Ona davetinizi gönderin.",
+    "notApproved": "Onay almak için Dovizir'in işletmenizi doğrulaması da gerekir. Bunu henüz yapmadı.",
+    "approvalEnds": "Dovizir işletmenize verdiği doğrulamayı geri çekiyor. Doğrulama {date} tarihinde sona erer; onsuz onaylı olmazsınız. Müşterilerinizin parası etkilenmez.",
+    "adminTitle": "İşletme kontrolü",
+    "adminHint": "Bir sarrafın onay alması için hem bu izin hem de 7 günlük ortalama gerekir. Yalnızca adresi, telefon numarasını ve bir yıldır fiyat yayımlayan Telegram kanalını, Instagram sayfasını ya da web sitesini kontrol ettikten sonra izin verin. İşletme en az bir yıllık olmalı.",
+    "adminApprover": "İzin veren",
+    "adminNoApprover": "İzin veren belirlenmemiş; bu yüzden kimse onay alamaz.",
+    "adminNotYou": "İzin vermek ya da geri çekmek için izin verenin cüzdanını bağlayın.",
+    "adminNone": "İzin verilmemiş.",
+    "adminApproved": "Son kontrol: {date}.",
+    "adminEnds": "İzin {date} tarihinde sona erer.",
+    "adminOld": "Son kontrolün üzerinden bir yıldan fazla geçti. Yeniden kontrol edin.",
+    "adminDue": "Bu işletmeleri yeniden kontrol edin. Son kontrolün üzerinden bir yıldan fazla geçti.",
+    "adminApprove": "Bu işletmeye izin ver",
+    "adminRenew": "Yeniden kontrol ettim",
+    "adminKeep": "İzni sürdür",
+    "adminWithdraw": "İzni geri çek (7 gün önceden)",
+    "adminSetApprover": "Yeni izin verenin adresi",
+    "adminSet": "Belirle",
+    "gasTitle": "Yeni sarraflar için ağ ücreti",
+    "gasHint": "Onaysız bir sarrafın müşteri eklemek için ağ ücreti bakiyesinde tutması gereken tutar. 1 ile 1.000 {coin} arası.",
+    "listHidden": "Onaysız sarraflar, Operasyon sekmesinde oturum açtıktan sonra burada görünür."
   }
 }

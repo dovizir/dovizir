@@ -356,7 +356,7 @@ describe("settling with the sarraf", () => {
     expect(asked.due).toBe(T0 + DAY); // Wednesday → Thursday
 
     storeNameCheck(db, KEY, { member: CUST, sarraf: SARRAF, name: "Sara", method: "in-person", issuedAt: T0, signature: "0x" }, T0);
-    const deps = (now: number): DealCheckDeps => ({ key: KEY, settings: S, homeOf: (x) => home.get(x), now });
+    const deps = (now: number): DealCheckDeps => ({ key: KEY, settings: S, homeOf: (x) => home.get(x), isCertified: () => true, now });
     const q = { customer: CUST, sarraf: SARRAF, rep: REP, usdt: 10n * USDT };
     expect(checkTomanDeal(db, deps(T0 + 2 * DAY), { ...q, direction: "customer-buys" })).toMatchObject({ ok: false, code: "settle-overdue" });
     expect(checkTomanDeal(db, deps(T0 + 2 * DAY), { ...q, direction: "customer-sells" }).ok).toBe(true); // paying out is still fine
@@ -387,7 +387,7 @@ describe("settling with the sarraf", () => {
 describe("the one deal check", () => {
   it("no toman deal without a checked name, by the customer's own sarraf", () => {
     const { db, home } = setup();
-    const deps: DealCheckDeps = { key: KEY, settings: S, homeOf: (x) => home.get(x), now: T0 };
+    const deps: DealCheckDeps = { key: KEY, settings: S, homeOf: (x) => home.get(x), isCertified: () => true, now: T0 };
     const q = { customer: CUST, sarraf: SARRAF, usdt: 100n * USDT, direction: "customer-sells" as const };
     expect(checkTomanDeal(db, deps, q)).toMatchObject({ ok: false, code: "name-not-checked" });
     storeNameCheck(db, KEY, { member: CUST, sarraf: SARRAF, name: "Sara Karimi", method: "in-person", issuedAt: T0, signature: "0x" }, T0);
@@ -405,10 +405,26 @@ describe("the one deal check", () => {
     expect(checkTomanDeal(db, { ...deps, key: null }, q)).toMatchObject({ ok: false, code: "no-data-key" });
   });
 
+  it("the customer's own sarraf must be certified, whoever the representative works for", () => {
+    const { db, home } = setup();
+    const certified = new Set([SARRAF2]);
+    const deps: DealCheckDeps = { key: KEY, settings: S, homeOf: (x) => home.get(x), isCertified: (x) => certified.has(x), now: T0 };
+    const q = { customer: CUST, sarraf: SARRAF2, usdt: 100n * USDT, direction: "customer-sells" as const };
+    expect(checkTomanDeal(db, deps, q)).toMatchObject({ ok: false, code: "sarraf-not-certified" });
+    storeNameCheck(db, KEY, { member: CUST, sarraf: SARRAF, name: "Sara Karimi", method: "in-person", issuedAt: T0, signature: "0x" }, T0);
+    expect(checkTomanDeal(db, deps, q)).toMatchObject({ ok: false, code: "sarraf-not-certified" });
+    expect(openDeal(db, deps, q)).toMatchObject({ ok: false, code: "sarraf-not-certified" });
+    certified.add(SARRAF);
+    expect(checkTomanDeal(db, deps, q).ok).toBe(true);
+    // Somebody without a sarraf is asked for the name check first.
+    home.delete(CUST);
+    expect(checkTomanDeal(db, deps, q)).toMatchObject({ ok: false, code: "name-void" });
+  });
+
   it("10,000 USDT per deal and 20,000 per customer in any 7 days, buying and selling together", () => {
     const { db, home } = setup();
     storeNameCheck(db, KEY, { member: CUST, sarraf: SARRAF, name: "Sara", method: "in-person", issuedAt: T0, signature: "0x" }, T0);
-    const deps = (now: number): DealCheckDeps => ({ key: KEY, settings: S, homeOf: (x) => home.get(x), now });
+    const deps = (now: number): DealCheckDeps => ({ key: KEY, settings: S, homeOf: (x) => home.get(x), isCertified: () => true, now });
     const q = { customer: CUST, sarraf: SARRAF };
     expect(checkTomanDeal(db, deps(T0), { ...q, usdt: 10_001n * USDT, direction: "customer-sells" })).toMatchObject({
       ok: false,
@@ -432,7 +448,7 @@ describe("the one deal check", () => {
   it("checks the representative: this sarraf's, still its shop, not paused", () => {
     const { db, home } = setup();
     storeNameCheck(db, KEY, { member: CUST2, sarraf: SARRAF2, name: "Reza", method: "in-person", issuedAt: T0, signature: "0x" }, T0);
-    const deps: DealCheckDeps = { key: KEY, settings: S, homeOf: (x) => home.get(x), now: T0 };
+    const deps: DealCheckDeps = { key: KEY, settings: S, homeOf: (x) => home.get(x), isCertified: () => true, now: T0 };
     const q = { customer: CUST2, sarraf: SARRAF, rep: REP, usdt: 50n * USDT, direction: "customer-sells" as const };
     expect(checkTomanDeal(db, deps, q)).toMatchObject({ ok: false, code: "not-a-representative" });
     appoint(db);
@@ -454,7 +470,7 @@ describe("the one card a deal shares", () => {
     expect(shebaOk("IR062960000000100324200002")).toBe(false);
     const { db, home } = setup();
     storeNameCheck(db, KEY, { member: CUST, sarraf: SARRAF, name: "Sara", method: "in-person", issuedAt: T0, signature: "0x" }, T0);
-    const deps: DealCheckDeps = { key: KEY, settings: S, homeOf: (x) => home.get(x), now: T0 };
+    const deps: DealCheckDeps = { key: KEY, settings: S, homeOf: (x) => home.get(x), isCertified: () => true, now: T0 };
     const card = { card: "6037991234567893", holder: "Sara Karimi", sheba: "IR062960000000100324200001" };
     const r = openDeal(db, deps, { customer: CUST, sarraf: SARRAF, usdt: 50n * USDT, direction: "customer-sells", card });
     if (!r.ok) throw new Error(r.code);
@@ -471,7 +487,7 @@ describe("the one card a deal shares", () => {
   it("the hourly purge never deletes a disputed deal's card, however old", () => {
     const { db, home } = setup();
     storeNameCheck(db, KEY, { member: CUST, sarraf: SARRAF, name: "Sara", method: "in-person", issuedAt: T0, signature: "0x" }, T0);
-    const deps: DealCheckDeps = { key: KEY, settings: S, homeOf: (x) => home.get(x), now: T0 };
+    const deps: DealCheckDeps = { key: KEY, settings: S, homeOf: (x) => home.get(x), isCertified: () => true, now: T0 };
     const card = { card: "6037991234567893", holder: "Sara Karimi" };
     const r = openDeal(db, deps, { customer: CUST, sarraf: SARRAF, usdt: 5n * USDT, direction: "customer-sells", card });
     if (!r.ok) throw new Error(r.code);
@@ -494,7 +510,7 @@ describe("review fixes", () => {
     cosign(db, appendEntries(db, D, REP, REP, [{ kind: "receive", amount: 50n * M, account: acc.id, method: "cash" }], T0));
     const asked = requestSettle(db, REP, figuresOf(db, REP, S, D, T0)!, undefined, S, T0);
     storeNameCheck(db, KEY, { member: CUST, sarraf: SARRAF, name: "Sara", method: "in-person", issuedAt: T0, signature: "0x" }, T0);
-    const deps = (now: number): DealCheckDeps => ({ key: KEY, settings: S, homeOf: (x) => home.get(x), now });
+    const deps = (now: number): DealCheckDeps => ({ key: KEY, settings: S, homeOf: (x) => home.get(x), isCertified: () => true, now });
     const q = { customer: CUST, sarraf: SARRAF, rep: REP, usdt: 10n * USDT, direction: "customer-buys" as const };
     // A handover that never happened, recorded and signed by the representative alone.
     const fake = appendEntries(db, D, REP, REP, [{ kind: "handover-sent", amount: 40n * M, account: acc.id, method: "pol", ref: "fake" }], asked.due + 60);
@@ -536,7 +552,7 @@ describe("review fixes", () => {
     const BRANCH = a(9);
     expect(upsertRep(db, SARRAF, BRANCH, { kind: "branch", ceiling: 2_000n * M, workingAmount: 0n, pays: [], receives: [], commissionBps: 10, paused: false }, T0, T0)).toBe("ok");
     storeNameCheck(db, KEY, { member: CUST, sarraf: SARRAF, name: "Sara", method: "in-person", issuedAt: T0, signature: "0x" }, T0);
-    const deps: DealCheckDeps = { key: KEY, settings: S, homeOf: (x) => home.get(x), now: T0 };
+    const deps: DealCheckDeps = { key: KEY, settings: S, homeOf: (x) => home.get(x), isCertified: () => true, now: T0 };
     const q = { customer: CUST, sarraf: SARRAF, rep: BRANCH, usdt: 1n * USDT, direction: "customer-sells" as const };
     expect(checkTomanDeal(db, deps, q).ok).toBe(true); // nobody's member: fine
     home.set(BRANCH, SARRAF);

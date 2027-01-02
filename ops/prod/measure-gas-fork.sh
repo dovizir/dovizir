@@ -51,7 +51,7 @@ for k in "$DEPLOYER_KEY" "$SARRAF_KEY" "$MAINTAINER_KEY" "$EXECUTOR_KEY" "$UTILI
 done
 
 echo "== 2. DeployV1 (production parameters for Celo) from $C"
-(cd "$C" && PRIVATE_KEY="$DEPLOYER_KEY" MAINTAINER="$MAINTAINER" forge script script/DeployV1.s.sol:DeployV1 \
+(cd "$C" && PRIVATE_KEY="$DEPLOYER_KEY" MAINTAINER="$MAINTAINER" BUSINESS_APPROVER="$SARRAF" forge script script/DeployV1.s.sol:DeployV1 \
    --rpc-url "$RPC" --broadcast --slow > "$T/deploy.log" 2>&1) || { tail -30 "$T/deploy.log"; exit 1; }
 mv "$C/deployments/42220.json" "$C/deployments/42220.env" "$T/"
 rm -rf "$C/broadcast/DeployV1.s.sol/42220"
@@ -78,6 +78,8 @@ cast rpc anvil_stopImpersonatingAccount "$MESH" --rpc-url "$RPC" >/dev/null
 cast send "$USDT" "approve(address,uint256)" "$POOL" 50000000000 --private-key "$SARRAF_KEY" --rpc-url "$RPC" >/dev/null
 cast send "$POOL" "deposit(uint256)" 50000000000 --private-key "$SARRAF_KEY" --rpc-url "$RPC" >/dev/null
 cast rpc evm_increaseTime 604801 --rpc-url "$RPC" >/dev/null; cast rpc evm_mine --rpc-url "$RPC" >/dev/null
+# Rehearsal only: the sarraf's own key is the business approver.
+cast send "$REG" "approveBusiness(address)" "$SARRAF" --private-key "$SARRAF_KEY" --rpc-url "$RPC" >/dev/null
 cast send "$REG" "evaluate()" --private-key "$SARRAF_KEY" --rpc-url "$RPC" >/dev/null
 [ "$(cast call "$REG" 'isCertified(address)(bool)' "$SARRAF" --rpc-url "$RPC")" = true ] || { echo "sarraf not certified"; exit 1; }
 cast send "$PM" "depositFor(address)" "$SARRAF" --value 100ether --private-key "$SARRAF_KEY" --rpc-url "$RPC" >/dev/null

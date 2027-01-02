@@ -28,10 +28,10 @@ interface IIouHandOut {
 ///    first deposit. It (rounded UP) comes out of the USDT paid in and goes to
 ///    the {CostTreasury}, which keeps part of it for this sarraf's gas; only
 ///    the net amount is minted. No swap happens here;
-///  - {issue} hands the caller's HELD hawala to its OWN member. A sarraf's own
-///    tranche leaves its wallet only while it is certified and only to its
-///    members, on every path: {IouToken} asks {checkHandOut} before any
-///    transfer out of a tranche's own sarraf;
+///  - {issue} hands the caller's HELD hawala to its OWN member. A sarraf needs
+///    no certification for it, but a suspended one cannot, and its own tranche
+///    leaves its wallet only to its members, on every path: {IouToken} asks
+///    {checkHandOut} before any transfer out of a tranche's own sarraf;
 ///  - {redeem} is open to any holder and is the ONLY way USDT comes back: burns
 ///    tranche IOU, charges the guard's redeem fee (0.2% at first, 0.5% at most;
 ///    rounds down) to the redeem fee sink (in v1 the {CostTreasury}), releases
@@ -55,7 +55,7 @@ interface IRedeemSink {
     function recordFee(uint256 fee) external;
 }
 
-/// {SarrafRegistry.isLive}: certified, backed above the line, not suspended.
+/// {SarrafRegistry}: isLive is certified, backed above the line, not suspended.
 interface ILiveSarraf {
     function isLive(address sarraf) external view returns (bool);
     function isSuspended(address sarraf) external view returns (bool);
@@ -94,9 +94,9 @@ contract ReservePool is IReservePool {
     /// flash deposit that spikes the spot floor() for the price of the fee —
     /// e.g. front-running someone's evaluate() so it fails and burns their 24h
     /// cooldown. Equal to the evaluate cooldown, so moving the floor costs real
-    /// capital held across an evaluation. An uncertified sarraf cannot move its
-    /// own tranche at all, so it cannot hand it to a second account to skip the
-    /// wait; a certified one can, via a member (see SECURITY.md).
+    /// capital held across an evaluation. A sarraf can skip the wait by handing
+    /// its hawala to a member of its own (see SECURITY.md); since the minimum
+    /// became a fixed amount that gains nothing.
     uint256 public constant REDEEM_LOCK = 24 hours;
     mapping(address => uint64) public lastDepositAt;
 
@@ -230,17 +230,21 @@ contract ReservePool is IReservePool {
         IIouHandOut(address(iou)).handOut(msg.sender, to, amount);
     }
 
-    /// @notice Reverts unless `sarraf` may move its own tranche to `to` now:
-    /// it is certified, backed above the line, and `to` is its member or the
-    /// toman escrow (which pays a sarraf's own hawala only to its members).
+    /// @notice Reverts unless `sarraf` may move its own tranche to `to` now: it
+    /// is not suspended and `to` is its member, certified or not and whatever
+    /// its backing (every unit is backed 1:1). To the toman escrow (which pays
+    /// a sarraf's own hawala only to its members) it must also be certified and
+    /// backed above the line: an uncertified sarraf runs no toman deals.
     /// {IouToken} calls this on every transfer out of a tranche's own sarraf.
     function checkHandOut(address sarraf, address to) public view {
-        require(sarrafRegistry.isCertified(sarraf), "ReservePool: caller not certified");
-        require(ILiveSarraf(address(sarrafRegistry)).isLive(sarraf), "ReservePool: backing too low");
-        require(
-            memberRegistry.sarrafOf(to) == sarraf || (to == handOutEscrow && to != address(0)),
-            "ReservePool: not your member"
-        );
+        ILiveSarraf status = ILiveSarraf(address(sarrafRegistry));
+        if (to == handOutEscrow && to != address(0)) {
+            require(sarrafRegistry.isCertified(sarraf), "ReservePool: caller not certified");
+            require(status.isLive(sarraf), "ReservePool: backing too low");
+            return;
+        }
+        require(!status.isSuspended(sarraf), "ReservePool: suspended");
+        require(memberRegistry.sarrafOf(to) == sarraf, "ReservePool: not your member");
     }
 
     /// @inheritdoc IReservePool

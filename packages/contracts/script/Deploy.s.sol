@@ -87,10 +87,12 @@ contract Deploy is Script {
 
         // 3. Close the circular references via the one-time init() calls —
         //    IOU minters = pool + vault; pool-only hooks on the registries;
-        //    fund fee-source = pool, claim-payer = vault. After this, no
-        //    privileged role remains anywhere in the system.
+        //    fund fee-source = pool, claim-payer = vault. After this, the
+        //    only role left is the business approver.
         sys.iou.init(address(sys.pool), address(sys.vault));
         sys.sarrafRegistry.init(address(sys.pool));
+        // Testnet demo: the deployer also approves businesses.
+        sys.sarrafRegistry.initBusinessApprover(deployer);
         sys.memberRegistry.init(address(sys.pool));
         sys.fund.init(address(sys.pool), address(sys.vault));
 

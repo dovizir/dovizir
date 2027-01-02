@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {Business} from "./Business.sol";
 import {Test} from "forge-std/Test.sol";
 import {DeployV1} from "../script/DeployV1.s.sol";
 import {MockUsdt} from "../src/MockUsdt.sol";
@@ -41,7 +42,7 @@ contract EvaluateForTest is Test {
 
     function _eval(address who) internal {
         vm.prank(who);
-        v.sarrafRegistry.evaluate();
+        Business.evaluate(v.sarrafRegistry);
     }
 
     function _evalFor(address target) internal {

@@ -1,6 +1,7 @@
 /**
  * The desk's approval queue: a new account (passkey smart account) asks its
- * chosen sarraf to approve it; the desk approves ON-CHAIN (addMember) and the
+ * chosen sarraf to approve it; the desk approves ON-CHAIN (addMember, or
+ * addMemberWithConsent while it is not certified) and the
  * queue entry then disappears (the UI filters by MemberRegistry.isMember).
  * Signatures are verified through the chain (ERC-1271 / ERC-6492 / ECDSA).
  */
@@ -26,6 +27,8 @@ export function initMembersSchema(db: DB): void {
       issued_at INTEGER NOT NULL,
       created_at INTEGER NOT NULL,
       signature TEXT,
+      consent_deadline  INTEGER,
+      consent_signature TEXT,
       PRIMARY KEY (account, sarraf)
     );
     CREATE TABLE IF NOT EXISTS shop_marks (
@@ -39,6 +42,10 @@ export function initMembersSchema(db: DB): void {
   // Queues from before the desk checked signatures itself (NULL = unverifiable).
   const cols = db.prepare(`PRAGMA table_info(join_requests)`).all() as { name: string }[];
   if (!cols.some((c) => c.name === "signature")) db.exec(`ALTER TABLE join_requests ADD COLUMN signature TEXT`);
+  if (!cols.some((c) => c.name === "consent_signature")) {
+    db.exec(`ALTER TABLE join_requests ADD COLUMN consent_deadline INTEGER`);
+    db.exec(`ALTER TABLE join_requests ADD COLUMN consent_signature TEXT`);
+  }
 }
 
 const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
@@ -51,6 +58,9 @@ const joinBody = z.object({
     issuedAt: z.union([z.string().regex(/^\d+$/), z.number().int()]),
   }),
   signature,
+  // The account's JoinSarraf consent, which a sarraf without a certification
+  // needs to add it. Only carried here: the MemberRegistry checks it.
+  consent: z.object({ deadline: z.union([z.string().regex(/^\d{1,12}$/), z.number().int().positive()]), signature }).optional(),
 });
 const accessBody = z.object({
   access: z.object({
@@ -118,10 +128,14 @@ export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): 
     if (!consumeOnce(db, typed, Number(r.issuedAt) + DESK_ACCESS_TTL_SECONDS, now()))
       return reply.code(409).send({ error: "join request already used; sign again" });
     db.prepare(
-      `INSERT INTO join_requests (account, sarraf, name, issued_at, created_at, signature)
-       VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT(account, sarraf) DO UPDATE SET name=excluded.name, issued_at=excluded.issued_at, signature=excluded.signature`,
-    ).run(r.account.toLowerCase(), r.sarraf.toLowerCase(), r.name, Number(r.issuedAt), now(), b.data.signature);
+      `INSERT INTO join_requests (account, sarraf, name, issued_at, created_at, signature, consent_deadline, consent_signature)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(account, sarraf) DO UPDATE SET name=excluded.name, issued_at=excluded.issued_at, signature=excluded.signature,
+         consent_deadline=excluded.consent_deadline, consent_signature=excluded.consent_signature`,
+    ).run(
+      r.account.toLowerCase(), r.sarraf.toLowerCase(), r.name, Number(r.issuedAt), now(), b.data.signature,
+      b.data.consent ? Number(b.data.consent.deadline) : null, b.data.consent?.signature ?? null,
+    );
     try {
       // Anyone can sign a JoinRequest (no session, no rate limit), so a burst
       // of throwaway keys must not become a burst of pushes: one per desk per window.
@@ -211,8 +225,11 @@ export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): 
     if (b.data.dismiss)
       db.prepare(`DELETE FROM join_requests WHERE account = ? AND sarraf = ?`).run(b.data.dismiss.toLowerCase(), sarraf);
     const rows = db
-      .prepare(`SELECT account, name, issued_at AS issuedAt, signature, created_at AS createdAt FROM join_requests WHERE sarraf = ? ORDER BY created_at`)
-      .all(sarraf) as { account: string }[];
-    return { requests: rows };
+      .prepare(`SELECT account, name, issued_at AS issuedAt, signature, consent_deadline AS consentDeadline, consent_signature AS consentSignature, created_at AS createdAt FROM join_requests WHERE sarraf = ? ORDER BY created_at`)
+      .all(sarraf) as { account: string; consentDeadline: number | null; consentSignature: string | null }[];
+    return {
+      requests: rows.map(({ consentDeadline, consentSignature, ...r }) =>
+        consentSignature ? { ...r, consent: { deadline: consentDeadline, signature: consentSignature } } : r),
+    };
   });
 }

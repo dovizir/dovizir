@@ -9,6 +9,7 @@ import { useBackupState } from "@/lib/recovery/state";
 import { registryAbi } from "@/lib/v1d/abi";
 import { fmt6, useV1 } from "@/lib/v1d/use-v1d";
 import { indexer } from "@/lib/indexer";
+import { newSarrafNeeds } from "@/lib/v1d/new-sarraf";
 import { ramp } from "@/lib/ramp";
 import { CORRIDORS } from "@/lib/fiat";
 import { helpHref } from "@/lib/v1help/articles";
@@ -97,6 +98,8 @@ function useChecklistInput(): ChecklistInput | null {
     payments: tank?.payments,
     hasWords: hasWords === true,
     certified: s.certified,
+    approved: s.approved && !s.approvalEndsAt,
+    canAddMembers: !s.suspended && newSarrafNeeds(s.newcomer).length === 0,
     backing: s.supply,
     twab: s.twab,
     floor: s.entry, // max(floor, MIN_ENTRY_TWAB): what evaluate() needs
@@ -155,6 +158,7 @@ export function FirstRunChecklist() {
         if (c.kind === "short") return t("certShort", { floor: fmt6(c.floor) });
         if (c.kind === "waiting") return t("certWaiting", { eta: eta(c.secondsLeft) });
         if (c.kind === "cooldown") return t("certCooldown", { eta: eta(c.secondsLeft) });
+        if (c.kind === "notApproved") return t("certNotApproved");
         return t("certReady");
       }
       case "rates":

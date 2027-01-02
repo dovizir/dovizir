@@ -104,16 +104,19 @@ maintainer do. The chain stays public; this governs what the service hands out. 
 | ------ | -------------------- | ---------------------------------------------------------- |
 | GET    | `/health`            | liveness, chainId, last synced block, event count          |
 | GET    | `/stats`             | network totals (supply, fees, counts, floor) |
-| GET    | `/snapshot`          | stats + every sarraf's book; member lists only to that desk or the maintainer |
+| GET    | `/snapshot`          | stats + every certified sarraf's book (uncertified ones only to themselves and the maintainer); member lists only to that desk or the maintainer |
 | GET    | `/sarraf/:addr`      | supply, held, with customers, cert, TWAB, member count, P&L (`members`: same rule) |
 | GET    | `/sarraf/:addr/pnl`  | act-2 yardstick P&L only                                   |
 | GET    | `/member/:addr[/activity]` | session: balances, history. A member reads the other side by name only; its sarraf and the maintainer get addresses and hashes |
 | GET    | `/members/:addr/shop` | session: the member, its sarraf or the maintainer         |
 | GET    | `/directory/me`      | session: own @handle                                       |
-| POST   | `/directory/handle`  | claim / release / revoke, signed by the wallet (`HandleAction`) |
+| POST   | `/directory/handle`  | claim / release / revoke, signed by the wallet (`HandleAction`). Revoke: the account's sarraf, or the maintainer. 409 `reserved` for names that read as Dovizir or its staff; 429 `too-many` (3 in a year), `too-many-today` |
+| GET    | `/directory/handle/:handle` | the maintainer's session: whose it is, for a revoke  |
 | POST   | `/directory/token`   | session: a 15-minute opaque pay target                     |
 | POST   | `/directory/resolve` | session of a member or sarraf, rate-limited per account and IP: `{q}` = @handle, ~token, sarraf slug, phone or email |
-| POST   | `/directory/register` | phone/email of a member, by its sarraf (session) or the operator token |
+| POST   | `/directory/register` | phone/email of a member, by its certified sarraf (session); an entry of another sarraf or its member is refused. The operator token may correct any entry |
+| GET    | `/admin/sarrafs`     | certified sarrafs; with the maintainer's session all of them (`all: true`) and their business approvals |
+| POST   | `/members/join`      | a signed join request; for an uncertified sarraf with the account's `consent` (the registry checks it) |
 | GET    | `/sarraf-slug/:slug` | the sarraf behind an invite link                           |
 | POST   | `/sarraf-requests`   | public `/ask` form: `{city, sarrafName, sarrafContact?, visitorContact?, mayTellSarraf?}`; rate-limited, encrypted, deleted after 90 days |
 | GET    | `/admin/sarraf-requests` | maintainer session: the list; `POST …/:id/contacted {contacted}` marks, `DELETE …/:id` deletes |
@@ -122,6 +125,12 @@ maintainer do. The chain stays public; this governs what the service hands out. 
 | POST   | `/serials`           | submit a spend transcript                                  |
 
 **Handles are only in this database** (they are not on chain): back it up, and never delete it to resync.
+
+**Never-certified sarrafs.** Anybody can become a sarraf, so until one has been certified once, it and its members
+share small limits of their own: lookups by handle, phone or email and new handles (`NEWCOMER_LOOKUPS`,
+`HANDLE_CLAIMS` in `src/directory.ts`), recovery messages and open recovery requests (`NEWCOMER_SHARE` in
+`src/recovery-routes.ts`). What others rely on takes a sarraf that is certified now: registering a phone or email,
+checking a name (`POST /toman/names`), and any new toman deal of its members (`sarraf-not-certified`).
 
 All amounts are 6-decimal integer strings (mock USDT / IOU), matching the SDK.
 

@@ -58,6 +58,7 @@ echo "  backing = $(Cb "$POOL" 'backingOf(address)(uint256)' "$SARRAF_ADDR")"
 echo "== 4. Wait out the TWAB window ($TWAB_WINDOW s) so TWAB >= floor =="
 sleep "$((TWAB_WINDOW + 30))"
 echo "  twab = $(Cb "$SARREG" 'twabOf(address)(uint256)' "$SARRAF_ADDR")  floor = $(Cb "$SARREG" 'floor()(uint256)')"
+S "$DEPLOYER_KEY" "$SARREG" 'approveBusiness(address)' "$SARRAF_ADDR"
 S "$SARRAF_KEY" "$SARREG" 'evaluate()'
 echo "  isCertified = $(Cb "$SARREG" 'isCertified(address)(bool)' "$SARRAF_ADDR")"
 

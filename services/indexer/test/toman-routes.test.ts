@@ -44,6 +44,7 @@ function setup(opts: { key?: boolean } = {}) {
     [lo(cust), lo(sarraf)],
   ]);
   const clock = { t: T };
+  const certified = new Set([lo(sarraf), lo(sarraf2), SMART]);
   const app = Fastify();
   const dataKey = opts.key === false ? null : loadDataKey({ TOMAN_DATA_KEY: "ab".repeat(32) });
   registerTomanRoutes(app, {
@@ -59,7 +60,8 @@ function setup(opts: { key?: boolean } = {}) {
     reader: (req) => (typeof req.headers["x-who"] === "string" ? req.headers["x-who"] : null),
     maintainer: async () => maintainer.address,
     homeOf: (x) => home.get(x.toLowerCase()),
-    isSarraf: (x) => [lo(sarraf), lo(sarraf2), SMART].includes(x.toLowerCase()),
+    isSarraf: (x) => certified.has(x.toLowerCase()) || [...home.values()].includes(x.toLowerCase()),
+    isCertified: (x) => certified.has(x.toLowerCase()),
     sarrafName: (x) => (x === lo(sarraf) ? "Sarafi Ferdowsi" : x === SMART ? "Sarafi Passkey" : null),
     handleOf: (x) => (x === lo(shop) ? "corner-shop" : x === lo(cust) ? "sara" : null),
     now: () => clock.t,
@@ -93,8 +95,8 @@ function setup(opts: { key?: boolean } = {}) {
     );
     return post(`/toman/reps/${shop.address}/ledger/sign`, who, { hashes, issuedAt, signature });
   };
-  const dealDeps = (): DealCheckDeps => ({ key: dataKey, settings: DEFAULT_TOMAN_SETTINGS, homeOf: (x) => home.get(x), now: clock.t });
-  return { db, app, home, clock, get, post, nameCheck, appoint, sign, dealDeps };
+  const dealDeps = (): DealCheckDeps => ({ key: dataKey, settings: DEFAULT_TOMAN_SETTINGS, homeOf: (x) => home.get(x), isCertified: () => true, now: clock.t });
+  return { db, app, home, certified, clock, get, post, nameCheck, appoint, sign, dealDeps };
 }
 
 describe("checked names", () => {
@@ -113,6 +115,21 @@ describe("checked names", () => {
     // Stale.
     s.clock.t += 3600;
     expect((await s.post("/toman/names", undefined, { check, signature })).statusCode).toBe(401);
+  });
+
+  it("only a certified sarraf checks names; the member is told when its sarraf is not", async () => {
+    const s = setup();
+    s.certified.delete(lo(sarraf));
+    const r = await s.nameCheck(sarraf, lo(sarraf), lo(cust));
+    expect(r.statusCode).toBe(403);
+    expect(r.json().code).toBe("sarraf-not-certified");
+    expect((s.db.prepare("SELECT COUNT(*) AS n FROM toman_names").get() as { n: number }).n).toBe(0);
+    expect((await s.get("/toman/names/me", cust)).json()).toMatchObject({ checked: false, sarrafNotCertified: true });
+    // The signature was not used up: the same check counts once the sarraf is certified.
+    s.certified.add(lo(sarraf));
+    expect((await s.nameCheck(sarraf, lo(sarraf), lo(cust))).statusCode).toBe(201);
+    expect((await s.get("/toman/names/me", cust)).json()).toMatchObject({ checked: true, sarrafNotCertified: false });
+    expect((await s.get(`/toman/names/${cust.address}`, sarraf)).json()).toMatchObject({ checked: true, sarrafNotCertified: false });
   });
 
   it("works for a passkey smart-account sarraf through the chain (ERC-1271)", async () => {

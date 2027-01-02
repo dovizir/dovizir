@@ -28,10 +28,11 @@ contract SarrafRegistryTest is AcceptanceBase {
         assertEq(sarrafRegistry.floor(), FLOOR, "15.5M total => same floor");
     }
 
-    /// IDovizir.sol: certified iff 7-day TWAB of deposit >= floor; entering
-    /// emits Certified. A constant balance held a full 7 days IS the TWAB.
+    /// IDovizir.sol: certified iff 7-day TWAB of deposit >= floor and the
+    /// business is approved; entering emits Certified. A constant balance held a full 7 days IS the TWAB.
     function test_certification_sevenDayTwabAtFloor_certifies_emitsCertified() public {
         _deposit(sarrafA, 100_000e6);
+        _approveBusiness(sarrafA);
         vm.warp(block.timestamp + 7 days);
 
         assertEq(sarrafRegistry.twabOf(sarrafA), 100_000e6, "constant balance over the window is the TWAB");
@@ -50,12 +51,26 @@ contract SarrafRegistryTest is AcceptanceBase {
     function test_certification_twabBelowFloor_denied() public {
         _deposit(whale, 10_000_000e6);
         _deposit(sarrafB, FLOOR - 1);
+        _approveBusiness(sarrafB); // only the average is missing
         vm.warp(block.timestamp + 7 days);
 
         vm.prank(sarrafB);
         sarrafRegistry.evaluate();
 
         assertFalse(sarrafRegistry.isCertified(sarrafB), "TWAB one unit under the floor must not certify");
+    }
+
+    /// Money alone certifies nobody: the business must be approved too.
+    function test_averageAlone_doesNotCertify() public {
+        _deposit(sarrafA, 100_000e6);
+        vm.warp(block.timestamp + 7 days);
+        vm.prank(sarrafA);
+        (bool ok,) = address(sarrafRegistry).call(abi.encodeWithSignature("evaluate()"));
+        ok; // refusing and ignoring are both fine
+        assertFalse(sarrafRegistry.isCertified(sarrafA));
+
+        _approveBusiness(sarrafA);
+        assertFalse(sarrafRegistry.isCertified(sarrafA), "nor does the approval alone");
     }
 
     /// IDovizir.sol: "evaluate() callable at most once per 24h period" (per
@@ -179,6 +194,7 @@ contract SarrafRegistryTest is AcceptanceBase {
     /// of evaluations.
     function test_hysteresis_twabExactlyAtNinetyPercentOfFloor_isNotLow() public {
         _deposit(sarrafA, FLOOR);
+        _approveBusiness(sarrafA);
         vm.warp(block.timestamp + 7 days);
         vm.prank(sarrafA);
         sarrafRegistry.evaluate(); // exactly the floor => certified

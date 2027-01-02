@@ -45,7 +45,8 @@ import {
   figuresOf,
   getRep,
   LedgerTampered,
-  nameStatus,
+  customerRefusal,
+  nameTerms,
   NAME_RE_BAD,
   openDeal,
   posUsable,
@@ -92,6 +93,7 @@ export interface TomanPurchaseDeps {
   key: DataKey | null;
   reader: (req: { headers: Record<string, unknown> }) => string | null;
   homeOf: (account: string) => string | undefined;
+  isCertified: (sarraf: string) => boolean;
   sarrafName: (sarraf: string) => string | null;
   handleOf: (account: string) => string | null;
   escrow: EscrowChain | null;
@@ -206,7 +208,7 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
     const toman = tomanToPay(usdt, rate);
     if (toman <= 0n) return { ok: false, status: 400, code: "too-small", message: "amount too small" };
     const settings = loadTomanSettings(db);
-    const check = checkTomanDeal(db, { key, settings, homeOf: deps.homeOf, now: t }, { customer, sarraf: r.sarraf, rep: r.rep, usdt, direction: "customer-buys" });
+    const check = checkTomanDeal(db, { key, settings, homeOf: deps.homeOf, isCertified: deps.isCertified, now: t }, { customer, sarraf: r.sarraf, rep: r.rep, usdt, direction: "customer-buys" });
     if (!check.ok) return { ok: false, status: 422, code: check.code, message: check.message, ...(check.most !== undefined ? { mostUsdt: check.most } : {}) };
     if (!r.open || r.paused) return { ok: false, status: 409, code: "closed", message: "this representative is closed now", mostUsdt: 0n };
     let f: Figures;
@@ -510,7 +512,6 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
       if (way === "pos") max = min(max, usdtForToman(max0(settings.posCustomerDay - posToday(db, settings, who, t)), rate));
       if (by) max = min(max, usdtForToman(methodLimit(settings, by), rate));
     } else max = 0n;
-    const ns = nameStatus(db, who, home);
     return {
       sarraf: sarrafLabel(sarraf),
       ownSarraf: home === sarraf,
@@ -522,7 +523,7 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
       perDealUsdt: str(settings.deal.perDeal),
       left7dUsdt: str(left7d),
       posDayToman: str(settings.posCustomerDay),
-      name: { checked: ns.checked, void: ns.void },
+      name: nameTerms(db, deps, who),
     };
   });
 
@@ -541,10 +542,8 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
     const answer = settings.repAnswerSeconds;
     if (!q.rep) {
       // A code to show: the representative who scans it is bound then (every rule is checked again there).
-      const home = deps.homeOf(who);
-      const ns = nameStatus(db, who, home);
-      if (ns.void) return reply.code(422).send({ error: "your sarraf changed: your new sarraf must check your name again", code: "name-void" });
-      if (!ns.checked) return reply.code(422).send({ error: "your own sarraf must check your name before any toman deal", code: "name-not-checked" });
+      const refused = customerRefusal(db, deps, who);
+      if (refused) return reply.code(422).send({ error: refused.message, code: refused.code });
       if (q.usdt <= 0n || q.usdt > settings.deal.perDeal) return reply.code(422).send({ error: "above the largest toman deal", code: "per-deal", mostUsdt: str(settings.deal.perDeal) });
       const open = purchasesOf(db, who).filter((p) => p.customer === who && p.state === "requested" && !p.rep && (p.answerBy ?? 0) >= t0);
       if (open.length >= 3) return reply.code(429).send({ error: "at most three codes at a time", code: "too-many" });
@@ -584,7 +583,7 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
       const bnd = bind(fresh, who, q.usdt, q.way, transferBy, floats);
       if (!bnd.ok) return bnd;
       const t = now();
-      const opened = openDeal(db, { key, settings: loadTomanSettings(db), homeOf: deps.homeOf, now: t }, { customer: who, sarraf: fresh.sarraf, rep: fresh.rep, usdt: q.usdt, direction: "customer-buys" });
+      const opened = openDeal(db, { key, settings: loadTomanSettings(db), homeOf: deps.homeOf, isCertified: deps.isCertified, now: t }, { customer: who, sarraf: fresh.sarraf, rep: fresh.rep, usdt: q.usdt, direction: "customer-buys" });
       if (!opened.ok) return { ok: false as const, status: 422, code: opened.code, message: opened.message };
       insertPurchase(db, {
         id: opened.deal.id,
@@ -637,7 +636,7 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
       const t = now();
       const opened = openDeal(
         db,
-        { key, settings: loadTomanSettings(db), homeOf: deps.homeOf, now: t },
+        { key, settings: loadTomanSettings(db), homeOf: deps.homeOf, isCertified: deps.isCertified, now: t },
         { customer: p.customer, sarraf: fresh.sarraf, rep: fresh.rep, usdt: p.usdt, direction: "customer-buys", id: p.id },
       );
       if (!opened.ok) return { ok: false as const, status: 422, code: opened.code, message: opened.message };

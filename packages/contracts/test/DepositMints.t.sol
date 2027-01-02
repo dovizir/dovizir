@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {Business} from "./Business.sol";
 import {Test} from "forge-std/Test.sol";
 import {AuthLib} from "dovizir-acceptance/AuthLib.sol";
 import {RedTeamBase} from "./redteam/RedTeamBase.sol";
@@ -112,9 +113,9 @@ contract DepositMintsTest is RedTeamBase {
 
     // --------------------------------------------------------------- hand-out
 
-    function test_uncertified_cannotMoveItsTrancheByAnyPath() public {
+    function test_uncertified_cannotHandItsTrancheToANonMemberByAnyPath() public {
         _deposit(sarraf, A);
-        _assertStuck(puppet, "ReservePool: caller not certified");
+        _assertStuck(puppet, "ReservePool: not your member");
     }
 
     function test_certified_onlyToItsOwnMembers_onEveryPath() public {
@@ -140,7 +141,7 @@ contract DepositMintsTest is RedTeamBase {
         assertEq(v.pool.outstandingOf(sarraf), A, "handing out mints nothing");
     }
 
-    function test_decertified_cannotHandOut() public {
+    function test_decertified_stillHandsOutToItsMembersOnly() public {
         _certified();
         vm.warp(vm.getBlockTimestamp() + 1 days); // its own redeem lock
         uint256 extra = _held(sarraf) - 1_000e6;
@@ -150,9 +151,13 @@ contract DepositMintsTest is RedTeamBase {
         for (uint256 i; i < 3; ++i) {
             vm.warp(vm.getBlockTimestamp() + 1 days);
             vm.prank(sarraf);
-            v.sarrafRegistry.evaluate();
+            Business.evaluate(v.sarrafRegistry);
         }
-        _assertStuck(member, "ReservePool: caller not certified");
+        assertFalse(v.sarrafRegistry.isCertified(sarraf));
+        _assertStuck(stranger, "ReservePool: not your member");
+        vm.prank(sarraf);
+        v.pool.issue(member, 1e6);
+        assertEq(_held(member), 1e6);
     }
 
     function test_holdersTransferFreely_andReturnedHawalaStaysWithSarraf() public {
@@ -221,7 +226,7 @@ contract DepositMintsTest is RedTeamBase {
         assertEq(_held(sarraf), A);
         vm.warp(vm.getBlockTimestamp() + 7 days);
         vm.startPrank(sarraf);
-        v.sarrafRegistry.evaluate();
+        Business.evaluate(v.sarrafRegistry);
         v.memberRegistry.addMember(member);
         vm.expectRevert("Guard: wallet cap");
         v.pool.issue(member, 10e6 + 1);
