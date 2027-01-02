@@ -22,7 +22,7 @@ export type Entry =
       kind: "rfq";
       id: string;
       createdAt: number;
-      rfq: RfqEntry & { sarraf: string; fiat: string; usdtAmount?: string };
+      rfq: RfqEntry & { sarraf: string; fiat: string; usdtAmount?: string; fiatAmount?: string };
       quote?: FirmQuoteRecord;
     };
 
@@ -70,6 +70,7 @@ export async function loadEntries(customer: string, nowSec: number): Promise<Ent
           sarraf: r.sarraf,
           fiat: r.fiat,
           usdtAmount: r.usdtAmount,
+          fiatAmount: r.fiatAmount,
         },
         quote,
       };

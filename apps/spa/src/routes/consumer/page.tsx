@@ -46,7 +46,8 @@ export default function HomePage() {
   const tShop = useTranslations("shopping");
   // Local-currency equivalent at the own sarraf's posted buy rate (what they pay per
   // unit). No posted rate, or nothing held → no figure at all, never a 0.
-  const myRate = useMyRate(defaultFiat(locale));
+  const fiat = defaultFiat(locale);
+  const myRate = useMyRate(fiat);
   const local = !isLoading && total > 0n ? fiatEquivalent(total, myRate.rate?.buyRate) : null;
   const activity = useActivity();
   const items = activity.data?.items;
@@ -135,9 +136,9 @@ export default function HomePage() {
               title={tG("balanceIrrHint")}
               className="mt-xs text-sm font-medium opacity-90"
             >
-              {defaultFiat(locale) === "IRR"
-                ? tG("balanceIrr", { amount: formatFiatAmount(local, "IRR", locale, { approx: true }) })
-                : tG("balanceAfn", { amount: formatLocaleNumber(local, locale) })}
+              {fiat === "AFN"
+                ? tG("balanceAfn", { amount: formatLocaleNumber(local, locale) })
+                : tG("balanceIrr", { amount: formatFiatAmount(local, fiat, locale, { approx: true }) })}
             </p>
           )}
           {profile ? (

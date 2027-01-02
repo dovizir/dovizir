@@ -86,6 +86,8 @@ export function useIouBalance() {
     /** Per-tranche detail (largest first) for spend routing. */
     byTranche,
     isLoading: query.isLoading,
+    /** The balance was read: an empty holding is then a real zero, not a failed read. */
+    isKnown: query.data !== undefined,
     refetch: query.refetch,
   };
 }

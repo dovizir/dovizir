@@ -263,6 +263,60 @@ export function deskSuggestedFiat(
   return cashOutBreakdown(usdtBaseUnits, rates.buyRate, bps).fiatNet;
 }
 
+/** 0.01 USDT in base units: a computed amount is given in whole cents, as it is shown. */
+const CENT = 10_000n;
+const BPS = 10_000n;
+
+/** ceil(a / b) for a >= 0, b > 0. */
+const ceilDiv = (a: bigint, b: bigint) => (a + b - 1n) / b;
+
+/** A posted rate as an exact fraction [numerator, denominator]; null when there is no usable one. */
+function rateFraction(rate: string | null | undefined): [bigint, bigint] | null {
+  const m = /^(\d+)(?:\.(\d+))?$/.exec(rate ?? "");
+  if (!m) return null;
+  const num = BigInt(m[1]! + (m[2] ?? ""));
+  return num > 0n ? [num, 10n ** BigInt(m[2]?.length ?? 0)] : null;
+}
+
+/** A whole, positive stored fiat amount (what a request may carry); null for anything else. */
+export function wholeFiat(stored: string | null | undefined): bigint | null {
+  if (!stored || !/^\d+$/.test(stored)) return null;
+  const n = BigInt(stored);
+  return n > 0n ? n : null;
+}
+
+/**
+ * The reverse of cashOutBreakdown: the hawala (6dp) to send so that what is
+ * left after the redeem fee is worth at least `fiat` (stored digits) at the buy
+ * rate. Exact integers, rounded UP to a whole cent: rounding down would promise
+ * more money than the rate gives. null without a usable amount or rate.
+ */
+export function hawalaForFiat(fiat: string | null | undefined, rate: string | null | undefined, bps: bigint): bigint | null {
+  const want = wholeFiat(fiat);
+  const r = rateFraction(rate);
+  if (want === null || r === null || bps < 0n || bps >= BPS) return null;
+  const net = ceilDiv(want * 1_000_000n * r[1], r[0]);
+  return ceilDiv(ceilDiv(net * BPS, BPS - bps), CENT) * CENT;
+}
+
+/**
+ * The desk's suggested hawala for a request that names only the local amount.
+ * Cash-out: what the customer was shown (hawalaForFiat). Cash-in: the sell rate
+ * on the amount, rounded down, as the desk hands the hawala out.
+ */
+export function deskSuggestedHawala(
+  direction: RampDirection,
+  fiat: string | null | undefined,
+  rates: { buyRate?: string | null; sellRate?: string | null } | null | undefined,
+  bps: bigint,
+): bigint | null {
+  if (direction === "off-ramp") return hawalaForFiat(fiat, rates?.buyRate, bps);
+  const want = wholeFiat(fiat);
+  const r = rateFraction(rates?.sellRate);
+  if (want === null || r === null) return null;
+  return ((want * 1_000_000n * r[1]) / r[0] / CENT) * CENT || null;
+}
+
 export type SarrafSource = "override" | "own" | "none";
 
 /**

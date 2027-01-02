@@ -85,6 +85,8 @@ const signature = z
   .regex(/^0x(?:[0-9a-fA-F]{2}){65,4096}$/, "expected a hex signature of 65..4096 bytes");
 const direction = z.enum(["on-ramp", "off-ramp"]);
 const fiatCode = z.string().min(1).max(8);
+/** Whole stored units above zero (rial, lira; 6dp USDT base units). */
+const positiveWhole = z.string().regex(/^0*[1-9]\d{0,30}$/, "expected a whole number above zero");
 
 const indicativeBody = z.object({
   rate: z.object({
@@ -105,8 +107,8 @@ const rfqBody = z.object({
   customer: address,
   direction,
   fiat: fiatCode,
-  usdtAmount: z.string().optional(),
-  fiatAmount: z.string().optional(),
+  usdtAmount: positiveWhole.optional(),
+  fiatAmount: positiveWhole.optional(),
 });
 
 const quoteBody = z.object({
@@ -114,7 +116,8 @@ const quoteBody = z.object({
     sarraf: address,
     customer: address,
     direction,
-    usdtAmount: z.string(),
+    // A request may name only the local amount: the quote must still say how much hawala.
+    usdtAmount: positiveWhole,
     fiatAmount: z.string(),
     validUntil: z.number().int().positive(),
     quoteId: z.string().regex(/^0x[0-9a-fA-F]{64}$/),

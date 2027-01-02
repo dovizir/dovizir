@@ -2,16 +2,24 @@
 
 import { useTranslations } from "next-intl";
 import { UnitMark } from "@/components/unit-mark";
+import { fiatKeystroke } from "@/lib/fiat-amount";
 
-/** Shared decimal amount input (6-dp IOU/USDT amounts, LTR digits). */
+/**
+ * Shared amount input (LTR digits): a 6-dp IOU/USDT amount, or with `localUnit`
+ * whole units of local currency (parsed by parseFiatInput).
+ */
 export function AmountField({
   value,
   onChange,
   id = "amount",
+  localUnit,
+  disabled,
 }: {
   value: string;
   onChange: (value: string) => void;
   id?: string;
+  localUnit?: string;
+  disabled?: boolean;
 }) {
   const t = useTranslations("common");
 
@@ -24,16 +32,22 @@ export function AmountField({
         <input
           id={id}
           dir="ltr"
-          inputMode="decimal"
-          placeholder={t("amountPlaceholder")}
+          inputMode={localUnit ? "numeric" : "decimal"}
+          placeholder={localUnit ? "0" : t("amountPlaceholder")}
           value={value}
+          disabled={disabled}
           onChange={(e) => {
             const next = e.target.value;
+            if (localUnit) {
+              const digits = fiatKeystroke(next);
+              if (digits !== null) onChange(digits);
+              return;
+            }
             if (next === "" || /^\d*\.?\d{0,6}$/.test(next)) onChange(next);
           }}
-          className="w-full min-w-0 bg-transparent text-2xl font-medium text-foreground outline-none placeholder:text-muted rtl:text-right"
+          className="w-full min-w-0 bg-transparent text-2xl font-medium text-foreground outline-none disabled:opacity-60 placeholder:text-muted rtl:text-right"
         />
-        <span className="text-sm font-medium text-muted"><UnitMark /></span>
+        <span className="text-sm font-medium text-muted">{localUnit ?? <UnitMark />}</span>
       </div>
     </div>
   );
