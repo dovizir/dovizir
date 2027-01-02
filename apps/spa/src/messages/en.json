@@ -1644,6 +1644,7 @@
     "needUsdt": "Your desk account needs at least {min} USDT first. Send USDT to it, or add from Tron below.",
     "added": "Added.",
     "failed": "The exchange did not go through. Your USDT was returned (a small fee may have been kept).",
+    "badPrice": "The exchange is offering too little right now, so nothing was sent. Try again later.",
     "error": "It did not go through.",
     "withdraw": "Take back as USDT",
     "withdrawConfirm": "Take the balance back to your desk account as USDT? Your members cannot send until you add to it again. A little stays behind for the fee of this step.",

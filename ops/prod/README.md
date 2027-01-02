@@ -71,7 +71,9 @@ the USDT, less 0.50 if the tank cannot pay the gas; `withdrawUsdt(to)` collects 
 
 - **Replacing the swap** (the pool's liquidity moved): deploy a new `DovizirTankSwap` for the better pool, then
   `cast send <paymaster> "setTopUpSwap(address)" <new>` with the maintainer wallet. The paymaster checks each top-up's
-  minimum itself, so a wrong swap cannot take a top-up for less. `verify-deployment.mjs` checks the launch pool: update
+  signed minimum itself, and the app never signs one below 97% of the 30-minute average price
+  (`CostTreasury.priceRef`, which cannot be replaced), so a wrong swap cannot take a top-up for less. The app needs
+  `NEXT_PUBLIC_COST_TREASURY_ADDRESS`: without it top-ups and "take back" are refused. `verify-deployment.mjs` checks the launch pool: update
   its address there.
 - **ERC-7562.** Tether reads the clock while it checks the authorization, which strict public bundlers forbid in
   validation. Our Alto runs with those rules off; every other path keeps to them. Do not move to a strict bundler without

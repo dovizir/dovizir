@@ -1644,6 +1644,7 @@
     "needUsdt": "Önce masa hesabınızda en az {min} USDT olmalı. Hesaba USDT gönderin veya aşağıdan Tron’dan ekleyin.",
     "added": "Eklendi.",
     "failed": "Takas gerçekleşmedi. USDT’niz iade edildi (küçük bir ücret kesilmiş olabilir).",
+    "badPrice": "Takas için şu an verilen fiyat çok düşük, bu yüzden hiçbir şey gönderilmedi. Daha sonra yeniden deneyin.",
     "error": "İşlem gerçekleşmedi.",
     "withdraw": "USDT olarak geri al",
     "withdrawConfirm": "Bakiye USDT olarak masa hesabınıza geri alınsın mı? Yeniden ekleme yapana kadar üyeleriniz gönderemez. Bu işlemin ücreti için küçük bir miktar kalır.",
