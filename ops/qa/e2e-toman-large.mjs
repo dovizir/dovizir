@@ -17,13 +17,19 @@
 // limit; B gives the firm price; the customer accepts and the hawala goes into
 // the escrow. One shop declines its part: B gives it to the fourth shop. One
 // shop accepts but cannot pay: its part goes back to the customer. The others
-// pay (screenshot + کد پیگیری each); the customer confirms each part
-// ("n of m parts sent"); the escrow pays B the paid parts and the customer
-// gets the rest back. Flow 4: the customer buys 2,000 USDT, paying from two of
-// its accounts into two shops' stored accounts (numbers released only to it);
-// B puts its own hawala in; the customer pays each part with a screenshot;
-// each shop checks the name and confirms; the escrow pays the customer. Every
-// new screen is shot at 360px in en and fa; member/shop pages are swept for addresses.
+// pay (screenshot + کد پیگیری each), the second a day and a half after the
+// first. The customer stays silent: after 3 days the first part counts as
+// received, but the second keeps the hawala in the escrow, so "Not received"
+// still opens a dispute. The customer then finds the toman after all and says
+// so, and confirms the others ("n of m parts sent"); the escrow pays B the paid
+// parts and the customer gets the rest back. Flow 4: the customer buys 2,000
+// USDT, paying from two of its accounts into two shops' stored accounts
+// (numbers released only to it); B puts its own hawala in; the customer pays
+// each part with a screenshot. B sees on its desk until when its shops can
+// answer, and as the end comes near says of one part that the toman did not
+// arrive; that shop confirms that it did. The other checks the name and
+// confirms; the escrow pays the customer. Every new screen is shot at 360px in
+// en and fa; member/shop pages are swept for addresses.
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -60,8 +66,22 @@ const abi = parseAbi([
   "function floatOf(address,address,uint256) view returns (uint256)",
   "function hasRecoveryWords(address) view returns (bool)",
 ]);
+const disputedEvent = parseAbi(["event Disputed(uint256 indexed id, uint256 partId, address indexed by, uint8 reason, uint64 drawBlock)"]);
+/** Who opened this part's dispute, as the escrow recorded it. */
+async function disputedBy(dealId, partId) {
+  const logs = await pub.getLogs({ address: DEP.tomanEscrow, events: disputedEvent, args: { id: BigInt(dealId) }, fromBlock: 0n });
+  return logs.find((l) => Number(l.args.partId) === partId)?.args.by.toLowerCase();
+}
+/** In a dispute of its own: the receiver says the toman arrived after all. The part closes with the deal's last open part. */
+async function arrivedAfterAll(page) {
+  await page.locator("[data-testid=dispute-give-way][data-kind=confirm]").waitFor();
+  await page.getByTestId("give-way-sure").check();
+  await page.getByTestId("give-way-go").click();
+  await page.locator("[data-testid=dispute]:is([data-state=confirmed],[data-state=closed])").waitFor({ timeout: 180_000 });
+}
 const read = (address, functionName, args = []) => pub.readContract({ address, abi, functionName, args });
 const sh = (s, ...a) => execFileSync(`${QA}${s}`, a, { encoding: "utf8" }).trim();
+const mine = () => execFileSync("cast", ["rpc", "evm_mine", "--rpc-url", RPC], { encoding: "utf8" });
 const sarrafSlug = (a) => `s-${keccak256(toBytes(a.toLowerCase())).slice(2, 14)}`;
 let current = "";
 const step = (s) => { current = s.split(":")[0]; console.log(`\n== ${s}`); };
@@ -207,6 +227,13 @@ async function nameDesk(addr, name) {
   const r = await fetch(`${BASE}/_indexer/admin/sarraf-profile`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ update, signature }) });
   if (!r.ok) throw new Error(`profile for ${name}: ${r.status} ${await r.text()}`);
 }
+async function publishRates(d, buy, sell) {
+  await d.desk.goto(`${BASE}/desk/rates`);
+  await d.desk.getByLabel(/Buy rate \(Toman/).fill(String(buy));
+  await d.desk.getByLabel(/Sell rate \(Toman/).fill(String(sell));
+  await d.desk.getByRole("button", { name: "Sign & publish" }).click();
+  await d.desk.getByText(/Published/).first().waitFor();
+}
 async function certify(d, name, buy, sell) {
   await nameDesk(d.addr, name);
   await d.desk.goto(`${BASE}/desk`);
@@ -214,11 +241,7 @@ async function certify(d, name, buy, sell) {
   await d.desk.getByRole("button", { name: "Evaluate" }).click();
   await d.desk.getByText("Certified", { exact: true }).first().waitFor();
   await until(async () => (await (await fetch(`${BASE}/_indexer/sarraf/${d.addr}`)).json()).certifiedOnChain === true, `${name} indexed certification`);
-  await d.desk.goto(`${BASE}/desk/rates`);
-  await d.desk.getByLabel(/Buy rate \(Toman/).fill(String(buy));
-  await d.desk.getByLabel(/Sell rate \(Toman/).fill(String(sell));
-  await d.desk.getByRole("button", { name: "Sign & publish" }).click();
-  await d.desk.getByText(/Published/).first().waitFor();
+  await publishRates(d, buy, sell);
   ok(`${name} certified, buys at ${buy.toLocaleString("en-US")} toman`);
 }
 /** A member joins `desk`'s sarraf through its invite link and is approved; claims a handle. */
@@ -469,10 +492,15 @@ try {
   await fShop.page.getByTestId("part-accept").click();
   await fShop.page.getByTestId("part-cannot-pay").click();
   await until(async () => (await fShop.page.locator("[data-testid=order-part][data-state=returned]").count()) === 1, "the failing part given back", 180_000);
-  let k = 0;
   for (const s of payers) {
     await go(s.page, "/representative");
     await s.page.getByTestId("part-accept").first().click();
+    await s.page.getByTestId("part-pay-number").first().waitFor();
+  }
+  let k = 0;
+  for (const s of payers) {
+    if (k === 1) console.log("  " + sh("warp.sh", "36h"));
+    await go(s.page, "/representative");
     await s.page.getByTestId("part-pay-number").first().waitFor();
     const shown = await s.page.getByTestId("part-pay-number").first().textContent();
     if (!shown.includes(SHEBA)) problems.push(`${s.handle} sees ${shown}, not the customer's شبا`);
@@ -490,7 +518,22 @@ try {
   await until(async () => Number(await cust.getByTestId("order-progress").getAttribute("data-sent")) === payers.length, "the customer sees the parts sent");
   await shot(cust, "customer-large-parts-sent", "[data-testid=order-progress]");
   const bBefore = await read(DEP.iouToken, "balanceOf", [B.addr, BigInt(B.addr)]);
-  for (let i = 0; i < payers.length; i++) {
+
+  // The first part's 3 days end while the others still wait: silence counts it, and the hawala stays in the escrow.
+  console.log("  " + sh("warp.sh", String(36 * 3600 + 60)));
+  const counted = cust.locator("[data-testid=order-part][data-state=counted]");
+  await until(async () => { mine(); return (await counted.count()) === 1; }, "one part counted as received by silence", 180_000);
+  if ((await read(DEP.iouToken, "balanceOf", [B.addr, BigInt(B.addr)])) !== bBefore) problems.push("hawala left the escrow while parts were still open");
+  await shot(cust, "customer-large-counted", "[data-testid=part-counted]");
+  const late = { deal: await counted.getByTestId("problem-link").getAttribute("data-deal"), part: Number(await counted.getAttribute("data-idx")) };
+  await counted.getByTestId("not-received").click();
+  await until(async () => (await disputedBy(late.deal, late.part)) === custAddr.toLowerCase(), "“Not received” opened a dispute on the counted part", 180_000);
+  await go(cust, `/toman-dispute?deal=${late.deal}&part=${late.part}`);
+  await arrivedAfterAll(cust);
+  ok(`part ${late.part}: counted by silence, disputed by the customer, then confirmed by hand`);
+  await go(cust, `/large-toman?order=${encodeURIComponent(orderId)}`);
+  await until(async () => Number(await cust.getByTestId("order-progress").getAttribute("data-confirmed")) === 1, "one part done");
+  for (let i = 1; i < payers.length; i++) {
     await cust.getByTestId("part-confirm-go").first().click();
     await until(async () => Number(await cust.getByTestId("order-progress").getAttribute("data-confirmed")) === i + 1, `confirmed ${i + 1}`, 180_000);
   }
@@ -521,6 +564,7 @@ try {
   ok("payments co-signed by both sides");
 
   step("11. flow 4: the customer buys 2,000 USDT, paying from two of its accounts");
+  await publishRates(B, 290_000, 292_000); // three days went by on the chain: fresh rates
   await go(cust, "/my-cards");
   await cust.getByTestId("card-add").click().catch(() => {});
   await cust.getByTestId("card-number").fill(CARD2);
@@ -564,11 +608,33 @@ try {
   }
   ok(`${buyParts.length} parts paid`);
 
+  step("12b. B sees on its desk until when its shops can answer, and says of one part that the toman did not arrive");
+  await go(B.desk, `/desk/large-orders?id=${encodeURIComponent(buyId)}`);
+  const desk = B.desk.locator("[data-testid=desk-order] [data-testid=silence-note]");
+  await until(async () => (await desk.count()) === buyParts.length, "the desk shows each part's time");
+  if ((await desk.first().getAttribute("data-says")) !== "ownerRelease") problems.push(`the desk says ${await desk.first().getAttribute("data-says")}`);
+  await shot(B.desk, "desk-large-buy-sent", "[data-testid=desk-order] [data-testid=silence-note]", false);
+  if (await B.desk.getByTestId("owned-answer").count()) problems.push("the desk is reminded too early");
+  console.log("  " + sh("warp.sh", "36h"));
+  const own = buyParts[buyParts.length - 1];
+  const reminder = B.desk.locator(`[data-testid=owned-answer][data-part="${own.idx}"]`);
+  await reminder.waitFor({ timeout: 120_000 });
+  await shot(B.desk, "desk-owned-answers", "[data-testid=owned-answer]", false);
+  const buyDeal = await reminder.getAttribute("data-deal");
+  await reminder.getByTestId("not-received").click();
+  await until(async () => (await disputedBy(buyDeal, own.idx)) === B.addr.toLowerCase(), "B's own “Not received” opened the dispute", 180_000);
+  await go(shopOf(own.handle).page, `/toman-dispute?deal=${buyDeal}&part=${own.idx}`);
+  await shopOf(own.handle).page.getByTestId("dispute-give-way").waitFor();
+  await shot(shopOf(own.handle).page, "rep-dispute-by-sarraf", "[data-testid=dispute-give-way]");
+  await arrivedAfterAll(shopOf(own.handle).page);
+  ok(`part ${own.idx}: disputed by B, then confirmed by ${own.handle}`);
+
   step("13. each shop checks its bank and the name, and confirms: the escrow pays the customer");
-  for (const h of new Set(buyParts.map((p) => p.handle))) {
+  const unanswered = buyParts.filter((p) => p.idx !== own.idx);
+  for (const h of new Set(unanswered.map((p) => p.handle))) {
     const s = shopOf(h);
     await go(s.page, "/representative");
-    const n = buyParts.filter((p) => p.handle === h).length;
+    const n = unanswered.filter((p) => p.handle === h).length;
     for (let i = 0; i < n; i++) {
       const c = s.page.locator("[data-testid=rep-order][data-direction=buy] [data-testid=part-confirm]").first();
       await c.waitFor();

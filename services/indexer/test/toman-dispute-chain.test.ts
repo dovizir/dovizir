@@ -1,12 +1,16 @@
 /**
- * The dispute pages' chain reads: a deal's history is read in pages (public
- * RPCs cap a query's block range, and a dispute runs for days) and only the
- * new blocks are read again.
+ * The toman escrow's chain reads. The dispute pages: a deal's history is read
+ * in pages (public RPCs cap a query's block range, and a dispute runs for
+ * days) and only the new blocks are read again. And what a silent receiver
+ * leaves behind: how its events are told apart, and which parts nobody
+ * confirmed.
  */
 import { describe, expect, it } from "vitest";
-import { encodeAbiParameters, encodeEventTopics, toHex, type Hex, type PublicClient } from "viem";
+import { createPublicClient, custom, decodeFunctionData, encodeAbiParameters, encodeEventTopics, encodeFunctionResult, toHex, type AbiEvent, type Hex, type PublicClient } from "viem";
 import { tomanEscrowAbi } from "@dovizir/sdk";
+import { viemAnswerChain } from "../src/toman-answers.js";
 import { viemDisputeChain } from "../src/toman-disputes.js";
+import { viemEscrowChain } from "../src/toman-escrow-chain.js";
 
 const ESCROW = "0x00000000000000000000000000000000000e5c20" as const;
 const BY = "0x1111111111111111111111111111111111111111";
@@ -53,5 +57,85 @@ describe("dispute chain reads", () => {
     const second = await chain.logs(7n, 900);
     expect(second.map((l) => l.args.hash)).toEqual([h(1), h(2), h(3), h(4)]);
     expect(queries[0]![0]).toBeGreaterThan(119_000n);
+  });
+});
+
+describe("a receiver who said nothing", () => {
+  const ZERO32 = `0x${"0".repeat(64)}`;
+  const WAITING = 0, SENT = 1, CONFIRMED = 2, CLOSED = 5;
+  /** A node holding these events and parts, asked through the real client. */
+  function node(logs: [name: string, args: Record<string, unknown>][], parts: { state: number; silenceReleases: boolean }[] = []) {
+    const encoded = logs.map(([name, args], i) => {
+      const inputs = (tomanEscrowAbi.find((x) => x.type === "event" && x.name === name) as AbiEvent).inputs;
+      const plain = inputs.filter((x) => !x.indexed);
+      return {
+        address: ESCROW,
+        topics: encodeEventTopics({ abi: tomanEscrowAbi, eventName: name, args } as never) as Hex[],
+        data: encodeAbiParameters(plain, plain.map((x) => args[x.name!])),
+        blockNumber: toHex(10 + i),
+        logIndex: toHex(i),
+        transactionIndex: "0x0",
+        blockHash: ZERO32,
+        transactionHash: ZERO32,
+        removed: false,
+      };
+    });
+    const fields = (tomanEscrowAbi.find((x) => x.type === "function" && x.name === "partOf") as unknown as { outputs: { components: { name: string; type: string }[] }[] }).outputs[0]!.components;
+    const empty = Object.fromEntries(fields.map(({ name, type }) => [name, type === "address" ? BY : type === "bool" ? false : type.startsWith("bytes") ? ZERO32 : Number(type.slice(4) || 256) <= 48 ? 0 : 0n]));
+    const request = async ({ method, params = [] }: { method: string; params?: { topics?: (Hex | Hex[] | null)[]; data?: Hex }[] }) => {
+      const q = params[0];
+      if (method === "eth_blockNumber") return toHex(100);
+      if (method === "eth_getBlockByNumber") return { number: toHex(100), timestamp: toHex(1_000_000), transactions: [] };
+      if (method === "eth_getLogs") return encoded.filter((l) => [q!.topics![0]].flat().includes(l.topics[0]!));
+      const { args } = decodeFunctionData({ abi: tomanEscrowAbi, data: q!.data! }) as { args: readonly bigint[] };
+      return encodeFunctionResult({ abi: tomanEscrowAbi, functionName: "partOf", result: { ...empty, ...parts[Number(args[1])] } as never });
+    };
+    return createPublicClient({ transport: custom({ request: request as never }) }) as PublicClient;
+  }
+  const status = (partId: bigint, state: number): [string, Record<string, unknown>] => ["PartStatus", { id: 7n, partId, state, by: BY, ref: ZERO32 }];
+
+  it("its events: marked sent, counted as received, the deal paid; the other steps are not its answer", async () => {
+    const client = node([
+      status(0n, SENT),
+      ["ReceivedBySilence", { id: 7n, partId: 0n }],
+      status(0n, CONFIRMED),
+      status(1n, 3),
+      ["Disputed", { id: 7n, partId: 1n, by: BY, reason: 2, drawBlock: 5n }],
+      ["PartClosed", { id: 7n, partId: 1n, toPayee: 0n, toOwner: 5n }],
+      ["DealPaid", { id: 7n }],
+    ]);
+    const { events, next } = await viemAnswerChain(client, ESCROW, ESCROW).eventsFrom(1n);
+    expect(events.map((e) => [e.kind, e.partId, e.reason])).toEqual([
+      ["sent", 0, 0],
+      ["silence", 0, 0],
+      ["confirmed", 0, 0],
+      ["disputed", 1, 2],
+      ["closed", 1, 0],
+      ["paid", -1, 0],
+    ]);
+    expect(next).toBe(101n);
+  });
+
+  it("which parts nobody confirmed: counted or paid by silence; not one the receiver confirmed, one still open, or one given back", async () => {
+    const client = node(
+      [status(0n, CONFIRMED), status(1n, CONFIRMED), status(2n, CONFIRMED), ["PartClosed", { id: 7n, partId: 4n, toPayee: 0n, toOwner: 5n }]],
+      [
+        { state: CONFIRMED, silenceReleases: true },
+        { state: CLOSED, silenceReleases: true },
+        { state: CLOSED, silenceReleases: false },
+        { state: SENT, silenceReleases: true },
+        { state: CLOSED, silenceReleases: true },
+        { state: WAITING, silenceReleases: false },
+      ],
+    );
+    const parts = await viemEscrowChain(client, ESCROW).partsOf(7n, 6, 1);
+    expect(parts.map((p) => [p.state, p.paid, p.bySilence])).toEqual([
+      ["confirmed", false, true],
+      ["closed", true, true],
+      ["closed", true, false],
+      ["sent", false, false],
+      ["closed", false, false],
+      ["waiting", false, false],
+    ]);
   });
 });

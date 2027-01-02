@@ -1,41 +1,12 @@
 /** /shopping: my online purchases; for a shop, its sales and shipping time. */
 "use client";
 
-import { useState } from "react";
-import { formatIou, parseIou } from "@dovizir/sdk";
 import { useTranslations } from "next-intl";
 import { Link } from "react-router-dom";
 import { Card, Field, Msg, btnCls, inputCls } from "@/components/v1d-ui";
-import { Amount, OrderList, ShopTxStatus } from "@/components/shop/ui";
+import { Claim } from "@/components/claim";
+import { OrderList, ShopTxStatus } from "@/components/shop/ui";
 import { useShopMe, useShopTx } from "@/lib/shop/api";
-
-/** Money that could not reach the wallet; a limit may only let part through. */
-function Claim({ owed, onClaim }: { owed: bigint; onClaim: (amount: bigint) => void }) {
-  const t = useTranslations("shopping");
-  const [v, setV] = useState(() => formatIou(owed).replace(/,/g, ""));
-  const amount = (() => {
-    try {
-      return parseIou(v);
-    } catch {
-      return 0n;
-    }
-  })();
-  return (
-    <Card title={t("owedTitle")} hint={t("owedHint")}>
-      <div className="flex flex-col gap-sm">
-        <p className="font-semibold text-foreground">
-          <Amount value={owed} />
-        </p>
-        <Field label={t("claimAmount")}>
-          <input inputMode="decimal" data-testid="shop-claim-amount" className={inputCls} value={v} onChange={(e) => setV(e.target.value)} />
-        </Field>
-        <button type="button" data-testid="shop-claim" className={btnCls} disabled={amount <= 0n || amount > owed} onClick={() => onClaim(amount)}>
-          {t("actClaim")}
-        </button>
-      </div>
-    </Card>
-  );
-}
 
 export default function ShoppingPage() {
   const t = useTranslations("shopping");
@@ -59,7 +30,7 @@ export default function ShoppingPage() {
       {me.isError ? <Msg tone="danger">{t("errRead")}</Msg> : null}
 
       {data?.owed.map((w) => (
-        <Claim key={w.trancheId} owed={BigInt(w.amount)} onClaim={(amount) => tx.act("claim", [BigInt(w.trancheId), amount])} />
+        <Claim key={w.trancheId} title={t("owedTitle")} hint={t("owedHint")} owed={BigInt(w.amount)} testId="shop-claim" onClaim={(amount) => tx.act("claim", [BigInt(w.trancheId), amount])} />
       ))}
 
       {data?.shop || sold.length ? (

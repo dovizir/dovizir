@@ -387,6 +387,9 @@ describe("push payload + encryption", () => {
     expect(pushPayload("settled", "8c1f-uuid")).toBe('{"t":"settled","id":"8c1f-uuid"}');
     expect(pushPayload("settled", "../../evil?x=1")).toBe('{"t":"settled"}');
     expect(pushPayload("recovery")).toBe('{"t":"recovery"}');
+    // A toman reminder carries its deadline, and nothing else.
+    expect(pushPayload("toman-answer", "7-0", 1_800_000_000)).toBe('{"t":"toman-answer","id":"7-0","at":1800000000}');
+    expect(pushPayload("toman-answer", "7-0", Number.NaN)).toBe('{"t":"toman-answer","id":"7-0"}');
   });
 
   it("is sent aes128gcm-encrypted and VAPID-signed (RFC 8291/8292)", () => {

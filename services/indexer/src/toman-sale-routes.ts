@@ -47,12 +47,14 @@ import {
   openDeal,
   reserve,
   saleDecision,
+  noteUnconfirmed,
   setDealStatus,
   shebaOk,
   type Deployment,
   type Rep,
 } from "./toman-store.js";
-import type { EscrowChain, PartNow } from "./toman-escrow-chain.js";
+import type { EscrowChain, OnLinked, PartNow } from "./toman-escrow-chain.js";
+import { soonest, type TomanAnswers } from "./toman-answers.js";
 import {
   codeFromScan,
   completeSale,
@@ -97,6 +99,8 @@ export interface TomanSaleDeps {
   escrow: EscrowChain | null;
   now: () => number;
   limited: (who: string, reply: FastifyReply) => boolean;
+  answers?: TomanAnswers;
+  onLinked?: OnLinked;
 }
 
 const ZERO = "0x0000000000000000000000000000000000000000";
@@ -196,6 +200,7 @@ export function registerTomanSaleRoutes(app: FastifyInstance, deps: TomanSaleDep
   const view = (s: Sale, role: Role) => {
     const r = getRep(db, s.rep);
     const rc = receiptOf(db, s.id);
+    const open = s.parts.map((p) => (s.escrowId === null || s.state === "done" ? null : (deps.answers?.open(s.escrowId, p.id) ?? null)));
     const base = {
       id: s.id,
       role,
@@ -219,7 +224,8 @@ export function registerTomanSaleRoutes(app: FastifyInstance, deps: TomanSaleDep
       escrow:
         s.escrowId === null
           ? null
-          : { dealId: str(s.escrowId), parts: s.parts.map((p) => ({ id: p.id, usdt: str(p.usdt), toRep: p.toRep, state: p.state ?? "waiting" })) },
+          : { dealId: str(s.escrowId), parts: s.parts.map((p, i) => ({ id: p.id, usdt: str(p.usdt), toRep: p.toRep, state: p.state ?? "waiting", ...(open[i]?.counted ? { counted: true } : {}) })) },
+      silence: soonest(open),
     };
     if (role === "customer") {
       const fund =
@@ -306,6 +312,7 @@ export function registerTomanSaleRoutes(app: FastifyInstance, deps: TomanSaleDep
       );
       setDealStatus(db, fresh.id, "open", t);
     })();
+    deps.onLinked?.(hit.dealId, hit.parts.length);
     return null;
   }
 
@@ -330,6 +337,7 @@ export function registerTomanSaleRoutes(app: FastifyInstance, deps: TomanSaleDep
       updateSale(db, s.id, { parts: next }, t);
       const settings = loadTomanSettings(db);
       const sarrafPart = fresh.parts.filter((p) => !p.toRep).map((p) => parts.find((x) => x.id === p.id)!);
+      if (sarrafPart.some((p) => p.bySilence)) noteUnconfirmed(db, fresh.rep, `sale:${s.id}`);
       if (parts.every((p) => p.paid)) completeSale(db, d, settings, getSale(db, s.id)!, t);
       else if (parts.every((p) => !p.paid && p.toPayee === 0n)) endWithoutPayment(db, getSale(db, s.id)!, "returned", t);
       else if (sarrafPart.length > 0 && sarrafPart.every((p) => p.paid)) completeSale(db, d, settings, getSale(db, s.id)!, t);

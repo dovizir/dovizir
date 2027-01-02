@@ -14,6 +14,7 @@ import type { Hex } from "viem";
 import { iouTokenAbi, parseIou, tomanDealData, tomanEscrowAbi, TOMAN_KIND_FLOAT } from "@dovizir/sdk";
 import { Field, Msg, TxStatus, btn2Cls, btnCls, inputCls } from "@/components/v1d-ui";
 import { Toman, Usdt, useTomanErrorText } from "@/components/toman/ui";
+import { BeforeFunding } from "@/components/toman/answer";
 import { HandoverToConfirm } from "@/components/toman/rep-settle";
 import { parseTomanInput } from "@/lib/fiat-amount";
 import { useAddresses } from "@/lib/hooks";
@@ -108,6 +109,7 @@ export function DeskFloat({ r }: { r: SarrafRep }) {
         {float.data ? <Usdt value={float.data.promised} /> : "—"}
       </p>
       <p className="text-xs text-muted">{t("hint")}</p>
+      <BeforeFunding owner />
       <Field label={t("add")}>
         <div className="flex gap-sm">
           <input inputMode="decimal" dir="ltr" className={inputCls} data-testid="reps-float-add" value={add} onChange={(e) => setAdd(e.target.value)} />

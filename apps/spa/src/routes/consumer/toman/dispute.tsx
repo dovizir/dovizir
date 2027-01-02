@@ -6,11 +6,12 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { Card, Msg, btn2Cls } from "@/components/v1d-ui";
 import { useTomanErrorText } from "@/components/toman/ui";
 import { DisputeList, DisputeScreen } from "@/components/toman/dispute";
-import { useDisputes } from "@/lib/toman/api";
+import { AwaitingAnswers } from "@/components/toman/answer";
+import { disputeLink, useDispute, useDisputes } from "@/lib/toman/api";
 
 export default function TomanDisputePage() {
   const t = useTranslations("toman.dispute");
@@ -20,6 +21,9 @@ export default function TomanDisputePage() {
   const part = params.get("part");
   const one = deal && /^\d+$/.test(deal) && part && /^\d+$/.test(part);
   const list = useDisputes();
+  const desk = ["sarraf", "judge"].includes(useDispute(one ? deal : null, one ? Number(part) : null).data?.role ?? "");
+  // A notification that goes to both sides opens here; a sarraf's place for it is its desk.
+  if (one && desk) return <Navigate to={disputeLink(deal, Number(part), true)} replace />;
   if (one)
     return (
       <div className="flex flex-col gap-lg">
@@ -36,6 +40,7 @@ export default function TomanDisputePage() {
   return (
     <div className="flex flex-col gap-lg">
       <h1 className="text-xl font-medium text-foreground">{t("mine")}</h1>
+      <AwaitingAnswers showMine />
       {list.isError ? <Msg tone="danger">{errorText(list.error)}</Msg> : list.data ? <DisputeList items={mine} /> : <p className="text-sm text-muted">…</p>}
       <p className="text-xs text-muted">{t("mineHint")}</p>
     </div>

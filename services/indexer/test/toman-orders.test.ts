@@ -86,6 +86,7 @@ function setup() {
   const app = Fastify({ bodyLimit: 12 * 1024 * 1024 });
   const dataKey = loadDataKey({ TOMAN_DATA_KEY: "cd".repeat(32) });
   const chain = { funded: new Map<string, FundedDeal[]>(), parts: new Map<bigint, ChainPart[]>(), used: new Set<string>(), next: 1n };
+  const linked: [bigint, number][] = [];
   const escrow: EscrowChain = {
     address: ESCROW,
     fundedIn: async (h) => chain.funded.get(h) ?? [],
@@ -111,6 +112,7 @@ function setup() {
     sarrafName: (x) => (x === lo(sarraf) ? "Sarafi Golestan" : null),
     handleOf: (x) => ({ [lo(shop1)]: "shop-one", [lo(shop2)]: "shop-two", [lo(shop3)]: "shop-three", [lo(branch)]: "branch-north", [lo(cust)]: "sara" })[x] ?? null,
     escrow,
+    onLinked: (...x) => void linked.push(x),
     now: () => clock.t,
   });
   const as = (who?: PrivateKeyAccount) => (who ? { "x-who": lo(who) } : {});
@@ -200,7 +202,7 @@ function setup() {
     if (ps.some((p) => p.state === "waiting" || p.state === "sent")) return;
     for (const p of ps) if (p.state === "confirmed") Object.assign(p, { state: "closed", paid: true, toPayee: p.amount });
   };
-  return { db, app, home, certified, clock, chain, get, post, nameCheck, appoint, account, signAll, fund, setPart, release };
+  return { db, app, home, certified, clock, chain, linked, get, post, nameCheck, appoint, account, signAll, fund, setPart, release };
 }
 
 /** The sarraf (its own branch), a branch, three shops, each with toman and accounts that can send it. */
@@ -585,6 +587,37 @@ describe("flow 4: a customer buys a large amount", () => {
     expect(done.state).toBe("done");
     if (last) expect(done.parts.find((p: any) => p.idx === last.idx).outcome).toBe("returned");
   }, 30_000);
+
+  it("a part whose representative let its three days pass is booked when it is paid out, not before, and the books say nobody confirmed it", async () => {
+    const s = setup();
+    await s.nameCheck();
+    await receivers(s);
+    const accounts = [{ sheba: SHEBA, holder: "Sara Karimi" }, { card: card(), holder: "Sara Karimi" }];
+    const o = (await s.post("/toman/orders", cust, { direction: "buy", usdt: String(1_500n * USDT), accounts })).json().order;
+    const sv = (await s.post(`/toman/orders/${o.id}/quote`, sarraf, { rate: "292000", workingDays: 1 })).json().order;
+    const tx = `0x${"05".repeat(32)}`;
+    const f = s.fund(sv, sv.fund, tx);
+    const sync = async (body = {}) => (await s.post(`/toman/orders/${o.id}/sync`, sarraf, body)).json().order;
+    const parts = (await sync({ txHash: tx })).parts as any[];
+    expect(s.linked).toEqual([[f.id, parts.length]]);
+    expect(parts.length).toBeGreaterThan(1);
+    const books = async () => (await Promise.all([branch, shop1].map((r) => s.get(`/toman/reps/${r.address}/ledger`, sarraf)))).flatMap((r) => r.json().entries as any[]);
+
+    s.setPart(f.id, 0, { state: "confirmed", bySilence: true });
+    await sync();
+    expect(await books()).toEqual([]); // "not received" still stops it
+    // The others are confirmed by their representatives: booked at once, and now all is paid.
+    for (const p of parts.slice(1)) s.setPart(f.id, p.idx, { state: "confirmed" });
+    await sync();
+    const word = (e: any) => [e.ref, e.kind, e.fact, e.unconfirmed];
+    expect((await books()).filter((e) => e.kind === "receive").map(word)).toEqual(parts.slice(1).map((p) => [`orderin:${o.id}:${p.idx}`, "receive", true, false]));
+    s.release(f.id);
+    expect((await sync()).state).toBe("done");
+    expect((await books()).filter((e) => e.ref === `orderin:${o.id}:0`).map(word)).toEqual([
+      [`orderin:${o.id}:0`, "receive", true, true],
+      [`orderin:${o.id}:0`, "commission", true, false],
+    ]);
+  });
 
   it("without a stored number an account cannot be paid into; too little room is a shortfall before the price", async () => {
     const s = setup();

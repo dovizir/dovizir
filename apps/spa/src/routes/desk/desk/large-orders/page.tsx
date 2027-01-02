@@ -26,6 +26,8 @@ import { tomanCall, useOrder, useOrderPlan, useOrders, TomanError, type EscrowCa
 import { useBankName } from "@/lib/toman/cards";
 import { TOMAN_ESCROW_ADDRESS } from "@/lib/toman/flag";
 import { ProblemLink } from "@/components/toman/problem-link";
+import { AwaitingAnswers, BeforeFunding } from "@/components/toman/answer";
+import { TomanOwed } from "@/components/toman/owed";
 
 const METHODS: OrderMethod[] = ["card", "pol", "paya", "satna"];
 
@@ -418,9 +420,12 @@ function DeskOrder({ o }: { o: OrderView }) {
           </p>
         ) : null}
         {o.state === "quoted" && flow4 ? (
-          <button type="button" className={btnCls} data-testid="desk-fund" disabled={busy || !o.fund || tx.state.status === "pending"} onClick={() => run(fund)}>
-            {t("putHawala")}
-          </button>
+          <>
+            <BeforeFunding owner />
+            <button type="button" className={btnCls} data-testid="desk-fund" disabled={busy || !o.fund || tx.state.status === "pending"} onClick={() => run(fund)}>
+              {t("putHawala")}
+            </button>
+          </>
         ) : null}
         {o.state === "asking" || (o.state === "quoted" && !o.escrow) ? (
           <button type="button" className={btn2Cls} data-testid="desk-decline" disabled={busy} onClick={() => run(async () => (await tomanCall(`/toman/orders/${encodeURIComponent(o.id)}/decline`, {}), await refresh()))}>
@@ -445,7 +450,7 @@ function DeskOrder({ o }: { o: OrderView }) {
                   </p>
                 ) : null}
                 {o.needsReassign?.includes(p.idx) ? <Reassign o={o} idx={p.idx} /> : mineIdx(p) ? <MyPartActions o={o} p={p} /> : null}
-                {o.escrow ? <ProblemLink dealId={o.escrow.dealId} partId={p.idx} state={p.state} of={o.parts.length} desk /> : null}
+                {o.escrow ? <ProblemLink dealId={o.escrow.dealId} partId={p.idx} state={p.state} counted={p.silence?.counted} of={o.parts.length} desk /> : null}
               </PartLine>
             ))}
           </ul>
@@ -475,6 +480,8 @@ export default function DeskLargeOrdersPage() {
         <h1 className="font-heading text-lg font-semibold text-foreground">{t("deskTitle")}</h1>
         <p className="mt-xs text-sm text-muted">{t("deskSubtitle")}</p>
       </header>
+      <AwaitingAnswers showMine />
+      <TomanOwed />
       {id ? <DeskOrderById id={id} /> : null}
       <OrderList orders={orders.data?.orders ?? []} current={id} />
     </div>

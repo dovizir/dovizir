@@ -21,7 +21,7 @@ function usePushStrings(): PushStrings {
   const t = useTranslations("v1push");
   const { locale } = useLocaleSwitch();
   const n = Object.fromEntries(
-    PUSH_STRING_KEYS.map((k) => [k, { title: t(`n.${k}.title`), body: t(`n.${k}.body`) }]),
+    PUSH_STRING_KEYS.map((k) => [k, { title: t(`n.${k}.title`), body: t.raw(`n.${k}.body`) as string }]),
   ) as PushStrings["n"];
   return { locale, dir: dirOf(locale), n };
 }

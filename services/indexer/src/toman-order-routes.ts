@@ -44,6 +44,7 @@ import {
   luhnOk,
   NAME_RE_BAD,
   nameTerms,
+  noteUnconfirmed,
   openDeal,
   repsOf,
   setDealStatus,
@@ -54,7 +55,8 @@ import { incomingToman, purchaseByEscrowId, tomanToPay } from "./toman-purchases
 import { codeHashOf, normalizeCode, parseImage, receiptHashOf, saleByEscrowId, tomanForUsdt } from "./toman-sales.js";
 import { buyRateToman } from "./toman-sale-routes.js";
 import { sellRateToman } from "./toman-purchase-routes.js";
-import type { EscrowChain, PartNow } from "./toman-escrow-chain.js";
+import type { EscrowChain, OnLinked, PartNow } from "./toman-escrow-chain.js";
+import type { TomanAnswers } from "./toman-answers.js";
 import {
   arrivalTime,
   CUSTOMER,
@@ -74,6 +76,7 @@ import {
 import {
   bankOf,
   bookPart,
+  orderRef,
   endOrder,
   getOrder,
   getPart,
@@ -119,6 +122,8 @@ export interface TomanOrderDeps {
   escrow: EscrowChain | null;
   now: () => number;
   limited: (who: string, reply: FastifyReply) => boolean;
+  answers?: TomanAnswers;
+  onLinked?: OnLinked;
 }
 
 type Who = "customer" | "sarraf" | "representative";
@@ -373,9 +378,11 @@ export function registerTomanOrderRoutes(app: FastifyInstance, deps: TomanOrderD
       representative: { handle: deps.handleOf(p.rep), kind: r?.kind ?? "shop", isSarraf: p.rep === o.sarraf },
       account: repAcct ? { bank: repAcct.bank, kind: repAcct.kind } : null,
       receipt: rc,
+      silence: !p.paid && !p.closed && o.escrowId !== null ? (deps.answers?.open(o.escrowId, p.idx) ?? null) : null,
       ...(fromCustomer ? { from: { holder: fromCustomer.holder, ends: tail(fromCustomer) } } : {}),
     };
-    if (role === "customer") return base;
+    if (role === "customer")
+      return { ...base, usuallyAnswers: o.direction === "buy" && o.escrowId !== null && (p.chain === "waiting" || p.chain === "sent") ? (deps.answers?.speed(p.rep) ?? null) : null };
     const ext = { ...base, offer: p.offer, answerBy: p.offer === "offered" ? p.answerBy : null };
     if (role === "sarraf") return { ...ext, representativeAddress: p.rep, declined: p.declinedBy.length };
     return ext;
@@ -492,6 +499,7 @@ export function registerTomanOrderRoutes(app: FastifyInstance, deps: TomanOrderD
         setDealStatus(db, fresh.id, "open", t);
       }
     })();
+    deps.onLinked?.(hit.dealId, hit.parts.length);
     return null;
   }
 
@@ -579,8 +587,11 @@ export function registerTomanOrderRoutes(app: FastifyInstance, deps: TomanOrderD
         updatePart(db, o.id, p.idx, { closed: true });
         continue;
       }
-      // Flow 4: the representative's confirmation is the toman arriving; flow 3: the payout to the sarraf.
-      if (o.direction === "buy" && (c.state === "confirmed" || c.paid)) bookPart(db, d, settings, now2, now2.toman, t);
+      if (c.bySilence) noteUnconfirmed(db, p.rep, orderRef(now2));
+      // Flow 4: the representative's own confirmation is the toman arriving; one that only silence
+      // counted as received is booked with its payout (until then "not received" still stops it).
+      // Flow 3: the payout to the sarraf.
+      if (o.direction === "buy" && (c.paid || (c.state === "confirmed" && !c.bySilence))) bookPart(db, d, settings, now2, now2.toman, t);
       else if (o.direction === "sell" && c.paid) bookPart(db, d, settings, now2, now2.toman, t);
       else if (closed && c.toPayee > 0n && !c.paid) {
         // Divided by a judge or both sides: the toman for the payee's share moved. Booked at once (stage 5 may correct it).

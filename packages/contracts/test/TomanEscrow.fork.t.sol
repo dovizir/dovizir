@@ -163,4 +163,35 @@ contract TomanEscrowForkTest is Test {
         assertEq(v.iou.balanceOf(cust, tid), 300e6 + 80e6, "the customer's split");
         assertEq(v.iou.balanceOf(address(v.tomanEscrow), tid), 0);
     }
+
+    /// A smart wallet whose own step nobody pays for signs "not received" and
+    /// anyone sends it; without an answer 3 days release the hawala.
+    function test_fork_toman_silence_andTheSignedAnswer() public {
+        if (!forked) {
+            vm.skip(true);
+            return;
+        }
+        (uint256 custPk, address cust) = _account("toman-customer");
+        (, address rep) = _account("toman-rep");
+        uint256 tid = v.pool.trancheId(sarraf);
+        vm.prank(sarraf);
+        v.pool.issue(cust, 500e6);
+        TomanEscrow.Leg[] memory l = new TomanEscrow.Leg[](1);
+        l[0] = TomanEscrow.Leg(200e6, rep, sarraf);
+        for (uint256 id = 1; id <= 2; ++id) {
+            vm.prank(cust);
+            v.iou.safeTransferFrom(cust, address(v.tomanEscrow), tid, 200e6, abi.encode(uint8(1), sarraf, uint256(0), l));
+            vm.prank(rep);
+            v.tomanEscrow.markSent(id, 0, keccak256(abi.encode("img", id)), keccak256(abi.encode("code", id)));
+        }
+        bytes memory sig = _walletSig(custPk, cust, v.tomanEscrow.notReceivedDigest(1, 0, 1));
+        vm.expectRevert("Toman: not signed");
+        v.tomanEscrow.disputeBySignature(2, 0, 1, sig);
+        v.tomanEscrow.disputeBySignature(1, 0, 1, sig);
+        assertEq(uint256(v.tomanEscrow.partOf(1, 0).state), uint256(TomanEscrow.State.Disputed));
+        vm.warp(vm.getBlockTimestamp() + 3 days);
+        uint256 before = v.iou.balanceOf(sarraf, tid);
+        v.tomanEscrow.settle(2, 0);
+        assertEq(v.iou.balanceOf(sarraf, tid), before + 200e6);
+    }
 }

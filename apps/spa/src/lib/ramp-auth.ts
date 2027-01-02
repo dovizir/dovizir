@@ -34,11 +34,12 @@ export function useRampSession() {
   const { address } = useAccount();
   const { signTypedDataAsync } = useSignTypedData();
 
-  async function ensure(): Promise<void> {
+  /** `tapped`: the person asked for it with a button, so a prompt closed a moment ago is shown again. */
+  async function ensure(tapped = false): Promise<void> {
     if (!address) throw new Error("not connected");
     if (rampSessionFor(address)) return;
     const nowS = Math.floor(Date.now() / 1000);
-    if (declined && declined.party === address && nowS - declined.at < DECLINE_COOLDOWN_S)
+    if (!tapped && declined && declined.party === address && nowS - declined.at < DECLINE_COOLDOWN_S)
       throw new Error("sign-in declined");
     inflight ??= (async () => {
       try {

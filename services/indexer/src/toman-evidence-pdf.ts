@@ -65,7 +65,7 @@ const STATE: Record<string, string> = {
   closed: "بسته شده",
 };
 const REASON: Record<DisputeReason, string> = {
-  0: "خودکار، پس از ۴۸ ساعت بی‌پاسخ",
+  0: "خودکار، پس از سه روز بی‌پاسخ",
   1: "پول نرسیده",
   2: "مبلغ اشتباه",
   3: "کارت اشتباه",
@@ -161,8 +161,10 @@ function stepText(kind: StepKind, s: EvidenceFileInput["steps"][number]): string
       return "رسیدن تومان تأیید شد";
     case "disputed":
       return `اعلام مشکل: ${REASON[s.reason ?? 1]}`;
+    case "received-by-silence":
+      return "دریافت‌کننده‌ی تومان در مهلت سه‌روزه پاسخی نداد و تومان رسیده فرض شد";
     case "auto-disputed":
-      return "۴۸ ساعت بی‌پاسخ گذشت و اختلاف خودبه‌خود باز شد";
+      return "سه روز بی‌پاسخ گذشت و اختلاف خودبه‌خود باز شد (رسید همراه با کد پیگیری ثبت نشده بود)";
     case "evidence":
       return "شاهد افزوده شد";
     case "judges-drawn":

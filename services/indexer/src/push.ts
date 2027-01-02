@@ -9,9 +9,10 @@
  *   POST   /push/subscribe  { endpoint, keys: { p256dh, auth } }   read session
  *   DELETE /push/subscribe  { endpoint }                           read session
  *
- * Privacy: a payload is `{ "t": <type>, "id"?: <order/rfq id> }` and nothing
- * else: no amount, name, bank text or address ever leaves for Google/Mozilla/
- * Apple. The app fetches the details (with its own session) after the click.
+ * Privacy: a payload is `{ "t": <type>, "id"?: <order/rfq id>, "at"?: <unix
+ * time> }` and nothing else (`at`: a deadline, toman reminders only): no
+ * amount, name, bank text or address ever leaves for Google/Mozilla/Apple. The
+ * app fetches the details (with its own session) after the click.
  *
  * SSRF: the indexer POSTs to whatever URL a browser hands it, so endpoints
  * are https-only, default port, no credentials, no IP literals, a known push
@@ -49,12 +50,17 @@ export const PUSH_TYPES = [
   "joined", // the desk approved the membership (on-chain MemberAdded)
   "recovery", // recovery STARTED on the account (on-chain RecoveryInitiated)
   "device-added", // a passkey or backup key became an owner of the account (on-chain AddOwner)
+  "toman-answer", // the toman was marked sent: answer before `at`, or the hawala is released (<deal>-<part>)
+  "toman-answer-dispute", // the same, but silence opens a dispute (cash, or no receipt with its code)
+  "toman-answer-owner", // to the sarraf whose hawala it is: its representative has not answered, and `at` comes near
+  "toman-counted", // nobody answered in time: it counts as received, but "not received" still stops it until the payout
+  "toman-released", // nobody answered in time: it counted as received, and the hawala is paid out
   "recovery-contacts", // the phone/email used for recovery was set, moved or removed
 ] as const;
 export type PushType = (typeof PUSH_TYPES)[number];
 
 /** Fire-and-forget. Never throws, never awaits a network call. */
-export type Notifier = (account: string, type: PushType, id?: string, opts?: { once?: string }) => void;
+export type Notifier = (account: string, type: PushType, id?: string, opts?: { once?: string; /** A deadline (unix seconds). */ at?: number }) => void;
 
 export interface PushSubscriptionRow {
   endpoint: string;
@@ -87,16 +93,18 @@ export const CHAIN_PUSH_MAX_AGE_S = 3600;
 
 const ID_RE = /^[A-Za-z0-9-]{1,80}$/;
 
-/** The ONLY thing that leaves the box: a type and an opaque record id. */
-export function pushPayload(type: PushType, id?: string): string {
-  return JSON.stringify(id && ID_RE.test(id) ? { t: type, id } : { t: type });
+/** The ONLY thing that leaves the box: a type, an opaque record id and a deadline. */
+export function pushPayload(type: PushType, id?: string, at?: number): string {
+  return JSON.stringify({ t: type, ...(id && ID_RE.test(id) ? { id } : {}), ...(Number.isSafeInteger(at) ? { at } : {}) });
 }
 
 /** Recovery alerts outlive a phone that is off for a few days; the rest are stale after a day. */
 function sendOptions(type: PushType): { TTL: number; urgency: "normal" | "high" } {
   return type === "recovery" || type === "device-added" || type === "recovery-contacts"
     ? { TTL: 7 * 86400, urgency: "high" }
-    : { TTL: 86400, urgency: "normal" };
+    : type.startsWith("toman-answer") || type === "toman-counted"
+      ? { TTL: 86400, urgency: "high" } // the next reminder follows within a day; a counted part can still be stopped
+      : { TTL: 86400, urgency: "normal" };
 }
 
 // ------------------------------------------------------------- endpoints
@@ -456,7 +464,7 @@ export function createPushService(o: PushServiceOpts): PushService {
       if (opts?.once && !firstTime(o.db, opts.once, now())) return;
       const subs = subscriptionsOf(o.db, account);
       if (!subs.length) return;
-      const payload = pushPayload(type, id);
+      const payload = pushPayload(type, id, opts?.at);
       for (const sub of subs) {
         if (queue.length >= maxQueue) {
           counts.dropped++;

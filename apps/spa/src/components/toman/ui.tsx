@@ -107,6 +107,8 @@ export function useTomanErrorText() {
         "not-declined",
         "nothing",
         "late",
+        // a signed answer
+        "relay-limit",
       ];
       if (e.code && known.includes(e.code)) return t(e.code as "refused");
       if (e.status === 401) return t("signIn");
