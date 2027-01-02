@@ -261,7 +261,7 @@ export function initDisputeSchema(db: DB): void {
     CREATE TABLE IF NOT EXISTS toman_dispute_cursor (id INTEGER PRIMARY KEY CHECK (id = 1), block TEXT NOT NULL);
     -- Disputes the scan saw but could not record yet (an RPC error, a deal not linked yet): retried, never lost.
     -- "Not received" answers the keeper's key sent, per account (RELAYS_PER_DAY).
-    CREATE TABLE IF NOT EXISTS toman_relays (id INTEGER PRIMARY KEY, account TEXT NOT NULL, at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS toman_relays (id INTEGER PRIMARY KEY, account TEXT NOT NULL, at INTEGER NOT NULL, known INTEGER NOT NULL DEFAULT 1);
     CREATE TABLE IF NOT EXISTS toman_dispute_pending (escrow_id TEXT NOT NULL, part INTEGER NOT NULL, since INTEGER NOT NULL, PRIMARY KEY (escrow_id, part));
     -- Evidence one side added (or is about to add). Image or note encrypted; the hash is what goes on chain.
     CREATE TABLE IF NOT EXISTS toman_evidence (
@@ -297,6 +297,8 @@ export function initDisputeSchema(db: DB): void {
       PRIMARY KEY (escrow_id, part, by)
     );
   `);
+  const cols = db.prepare("PRAGMA table_info(toman_relays)").all() as { name: string }[];
+  if (!cols.some((c) => c.name === "known")) db.exec("ALTER TABLE toman_relays ADD COLUMN known INTEGER NOT NULL DEFAULT 1");
 }
 
 export interface DisputeRecord {

@@ -53,9 +53,13 @@ hashes; the app asks for both for a کارتخوان slip or transfer, and for n
 with cash); the representative
 ticks that the payer's name is the customer's checked name and confirms
 (`confirm`, allowed before or after "I paid"). A transfer from another name is
-sent back with its کد پیگیری recorded; the customer then lets the hawala go
-(`returnToOwner`), or the 15 minutes run out and `settle` returns it to the
-float. Every receipt into a representative's account counts toward that
+sent back, and the representative records the return with its receipt's picture
+and کد پیگیری. That record is only the representative's word. The customer's app
+shows it and asks them to look in their bank: if the money is back they let the
+hawala go (`returnToOwner`); if it is not, "I paid" still works, and the
+representative must then answer "received" or "not received" (judges decide a
+dispute, with both records in front of them). If the customer does neither, the
+15 minutes run out and `settle` returns the hawala to the float. Every receipt into a representative's account counts toward that
 account's receive limits; every payment out (a transfer sent back, a handover)
 toward its send limits.
 
@@ -158,8 +162,11 @@ part is Confirmed (event `ReceivedBySilence`) and paid like any other.
   `StepRouter` (below). If that is used up or down, the receiver signs
   `NotReceived(dealId, partId, reason)` (EIP-712) and anyone sends it with
   `disputeBySignature`; the indexer does so from the keeper's key
-  (`POST /toman/disputes/:deal/:part/not-received`), with at most 1,000,000 gas
-  each and 12 a day per account.
+  (`POST /toman/disputes/:deal/:part/not-received`), with at most 250,000 gas
+  each and 12 a day per account. All accounts together get 100 a day for deals
+  the server recorded, and 24 a day for other deals, where the part must be at
+  least 1 USDT. The server never spends the last 3,000,000 gas' worth of the
+  keeper's balance on them: that is kept for the keeper's own steps.
 - **Anyone may call `settle`** and pays its gas; the keeper does it normally.
   If it has not, the payer's app offers "Release the hawala now" once the time
   has passed.
@@ -288,6 +295,23 @@ key from `TOMAN_DATA_KEY` (HMAC-SHA256 of the normalised code: any digit
 script, spaces and dashes dropped), and the receipt image's hash is its
 keccak256.
 
+## Hawala sent, but never reported
+
+The app sends the hawala to the escrow and then tells the server the
+transaction's hash. That second step can be lost (the app was closed, no
+connection). So:
+
+- The app keeps the hash until the server took it (`use-reported-tx.ts`). While
+  it is kept, the button only reports and never sends again.
+- The server also looks at every deal the escrow opens (`toman-scan.ts`). A deal
+  it does not know is linked if it fits an open or just ended QR sale or large
+  order of the same owner, with the same checks as a reported hash. Linked too
+  late, it is only given back.
+- A request that ran out of time is shown as "still checking" until that search
+  has passed its time. Only then does the app say that nothing was locked.
+- A representative's hawala to its sarraf counts when it was sent within the
+  quote's 15 minutes, however late it is reported.
+
 ## Keeper
 
 The keeper (`services/indexer/src/toman-escrow-chain.ts`, run by the
@@ -296,9 +320,14 @@ refusal commits (so a reroll needs both sides to stay silent AND the keeper
 to be down), `settle` once `dueAt` has passed, and `payOut` for confirmed
 parts held back by a dispute. It follows every part from the escrow's own
 events, also one added by a split, and looks first at the part that has waited
-longest. A part that was never marked sent, in a deal this server does not
-know, is dropped once its time has passed (its owner settles it); linking the
-deal brings it back. It also sends signed "not received" answers
+longest. Anybody can open worthless deals in the escrow,
+so a deal this server did not record gets little: a part that was never marked
+sent is dropped once its time has passed (its owner settles it), a part below
+1 USDT is dropped at once, and all such deals together get 20 transactions a
+day. The parties can take the same steps themselves, and linking the deal brings
+it back. One pass pays for at most 10 transactions, also counting those that
+were mined and failed; a part whose transaction failed waits 1 minute, then 2,
+then 4, up to a day. It also sends signed "not received" answers
 (`disputeBySignature`) for receivers whose own step could not be paid. It sends from its own key,
 `TOMAN_KEEPER_KEY` in the indexer's secrets: an EOA holding a little gas
 coin, never a party's key and never the paymaster. Unset or malformed: the

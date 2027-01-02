@@ -19,7 +19,7 @@ import { initTomanSchema, storeNameCheck } from "../src/toman-store.js";
 import { codeHashOf, initSaleSchema } from "../src/toman-sales.js";
 import { initPurchaseSchema } from "../src/toman-purchases.js";
 import { initOrderSchema } from "../src/toman-orders.js";
-import { registerTomanDisputeRoutes, RELAYS_PER_DAY } from "../src/toman-dispute-routes.js";
+import { registerTomanDisputeRoutes, RELAYS_ALL_PER_DAY, RELAYS_PER_DAY } from "../src/toman-dispute-routes.js";
 import { noteHashOf, reasonHashOf, type ChainDeal, type ChainPart, type DisputeChain, type EscrowLog } from "../src/toman-disputes.js";
 import { historyOf } from "../src/toman-evidence.js";
 import { extractEmbeddedFiles } from "../src/toman-evidence-pdf.js";
@@ -413,6 +413,27 @@ describe("toman disputes", () => {
     expect([r.statusCode, r.json().code, r.headers["retry-after"]]).toEqual([429, "relay-limit", "1"]);
     x.warp(1);
     expect((await say()).json().code).toBe("not-sent");
+  });
+
+  it("everybody together has a daily limit, and deals the server did not record have a small one of their own", async () => {
+    let known = false;
+    const x = setup({ relay: async () => Promise.reject(new Error("disputeBySignature reverted")), known: () => known, answers: { waitsFor: () => ({}), open: () => null, speed: () => null } as never });
+    const signature = await cust.signTypedData(buildTomanNotReceivedTypedData(7n, 0n, 1, CHAIN, ESCROW));
+    const say = async () => (await x.as(cust, "POST", "/toman/disputes/7/0/not-received", { reason: 1, signature })).json().code;
+    // A fresh account each time: the limit per account never applies.
+    const fresh = () => x.db.prepare("UPDATE toman_relays SET account = 'someone-' || id").run();
+    for (let i = 0; i < RELAYS_ALL_PER_DAY.stranger; i++, fresh()) expect(await say()).toBe("not-sent");
+    expect(await say()).toBe("relay-limit");
+    // The same hour, a deal the server recorded: not touched by it.
+    known = true;
+    for (let i = 0; i < RELAYS_ALL_PER_DAY.known; i++, fresh()) expect(await say()).toBe("not-sent");
+    expect(await say()).toBe("relay-limit");
+    x.warp(DAY);
+    expect(await say()).toBe("not-sent");
+    // Dust in a deal nobody knows is never paid for.
+    known = false;
+    x.part.amount = 999_999n;
+    expect(await say()).toBe("relay-limit");
   });
 
   it("a split one side signed is checked before the other side may use it; the escrow's digest matches", async () => {

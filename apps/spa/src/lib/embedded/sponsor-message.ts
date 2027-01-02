@@ -11,6 +11,17 @@ export function setSponsorMessages(next: Partial<typeof messages>): void {
   Object.assign(messages, next);
 }
 
+/**
+ * Whether an error says that the operation was handed over and nobody knows how
+ * it ended (mined.ts). wagmi wraps what the connector throws, so its words may
+ * be in `details` or further down.
+ */
+export function unconfirmed(e: unknown): boolean {
+  for (let x = e as { message?: string; details?: string; cause?: unknown } | undefined, i = 0; x && typeof x === "object" && i < 6; x = x.cause as typeof x, i++)
+    if (x.message?.includes(messages.unconfirmed) || x.details?.includes(messages.unconfirmed)) return true;
+  return false;
+}
+
 export function sponsorMessage(key: keyof typeof messages): string {
   return messages[key];
 }

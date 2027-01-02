@@ -354,11 +354,15 @@ export type ReceiptBy = "customer" | "representative" | "back";
 const imgAad = (p: string, by: ReceiptBy) => `preceipt|${p}|${by}`;
 const codeAad = (p: string, by: ReceiptBy) => `pcode|${p}|${by}`;
 
-/** A hash already serves another payment: a flow-1 receipt, another purchase's, or a handover's. */
+/**
+ * A hash already serves another payment: a flow-1 receipt, another purchase's, or a handover's.
+ * What the representative wrote as its return never bars the customer's receipt for the same
+ * purchase: it could write the customer's own tracking number there, which its bank shows it.
+ */
 export function evidenceTaken(db: DB, hash: string, purchase: string, by: ReceiptBy): boolean {
   if (heldAsEvidence(db, hash)) return true;
   if (db.prepare("SELECT 1 FROM toman_receipts WHERE receipt_hash = ? OR code_hash = ?").get(hash, hash)) return true;
-  if (db.prepare("SELECT 1 FROM toman_purchase_receipts WHERE (receipt_hash = ? OR code_hash = ?) AND NOT (purchase = ? AND by = ?)").get(hash, hash, purchase, by))
+  if (db.prepare("SELECT 1 FROM toman_purchase_receipts WHERE (receipt_hash = ? OR code_hash = ?) AND NOT (purchase = ? AND (by = ? OR (by = 'back' AND ? = 'customer')))").get(hash, hash, purchase, by, by))
     return true;
   const handovers = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'toman_handovers'").get();
   if (handovers && db.prepare("SELECT 1 FROM toman_handovers WHERE receipt_hash = ? OR code_hash = ?").get(hash, hash)) return true;
@@ -366,6 +370,10 @@ export function evidenceTaken(db: DB, hash: string, purchase: string, by: Receip
   const orders = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'toman_order_receipts'").get();
   return !!orders && !!db.prepare("SELECT 1 FROM toman_order_receipts WHERE receipt_hash = ? OR code_hash = ?").get(hash, hash);
 }
+
+/** Before a return's hash that the customer's own receipt holds too. */
+const ASIDE = "back:";
+const hashOf = (v: unknown) => nstr(v)?.replace(ASIDE, "") ?? null;
 
 export interface PurchaseReceipt {
   by: ReceiptBy;
@@ -392,6 +400,11 @@ export function storePurchaseReceipt(
   const codeHash = r.code ? codeHashOf(key, r.code) : null;
   return db.transaction(() => {
     for (const h of [receiptHash, codeHash]) if (h && evidenceTaken(db, h, purchase, by)) return { ok: false as const };
+    // The columns are UNIQUE: the return of this purchase that holds the same hash steps aside, still readable.
+    if (by === "customer")
+      for (const c of ["receipt_hash", "code_hash"] as const)
+        for (const h of [receiptHash, codeHash])
+          if (h) db.prepare(`UPDATE toman_purchase_receipts SET ${c} = ? WHERE purchase = ? AND by = 'back' AND ${c} = ?`).run(ASIDE + h, purchase, h);
     db.prepare(
       `INSERT INTO toman_purchase_receipts (purchase, by, mime, image_blob, receipt_hash, code_hash, code_label, code_blob, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -418,8 +431,8 @@ export function purchaseReceipts(db: DB, purchase: string): PurchaseReceipt[] {
       by: x.by as ReceiptBy,
       hasImage: typeof x.image_blob === "string",
       codeLabel: nstr(x.code_label),
-      receiptHash: nstr(x.receipt_hash),
-      codeHash: nstr(x.code_hash),
+      receiptHash: hashOf(x.receipt_hash),
+      codeHash: hashOf(x.code_hash),
     }),
   );
 }

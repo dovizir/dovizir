@@ -54,6 +54,8 @@ export interface Label {
 
 export interface SaleView {
   id: string;
+  /** It ran out of time, and the server is still looking whether its hawala went into the escrow. */
+  searching?: boolean;
   role: "customer" | "representative" | "sarraf";
   state: SaleState;
   method: SaleMethod;
@@ -132,7 +134,7 @@ export interface PurchaseView {
   representative: { handle: string | null; kind: TomanRepKind } | null;
   account: { bank: string; kind: "personal" | "business" } | null;
   receipts: PurchaseReceipt[];
-  sentBack: { at: number; codeLabel: string | null; code: string | null } | null;
+  sentBack: { at: number; hasImage?: boolean; codeLabel: string | null; code: string | null } | null;
   escrow: { dealId: string; part: PartState } | null;
   /** While it waits for the representative's answer. */
   silence?: Silence | null;
@@ -504,6 +506,8 @@ export interface OrderPartView {
 
 export interface OrderView {
   id: string;
+  /** It ran out of time, and the server is still looking whether its hawala went into the escrow. */
+  searching?: boolean;
   role: "customer" | "sarraf" | "representative";
   direction: OrderDirection;
   state: OrderState;

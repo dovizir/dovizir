@@ -14,7 +14,8 @@
  *   POST /toman/purchases/:id/sync     re-read the escrow (and link the representative's hold)
  *   POST /toman/purchases/:id/paid     the customer's "I paid" + receipt → the hashes for markSent
  *   POST /toman/purchases/:id/received the representative's "Toman received" (+ کارتخوان receipt)
- *   POST /toman/purchases/:id/sent-back a transfer from another name went back: its کد پیگیری
+ *   POST /toman/purchases/:id/sent-back the representative says a transfer from another name went back: its receipt and
+ *                                       کد پیگیری. Only its word: the customer can still say "I paid", and then judges can decide
  *   GET  /toman/purchases/:id/receipt/:by   a receipt image, to the parties
  *
  * The four rules, here: the customer never pays another customer (only the
@@ -141,7 +142,7 @@ const receiptFields = {
 };
 const paidBody = z.object(receiptFields).strict();
 const receivedBody = z.object({ ...receiptFields, nameMatches: z.boolean().optional() }).strict();
-const backBody = z.object({ code: z.string().min(1).max(60), codeLabel: label }).strict();
+const backBody = z.object({ image: z.string().max(5_000_000).optional(), code: z.string().min(1).max(60), codeLabel: label }).strict();
 
 /** The sarraf's published sell rate (what a customer pays per USDT), toman; null if none. */
 export function sellRateToman(db: DB, sarraf: string): bigint | null {
@@ -261,10 +262,12 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
   const view = (p: Purchase, role: Role) => {
     const r = p.rep ? getRep(db, p.rep) : undefined;
     const acct = p.rep && p.account ? accountsOf(db, p.rep, true).find((a) => a.id === p.account) : undefined;
-    const receipts = purchaseReceipts(db, p.id)
+    const all = purchaseReceipts(db, p.id);
+    const returned = all.find((x) => x.by === "back");
+    const receipts = all
       .filter((x) => x.by !== "back")
       .map((x) => ({ by: x.by, hasImage: x.hasImage, codeLabel: x.codeLabel, code: x.codeLabel ? (purchaseReceiptCode(db, key, p.id, x.by) ?? "") : null }));
-    const back = p.back ? { at: p.back.at, codeLabel: purchaseReceipts(db, p.id).find((x) => x.by === "back")?.codeLabel ?? null, code: purchaseReceiptCode(db, key, p.id, "back") } : null;
+    const back = p.back ? { at: p.back.at, hasImage: !!returned?.hasImage, codeLabel: returned?.codeLabel ?? null, code: purchaseReceiptCode(db, key, p.id, "back") } : null;
     const base = {
       id: p.id,
       role,
@@ -746,7 +749,7 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
     if (!key || !deps.escrow) return reply.code(503).send({ error: "toman receipts are off here" });
     if (p.p.state !== "held" || p.p.escrowId === null) return reply.code(409).send({ error: "this purchase is not waiting for a payment", code: p.p.state });
     if (p.p.payBy !== null && now() >= p.p.payBy) return reply.code(409).send({ error: "the 15 minutes have passed", code: "too-late" });
-    if (p.p.back) return reply.code(409).send({ error: "the representative sent this transfer back", code: "sent-back" });
+    // A recorded return does not stop this: it is the representative's word, and only a part marked sent can be disputed.
     const b = paidBody.safeParse(req.body ?? {});
     if (!b.success) return reply.code(400).send({ error: b.error.issues[0]?.message ?? "bad request" });
     const ev = evidence(b.data, reply);
@@ -776,7 +779,8 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
     if (!key || !deps.escrow) return reply.code(503).send({ error: "toman receipts are off here" });
     if ((p.p.state !== "held" && p.p.state !== "sent" && p.p.state !== "disputed") || p.p.escrowId === null)
       return reply.code(409).send({ error: "nothing to confirm on this purchase", code: p.p.state });
-    if (p.p.back) return reply.code(409).send({ error: "you sent this transfer back", code: "sent-back" });
+    // Marked paid after a return: the customer may have paid again from their own account.
+    if (p.p.back && p.p.state === "held") return reply.code(409).send({ error: "you sent this transfer back", code: "sent-back" });
     const b = receivedBody.safeParse(req.body ?? {});
     if (!b.success) return reply.code(400).send({ error: b.error.issues[0]?.message ?? "bad request" });
     // The card that paid (کارتخوان) or the account that sent must be in the customer's checked name.
@@ -811,6 +815,7 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
     if (!b.success) return reply.code(400).send({ error: b.error.issues[0]?.message ?? "bad request" });
     const ev = evidence(b.data, reply);
     if (!ev) return reply;
+    if (!ev.image) return reply.code(400).send({ error: "add the picture of the return's receipt", code: "no-receipt" });
     const t = now();
     const out = db.transaction(() => {
       const r = storePurchaseReceipt(db, key, p.p.id, "back", ev, t);
@@ -827,7 +832,7 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
     const { id, by } = req.params as { id: string; by: string };
     const p = party(id, deps.reader(req), reply);
     if (!p) return reply;
-    if (by !== "customer" && by !== "representative") return reply.code(404).send({ error: "no receipt" });
+    if (by !== "customer" && by !== "representative" && by !== "back") return reply.code(404).send({ error: "no receipt" });
     if (!key) return reply.code(503).send({ error: "toman receipts are off here" });
     const img = purchaseReceiptImage(db, key, p.p.id, by as ReceiptBy);
     if (!img) return reply.code(404).send({ error: "no receipt" });

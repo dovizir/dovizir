@@ -9,7 +9,7 @@ import type { Hex } from "viem";
 import { tomanEscrowAbi } from "@dovizir/sdk";
 import { Card, Msg, TxStatus, btn2Cls, btnCls } from "@/components/v1d-ui";
 import { QrCode } from "@/components/notes/qr-code";
-import { Countdown, ReceiptInput, Toman, Usdt, emptyReceipt, receiptBody, useNow, useTomanErrorText } from "@/components/toman/ui";
+import { Countdown, ReceiptImage, ReceiptInput, Toman, Usdt, emptyReceipt, receiptBody, useNow, useTomanErrorText } from "@/components/toman/ui";
 import { useTx } from "@/lib/v1d/use-v1d";
 import { pickupLink, tomanCall, type PurchaseView } from "@/lib/toman/api";
 import { useBankName } from "@/lib/toman/cards";
@@ -123,9 +123,24 @@ export function CustomerPurchase({ p }: { p: PurchaseView }) {
           </button>
         ) : null}
 
-        {p.state === "held" && !p.sentBack ? (
+        {p.sentBack ? (
           <>
-            <Msg tone="success">{t("held")}</Msg>
+            <Msg tone="danger">
+              {t("sentBack")}{" "}
+              {p.sentBack.code ? (
+                <>
+                  {p.sentBack.codeLabel}: <bdi dir="ltr" className="font-mono">{p.sentBack.code}</bdi>
+                </>
+              ) : null}
+            </Msg>
+            {p.sentBack.hasImage ? <ReceiptImage path={`/toman/purchases/${p.id}/receipt/back`} alt={t("sentBack")} /> : null}
+          </>
+        ) : null}
+
+        {p.state === "held" ? (
+          <>
+            {/* The return is only the representative's word: the customer looks in the bank, and can still say "I paid". */}
+            {p.sentBack ? <Msg>{t("sentBackCheck")}</Msg> : <Msg tone="success">{t("held")}</Msg>}
             {p.payBy && !late ? (
               <p className="text-sm text-muted">
                 {t("payWithin")} <Countdown until={p.payBy} testId="purchase-countdown" />
@@ -160,22 +175,6 @@ export function CustomerPurchase({ p }: { p: PurchaseView }) {
               </>
             ) : null}
           </>
-        ) : null}
-
-        {p.sentBack ? (
-          <Msg tone="danger">
-            {t("sentBack")}{" "}
-            {p.sentBack.code ? (
-              <>
-                {p.sentBack.codeLabel}: <bdi dir="ltr" className="font-mono">{p.sentBack.code}</bdi>
-              </>
-            ) : null}
-          </Msg>
-        ) : null}
-        {p.sentBack && p.state === "held" && !late ? (
-          <button type="button" className={btn2Cls} data-testid="purchase-give-back" disabled={busy || pending} onClick={() => run(giveBack)}>
-            {t("notPaying")}
-          </button>
         ) : null}
 
         {p.state === "sent" ? (

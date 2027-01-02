@@ -434,6 +434,7 @@ try {
   const rcv4 = shop.locator("[data-testid=rep-receive][data-way=transfer]").first();
   await rcv4.getByTestId("rep-other-name").click();
   await rcv4.getByTestId("rep-back-code").fill("66778899");
+  await rcv4.getByTestId("rep-back-file").setInputFiles({ name: "return.png", mimeType: "image/png", buffer: Buffer.concat([readFileSync(RECEIPT), Buffer.from("return")]) }); // a picture of its own: each receipt serves once
   await shot(shop, "rep-send-back", "[data-testid=rep-receive]");
   await rcv4.getByTestId("rep-sent-back").click();
   await cust.getByText(/sent your transfer back/).waitFor();

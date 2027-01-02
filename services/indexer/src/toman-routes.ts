@@ -49,6 +49,7 @@ import { tokenBucket } from "./rate-limit.js";
 import { initRampSchema } from "./ramp-store.js";
 import type { DataKey } from "./toman-crypto.js";
 import type { EscrowChain, NotReceivedRelay, OnLinked } from "./toman-escrow-chain.js";
+import { openedScan } from "./toman-scan.js";
 import { registerTomanSaleRoutes } from "./toman-sale-routes.js";
 import { registerTomanPurchaseRoutes } from "./toman-purchase-routes.js";
 import { purgeHandoverReceipts, registerTomanSettleRoutes } from "./toman-settle-routes.js";
@@ -729,6 +730,7 @@ export function registerTomanRoutes(
     limited,
     answers,
     onLinked: deps.onLinked,
+    searching: (until) => opened.searching(until),
   });
 
   const purchases = registerTomanPurchaseRoutes(app, {
@@ -762,6 +764,7 @@ export function registerTomanRoutes(
     limited,
     answers,
     onLinked: deps.onLinked,
+    searching: (until) => opened.searching(until),
   });
   registerTomanSettleRoutes(app, {
     db,
@@ -777,7 +780,17 @@ export function registerTomanRoutes(
     entryView,
   });
 
+  const opened = openedScan({
+    db,
+    escrow: deps.escrow ?? null,
+    from: deps.floatScanFrom ?? 0n,
+    now,
+    known: (id) => !!saleByEscrowId(db, id) || orders.known(id) || purchases.known(id),
+    take: [sales.take, orders.take],
+  });
   const syncDeal = async (dealId?: bigint) => {
+    if (dealId === undefined)
+      await opened.scan().catch((e) => console.log(`[toman] search for unreported deals: ${(e as Error).message.split("\n")[0]?.slice(0, 120)}`));
     if (dealId === undefined || saleByEscrowId(db, dealId)) await sales.syncAll(dealId);
     if (dealId === undefined || purchases.known(dealId)) await purchases.syncAll(dealId);
     if (dealId === undefined || orders.known(dealId)) await orders.syncAll(dealId);

@@ -56,6 +56,7 @@ import { codeHashOf, normalizeCode, parseImage, receiptHashOf, saleByEscrowId, t
 import { buyRateToman } from "./toman-sale-routes.js";
 import { sellRateToman } from "./toman-purchase-routes.js";
 import type { EscrowChain, OnLinked, PartNow } from "./toman-escrow-chain.js";
+import type { OpenedDeal } from "./toman-scan.js";
 import type { TomanAnswers } from "./toman-answers.js";
 import {
   arrivalTime,
@@ -90,6 +91,7 @@ import {
   openOrderOf,
   orderAccounts,
   orderByEscrowId,
+  unfundedOrders,
   ordersOf,
   partReceipt,
   partReceiptImage,
@@ -124,6 +126,8 @@ export interface TomanOrderDeps {
   limited: (who: string, reply: FastifyReply) => boolean;
   answers?: TomanAnswers;
   onLinked?: OnLinked;
+  /** A price that ended at this moment may still turn out to be taken (toman-scan.ts). */
+  searching?: (until: number | null) => boolean;
 }
 
 type Who = "customer" | "sarraf" | "representative";
@@ -421,6 +425,7 @@ export function registerTomanOrderRoutes(app: FastifyInstance, deps: TomanOrderD
       parts: mine.map((p) => partView(o, p, role, accounts)),
       escrow: o.escrowId === null ? null : { dealId: str(o.escrowId) },
       late: isLate(db, o.id),
+      ...(o.state === "expired" && o.escrowId === null && o.quotedAt !== null && deps.searching?.(o.quoteUntil) ? { searching: true } : {}),
     };
     if (role === "customer") {
       const own = accounts ?? [];
@@ -443,7 +448,7 @@ export function registerTomanOrderRoutes(app: FastifyInstance, deps: TomanOrderD
   // ------------------------------------------------------------------ the escrow
 
   /** Link the funding transaction (the customer's for a sale, the sarraf's for a purchase) from its own events. */
-  async function link(o: Order, txHash: Hex): Promise<string | null> {
+  async function link(o: Order, txHash: Hex, createdAt?: number): Promise<string | null> {
     if (!deps.escrow) return "the toman escrow is not deployed here";
     const deals = await deps.escrow.fundedIn(txHash);
     const parts = partsOfOrder(db, o.id);
@@ -465,6 +470,8 @@ export function registerTomanOrderRoutes(app: FastifyInstance, deps: TomanOrderD
         x.payBy - x.blockTime >= (o.finishBy ?? 0) - (o.quoteUntil ?? 0) - slack,
     );
     if (!hit) return "that transaction did not open this order in the escrow";
+    // Found by the scan: a deal opened before the request existed is not its funding (by the chain's own clock).
+    if (createdAt !== undefined && (hit.headTime ?? hit.blockTime) - hit.blockTime > now() - createdAt + 120) return "that escrow deal is older than the request";
     const fresh = getOrder(db, o.id)!;
     if (fresh.escrowId !== null) return fresh.escrowId === hit.dealId ? null : "this order is already linked";
     // A funding that landed after the price lapsed, was declined or cancelled is still recorded (the
@@ -501,6 +508,15 @@ export function registerTomanOrderRoutes(app: FastifyInstance, deps: TomanOrderD
     })();
     deps.onLinked?.(hit.dealId, hit.parts.length);
     return null;
+  }
+
+  /** A deal the scan found in the escrow (toman-scan.ts): is it the funding of one of its owner's orders? */
+  async function take(d: OpenedDeal): Promise<boolean> {
+    for (const o of unfundedOrders(db, d.owner, d.amount)) {
+      await link(lapse(o), d.txHash, o.createdAt);
+      if (orderByEscrowId(db, d.dealId)) return true;
+    }
+    return false;
   }
 
   /** The calls of a reassignment the escrow does not show yet, in order. */
@@ -1065,6 +1081,6 @@ export function registerTomanOrderRoutes(app: FastifyInstance, deps: TomanOrderD
     return { dealId: str(p.o.escrowId), partId: part.idx };
   });
 
-  return { syncAll, known: (dealId: bigint) => !!orderByEscrowId(db, dealId) };
+  return { syncAll, take, known: (dealId: bigint) => !!orderByEscrowId(db, dealId) };
 }
 

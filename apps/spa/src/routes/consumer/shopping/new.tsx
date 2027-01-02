@@ -53,7 +53,7 @@ export default function NewShopOrderPage() {
   const tranche = byTranche[pick] ?? byTranche[0];
   const enough = !!tranche && value > 0n && value <= tranche.balance;
   const self = !!shop?.self;
-  const ready = !!shop?.open && !self && enough && details.trim() !== "" && tx.state.status !== "pending";
+  const ready = !!shop?.open && !self && enough && details.trim() !== "" && tx.state.status !== "pending" && !tx.state.unknown;
 
   async function pay() {
     setFailed(false);

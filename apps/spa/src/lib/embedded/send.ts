@@ -10,15 +10,14 @@ import {
   getAddresses,
   getChain,
   getRpcUrl,
-  minimumOut,
   readPaymasterCaps,
   sendFuelUserOperation,
   sendSponsoredUserOperation,
   SponsorshipError,
   tankAbi,
-  tankSwapAbi,
   type PaymasterCaps,
 } from "@dovizir/sdk";
+import { topUpMinimum } from "@/lib/tank/price";
 import { mined } from "./mined";
 import { sponsorMessage } from "./sponsor-message";
 // @ts-expect-error — plain-JS config module, tested standalone (aa-config.test.mjs)
@@ -109,7 +108,8 @@ export async function sendBatch(calls: Call[]): Promise<Hex> {
 /**
  * Fill this device's own tank from its USDT (the paymaster swaps it for the
  * network's coin). Works with an empty tank and no coin; the phone asks twice.
- * Throws "top-up-failed" when the swap did not go through (USDT returned).
+ * Throws "top-up-failed" when the swap did not go through (USDT returned), and
+ * BAD_PRICE (price.ts) before anything is signed when the swap offers too little.
  */
 export async function sendFuel(usdtAmount: bigint): Promise<Hex> {
   const cred = peekCredential();
@@ -128,7 +128,7 @@ export async function sendFuel(usdtAmount: bigint): Promise<Hex> {
     pub.getBlock(),
     tank(),
   ]);
-  const quote = await pub.readContract({ address: swap, abi: tankSwapAbi, functionName: "quoteUsdtToCelo", args: [usdtAmount] });
+  const minCeloOut = await topUpMinimum(pub, swap, usdtAmount);
   const hash = await sendFuelUserOperation({
     bundler: b,
     account,
@@ -137,7 +137,7 @@ export async function sendFuel(usdtAmount: bigint): Promise<Hex> {
     tokenName,
     chainId: getChain().id,
     usdtAmount,
-    minCeloOut: minimumOut(quote),
+    minCeloOut,
     validBefore: block.timestamp + 3600n,
     fees: chainFees(pub),
     caps: await caps(pub, paymaster),

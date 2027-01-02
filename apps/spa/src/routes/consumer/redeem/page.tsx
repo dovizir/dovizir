@@ -10,12 +10,14 @@ import { formatIou, parseIou } from "@dovizir/sdk";
 import { AmountField } from "@/components/amount-field";
 import { NotDeployedBanner } from "@/components/not-deployed-banner";
 import { useIouBalance, useRedeem } from "@/lib/hooks";
+import { unconfirmed } from "@/lib/embedded/sponsor-message";
 import { useRedeemBps, useRedeemPct } from "@/components/desk/issuance-fee";
 
 /** Redeem: burn tranche IOU for USDT, previewing the redeem fee. */
 export default function RedeemPage() {
   const t = useTranslations("redeem");
   const tCommon = useTranslations("common");
+  const tx = useTranslations("v1d");
   const { isConnected } = useAccount();
   const { byTranche } = useIouBalance();
   const { redeem, previewSplit, isPending } = useRedeem();
@@ -52,8 +54,13 @@ export default function RedeemPage() {
       await redeem(tranche.sarraf, parsedAmount);
       setStatus("done");
       setAmount("");
-    } catch {
-      setError(tCommon("error"));
+    } catch (e) {
+      // It may have gone through: the same amount is not offered again until the person types one.
+      if (unconfirmed(e)) {
+        setStatus("idle");
+        setAmount("");
+        setError(tx("txUnknown"));
+      } else setError(tCommon("error"));
     }
   }
 
