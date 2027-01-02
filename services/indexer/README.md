@@ -46,6 +46,8 @@ pnpm start          # API on :4000, background sync loop
 | `DIRECTORY_PEPPER` | unset                      | keys phone/email hashes; unset = phone/email off |
 | `DIRECTORY_ADMIN_TOKEN` | unset                 | operator registration of a phone/email             |
 | `TOMAN_DATA_KEY` | unset                        | 32 bytes (64 hex or base64): encrypts checked names and shared cards (AES-256-GCM); unset = those refused |
+| `SARRAF_REQUEST_KEY` | unset                    | 32 bytes (64 hex or base64): encrypts `/ask` form entries; unset = submissions refused |
+| `SARRAF_REQUESTS_DB` | `sarraf-requests.db` next to `DB_PATH` | the form's own SQLite file; never back it up (entries are deleted after 90 days) |
 
 ## Sync model
 
@@ -113,6 +115,8 @@ maintainer do. The chain stays public; this governs what the service hands out. 
 | POST   | `/directory/resolve` | session of a member or sarraf, rate-limited per account and IP: `{q}` = @handle, ~token, sarraf slug, phone or email |
 | POST   | `/directory/register` | phone/email of a member, by its sarraf (session) or the operator token |
 | GET    | `/sarraf-slug/:slug` | the sarraf behind an invite link                           |
+| POST   | `/sarraf-requests`   | public `/ask` form: `{city, sarrafName, sarrafContact?, visitorContact?, mayTellSarraf?}`; rate-limited, encrypted, deleted after 90 days |
+| GET    | `/admin/sarraf-requests` | maintainer session: the list; `POST …/:id/contacted {contacted}` marks, `DELETE …/:id` deletes |
 | GET    | `/serials/pending`   | pending offline-note serials (notes are off by default)    |
 | GET    | `/serials/:serial`   | serial status                                              |
 | POST   | `/serials`           | submit a spend transcript                                  |

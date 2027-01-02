@@ -16,9 +16,9 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 
 export type DataKey = { readonly bytes: Buffer };
 
-/** The key from TOMAN_DATA_KEY, or null (absent / not exactly 32 bytes). */
-export function loadDataKey(env: Record<string, string | undefined>): DataKey | null {
-  const raw = env.TOMAN_DATA_KEY?.trim();
+/** The key from TOMAN_DATA_KEY (or the variable named), or null (absent / not exactly 32 bytes). */
+export function loadDataKey(env: Record<string, string | undefined>, name = "TOMAN_DATA_KEY"): DataKey | null {
+  const raw = env[name]?.trim();
   if (!raw) return null;
   let bytes: Buffer | null = null;
   if (/^[0-9a-fA-F]{64}$/.test(raw)) bytes = Buffer.from(raw, "hex");
