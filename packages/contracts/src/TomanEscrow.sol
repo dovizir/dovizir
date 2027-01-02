@@ -217,8 +217,9 @@ contract TomanEscrow {
     /// Evidence hashes already used, anywhere in this contract.
     mapping(bytes32 => bool) public usedEvidence;
 
-    /// Sarrafs who agreed to judge.
-    address[] internal _judgePool;
+    /// Sarrafs who agreed to judge: the address, and above it (bit 160 up) the
+    /// block it joined in.
+    uint256[] internal _judgePool;
     mapping(address => uint256) internal _poolIndex; // index + 1
 
     bool private _busy;
@@ -592,6 +593,9 @@ contract TomanEscrow {
         D storage d = _deals[id];
         P storage p = _part(id, partId);
         _check(p.state == State.Disputed && block.timestamp < p.disputedAt + EVIDENCE_WINDOW, "Toman: too late");
+        // A draw still to come has a hash anyone may already have read: refusing
+        // now would throw away a result the caller can see.
+        require(p.drawBlock == 0, "Toman: draw first");
         require(name != address(0) && (name == p.judge1 || name == p.judge2), "Toman: not a judge");
         if (msg.sender == _payer(d, p)) {
             _check(p.refusedByPayer == address(0), "Toman: already refused");
@@ -610,7 +614,8 @@ contract TomanEscrow {
     /// @notice Anyone draws the judges a dispute (or a refusal) is waiting
     /// for, once the committed block exists. Its hash is the seed: unknown to
     /// whoever opened the dispute, and fixed, so the caller cannot choose
-    /// (a sequencer still has some influence on Celo). Once the hash is gone
+    /// (a sequencer still has some influence on Celo), nor can a sarraf by
+    /// leaving or joining the pool ({_draw}). Once the hash is gone
     /// (256 blocks, or 8191 where EIP-2935 keeps them, as on Celo) a new block
     /// is committed instead: a reroll, so the parties' apps (or a keeper)
     /// should draw as soon as they can. With nobody left to
@@ -625,7 +630,7 @@ contract TomanEscrow {
             return;
         }
         p.drawBlock = 0;
-        _draw(id, p, keccak256(abi.encode(h, id, partId)));
+        _draw(id, p, keccak256(abi.encode(h, id, partId)), at);
         emit JudgesDrawn(id, partId, p.judge1, p.judge2);
         if (p.judge1 == address(0)) _move(id, partId, p, State.Undecided, 0);
     }
@@ -720,14 +725,15 @@ contract TomanEscrow {
     // ----------------------------------------------------------------- judges
 
     /// @notice A certified sarraf agrees (or stops agreeing) to judge.
-    /// Stopping does not take it off disputes it was already drawn for.
+    /// Stopping does not take it off disputes it was already drawn for. It
+    /// judges only disputes whose draw was committed after it joined.
     function setJudging(bool on) external nonReentrant {
         uint256 idx = _poolIndex[msg.sender];
         if (on) {
             require(idx == 0, "Toman: already judging");
             require(_active(msg.sender), "Toman: not certified");
             require(_judgePool.length < MAX_JUDGE_POOL, "Toman: judge pool full");
-            _judgePool.push(msg.sender);
+            _judgePool.push(block.number << 160 | uint160(msg.sender));
             _poolIndex[msg.sender] = _judgePool.length;
         } else {
             require(idx != 0, "Toman: not judging");
@@ -750,7 +756,7 @@ contract TomanEscrow {
     }
 
     function judgeAt(uint256 i) external view returns (address) {
-        return _judgePool[i];
+        return address(uint160(_judgePool[i]));
     }
 
     function isJudging(address sarraf) external view returns (bool) {
@@ -937,11 +943,17 @@ contract TomanEscrow {
         if (ok && r.length == 32) h = abi.decode(r, (bytes32));
     }
 
-    /// Fill the empty judge slots from the pool: certified, not suspended, not
-    /// the deal's sarraf, not the customer's own sarraf (then or now), not a
-    /// party, not already drawn or refused for this part. Uniform over those
-    /// that pass; a slot stays empty when nobody is left.
-    function _draw(uint256 id, P storage p, bytes32 seed) internal {
+    /// Fill the empty judge slots from the pool: in it before block `at` (the
+    /// one whose hash is the seed), certified, not suspended, not the deal's
+    /// sarraf, not the customer's own sarraf (then or now), not a party, not
+    /// already drawn or refused for this part. Uniform over those that pass; a
+    /// slot stays empty when nobody is left.
+    ///
+    /// The seed gives every address a rank of its own and the highest win, so
+    /// the pool's order means nothing, and a sarraf that leaves, is pruned or
+    /// comes back once the hash is known changes no rank: it only loses its own
+    /// turn to the next one.
+    function _draw(uint256 id, P storage p, bytes32 seed, uint256 at) internal {
         D storage d = _deals[id];
         address[9] memory skip = [
             d.sarraf,
@@ -955,27 +967,36 @@ contract TomanEscrow {
             p.refusedByConfirmer
         ];
         uint256 n = _judgePool.length;
-        address[] memory cand = new address[](n);
-        uint256 m;
+        // Rank in the upper 96 bits, address below; 0: joined too late, or used up.
+        uint256[] memory cand = new uint256[](n);
         for (uint256 i; i < n; ++i) {
-            address c = _judgePool[i];
-            bool skipped;
-            for (uint256 k; k < 9; ++k) {
-                if (c == skip[k]) {
-                    skipped = true;
-                    break;
-                }
+            uint256 e = _judgePool[i];
+            if (e >> 160 >= at) continue;
+            e = uint160(e);
+            uint256 rank;
+            assembly ("memory-safe") {
+                // keccak256(abi.encode(seed, address)), in scratch space.
+                mstore(0, seed)
+                mstore(32, e)
+                rank := keccak256(0, 64)
             }
-            if (!skipped) cand[m++] = c;
+            cand[i] = rank >> 160 << 160 | e;
         }
-        // Certification is asked only of the one picked; a failing one is
-        // dropped and another picked, so the result is uniform over those that pass.
-        while (m > 0 && p.judge2 == address(0)) {
-            uint256 k = uint256(seed) % m;
-            address c = cand[k];
-            cand[k] = cand[--m];
-            seed = keccak256(abi.encode(seed));
-            if (!_active(c)) continue;
+        // Who may not judge, and certification, are asked only of the one
+        // picked; if it fails the next is taken, so the result is uniform over
+        // those that pass.
+        while (p.judge2 == address(0)) {
+            uint256 best;
+            uint256 pick;
+            for (uint256 i; i < n; ++i) {
+                if (cand[i] > best) (best, pick) = (cand[i], i);
+            }
+            if (best == 0) return;
+            cand[pick] = 0;
+            address c = address(uint160(best));
+            uint256 k;
+            while (k < 9 && c != skip[k]) ++k;
+            if (k != 9 || !_active(c)) continue;
             if (p.judge1 == address(0)) p.judge1 = c;
             else p.judge2 = c;
         }
@@ -991,9 +1012,9 @@ contract TomanEscrow {
     function _removeJudge(address sarraf, uint256 idx) internal {
         uint256 last = _judgePool.length;
         if (idx != last) {
-            address moved = _judgePool[last - 1];
+            uint256 moved = _judgePool[last - 1];
             _judgePool[idx - 1] = moved;
-            _poolIndex[moved] = idx;
+            _poolIndex[address(uint160(moved))] = idx;
         }
         _judgePool.pop();
         delete _poolIndex[sarraf];

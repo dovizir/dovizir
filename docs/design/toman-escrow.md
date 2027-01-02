@@ -196,13 +196,19 @@ does.
 ## Judges
 
 A certified sarraf opts in with `setJudging(true)` (at most 24, which keeps a
-draw near 250k gas). Opening a dispute commits to the next block; once it
+draw under 250k gas). Opening a dispute commits to the next block; once it
 exists anyone calls `drawJudges`, and that block's hash, with the deal and
 part, picks two judges uniformly from the pool members that are certified, not
 suspended, and not the deal's sarraf, the customer's sarraf (then or now), the
 customer or the part's representative. Neither side knows the hash when it
 opens the dispute and the caller cannot pick it; a Celo sequencer still has
-some influence. If nobody draws while the hash is readable it is gone and a new
+some influence. The hash gives every sarraf in the pool a rank of its own
+(from the hash and its address) and the two highest judge, so the order of the
+pool means nothing. A sarraf takes part only in draws committed after it
+joined: each pool entry keeps the block it joined in. So once the hash can be
+read, leaving, being pruned or coming back only loses a sarraf its own turn, to
+the next in rank; it cannot give the turn to somebody it chose. Leaving and
+pruning work at once, also while a draw waits. If nobody draws while the hash is readable it is gone and a new
 block is committed: a reroll. The escrow reads a hash for 256 blocks through
 the opcode and, where the chain keeps EIP-2935's history (Celo does), for
 8191 blocks (about 2 h 15 min on Celo). A party who dislikes the judges the
@@ -210,7 +216,9 @@ committed hash gives can still refuse to draw and wait for a reroll, as often
 as it likes, for as long as the other side never draws; so the other side's
 app (or a keeper) must draw as soon as the block exists. Each side may refuse one judge in the 24 h evidence window: the other
 judge takes the first turn and a new second one is drawn from a new committed
-block. With one eligible sarraf there is one judge; with none the part is
+block. While a draw is waiting nobody may refuse ("draw first"): a side could
+otherwise read the coming judge in the hash and throw it away unseen. So the
+second side to refuse waits a few seconds, until the draw is made. With one eligible sarraf there is one judge; with none the part is
 Undecided once drawn. A judge who has since lost certification, been
 suspended or become the customer's sarraf cannot decide; the next judge's turn
 comes when its 3 days start. Judges are not paid.
