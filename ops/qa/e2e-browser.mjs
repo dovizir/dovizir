@@ -103,7 +103,9 @@ const step = (s) => console.log(`\n== ${s}`);
 // Empty on purpose: on the rc1 build the whole flow makes no failing
 // same-origin request. Add an entry only with the reason it is expected, e.g.
 //   ["GET", /^\/_indexer\/rates\//, /^404$/, "no rate posted yet"],
-const EXPECTED_HTTP = [];
+const EXPECTED_HTTP = [
+  ["GET", /\/_indexer\/toman\/rep$/, /^404$/, "how a member learns it is not a representative"],
+];
 const problems = [];
 const origin = new URL(BASE).origin;
 function watch(page, name) {
