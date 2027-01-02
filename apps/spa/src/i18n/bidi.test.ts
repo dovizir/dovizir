@@ -72,7 +72,7 @@ describe("messagesFor", () => {
  * that never translates, or an English leftover the reader may not read.
  */
 const LATIN_OK = new Set(
-  ("USDT Dovizir dvzkey QR Celo CELO Tron TRX Tether PIN Ledger Trezor IBAN IR IRR AFN TRY USD PKR IQD JSON PNG JPEG WebP KB https Chrome Safari iPhone " +
+  ("USDT Dovizir dvzkey QR Celo CELO Tron TRX Tether PIN Ledger Trezor IBAN IR IRR AFN TRY USD PKR IQD JSON PNG JPEG WebP PDF KB https Chrome Safari iPhone " +
     "Paymaster EntryPoint FeeTreasury stake KYC x y a-z sara-shop " +
     "plural select selectordinal zero one two few many other").split(" "),
 );
