@@ -49,7 +49,7 @@ import {
 } from "./toman-store.js";
 import type { EscrowChain } from "./toman-escrow-chain.js";
 import { codeHashOf, normalizeCode, parseImage, receiptHashOf, repCode, repOfCode } from "./toman-sales.js";
-import { evidenceBarred } from "./toman-evidence-use.js";
+import { evidenceBarred, stepAside } from "./toman-evidence-use.js";
 import { floatPromised, floatTranches, rememberFloatTranche } from "./toman-purchases.js";
 
 export interface TomanSettleDeps {
@@ -258,7 +258,8 @@ export function registerTomanSettleRoutes(app: FastifyInstance, deps: TomanSettl
     const t = now();
     try {
       const out = db.transaction(() => {
-        if ([receiptHash, codeHash].some((h) => evidenceBarred(db, h, { handover: true }, null))) return null;
+        if ([receiptHash, codeHash].some((h) => evidenceBarred(db, h, { handover: true }, s.r.rep))) return null;
+        stepAside(db, "toman_handovers", [receiptHash, codeHash], null);
         db.prepare(
           `INSERT INTO toman_handovers (id, from_rep, sarraf, to_rep, amount, account, method, state, mime, image_blob, receipt_hash, code_hash, code_label, code_blob, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, 'sent', ?, ?, ?, ?, ?, ?, ?)`,

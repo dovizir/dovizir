@@ -30,7 +30,7 @@ import { open, seal, type DataKey } from "./toman-crypto.js";
 import type { TomanSettings } from "./toman-settings.js";
 import { localDayOf } from "./toman-settings.js";
 import type { Method } from "./toman-split.js";
-import { evidenceBarred } from "./toman-evidence-use.js";
+import { evidenceBarred, plainHash } from "./toman-evidence-use.js";
 import { appendPayment, setDealStatus, type Deployment } from "./toman-store.js";
 import type { PartState } from "./toman-escrow-chain.js";
 import { codeHashOf, normalizeCode, receiptHashOf } from "./toman-sales.js";
@@ -355,12 +355,8 @@ export type ReceiptBy = "customer" | "representative" | "back";
 const imgAad = (p: string, by: ReceiptBy) => `preceipt|${p}|${by}`;
 const codeAad = (p: string, by: ReceiptBy) => `pcode|${p}|${by}`;
 
-/**
- * The columns are UNIQUE. Where two records may hold one hash, one holds it "aside": out of the
- * uniqueness, still readable. Before the hash: "<purchase>|<by>:" (older rows: "back:").
- */
+/** The hash columns are UNIQUE: a record that makes room for another holds its hash aside (toman-evidence-use.ts). */
 const aside = (purchase: string, by: ReceiptBy, hash: string) => `${purchase}|${by}:${hash}`;
-const hashOf = (v: unknown) => nstr(v)?.replace(/^.*:/, "") ?? null;
 
 export interface PurchaseReceipt {
   by: ReceiptBy;
@@ -423,8 +419,8 @@ export function purchaseReceipts(db: DB, purchase: string): PurchaseReceipt[] {
       by: x.by as ReceiptBy,
       hasImage: typeof x.image_blob === "string",
       codeLabel: nstr(x.code_label),
-      receiptHash: hashOf(x.receipt_hash),
-      codeHash: hashOf(x.code_hash),
+      receiptHash: plainHash(x.receipt_hash),
+      codeHash: plainHash(x.code_hash),
     }),
   );
 }

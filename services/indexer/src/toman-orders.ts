@@ -27,7 +27,7 @@ import { open, seal, type DataKey } from "./toman-crypto.js";
 import type { TomanSettings } from "./toman-settings.js";
 import type { Method, Role } from "./toman-split.js";
 import type { PartState } from "./toman-escrow-chain.js";
-import { evidenceBarred } from "./toman-evidence-use.js";
+import { evidenceBarred, stepAside } from "./toman-evidence-use.js";
 import { appendPayment, setDealStatus, type Deployment } from "./toman-store.js";
 import { codeHashOf, normalizeCode, receiptHashOf } from "./toman-sales.js";
 
@@ -550,10 +550,9 @@ export function storePartReceipt(
   return db.transaction(() => {
     const o = getOrder(db, order);
     const payer = (o?.direction === "buy" ? o.customer : partsOfOrder(db, order).find((p) => p.idx === idx)?.rep) ?? "";
-    for (const h of [receiptHash, codeHash]) {
-      const clash = db.prepare("SELECT 1 FROM toman_order_receipts WHERE (receipt_hash = ? OR code_hash = ?) AND NOT (order_id = ? AND idx = ?)").get(h, h, order, idx);
-      if (clash || evidenceBarred(db, h, { order, idx }, payer)) return { ok: false as const };
-    }
+    for (const h of [receiptHash, codeHash]) if (evidenceBarred(db, h, { order, idx }, payer)) return { ok: false as const };
+    const own = db.prepare("SELECT rowid AS n FROM toman_order_receipts WHERE order_id = ? AND idx = ?").get(order, idx) as { n: number } | undefined;
+    stepAside(db, "toman_order_receipts", [receiptHash, codeHash], own?.n ?? null);
     db.prepare(
       `INSERT INTO toman_order_receipts (order_id, idx, mime, image_blob, receipt_hash, code_hash, code_label, code_blob, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)

@@ -27,6 +27,7 @@ import { getSale, receiptCode, receiptImage, receiptOf, saleByEscrowId } from ".
 import { purchaseByEscrowId, purchaseReceiptCode, purchaseReceiptImage, purchaseReceipts } from "./toman-purchases.js";
 import { getPart, orderByEscrowId, partReceipt, partReceiptImage } from "./toman-orders.js";
 import { receiptHashOf } from "./toman-sales.js";
+import { plainHash } from "./toman-evidence-use.js";
 
 const STATES: PartState[] = ["waiting", "sent", "confirmed", "disputed", "undecided", "closed"];
 export const ZERO = "0x0000000000000000000000000000000000000000";
@@ -631,10 +632,10 @@ export function dealContext(db: DB, key: DataKey | null, escrowId: bigint): Deal
             by: o.direction === "sell" ? "representative" : "customer",
             mime: img?.mime ?? null,
             bytes: img?.bytes ?? null,
-            receiptHash: x?.receipt_hash ?? null,
+            receiptHash: plainHash(x?.receipt_hash),
             codeLabel: r.codeLabel,
             code: r.code || null,
-            codeHash: x?.code_hash ?? null,
+            codeHash: plainHash(x?.code_hash),
             at: x?.created_at ?? 0,
           },
         ];

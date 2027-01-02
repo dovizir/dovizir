@@ -24,7 +24,7 @@ import { keccak256, toHex } from "viem";
 import type { DB } from "./db.js";
 import { NoDataKey, open, seal, type DataKey } from "./toman-crypto.js";
 import type { TomanSettings } from "./toman-settings.js";
-import { evidenceBarred } from "./toman-evidence-use.js";
+import { evidenceBarred, plainHash, stepAside } from "./toman-evidence-use.js";
 import { appendPayment, releaseReservation, setDealStatus, type Deployment } from "./toman-store.js";
 import type { PartState } from "./toman-escrow-chain.js";
 
@@ -413,11 +413,10 @@ export function storeReceipt(
   const receiptHash = receiptHashOf(r.bytes);
   const codeHash = codeHashOf(key, r.code);
   return db.transaction(() => {
-    const clash = db
-      .prepare("SELECT sale FROM toman_receipts WHERE (receipt_hash = ? OR code_hash = ?) AND sale <> ?")
-      .get(receiptHash, codeHash, sale) as { sale: string } | undefined;
     const payer = getSale(db, sale)?.rep ?? "";
-    if (clash || [receiptHash, codeHash].some((h) => evidenceBarred(db, h, { sale }, payer))) return { ok: false as const };
+    if ([receiptHash, codeHash].some((h) => evidenceBarred(db, h, { sale }, payer))) return { ok: false as const };
+    const own = db.prepare("SELECT rowid AS n FROM toman_receipts WHERE sale = ?").get(sale) as { n: number } | undefined;
+    stepAside(db, "toman_receipts", [receiptHash, codeHash], own?.n ?? null);
     db.prepare(
       `INSERT INTO toman_receipts (sale, mime, image_blob, receipt_hash, code_hash, code_label, code_blob, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -439,7 +438,7 @@ export function storeReceipt(
 
 export function receiptOf(db: DB, sale: string): ReceiptRow | undefined {
   const x = db.prepare("SELECT mime, receipt_hash, code_hash, code_label FROM toman_receipts WHERE sale = ?").get(sale) as Row | undefined;
-  return x && { mime: x.mime as string, receiptHash: x.receipt_hash as string, codeHash: x.code_hash as string, codeLabel: x.code_label as string };
+  return x && { mime: x.mime as string, receiptHash: plainHash(x.receipt_hash)!, codeHash: plainHash(x.code_hash)!, codeLabel: x.code_label as string };
 }
 
 /** The decrypted code (null: none, or it does not open). Callers decide who sees it. */

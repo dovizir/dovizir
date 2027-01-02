@@ -402,6 +402,8 @@ describe("flow 3: a customer sells 10,000 USDT", () => {
       expect(rc.statusCode).toBe(200);
       expect(rc.json()).toMatchObject({ dealId: String(f.id), partId: p.idx });
       s.setPart(f.id, p.idx, { state: "sent" });
+      // As the escrow does when the part is marked sent.
+      s.chain.used.add(rc.json().receiptHash).add(rc.json().codeHash);
     }
     // The same receipt image cannot pay another part.
     expect((await s.post(`/toman/orders/${o.id}/parts/${i1}/receipt`, shop1, { image: png(`r${all[0].idx}`), code: "55555", codeLabel: "کد پیگیری" })).json().code).toBe("evidence-used");
@@ -820,5 +822,63 @@ describe("what the reviewer found", () => {
     await sellers(s);
     const r = await s.post(`/toman/reps/${shop1.address}/ledger`, shop1, { entries: [{ kind: "receive", amount: "1000", account: "x", method: "transfer", ref: "orderin:abc:0" }] });
     expect(r.statusCode).toBe(400);
+  });
+});
+
+describe("large orders: nobody else's record bars the payer's receipt", () => {
+  const CODE = { code: "998877665544", codeLabel: "کد پیگیری" };
+  const both = async () => {
+    const s = setup();
+    await s.nameCheck();
+    await s.nameCheck(other, "Reza Ahmadi");
+    await s.appoint(shop1, "shop", { receives: ["transfer"] });
+    await s.account(shop1, "tejarat", "business", 400n * M, { sheba: sheba("018"), holder: "Shop One" });
+    await s.post("/toman/rep/self", shop1, { open: true });
+    const mk = async (direction: "sell" | "buy", tx: string, c: PrivateKeyAccount = cust) => {
+      const holder = c === cust ? "Sara Karimi" : "Reza Ahmadi";
+      const o = (await s.post("/toman/orders", c, { direction, usdt: String(300n * USDT), accounts: [{ sheba: SHEBA, holder }] })).json().order;
+      const q = await s.post(`/toman/orders/${o.id}/quote`, sarraf, { rate: direction === "sell" ? "290000" : "292000", workingDays: 3 });
+      expect(q.statusCode, q.body).toBe(201);
+      const who = direction === "sell" ? c : sarraf;
+      const v = (await s.get(`/toman/orders/${o.id}`, who)).json();
+      const f = s.fund(v, v.fund, tx);
+      const d = s.chain.funded.get(tx)![0]!;
+      d.customer = lo(c);
+      if (direction === "sell") d.owner = lo(c);
+      expect((await s.post(`/toman/orders/${o.id}/sync`, who, { txHash: tx })).json().order?.state).toBe("funded");
+      const parts = (await s.get(`/toman/orders/${o.id}`, sarraf)).json().parts;
+      if (direction === "sell") for (const p of parts) expect((await s.post(`/toman/orders/${o.id}/parts/${p.idx}/answer`, shop1, { accept: true })).statusCode).toBe(200);
+      return { id: o.id as string, f, idx: parts[0].idx as number, n: parts.length as number };
+    };
+    const give = (o: { id: string; idx: number }, who: PrivateKeyAccount, img: string) => s.post(`/toman/orders/${o.id}/parts/${o.idx}/receipt`, who, { image: png(img), ...CODE });
+    return { s, mk, give };
+  };
+  const [t1, t2] = [`0x${"01".repeat(32)}`, `0x${"02".repeat(32)}`];
+
+  it("the shop typed the customer's number first, or a helper the shop's; the earlier record stays readable", async () => {
+    for (const first of ["customer", "shop"] as const) {
+      const { s, mk, give } = await both();
+      const sell = await mk("sell", t1, first === "customer" ? cust : other);
+      const buy = await mk("buy", t2, first === "customer" ? other : cust);
+      const [x, y] = first === "customer" ? ([[buy, other], [sell, shop1]] as const) : ([[sell, shop1], [buy, cust]] as const);
+      expect((await give(x[0], x[1], "fake")).statusCode).toBe(200);
+      const r = await give(y[0], y[1], "real");
+      expect(r.statusCode, r.body).toBe(200);
+      // Given again by the first one, in turn: still no error of the unique columns.
+      expect((await give(x[0], x[1], "fake")).statusCode).toBe(200);
+      expect((await give(y[0], y[1], "real")).statusCode).toBe(200);
+      expect(JSON.stringify((await s.get(`/toman/orders/${x[0].id}`, x[1])).json())).toContain(CODE.code);
+    }
+  });
+
+  it("an order that ended unpaid gives its receipt back", async () => {
+    const { s, mk, give } = await both();
+    const a = await mk("buy", t1);
+    expect((await give(a, cust, "R")).statusCode).toBe(200);
+    s.clock.t += Number(a.f.finish) + 1;
+    for (let i = 0; i < a.n; i++) s.setPart(a.f.id, i, { state: "closed", toPayee: 0n });
+    expect((await s.post(`/toman/orders/${a.id}/sync`, cust, {})).json().order.state).toBe("returned");
+    const c = await mk("buy", `0x${"03".repeat(32)}`);
+    expect((await give(c, cust, "R")).statusCode).toBe(200);
   });
 });
