@@ -22,7 +22,8 @@ import type { EscrowChain, FundedDeal } from "./toman-escrow-chain.js";
 
 /** A request that fits a deal. `giveBack`: nobody is asked to pay it any more. */
 export interface Fit {
-  link: (giveBack: boolean) => void;
+  /** Why it was not linked, or null. */
+  link: (giveBack: boolean) => string | null;
 }
 export interface ScanFlow {
   /** Does this owner have any unfunded request of this amount? (No chain read for anybody else's deals.) */
@@ -108,8 +109,8 @@ export function openedScan(deps: { db: DB; escrow: EscrowChain | null; from: big
     const over = t - fundedAt >= deal.payBy - deal.blockTime;
     if (fits.length > 1 && !over) return;
     if (fits[0]) {
-      fits[0].link(over);
-      console.warn(`[toman] deal ${w.dealId} was funded and never reported: linked from the chain${over ? ", to be given back" : ""}`);
+      const no = fits[0].link(over);
+      console.warn(`[toman] deal ${w.dealId} was funded and never reported: ${no && no !== "lapsed" ? `not linked: ${no}` : `linked from the chain${over ? ", to be given back" : ""}`}`);
     }
     settle(w.dealId);
   }
@@ -147,7 +148,8 @@ export function openedScan(deps: { db: DB; escrow: EscrowChain | null; from: big
         }
         decide(w, deal, w.fundedAt!);
       } catch (e) {
-        // Tried again on a later pass; the other deals go on.
+        // Tried again on a later pass, for a day; the other deals go on.
+        if (now() - w.seenAt > KEEP_S) settle(w.dealId);
         console.log(`[toman] deal ${key}: ${(e as Error).message.split("\n")[0]?.slice(0, 120)}`);
       }
     }

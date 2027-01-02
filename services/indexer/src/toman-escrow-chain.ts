@@ -78,7 +78,7 @@ export interface EscrowChain {
    * representative can hold the float for anyone on chain; the server records
    * every such deal so none escapes the ledger.
    */
-  floatDealsFrom(fromBlock: bigint): Promise<{ deals: (Omit<FundedDeal, "parts" | "headTime"> & { txHash?: Hex })[]; next: bigint }>;
+  floatDealsFrom(fromBlock: bigint): Promise<{ deals: (Omit<FundedDeal, "parts"> & { txHash?: Hex })[]; next: bigint }>;
   /** The other deals (no float), from `fromBlock` one page on; `atHead`: that page ends at the newest block (toman-scan.ts). */
   openedFrom?(fromBlock: bigint): Promise<{ deals: { dealId: bigint; owner: string; amount: bigint; txHash: Hex }[]; next: bigint; atHead: boolean }>;
 }
@@ -232,9 +232,14 @@ export function viemEscrowChain(client: PublicClient, address: `0x${string}`, io
       const logs = await client.getLogs({ address, event: OPENED_EVENT, fromBlock, toBlock: to });
       const deals = [];
       const times = new Map<bigint, number>();
+      let headTime: number | undefined;
       for (const l of logs) {
         const a = l.args as Record<string, unknown>;
         if (!a.floatRep || lc(a.floatRep as string) === ZERO) continue;
+        const deal = await read<{ sarraf: string; cash: boolean }>("dealOf", [a.id]);
+        // A node behind the one that gave the event knows nothing of the deal yet: try again later.
+        if (lc(deal.sarraf) !== lc(a.sarraf as string)) throw new Error(`deal ${a.id} is not on this node yet`);
+        headTime ??= Number((await client.getBlock({ blockNumber: head })).timestamp);
         if (!times.has(l.blockNumber!)) times.set(l.blockNumber!, Number((await client.getBlock({ blockNumber: l.blockNumber! })).timestamp));
         deals.push({
           dealId: a.id as bigint,
@@ -246,9 +251,10 @@ export function viemEscrowChain(client: PublicClient, address: `0x${string}`, io
           payBy: Number(a.payBy),
           customerPays: a.customerPays as boolean,
           floatRep: lc(a.floatRep as string),
-          cash: (await read<{ cash: boolean }>("dealOf", [a.id])).cash,
+          cash: deal.cash,
           block: Number(l.blockNumber),
           blockTime: times.get(l.blockNumber!)!,
+          headTime,
           txHash: l.transactionHash!,
         });
       }

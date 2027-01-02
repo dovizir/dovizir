@@ -27,7 +27,8 @@ import { open, seal, type DataKey } from "./toman-crypto.js";
 import type { TomanSettings } from "./toman-settings.js";
 import type { Method, Role } from "./toman-split.js";
 import type { PartState } from "./toman-escrow-chain.js";
-import { appendPayment, heldAsEvidence, setDealStatus, type Deployment } from "./toman-store.js";
+import { evidenceBarred } from "./toman-evidence-use.js";
+import { appendPayment, setDealStatus, type Deployment } from "./toman-store.js";
 import { codeHashOf, normalizeCode, receiptHashOf } from "./toman-sales.js";
 
 export type OrderDirection = "sell" | "buy";
@@ -535,20 +536,6 @@ export function bankOf(a: { sheba?: string; card?: string }): string {
 const imgAad = (o: string, i: number) => `oreceipt|${o}|${i}`;
 const codeAad = (o: string, i: number) => `ocode|${o}|${i}`;
 
-/** A hash already serves another payment: a QR sale's, a purchase's, a handover's, or another part's. */
-function takenByOtherPart(db: DB, hash: string, order: string, idx: number): boolean {
-  if (otherTables(db, hash)) return true;
-  return !!db.prepare("SELECT 1 FROM toman_order_receipts WHERE (receipt_hash = ? OR code_hash = ?) AND NOT (order_id = ? AND idx = ?)").get(hash, hash, order, idx);
-}
-
-function otherTables(db: DB, hash: string): boolean {
-  if (heldAsEvidence(db, hash)) return true;
-  if (db.prepare("SELECT 1 FROM toman_receipts WHERE receipt_hash = ? OR code_hash = ?").get(hash, hash)) return true;
-  if (db.prepare("SELECT 1 FROM toman_purchase_receipts WHERE receipt_hash = ? OR code_hash = ?").get(hash, hash)) return true;
-  const h = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'toman_handovers'").get();
-  return !!h && !!db.prepare("SELECT 1 FROM toman_handovers WHERE receipt_hash = ? OR code_hash = ?").get(hash, hash);
-}
-
 /** Keep a part's receipt (replacing one not yet on chain). "used": the image or the code serves another payment. */
 export function storePartReceipt(
   db: DB,
@@ -561,7 +548,12 @@ export function storePartReceipt(
   const receiptHash = receiptHashOf(r.bytes);
   const codeHash = codeHashOf(key, r.code);
   return db.transaction(() => {
-    for (const h of [receiptHash, codeHash]) if (takenByOtherPart(db, h, order, idx)) return { ok: false as const };
+    const o = getOrder(db, order);
+    const payer = (o?.direction === "buy" ? o.customer : partsOfOrder(db, order).find((p) => p.idx === idx)?.rep) ?? "";
+    for (const h of [receiptHash, codeHash]) {
+      const clash = db.prepare("SELECT 1 FROM toman_order_receipts WHERE (receipt_hash = ? OR code_hash = ?) AND NOT (order_id = ? AND idx = ?)").get(h, h, order, idx);
+      if (clash || evidenceBarred(db, h, { order, idx }, payer)) return { ok: false as const };
+    }
     db.prepare(
       `INSERT INTO toman_order_receipts (order_id, idx, mime, image_blob, receipt_hash, code_hash, code_label, code_blob, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)

@@ -414,7 +414,8 @@ export function fingerprintTaken(db: DB, hash: string): boolean {
   if (db.prepare("SELECT 1 FROM toman_judge_reasons WHERE hash = ?").get(hash)) return true;
   for (const t of ["toman_receipts", "toman_purchase_receipts", "toman_handovers", "toman_order_receipts"]) {
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t)) continue;
-    if (db.prepare(`SELECT 1 FROM ${t} WHERE receipt_hash = ? OR code_hash = ?`).get(hash, hash)) return true;
+    // Also one held aside (toman-purchases.ts): its record's name and ":" stand before it.
+    if (db.prepare(`SELECT 1 FROM ${t} WHERE receipt_hash = ? OR code_hash = ? OR receipt_hash LIKE ? OR code_hash LIKE ?`).get(hash, hash, `%:${hash}`, `%:${hash}`)) return true;
   }
   return false;
 }

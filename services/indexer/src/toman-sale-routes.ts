@@ -380,7 +380,7 @@ export function registerTomanSaleRoutes(app: FastifyInstance, deps: TomanSaleDep
         ? []
         : unfundedSales(db, x.owner, x.amount, fundedAt - 86_400)
             .filter((s) => opens(s, x) && fundedInTime(fundedAt, s.createdAt, s.fundBy))
-            .map((s) => ({ link: (giveBack) => void attach(lapse(s), { ...x, headTime: x.blockTime + Math.max(0, now() - fundedAt) }, giveBack) })),
+            .map((s) => ({ link: (giveBack) => attach(lapse(s), { ...x, headTime: x.blockTime + Math.max(0, now() - fundedAt) }, giveBack) })),
   };
 
   /** Nothing can move any more. A late funding shows as returned at once, but is followed until the escrow really gave it back:

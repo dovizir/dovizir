@@ -64,6 +64,7 @@ import { codeFromScan, normalizeCode, parseImage, repOfCode, usdtForToman } from
 import {
   adoptFloatDeal,
   unheldRequests,
+  untouched,
   completePurchase,
   floatScanCursor,
   setFloatScanCursor,
@@ -346,7 +347,7 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
     // A hold that landed just after the request lapsed is still this purchase: show it as held.
     if (fresh.state !== "requested" && !(fresh.state === "expired" && fresh.escrowId === null && fresh.rep)) return "this purchase is not waiting for the hawala";
     const other = purchaseByEscrowId(db, hit.dealId);
-    if (other && !other.adopted) return "that escrow deal belongs to another purchase";
+    if (other && !untouched(db, other)) return "that escrow deal belongs to another purchase";
     const t = now();
     const takeOver = db.transaction((): void => {
       // A hold the server already recorded on its own (seen on chain before this link): this purchase takes it over.
@@ -429,7 +430,7 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
         const rep = getRep(db, x.floatRep);
         if (!rep || rep.sarraf !== x.sarraf || !x.txHash) continue;
         // The hold of a request whose report was lost: linked to it, if only one request fits.
-        const asked = unheldRequests(db, x, now());
+        const asked = unheldRequests(db, x, now() - Math.max(0, (x.headTime ?? x.blockTime) - x.blockTime));
         if (asked.length !== 1) continue;
         // Not linked (an error, or the request no longer fits): recorded on its own below; a report can still take it over.
         await link(lapse(asked[0]!), x.txHash).catch(() => null);
@@ -443,7 +444,7 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
           const rate = sellRateToman(db, x.sarraf) ?? 0n;
           const acct = accountsOf(db, r.rep);
           const account = (acct.find((a) => a.pays && a.receives) ?? acct.find((a) => a.pays) ?? acct[0])?.id ?? null;
-          const id = adoptFloatDeal(db, { ...x, payBy: t + Math.max(0, x.payBy - x.blockTime) }, rate, account, t);
+          const id = adoptFloatDeal(db, { ...x, payBy: t + Math.max(0, x.payBy - Math.max(x.blockTime, x.headTime ?? 0)) }, rate, account, t);
           if (!id) continue;
           console.warn(`[toman] float deal ${x.dealId} held by a representative without a request: recorded as ${id}`);
           deps.onLinked?.(x.dealId, 1);

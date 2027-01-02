@@ -30,8 +30,9 @@ representative's float; the sarraf takes back what is not in a deal with
 Representatives are the sarraf's own: a sale's payers and a purchase's
 confirmers must be the deal's sarraf or its members, and so must a float's
 holder. The customer's sarraf at the time the deal opens (its last one, if it
-has none then) is stored with the deal. No sarraf the customer belongs to, or
-ever belonged to, judges it (see "Judges").
+has none then) is stored with the deal. Neither that sarraf, nor
+the customer's sarraf now, nor one that ever removed the customer, is drawn to
+judge it (see "Judges").
 
 A sarraf may send its own tranche here (the ReservePool's `handOutEscrow`),
 but the escrow only pays it to the sarraf's own members: a sale with one's own
@@ -207,11 +208,14 @@ A certified sarraf opts in with `setJudging(true)` (at most 24, which keeps a
 draw under 250k gas). Opening a dispute commits to the next block; once it
 exists anyone calls `drawJudges`, and that block's hash, with the deal and
 part, picks two judges uniformly from the pool members that are certified, not
-suspended, and not the deal's sarraf, a sarraf the customer belongs to or ever
-belonged to, the customer or the part's representative. `MemberRegistry` keeps
-that history (`everMemberOf`, never cleared), so a sarraf cannot remove the
-customer just before the deal, or pass it through another sarraf, to become a
-possible judge. Neither side knows the hash when it
+suspended, and not the deal's sarraf, the customer's sarraf when the deal
+opened or now, a sarraf that ever removed the customer, the customer or the
+part's representative. `MemberRegistry` keeps those removals (`boundTo`, never
+cleared), so a sarraf cannot remove the customer just before the deal, or pass it
+through another sarraf, to become a possible judge. A sarraf the customer left by
+itself can be drawn: otherwise a customer could join and leave the honest ones
+until only the judge it wants is left. Who may judge is asked at the draw only, so
+joining a drawn judge does not take the case from it. Neither side knows the hash when it
 opens the dispute and the caller cannot pick it; a Celo sequencer still has
 some influence. The hash gives every sarraf in the pool a rank of its own
 (from the hash and its address) and the two highest judge, so the order of the
@@ -323,10 +327,11 @@ and keep their own budget.
 
 Stored: amounts, times, parties and evidence hashes. Never names, card numbers
 or toman balances. An evidence hash is accepted once in the whole contract, so
-a receipt or tracking code cannot be used twice. On the server, a record
-that nobody proved (a handover not confirmed, a purchase never marked paid, what
-the representative typed for this same purchase) never stops the customer's own
-receipt; both sides of one purchase may give the same slip. The app must hash a tracking
+a receipt or tracking code cannot be used twice. On the server
+(`toman-evidence-use.ts`) the one who paid is barred only by a use the chain saw
+or by its own other records. What somebody else only wrote down never stops it:
+the other side's bank shows the same number, so it could be typed first. Both
+sides of one purchase may give the same slip. The app must hash a tracking
 code with one fixed, secret key (not per deal), or the short code could be
 guessed from its hash while reuse stays detectable. The indexer derives that
 key from `TOMAN_DATA_KEY` (HMAC-SHA256 of the normalised code: any digit
@@ -349,7 +354,8 @@ connection). So:
   paid has passed it is recorded only to be given back. Each deal is read once,
   with a few reads a pass and per owner.
 - A representative's hold that was not reported is linked to the one request of
-  that customer it fits, or else recorded on its own.
+  that customer it fits, or else recorded on its own. Once a receipt was given or
+  the toman booked there, a late report no longer moves it to the request.
 - A request that ran out of time is shown as "still checking" until that search
   has passed its time. Only then does the app say that nothing was locked.
 - A representative's hawala to its sarraf counts when it was sent within the

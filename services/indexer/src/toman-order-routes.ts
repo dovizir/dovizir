@@ -523,7 +523,7 @@ export function registerTomanOrderRoutes(app: FastifyInstance, deps: TomanOrderD
     fits: (x, fundedAt) =>
       unfundedOrders(db, x.owner, x.customer, x.amount, fundedAt - 7 * 86_400)
         .filter((o) => opens(o, x) && fundedInTime(fundedAt, o.quotedAt ?? o.createdAt, o.quoteUntil))
-        .map((o) => ({ link: (giveBack) => void attach(lapse(o), { ...x, headTime: x.blockTime + Math.max(0, now() - fundedAt) }, giveBack) })),
+        .map((o) => ({ link: (giveBack) => attach(lapse(o), { ...x, headTime: x.blockTime + Math.max(0, now() - fundedAt) }, giveBack) })),
   };
 
   /** The calls of a reassignment the escrow does not show yet, in order. */

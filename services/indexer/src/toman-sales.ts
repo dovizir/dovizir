@@ -24,7 +24,8 @@ import { keccak256, toHex } from "viem";
 import type { DB } from "./db.js";
 import { NoDataKey, open, seal, type DataKey } from "./toman-crypto.js";
 import type { TomanSettings } from "./toman-settings.js";
-import { appendPayment, heldAsEvidence, releaseReservation, setDealStatus, type Deployment } from "./toman-store.js";
+import { evidenceBarred } from "./toman-evidence-use.js";
+import { appendPayment, releaseReservation, setDealStatus, type Deployment } from "./toman-store.js";
 import type { PartState } from "./toman-escrow-chain.js";
 
 export type SaleState = "asking" | "accepted" | "funded" | "sent" | "done" | "declined" | "expired" | "returned" | "disputed";
@@ -400,18 +401,8 @@ export interface ReceiptRow {
 /**
  * Keep the receipt for `sale` (replacing one not yet sent on chain, e.g. a
  * fingerprint the representative cancelled). "used" if the image or the code
- * belongs to another sale.
+ * already serves another payment (toman-evidence-use.ts).
  */
-/** Evidence one of flow 2's receipts or a handover already uses (one use in the whole system). */
-function usedElsewhere(db: DB, hash: string): boolean {
-  if (heldAsEvidence(db, hash)) return true;
-  for (const t of ["toman_purchase_receipts", "toman_handovers", "toman_order_receipts"]) {
-    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t)) continue;
-    if (db.prepare(`SELECT 1 FROM ${t} WHERE receipt_hash = ? OR code_hash = ?`).get(hash, hash)) return true;
-  }
-  return false;
-}
-
 export function storeReceipt(
   db: DB,
   key: DataKey | null,
@@ -425,7 +416,8 @@ export function storeReceipt(
     const clash = db
       .prepare("SELECT sale FROM toman_receipts WHERE (receipt_hash = ? OR code_hash = ?) AND sale <> ?")
       .get(receiptHash, codeHash, sale) as { sale: string } | undefined;
-    if (clash || usedElsewhere(db, receiptHash) || usedElsewhere(db, codeHash)) return { ok: false as const };
+    const payer = getSale(db, sale)?.rep ?? "";
+    if (clash || [receiptHash, codeHash].some((h) => evidenceBarred(db, h, { sale }, payer))) return { ok: false as const };
     db.prepare(
       `INSERT INTO toman_receipts (sale, mime, image_blob, receipt_hash, code_hash, code_label, code_blob, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
