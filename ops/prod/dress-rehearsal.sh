@@ -93,7 +93,9 @@ trap cleanup EXIT
 fail() { echo "   ✗ $*"; exit 1; }
 
 echo "== 1. fork Celo mainnet → $RPC (block time 1 s, base fee held at 200 gwei)"
-anvil --fork-url "$FORK_URL" --port "$APORT" --block-time 1 --base-fee "$BASE_FEE" --silent > "$T/anvil.log" 2>&1 & ANVIL_PID=$!
+# A few blocks back: the public node is several servers, and not all have the newest block yet.
+FORK_BLOCK=$(( $(cast block-number --rpc-url "$FORK_URL") - 10 ))
+anvil --fork-url "$FORK_URL" --fork-block-number "$FORK_BLOCK" --port "$APORT" --block-time 1 --base-fee "$BASE_FEE" --silent > "$T/anvil.log" 2>&1 & ANVIL_PID=$!
 for _ in $(seq 90); do cast chain-id --rpc-url "$RPC" >/dev/null 2>&1 && break; sleep 1; done
 [ "$(cast chain-id --rpc-url "$RPC")" = 42220 ] || fail "fork is not chain 42220"
 # Celo's base fee does not decay on empty blocks the way anvil's EIP-1559 does.
