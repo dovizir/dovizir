@@ -1,6 +1,7 @@
 "use client";
 
-import { useAccount, useSignTypedData } from "wagmi";
+import { useAccount, useSignTypedData, useConfig } from "wagmi";
+import { whenConnected } from "@/lib/connected";
 import {
   buildRampActionTypedData,
   buildRampSessionTypedData,
@@ -32,6 +33,7 @@ const DECLINE_COOLDOWN_S = 60;
  */
 export function useRampSession() {
   const { address } = useAccount();
+  const config = useConfig();
   const { signTypedDataAsync } = useSignTypedData();
 
   /** `tapped`: the person asked for it with a button, so a prompt closed a moment ago is shown again. */
@@ -43,6 +45,8 @@ export function useRampSession() {
       throw new Error("sign-in declined");
     inflight ??= (async () => {
       try {
+        // Not a refusal: a wallet that is still reconnecting throws instead of asking.
+        await whenConnected(config);
         const post = async (path: string, body: unknown) => {
           const res = await fetch(`${INDEXER_URL}${path}`, {
             method: "POST",

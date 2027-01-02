@@ -992,7 +992,7 @@ try {
   if (BigInt(ops.paymaster.deposit) !== ownFund) bad.push(`deposit ${ops.paymaster.deposit} ≠ maintainerFund ${ownFund}`);
   if (ownFund > epDeposit) bad.push("maintainer fund above the EntryPoint deposit");
   const UOE = parseAbiItem("event UserOperationEvent(bytes32 indexed userOpHash, address indexed sender, address indexed paymaster, uint256 nonce, bool success, uint256 actualGasCost, uint256 actualGasUsed)");
-  const startBlock = BigInt(execFileSync("cat", [DEP_FILE.replace(/\.json$/, ".startblock")], { encoding: "utf8" }).trim() || "0");
+  const startBlock = BigInt(execFileSync("bash", ["-c", 'cat "$1" 2>/dev/null || echo 0', "_", DEP_FILE.replace(/\.json$/, ".startblock")], { encoding: "utf8" }).trim() || "0"); // as stack.sh: a local anvil has none
   const uoe = await pub.getLogs({ address: "0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789", event: UOE, args: { paymaster: dep.paymaster }, fromBlock: startBlock, toBlock: BigInt(ops.indexer.lastSyncedBlock) });
   const times = new Map();
   for (const l of uoe) if (!times.has(l.blockNumber)) times.set(l.blockNumber, Number((await pub.getBlock({ blockNumber: l.blockNumber })).timestamp));
