@@ -31,7 +31,7 @@ export async function askEarlier(me: Address): Promise<Earlier | null> {
 
 export function EarlierSend() {
   const t = useTranslations("v1d");
-  const tc = useTranslations("common");
+  const tc = useTranslations("v1c");
   const { address } = useAccount();
   const [shown, setShown] = useState<Earlier | null>(null);
   const [read, setRead] = useState(false);
@@ -45,8 +45,8 @@ export function EarlierSend() {
     const ask = async () => {
       const now = await askEarlier(address);
       if (gone) return;
-      // Nothing left to ask about: the last answer stays until it was read. One sent from here says for itself.
-      setShown((before) => now ?? (before === "done" || before === "ended" ? before : null));
+      // Nothing left to ask about: the last answer stays until it was read or something new is sent, which says for itself.
+      setShown((before) => now ?? (!isSendingHere(address) && (before === "done" || before === "ended") ? before : null));
       timer = setTimeout(ask, now === "unknown" ? ASK_UNKNOWN_MS : ASK_MS);
     };
     void ask();
