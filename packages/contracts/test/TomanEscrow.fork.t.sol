@@ -194,4 +194,58 @@ contract TomanEscrowForkTest is Test {
         v.tomanEscrow.settle(2, 0);
         assertEq(v.iou.balanceOf(sarraf, tid), before + 200e6);
     }
+
+    /// On the real EntryPoint: accounts that are nobody's member take nothing
+    /// from the deal's sarraf's tank; a customer of another certified sarraf
+    /// whose tank is empty is sponsored, with the gas the app gives a step.
+    function test_fork_toman_visitors() public {
+        if (!forked) {
+            vm.skip(true);
+            return;
+        }
+        address other = makeAddr("other sarraf");
+        usdt.mint(other, 100_000e6);
+        vm.startPrank(other);
+        usdt.approve(address(v.pool), 100_000e6);
+        v.pool.deposit(100_000e6);
+        vm.warp(vm.getBlockTimestamp() + 7 days);
+        Business.evaluate(v.sarrafRegistry);
+        vm.stopPrank();
+        (, address rep) = _account("toman-rep");
+        (, address x) = _account("toman-member");
+        uint256 tid = v.pool.trancheId(sarraf);
+        vm.startPrank(sarraf);
+        v.pool.issue(x, 1e6);
+        v.memberRegistry.removeMember(x);
+        vm.stopPrank();
+        // A fresh account: never the paying sarraf's member.
+        (address eoa, uint256 pk2) = makeAddrAndKey("toman-stranger");
+        bytes[] memory owners = new bytes[](1);
+        owners[0] = abi.encode(eoa);
+        address y = FACTORY.createAccount(owners, 0);
+        vm.prank(x);
+        v.iou.safeTransferFrom(x, y, tid, 2, "");
+        TomanEscrow.Leg[] memory l = new TomanEscrow.Leg[](2);
+        (l[0], l[1]) = (TomanEscrow.Leg(1, rep, sarraf), TomanEscrow.Leg(1, rep, sarraf));
+        vm.prank(y);
+        v.iou.safeTransferFrom(y, address(v.tomanEscrow), tid, 2, abi.encode(uint8(1), sarraf, uint256(0), l));
+        vm.startPrank(rep);
+        v.tomanEscrow.markSent(1, 0, 0, 0);
+        v.tomanEscrow.markSent(1, 1, 0, 0);
+        vm.stopPrank();
+
+        bytes memory disp = abi.encodeCall(TomanEscrow.dispute, (1, 0, uint8(1), bytes32(0)));
+        UserOperation[] memory ops = _op(y, pk2, 0, address(v.tomanEscrow), disp, 250_000);
+        uint256 tank = v.paymaster.tankOf(sarraf);
+        vm.expectRevert(abi.encodeWithSignature("FailedOp(uint256,string)", 0, "AA33 reverted: Paymaster: not a member"));
+        EP.handleOps(ops, payable(makeAddr("bundler")));
+        assertEq(v.paymaster.tankOf(sarraf), tank, "nothing for a stranger");
+
+        vm.prank(other);
+        v.memberRegistry.addMember(y);
+        EP.handleOps(ops, payable(makeAddr("bundler")));
+        assertEq(uint256(v.tomanEscrow.partOf(1, 0).state), uint256(TomanEscrow.State.Disputed));
+        assertLt(v.paymaster.tankOf(sarraf), tank, "the deal's sarraf paid");
+        assertEq(v.stepRouter.visitorStepsOn(sarraf, other, vm.getBlockTimestamp() / 1 days), 1);
+    }
 }

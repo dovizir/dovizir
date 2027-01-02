@@ -283,7 +283,30 @@ can cost (`maxCostPerOp`), the maintainer may pay, so those steps also share 20
 a day per paying sarraf (as the paymaster's security calls and the shop escrow's
 buyer steps do): parties cannot drain the maintainer's balance through one
 sarraf's deals. A sarraf that keeps its tank filled is never under that shared
-limit. Against silence that limit is not the last word: a signed "not received"
+limit.
+
+A party that is not, and never was, the paying sarraf's member is a visitor:
+usually the customer of another sarraf. Any address can open a sale that names a
+sarraf, without asking it, so visitors have tighter limits, apart from the
+members':
+
+- Only a visitor whose own sarraf (or last one) was certified at some time. An
+  account that was never anybody's member, or only a never-certified sarraf's,
+  is not sponsored here. The app makes no toman deal for such an account.
+- 5 steps a day per account at one paying sarraf (instead of 10; no count per
+  part), and 20 a day for all visitors from the same sarraf together. So nobody
+  can use up the steps of another sarraf's customers.
+- From the tank only while it can pay 10 of the largest ops (30 CELO on Celo),
+  not counting what it holds back for account security. Below that the
+  maintainer pays, at most 10 visitors' steps a day per paying sarraf. The rest
+  of the tank is for the sarraf's own members.
+
+These limits matter only when the visitor's own sarraf does not pay: the
+paymaster asks the router only if the visitor's own sarraf has an empty tank or
+a quota is used up. Accounts of a sarraf's own members, and those it once had,
+keep the limits above.
+
+Against silence that limit is not the last word: a signed "not received"
 goes out through the keeper without the paymaster (see "Silence"). `settle` and
 `claim` are not sponsored this way: they are ordinary steps, paid by the
 account's own sarraf or by the account. Shop-escrow steps pass through unchanged
