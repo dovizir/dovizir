@@ -111,7 +111,8 @@ interface ITankSwap {
 ///   - other account-security calls ({_isSecurityCall}: owner keys, recovery
 ///     opt-in/out, backup keys, leaving the sarraf), ONLY when the sarraf's
 ///     tank cannot cover them (or the sarraf removed the member), so that a
-///     sarraf cannot block them by running dry. Bounded per account for good
+///     sarraf cannot block them by running dry. When only a daily quota is
+///     spent they do not wait either, and the tank pays. Bounded per account for good
 ///     (SECURITY_OPS_PER_ACCOUNT) and per sarraf per day
 ///     (SECURITY_OPS_PER_DAY; all removed members share one such budget);
 ///   - a MOVE to another sarraf (one {ReservePool.migrate}, nothing else in
@@ -444,16 +445,24 @@ contract DovizirPaymaster {
         // A desk pays for itself; a member's sarraf pays for the member.
         c.payer = member ? members.sarrafOf(op.sender) : op.sender;
         bool short = spendable(c.payer) < c.reserved;
-        // A member's move must not wait for a tank or a quota a sarraf can use up.
+        // A member's move, and its account security, must not wait for a tank or
+        // a quota that others (or a thief with its phone) can use up.
         if (
             member
                 && (short || usageOf[op.sender].count >= opsPerDay || sarrafUsageOf[c.payer].count >= sarrafOpsPerDay)
-                && _onlyMoves(op.callData)
-        ) return _move(op, c, c.payer);
-        if (short) {
-            require(member, "Paymaster: tank empty");
-            return _security(op, c, c.payer, true);
+        ) {
+            if (_onlyMoves(op.callData)) return _move(op, c, c.payer);
+            // With a tank that can pay, an account that has used up its security
+            // ops still has the ordinary path, from midnight.
+            if (
+                short
+                    || (
+                        securityOpsUsed[op.sender] < SECURITY_OPS_PER_ACCOUNT
+                            && _onlySecurityCalls(op.sender, op.callData, true)
+                    )
+            ) return _security(op, c, c.payer, true);
         }
+        require(!short, "Paymaster: tank empty");
         tankOf[c.payer] -= c.reserved;
         c.kind = PAY_TANK;
 
