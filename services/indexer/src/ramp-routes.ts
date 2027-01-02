@@ -94,8 +94,8 @@ const fiatRate = z.string().regex(RATE_RE, "expected a rate in plain digits");
 // so the single-use checks on quote_id see 0xAB.. and 0xab.. as the same quote.
 const quoteId = z.string().regex(/^0x[0-9a-fA-F]{64}$/).transform((s) => s.toLowerCase());
 
-/** Bounded, because any session holder can store one. Whole stored units above zero (rial, lira; 6dp USDT base units). */
-const positiveWhole = z.string().regex(/^0*[1-9]\d{0,30}$/, "expected a whole number above zero");
+/** Whole stored units above zero (rial, lira; 6dp USDT base units). At most 30 digits: any session holder can store one. */
+const positiveWhole = z.string().regex(/^(?=\d{1,30}$)0*[1-9]\d*$/, "expected a whole number above zero, at most 30 digits");
 
 const indicativeBody = z.object({
   rate: z.object({
