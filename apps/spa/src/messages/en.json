@@ -303,6 +303,8 @@
       "customerBank": "Customer bank details",
       "confirmIssue": "Confirm & send",
       "issuing": "Sending on-chain…",
+      "sentFinish": "The hawala has left your desk. Do not send it again: only the confirmation of this order is missing.",
+      "finishConfirm": "Finish confirming",
       "confirmPayOut": "Confirm payout receipt",
       "reject": "Reject",
       "settled": "Settled",

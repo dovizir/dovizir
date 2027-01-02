@@ -34,6 +34,38 @@ test("backup.sh writes owner-only copies even under cron's umask 022", () => {
   for (const f of files) assert.equal(mode(join(out, f)), 0o600, f);
 });
 
+for (const [before, after] of [[5, 10], [2000, 500]]) {
+  test(`README section 4 restores over a database that was in use (${before} rows in the backup, ${after} after it)`, () => {
+    const require = createRequire(join(REPO, "services/indexer/package.json"));
+    const Database = require("better-sqlite3");
+    const home = mkdtempSync(join(tmpdir(), "restore-"));
+    const prod = join(home, "dovizir-prod");
+    mkdirSync(join(prod, "state"), { recursive: true });
+    writeFileSync(join(prod, "sarraf-profiles.json"), "{}");
+    const dbPath = join(prod, "state", "indexer-42220.db");
+    // Ends like the indexer under stack.sh stop: SIGTERM, database not closed.
+    const write = (rows) => spawnSync("node", ["-e", `
+      const db = new (require(process.argv[1]))(process.argv[2]);
+      db.pragma("journal_mode = WAL");
+      db.exec("CREATE TABLE IF NOT EXISTS join_requests (x); CREATE TABLE IF NOT EXISTS t (x TEXT PRIMARY KEY)");
+      const add = db.prepare("INSERT INTO t VALUES (hex(randomblob(150)))");
+      for (let i = 0; i < ${rows}; i++) add.run();
+      process.kill(process.pid, "SIGTERM"); setInterval(() => {}, 1000);`, require.resolve("better-sqlite3"), dbPath], { timeout: 60_000 });
+    assert.equal(write(before).signal, "SIGTERM");
+    execFileSync(join(HERE, "backup.sh"), [dbPath, join(prod, "backups"), "14", join(prod, "sarraf-profiles.json")], { stdio: "pipe" });
+    assert.equal(write(after).signal, "SIGTERM");
+    assert.ok(statSync(`${dbPath}-wal`).size > 0, "the stopped writer leaves its WAL");
+
+    const ts = readdirSync(join(prod, "backups")).find((f) => f.endsWith(".db.gz")).slice("indexer-".length, -".db.gz".length);
+    const steps = readFileSync(join(HERE, "README.md"), "utf8").match(/^Restore \(.*\n```bash\n([^]*?)```/m)[1];
+    execFileSync("bash", ["-euc", steps.replaceAll("<ts>", ts).replaceAll("ops/prod/stack.sh", ": stack.sh")], { env: { ...process.env, HOME: home }, stdio: "pipe" });
+    const db = new Database(dbPath);
+    assert.equal(db.pragma("integrity_check", { simple: true }), "ok");
+    assert.equal(db.prepare("SELECT count(*) FROM t").pluck().get(), before, "exactly the rows of the backup");
+    db.close();
+  });
+}
+
 test("deploy-mainnet.sh never puts the explorer API key in argv (ps-visible)", () => {
   const src = readFileSync(join(HERE, "deploy-mainnet.sh"), "utf8");
   assert.doesNotMatch(src, /--etherscan-api-key\s+"?\$/);

@@ -137,8 +137,8 @@ export interface EvidenceFileInput {
   codes: EvidenceCode[];
   images: EvidenceImage[];
   notes: EvidenceNote[];
-  /** The judge's written reason: its fingerprint is the decision's record on chain. */
-  decision: { judge: StepActor; text: string | null; hash: string; check: HashCheck } | null;
+  /** The judge's written reason: its fingerprint is the decision's record on chain (null: the judge gave none). */
+  decision: { judge: StepActor; text: string | null; hash: string | null; check: HashCheck } | null;
   /**
    * The same records as JSON, attached to the PDF as records.json (machine
    * readable, for a court's expert and the e2e): built by toman-disputes.ts.

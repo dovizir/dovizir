@@ -303,6 +303,8 @@
       "customerBank": "Müşteri banka bilgileri",
       "confirmIssue": "Onayla ve gönder",
       "issuing": "Zincir üstünde gönderiliyor…",
+      "sentFinish": "Havale gönderildi. Yeniden göndermeyin; yalnızca bu talebin onayı eksik.",
+      "finishConfirm": "Onayı tamamla",
       "confirmPayOut": "Ödeme dekontunu onayla",
       "reject": "Reddet",
       "settled": "Tamamlandı",

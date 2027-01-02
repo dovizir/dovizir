@@ -1,4 +1,4 @@
-import { recoverTypedDataAddress, type Address, type Hex } from "viem";
+import { recoverTypedDataAddress, zeroAddress, type Address, type Hex } from "viem";
 
 /**
  * Anything that can verify typed data against the chain — a viem PublicClient
@@ -144,6 +144,8 @@ export async function verifyIndicativeRate(
   guard: Address,
   client?: TypedDataVerifier,
 ): Promise<boolean> {
+  // A broken signature recovers to zero, so the on-chain validator says yes to it.
+  if (rate.sarraf === zeroAddress) return false;
   try {
     if (client) {
       return await client.verifyTypedData({
@@ -180,6 +182,7 @@ export async function verifyFirmQuote(
   guard: Address,
   client?: TypedDataVerifier,
 ): Promise<boolean> {
+  if (quote.sarraf === zeroAddress) return false;
   try {
     if (client) {
       return await client.verifyTypedData({

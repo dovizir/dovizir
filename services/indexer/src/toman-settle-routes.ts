@@ -31,7 +31,7 @@ import type { Hex } from "@dovizir/sdk";
 import type { DB } from "./db.js";
 import { consumeOnce, iouSentTxKey, wasUsed } from "./auth.js";
 import { open, seal, type DataKey } from "./toman-crypto.js";
-import { getIndicativeRate } from "./ramp-store.js";
+import { getIndicativeRate, rialRateToToman } from "./ramp-store.js";
 import { loadTomanSettings, midRate, usdtForTomanAtMid } from "./toman-settings.js";
 import {
   accountsOf,
@@ -163,8 +163,8 @@ const str = (x: bigint) => x.toString();
 function ratesOf(db: DB, sarraf: string): { buy: bigint; sell: bigint } | null {
   const r = getIndicativeRate(db, sarraf, "IRR");
   if (!r) return null;
-  const buy = BigInt(r.buyRate.split(".")[0]!) / 10n;
-  const sell = BigInt(r.sellRate.split(".")[0]!) / 10n;
+  const buy = rialRateToToman(r.buyRate);
+  const sell = rialRateToToman(r.sellRate);
   return buy > 0n && sell > 0n ? { buy, sell } : null;
 }
 

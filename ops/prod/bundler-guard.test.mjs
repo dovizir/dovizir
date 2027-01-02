@@ -2,7 +2,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import http from "node:http";
+import net from "node:net";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import {
@@ -38,9 +40,9 @@ const signed = async (o = {}) => {
 };
 const send = (op, ep = ENTRYPOINT_V06) => ({ jsonrpc: "2.0", id: 7, method: "eth_sendUserOperation", params: [op, ep] });
 const implSlot = "0x000000000000000000000000" + CB_IMPLEMENTATION.slice(2);
-/** A fake chain: the deployed sender's code, impl slot and owner at the asked index. */
+/** A fake chain: the deployed sender's code, impl slot and owner at the asked index, and a base fee of 1 wei. */
 const chain = (code, slot = implSlot, owner = PASSKEY) => async (_url, method) =>
-  method === "eth_getCode" ? code : method === "eth_getStorageAt" ? slot
+  method === "eth_getCode" ? code : method === "eth_getStorageAt" ? slot : method === "eth_getBlockByNumber" ? { baseFeePerGas: "0x1" }
     : encodeFunctionResult({ abi: CSW, functionName: "ownerAtIndex", result: owner });
 const ctx = (read = chain(CB_PROXY_CODE)) => ({ paymaster: PM, rpcUrl: "http://x", chainId: CHAIN, read });
 const initFor = (owners) => CB_FACTORY + encodeFunctionData({ abi: FACTORY, functionName: "createAccount", args: [owners, 0n] }).slice(2);
@@ -110,9 +112,9 @@ test("another paymaster, or paymaster data appended, is refused", async () => {
   assert.match(await msg(send(base({ paymasterAndData: PM + "00" })), ctx()), /paymaster not allowed/);
 });
 
-test("first op: only a canonical createAccount through the CB factory (no chain read needed)", async () => {
+test("first op: only a canonical createAccount through the CB factory (refused without a chain read)", async () => {
   const boom = async () => { throw new Error("must not read"); };
-  assert.equal(await guardCall(send(base({ initCode: initFor([PASSKEY]) })), ctx(boom)), null);
+  assert.equal(await guardCall(send(base({ initCode: initFor([PASSKEY]) })), ctx()), null);
   assert.match(await msg(send(base({ initCode: "0x" + "22".repeat(20) + "abcd" })), ctx(boom)), /factory not allowed/);
   assert.match(await msg(send(base({ initCode: CB_FACTORY + "abcd" })), ctx(boom)), /factory call not allowed/);
   assert.match(await msg(send(base({ initCode: initFor([PASSKEY]) + "00" })), ctx(boom)), /factory call not allowed/);
@@ -147,7 +149,7 @@ test("an EOA owner with a recovering ECDSA signature passes; v 0/1, tampering an
   const c = ctx(chain(CB_PROXY_CODE, implSlot, addrOwner(EOA.address)));
   const op = await signed();
   assert.equal(await guardCall(send(op), c), null);
-  assert.equal(await guardCall(send(await signed({ initCode: initFor([addrOwner(EOA.address)]) })), ctx(async () => { throw new Error("no read"); })), null);
+  assert.equal(await guardCall(send(await signed({ initCode: initFor([addrOwner(EOA.address)]) })), ctx()), null);
   // v 0/1: Solady's ecrecover branch rejects it and falls through to ERC-1271
   const w = decodeWrapper(op.signature);
   const v01 = w.signatureData.slice(0, -2) + (w.signatureData.endsWith("1b") ? "00" : "01");
@@ -157,6 +159,23 @@ test("an EOA owner with a recovering ECDSA signature passes; v 0/1, tampering an
   // executeWithoutChainIdValidation is signed without the chain id
   const xc = await signed({ callData: EXECUTE_WITHOUT_CHAIN_ID + "00".repeat(64) });
   assert.equal(await guardCall(send(xc), { ...c, chainId: 1n }), null);
+});
+
+// The EntryPoint refunds the executor at the op's own gas price: an op that
+// offers 0 is charged to nobody, and our executor pays for it.
+test("an op that offers less than the base fee is refused, sponsored or self-paid, deployed or first", async () => {
+  const baseFee = 200_000_000_000n;
+  const fee = (x) => ({ maxFeePerGas: "0x" + x.toString(16), maxPriorityFeePerGas: "0x0" });
+  const at = chain(CB_PROXY_CODE);
+  const c = ctx(async (url, method) => (method === "eth_getBlockByNumber" ? { baseFeePerGas: "0x" + baseFee.toString(16) } : at(url, method)));
+  for (const o of [{}, { paymasterAndData: "0x" }, topUp(3600), { initCode: initFor([PASSKEY]) }]) {
+    for (const low of [0n, baseFee - 1n]) assert.match(await msg(send(base({ ...o, ...fee(low) })), c), /maxFeePerGas below/);
+    assert.equal(await guardCall(send(base({ ...o, ...fee(baseFee) })), c), null);
+  }
+  for (const bad of [undefined, null, "", "x", {}]) assert.match(await msg(send(base({ maxFeePerGas: bad })), c), /maxFeePerGas/, String(bad));
+  // no base fee, no answer: never let an op through unpriced
+  const down = ctx(async (url, method) => { if (method === "eth_getBlockByNumber") throw new Error("down"); return at(url, method); });
+  for (const o of [{}, { initCode: initFor([PASSKEY]) }]) assert.match(await msg(send(base(o)), down), /chain read failed/);
 });
 
 test("the signature must be a canonical SignatureWrapper", async () => {
@@ -252,6 +271,39 @@ test("the keyed RPC URL never reaches a caller through Alto's reply (verify/v1-r
     const text = await r.text();
     assert.equal(r.status, 500);
     assert.ok(text.includes("HTTP request failed") && !text.includes("SECRETKEY123"), text);
+  } finally {
+    guard.kill();
+    stub.close();
+  }
+});
+
+test("one bad request or a client that hangs up never stops the running guard", async () => {
+  const stub = http.createServer((req, res) => {
+    req.resume();
+    req.on("end", () => res.end('{"jsonrpc":"2.0","id":1,"result":"0xa4ec"}'));
+  }).listen(0, "127.0.0.1");
+  const spare = net.createServer().listen(0, "127.0.0.1");
+  await Promise.all([once(stub, "listening"), once(spare, "listening")]);
+  const port = spare.address().port;
+  await new Promise((r) => spare.close(r));
+  const url = `http://127.0.0.1:${stub.address().port}`;
+  const guard = spawn(process.execPath, [fileURLToPath(new URL("./bundler-guard.mjs", import.meta.url))],
+    { env: { PATH: process.env.PATH, GUARD_PORT: String(port), UPSTREAM: url, RPC_URL: url, PAYMASTER: PM } });
+  const post = (body) => fetch(`http://127.0.0.1:${port}/rpc`, { method: "POST", body })
+    .then(async (r) => [r.status, (await r.json()).error?.code], (e) => [e.message]);
+  const deep = "[".repeat(100_000) + "]".repeat(100_000);
+  try {
+    await new Promise((resolve, reject) => { guard.stdout.once("data", resolve); guard.once("exit", reject); });
+    // A phone that loses its connection while sending.
+    const phone = net.connect(port, "127.0.0.1");
+    phone.write("POST /rpc HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\n{");
+    await new Promise((r) => setTimeout(r, 200));
+    phone.destroy();
+    await new Promise((r) => setTimeout(r, 200));
+    assert.deepEqual(await post('{"id":1,"method":"eth_chainId"}'), [200, undefined], "served after a client hung up");
+    assert.deepEqual(await post('{"id":1,"method":{"toString":null}}'), [400, -32600], "method that is not a string");
+    assert.deepEqual(await post(`{"id":${deep},"method":"x"}`), [400, -32600], "deeply nested id");
+    assert.deepEqual(await post('{"id":1,"method":"eth_chainId"}'), [200, undefined], "the next client is served");
   } finally {
     guard.kill();
     stub.close();

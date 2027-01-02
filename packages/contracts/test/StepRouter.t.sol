@@ -90,6 +90,72 @@ contract StepRouterTest is PaymasterBase {
         assertLe(pm.maintainerFund(), fund - cost, "the maintainer pays");
     }
 
+    /// A sale at a representative: 60 of the sarraf's toman, 40 of its own.
+    function _twoPartSale() internal returns (uint256 id) {
+        TomanEscrow.Leg[] memory l = new TomanEscrow.Leg[](2);
+        l[0] = TomanEscrow.Leg(60e6, rep, sarrafA);
+        l[1] = TomanEscrow.Leg(40e6, rep, rep);
+        vm.prank(cust);
+        iou.safeTransferFrom(cust, address(toman), _id(sarrafA), 100e6, abi.encode(uint8(1), sarrafA, uint256(0), l));
+        id = toman.dealCount();
+    }
+
+    function _manyCall(uint256 id, uint256 parts) internal view returns (bytes memory) {
+        uint256[] memory ids = new uint256[](parts);
+        for (uint256 i; i < parts; ++i) ids[i] = i;
+        return _exec(address(toman), 0, abi.encodeCall(toman.markSentMany, (id, ids, keccak256("r"), keccak256("c"))));
+    }
+
+    /// One bank transfer for both parts is reported with one call: as
+    /// protected as the one-part form, and out of the same tries.
+    function test_toman_markSentMany_isSponsoredLikeMarkSent() public {
+        uint256 id = _twoPartSale();
+        vm.prank(sarrafA);
+        registry.removeMember(rep);
+        uint256 tank = pm.tankOf(sarrafA);
+        uint256 cost = _run(_op(rep, _manyCall(id, 2)));
+        assertLe(pm.tankOf(sarrafA), tank - cost, "the deal's sarraf pays");
+        vm.prank(sarrafA);
+        pm.withdraw(payable(sarrafA), type(uint256).max);
+        uint256 fund = pm.maintainerFund();
+        cost = _run(_op(rep, _exec(address(toman), 0, abi.encodeCall(toman.markSent, (id, 1, bytes32(0), bytes32(0))))));
+        assertLe(pm.maintainerFund(), fund - cost, "the maintainer pays");
+        _refused(_op(rep, _manyCall(id, 2)), "Toman: step budget");
+        bytes4 step = toman.markSent.selector;
+        assertEq(router.stepTries(keccak256(abi.encode(id, uint256(0), step, rep))), 1);
+        assertEq(router.stepTries(keccak256(abi.encode(id, uint256(1), step, rep))), 2);
+        assertEq(router.stepsOn(sarrafA, rep, block.timestamp / 1 days), 2, "one step a call");
+    }
+
+    /// Every part must be the caller's and due; nothing is counted otherwise.
+    function test_toman_markSentMany_onlyDuePartsOfThePayer() public {
+        uint256 id = _twoPartSale();
+        uint256 late = _twoPartSale();
+        vm.startPrank(sarrafA);
+        registry.removeMember(rep);
+        registry.removeMember(cust);
+        vm.stopPrank();
+        string memory no = "Paymaster: not a member";
+        _refused(_op(cust, _manyCall(id, 2)), no); // not the payer
+        _refused(_op(rep, _manyCall(id, 0)), no); // no parts
+        _refused(_op(rep, _manyCall(id, 3)), no); // no such part
+        // A list that does not fill the call exactly, or says it is longer.
+        bytes memory data =
+            abi.encodeWithSelector(toman.markSentMany.selector, id, 128, bytes32(0), bytes32(0), 1, 0);
+        _refused(_op(rep, _exec(address(toman), 0, bytes.concat(data, bytes32(0)))), no);
+        data = abi.encodeWithSelector(toman.markSentMany.selector, id, 128, bytes32(0), bytes32(0), type(uint256).max, 0);
+        _refused(_op(rep, _exec(address(toman), 0, data)), no);
+        // One part already sent: the ordinary path answers, and no try is used.
+        vm.prank(rep);
+        toman.markSent(id, 1, 0, 0);
+        vm.prank(address(pm));
+        assertEq(router.takeBuyerStep(rep, _manyCall(id, 2)), address(0));
+        assertEq(router.stepTries(keccak256(abi.encode(id, uint256(0), toman.markSent.selector, rep))), 0);
+        // Too late for both.
+        vm.warp(toman.dealOf(late).payBy);
+        _refused(_op(rep, _manyCall(late, 2)), no);
+    }
+
     function test_toman_budget_twoTriesPerStep() public {
         uint256 id = _sentSale();
         vm.prank(sarrafA);

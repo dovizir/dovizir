@@ -11,6 +11,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
 import { useRampAuth, useRampSession } from "@/lib/ramp-auth";
 import { formatIou, type Hex } from "@dovizir/sdk";
+import { Age, PayBy, useNowSec } from "@/routes/consumer/orders/shared";
 import { useIssue } from "@/lib/hooks";
 import { useSarrafState } from "@/components/v1d-ledger";
 import {
@@ -71,12 +72,14 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
   const tg3 = useTranslations("v1g3");
   const locale = useLocale();
   const { address } = useAccount();
-  const { issue } = useIssue();
+  const { issue, sent } = useIssue(order.id);
   const tv = useTranslations("v1d");
   const held = useSarrafState().data?.held;
-  const short = held !== undefined && BigInt(order.usdtAmount) > held;
-  const blocked = useRecipientBlocked(order.direction === "on-ramp" ? (order.customer as Hex) : null, BigInt(order.usdtAmount));
+  // Once it is sent, what is left at the desk no longer matters.
+  const short = !sent && held !== undefined && BigInt(order.usdtAmount) > held;
+  const blocked = useRecipientBlocked(order.direction === "on-ramp" ? (order.customer as Hex) : null, BigInt(order.usdtAmount)) && !sent;
   const sign = useRampAuth();
+  const now = useNowSec();
   const session = useRampSession();
   const unit = tCommon("unit");
 
@@ -112,7 +115,7 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
     setError(null);
     try {
       setBusy(true);
-      // Sends the desk's held hawala to the customer.
+      // Sends the desk's held hawala to the customer, or goes on with what was sent for this order.
       const txHash = await issue(o.customer as Hex, BigInt(o.usdtAmount));
       // The sync loop links the Issued event → SETTLED; this call records intent.
       await ramp.confirmOrder(o.id, { as: address, txHash, auth: await sign.confirm(o.id, txHash) });
@@ -180,6 +183,11 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
             {tStatus(o.status)}
           </span>
         </div>
+      </div>
+
+      <div className="mb-sm flex justify-between gap-sm text-xs text-muted">
+        <Age at={o.createdAt} now={now} />
+        <PayBy order={o} now={now} />
       </div>
 
       <div className="grid grid-cols-2 gap-md text-sm">
@@ -279,7 +287,7 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
           {/* on-ramp: confirm + issue on-chain */}
           {o.direction === "on-ramp" && o.status === "FIAT_CLAIMED" && (
             <>
-              <p className="text-xs text-warning-ink">{t("verifyManual")}</p>
+              <p className="text-xs text-warning-ink">{t(sent ? "sentFinish" : "verifyManual")}</p>
               {short ? (
                 <p className="text-xs text-danger" data-testid="order-short">
                   {tv("counterShort", { held: `\u2066${formatUsdt(held)} USDT\u2069`, amount: `\u2066${formatUsdt(BigInt(o.usdtAmount) - held)} USDT\u2069` })}
@@ -292,7 +300,7 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: () => voi
                 onClick={confirmIssue}
                 className="rounded-pill bg-primary px-xl py-sm text-sm font-bold text-primary-foreground disabled:opacity-50"
               >
-                {busy ? t("issuing") : t("confirmIssue")}
+                {busy ? t("issuing") : t(sent ? "finishConfirm" : "confirmIssue")}
               </button>
             </>
           )}

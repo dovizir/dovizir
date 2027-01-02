@@ -6,7 +6,7 @@ import { join as path } from "node:path";
 import Database from "better-sqlite3";
 import Fastify from "fastify";
 import { verifyTypedData } from "viem";
-import { privateKeyToAccount } from "viem/accounts";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { buildDeskAccessTypedData, buildJoinRequestTypedData } from "@dovizir/sdk";
 import { openDb, setLastBlock, upsertEvents, type DB } from "../src/db.js";
 import { initMembersSchema, JOIN_REQUEST_TTL_SECONDS, purgeJoinRequests, registerMembersRoutes } from "../src/members.js";
@@ -18,10 +18,10 @@ const user = privateKeyToAccount("0x59c6995e998f97a5a0044966f0945389dc9e86dae88c
 const sarraf = privateKeyToAccount("0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a");
 const stranger = privateKeyToAccount("0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6");
 
-function app(db: DB = openDb(":memory:"), now = () => NOW) {
+function app(db: DB = openDb(":memory:"), now = () => NOW, verify: (x: any) => Promise<boolean> = (x) => verifyTypedData(x)) {
   initMembersSchema(db);
   const a = Fastify();
-  registerMembersRoutes(a, { db, chainId: CHAIN, guard: GUARD, chain: { verifyTypedData: (x: any) => verifyTypedData(x) }, now });
+  registerMembersRoutes(a, { db, chainId: CHAIN, guard: GUARD, chain: { verifyTypedData: verify }, now });
   return a;
 }
 /** The MemberRegistry says `event` about the account in `block`, and the indexer has read it. */
@@ -89,6 +89,18 @@ describe("join queue", () => {
     await a.inject({ method: "POST", url: "/members/join", payload: await join() });
     expect((await a.inject({ method: "POST", url: "/members/queue", payload: await access(stranger) })).statusCode).toBe(401);
     expect((await a.inject({ method: "POST", url: "/members/queue", payload: await access(sarraf, NOW - 3600) })).statusCode).toBe(401);
+  });
+
+  it("an issuedAt longer than any time is refused before it is turned into a number", async () => {
+    const a = app();
+    for (const [issuedAt, error] of [["9".repeat(12), /stale|expired/], ["9".repeat(13), /^Invalid/]] as const) {
+      const { request, signature } = await join();
+      const j = await a.inject({ method: "POST", url: "/members/join", payload: { request: { ...request, issuedAt }, signature } });
+      expect([j.statusCode, j.json().error]).toEqual([400, expect.stringMatching(error)]);
+      const proof = await access();
+      const q = await a.inject({ method: "POST", url: "/members/queue", payload: { ...proof, access: { ...proof.access, issuedAt } } });
+      expect([q.statusCode, q.json().error]).toEqual([issuedAt.length > 12 ? 400 : 401, expect.stringMatching(error)]);
+    }
   });
 
   it("the typed name is deleted once the sarraf added the account, and after 30 days without an answer", async () => {
@@ -173,9 +185,83 @@ describe("join queue", () => {
     }
   });
 
+  it("rejects the zero address even when the chain's validator accepts it", async () => {
+    const a = app(undefined, undefined, async () => true);
+    const sent = await join();
+    const payload = { ...sent, request: { ...sent.request, account: `0x${"00".repeat(20)}` } };
+    expect((await a.inject({ method: "POST", url: "/members/join", payload })).statusCode).toBe(401);
+  });
+
   it("rejects an over-long name", async () => {
     const r = await app().inject({ method: "POST", url: "/members/join", payload: await join(user, "x".repeat(65)) });
     expect(r.statusCode).toBe(400);
+  });
+});
+
+describe("join queue: a flood of throwaway keys", () => {
+  /** A validly signed request by a new key, sent from `ip`. */
+  async function flood(a: ReturnType<typeof app>, ip: string, issuedAt = NOW, signer = privateKeyToAccount(generatePrivateKey())) {
+    const request = { account: signer.address, sarraf: sarraf.address, name: "Sara", issuedAt: BigInt(issuedAt) };
+    const signature = await signer.signTypedData(buildJoinRequestTypedData(request, CHAIN, GUARD) as never);
+    return a.inject({ method: "POST", url: "/members/join", remoteAddress: ip, payload: { request: { ...request, issuedAt: String(issuedAt) }, signature } });
+  }
+  const fill = (db: DB, n: number, to: (i: number) => string) => {
+    const put = db.prepare(`INSERT INTO join_requests (account, sarraf, name, issued_at, created_at) VALUES (?, ?, 'x', ?, ?)`);
+    db.transaction(() => { for (let i = 0; i < n; i++) put.run(`0xf${i}`, to(i), NOW, NOW); })();
+  };
+  const rows = (db: DB) => (db.prepare(`SELECT COUNT(*) AS n FROM join_requests`).get() as { n: number }).n;
+
+  it("one address gets 10 requests, then 10 an hour; other addresses are not held up", async () => {
+    const db = openDb(":memory:");
+    let t = NOW;
+    const a = app(db, () => t);
+    for (let i = 0; i < 10; i++) expect((await flood(a, "203.0.113.9")).statusCode).toBe(201);
+    const over = await flood(a, "203.0.113.9");
+    expect(over.statusCode).toBe(429);
+    expect(Number(over.headers["retry-after"])).toBe(360);
+    expect(rows(db)).toBe(10);
+    expect((await flood(a, "203.0.113.10")).statusCode).toBe(201);
+    t += 360;
+    expect((await flood(a, "203.0.113.9", t)).statusCode).toBe(201);
+    expect((await flood(a, "203.0.113.9", t)).statusCode).toBe(429);
+  });
+
+  it("an IPv6 network counts as one address", async () => {
+    const a = app();
+    for (let i = 0; i < 10; i++) expect((await flood(a, `2001:db8:1:2::${i + 1}`)).statusCode).toBe(201);
+    expect((await flood(a, "2001:db8:1:2:ffff::1")).statusCode).toBe(429);
+    expect((await flood(a, "2001:db8:1:3::1")).statusCode).toBe(201);
+  });
+
+  it("a full queue refuses new accounts; one already waiting may ask again, and a dismissal makes room", async () => {
+    const db = openDb(":memory:");
+    const a = app(db);
+    fill(db, 199, () => sarraf.address.toLowerCase());
+    expect((await flood(a, "203.0.113.1", NOW, user)).statusCode).toBe(201);
+    expect((await flood(a, "203.0.113.2", NOW, stranger)).statusCode).toBe(503);
+    expect((await flood(a, "203.0.113.1", NOW + 1, user)).statusCode).toBe(201);
+    expect(rows(db)).toBe(200);
+    await a.inject({ method: "POST", url: "/members/queue", payload: { ...(await access()), dismiss: user.address } });
+    // The refused request was not used up: the same one goes through now.
+    expect((await flood(a, "203.0.113.2", NOW, stranger)).statusCode).toBe(201);
+  });
+
+  it("an account already waiting in a queue above the limit may still ask again", async () => {
+    const db = openDb(":memory:");
+    const a = app(db);
+    expect((await flood(a, "203.0.113.1", NOW, user)).statusCode).toBe(201);
+    fill(db, 300, () => sarraf.address.toLowerCase());
+    expect((await flood(a, "203.0.113.1", NOW + 1, user)).statusCode).toBe(201);
+  });
+
+  it("all queues together are bounded too, except for a sarraf that has deposited", async () => {
+    const db = openDb(":memory:");
+    const a = app(db);
+    fill(db, 20_000, (i) => `0xe${i}`);
+    expect((await flood(a, "203.0.113.1")).statusCode).toBe(503);
+    expect(rows(db)).toBe(20_000);
+    upsertEvents(db, [{ contract: "reservePool", event: "Deposited", blockNumber: 1, blockTime: 1, logIndex: 0, txHash: "0xd", args: { sarraf: sarraf.address, amount: "1" } }]);
+    expect((await flood(a, "203.0.113.1")).statusCode).toBe(201);
   });
 });
 

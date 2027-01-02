@@ -1,7 +1,9 @@
 "use client";
 
-import { usePublicClient, useWriteContract } from "wagmi";
-import { reservePoolAbi, type Hex } from "@dovizir/sdk";
+import { useTranslations } from "next-intl";
+import { useAccount, usePublicClient, useWriteContract } from "wagmi";
+import { getChainId, reservePoolAbi, type Hex } from "@dovizir/sdk";
+import { followSent, forgetSent, rememberedSent, rememberSent, sentKey } from "@/lib/v1d/sent";
 import { useAddresses } from "./use-addresses";
 
 /**
@@ -9,23 +11,44 @@ import { useAddresses } from "./use-addresses";
  * desk's held hawala to the customer. Called from the order console
  * once the Sarraf has verified the fiat receipt. Waits for the receipt so the
  * indexer can link the resulting Issued event and close the order (SETTLED).
+ *
+ * The contract knows no order, so a repeat would pay twice: what was sent for
+ * `orderId` is remembered, also once it is done, and issue() goes on with it.
+ * Only one that did not go through is forgotten.
  */
-export function useIssue() {
+export function useIssue(orderId: string) {
+  const { address } = useAccount();
+  const t = useTranslations("v1d");
   const { addresses, deployed } = useAddresses();
   const publicClient = usePublicClient();
   const { writeContractAsync, isPending } = useWriteContract();
+  const key = address ? sentKey(getChainId(), address, `issue.${orderId}`) : null;
 
   async function issue(customer: Hex, amount: bigint): Promise<Hex> {
-    if (!deployed || !publicClient) throw new Error("Contracts not deployed");
-    const hash = await writeContractAsync({
-      address: addresses.reservePool,
-      abi: reservePoolAbi,
-      functionName: "issue",
-      args: [customer, amount],
+    if (!deployed || !publicClient || !key) throw new Error("Contracts not deployed");
+    let sent = rememberedSent(key);
+    if (sent?.done) return sent.hash;
+    if (!sent) {
+      const hash = await writeContractAsync({
+        address: addresses.reservePool,
+        abi: reservePoolAbi,
+        functionName: "issue",
+        args: [customer, amount],
+      });
+      sent = { hash, at: Date.now() };
+      rememberSent(key, sent);
+    }
+    const { hash } = sent;
+    const r = await followSent(publicClient, sent, {
+      learned: (s) => void (rememberedSent(key)?.hash === s.hash && rememberSent(key, s)),
     });
-    await publicClient.waitForTransactionReceipt({ hash });
-    return hash;
+    if (r.end === "done") {
+      rememberSent(key, { ...sent, hash: r.hash, done: true });
+      return r.hash;
+    }
+    forgetSent(key, hash);
+    throw new Error(t(r.end === "refused" ? "txRefused" : r.end === "cancelled" ? "txCancelled" : "txUnknown"));
   }
 
-  return { issue, isPending };
+  return { issue, isPending, sent: !!key && !!rememberedSent(key) };
 }

@@ -32,6 +32,9 @@
  *         that recovers is accepted on-chain whatever code the owner has;
  *     and the wrapper and the factory call must be canonical ABI (so the guard
  *     and the contracts decode the same owner index and owners);
+ *   - fee: maxFeePerGas at least the latest base fee. The EntryPoint pays our
+ *     executor back at the OP's gas price and the tank is charged at the same
+ *     price, while the bundle costs the network's: an op offering 0 ran free;
  *   - no eip7702Auth (Alto would put an authorization in OUR bundle tx);
  *   - methods: what the app and health.mjs use; no debug_*, no
  *     pimlico_sendUserOperationNow / boost_sendUserOperation;
@@ -77,7 +80,7 @@
 import http from "node:http";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { makeFairLimiter, makeLimiter, subnetOf } from "../qa/rpc-guard.mjs";
+import { failRequest, makeFairLimiter, makeLimiter, subnetOf } from "../qa/rpc-guard.mjs";
 import {
   DEFAULTS, GET_NONCE_ABI, MIN, healthReverts, loadBook, makeBook, makeTracker, parseLadder, revertData, saveBook, simulateCalldata,
 } from "./bundler-book.mjs";
@@ -251,6 +254,17 @@ async function rpc(url, method, params) {
   return r.result;
 }
 
+/** An op priced under the latest base fee is (partly) paid by our executor → the refusal message, else null. */
+async function checkFee(op, rpcUrl, read) {
+  const baseFee = BigInt((await read(rpcUrl, "eth_getBlockByNumber", ["latest", false])).baseFeePerGas);
+  try {
+    if (BigInt(op.maxFeePerGas) >= baseFee) return null;
+  } catch {
+    return "bad maxFeePerGas";
+  }
+  return `maxFeePerGas below the network's base fee (${baseFee})`;
+}
+
 /** One JSON-RPC call → null (forward it) or a refusal response. */
 export async function guardCall(call, { paymaster, rpcUrl, chainId, read = rpc, book = null, ip = "" }) {
   if (!call || typeof call !== "object" || !ALLOWED.has(call.method)) {
@@ -265,12 +279,17 @@ export async function guardCall(call, { paymaster, rpcUrl, chainId, read = rpc, 
   if (held) return err(call.id, held, -32005);
   const w = decodeWrapper(op.signature);
   if (!w) return err(call.id, "signature is not a Coinbase Smart Wallet signature", -32602);
+  const unread = () => err(call.id, "bundler guard: chain read failed, try again", -32603);
   if (!s.needsCode) {
     const owners = initCodeOwners(op.initCode);
     if (!owners) return err(call.id, "account factory call not allowed on this bundler", -32602);
     if (w.ownerIndex >= BigInt(owners.length)) return err(call.id, "signature names no owner of this account", -32602);
-    const why = await checkSigner(op, w, owners[Number(w.ownerIndex)], chainId);
-    return why ? err(call.id, why, -32602) : null;
+    try {
+      const why = (await checkSigner(op, w, owners[Number(w.ownerIndex)], chainId)) ?? (await checkFee(op, rpcUrl, read));
+      return why ? err(call.id, why, -32602) : null;
+    } catch {
+      return unread();
+    }
   }
   const sender = op.sender;
   try {
@@ -284,10 +303,10 @@ export async function guardCall(call, { paymaster, rpcUrl, chainId, read = rpc, 
     if (why) return err(call.id, why, -32602);
     if (owner === null) throw new Error("ownerAtIndex failed");
     const ownerBytes = decodeFunctionResult({ abi: CSW_ABI, functionName: "ownerAtIndex", data: owner });
-    const bad = await checkSigner(op, w, ownerBytes, chainId);
+    const bad = (await checkSigner(op, w, ownerBytes, chainId)) ?? (await checkFee(op, rpcUrl, read));
     return bad ? err(call.id, bad, -32602) : null;
   } catch {
-    return err(call.id, "bundler guard: chain read failed, try again", -32603);
+    return unread();
   }
 }
 
@@ -460,8 +479,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   })();
   for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, () => { persist(); process.exit(0); });
 
-  http.createServer(async (req, res) => {
-    const send = (status, obj) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(obj)); };
+  const answer = async (req, res) => {
+    const send = (status, obj) => { const text = JSON.stringify(obj); res.writeHead(status, { "content-type": "application/json" }); res.end(text); };
     if (req.method !== "POST") return send(405, err(null, "POST only", -32600));
     let raw = "";
     for await (const chunk of req) { raw += chunk; if (raw.length > 256 * 1024) return send(413, err(null, "too large", -32600)); }
@@ -506,7 +525,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     } finally {
       if (ops.length) { book.release(ops, ip); persist(); }
     }
-  }).listen(port, "127.0.0.1", () => console.log(`bundler-guard :${port} → ${upstream} (paymaster ${ctx.paymaster}, chain ${ctx.chainId}, ` +
+  };
+  http.createServer((req, res) => answer(req, res).catch((e) => failRequest(res, e, "bundler-guard")))
+    .listen(port, "127.0.0.1", () => console.log(`bundler-guard :${port} → ${upstream} (paymaster ${ctx.paymaster}, chain ${ctx.chainId}, ` +
     `lanes ${Object.entries(laneMin).map(([k, v]) => `${k} ${v > 0 ? `${v}/min` : "unlimited"}`).join(" / ")} fair-shared by /24 and /48, ` +
     `${perIp > 0 ? `${perIp}/min/IP` : "no per-IP limit"}, ` +
     `max ${book.cfg.maxInflight} in flight/sender, penalties ${book.cfg.ladderMin.join("/")} min, ` +

@@ -134,6 +134,7 @@ export function registerTomanDisputeRoutes(app: FastifyInstance, deps: TomanDisp
   }
 
   function roleOf(who: string, deal: ChainDeal, part: ChainPart): Role | null {
+    if (who === ZERO) return null; // in the escrow zero is an empty field, not a person
     if (who === part.payer) return "payer";
     if (who === part.confirmer) return "confirmer";
     if (part.state === "disputed" && (who === part.judge1 || who === part.judge2)) return "judge";
@@ -240,7 +241,7 @@ export function registerTomanDisputeRoutes(app: FastifyInstance, deps: TomanDisp
     const offers = splitOffers(db, dealId, partId);
     const mine = offers.find((o) => o.by === who) ?? null;
     const theirs = party ? (offers.find((o) => o.by !== who && (o.by === part.payer || o.by === part.confirmer)) ?? null) : null;
-    const reason = h.decision ? reasonByHash(db, key, h.decision.ref) : null;
+    const reason = h.decision?.ref ? reasonByHash(db, key, h.decision.ref) : null;
     const customerName = key ? names(deal.customer) : null;
     const checked = key ? checkedName(db, key, deal.customer, deps.homeOf(deal.customer)) : null;
     const rep = part.payer === deal.customer ? part.confirmer : part.payer;

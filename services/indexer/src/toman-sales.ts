@@ -186,7 +186,7 @@ export function salesOf(db: DB, who: string, limit = 50): Sale[] {
 
 /** Sales the chain still has to move (linked to the escrow, not finished). */
 export function linkedOpenSales(db: DB): Sale[] {
-  return (db.prepare("SELECT * FROM toman_sales WHERE escrow_id IS NOT NULL AND state IN ('funded','sent','disputed')").all() as Row[]).map(rowToSale);
+  return (db.prepare("SELECT * FROM toman_sales WHERE escrow_id IS NOT NULL AND (state IN ('funded','sent','disputed') OR (state = 'returned' AND parts LIKE '%\"state\":\"waiting\"%'))").all() as Row[]).map(rowToSale);
 }
 
 export function saleByEscrowId(db: DB, escrowId: bigint): Sale | undefined {

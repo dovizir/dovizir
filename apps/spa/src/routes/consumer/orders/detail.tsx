@@ -10,7 +10,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
-import { formatIou, type Hex } from "@dovizir/sdk";
+import { formatIou } from "@dovizir/sdk";
 import { useRampAuth } from "@/lib/ramp-auth";
 import { useSend } from "@/lib/hooks";
 import { PayMethodPicker } from "@/components/v1g1-ramp-bits";
@@ -26,7 +26,7 @@ import {
   type Actor,
   type NextHint,
 } from "@/lib/order-timeline";
-import { DeskTag, StatusPill, Timeline, useNowSec, useSessionRead } from "./shared";
+import { DeskTag, PayBy, StatusPill, Timeline, useNowSec, useSessionRead } from "./shared";
 
 const BTN = "w-full rounded-pill py-md text-sm font-bold disabled:opacity-50";
 const PRIMARY = `${BTN} bg-primary text-primary-foreground`;
@@ -100,11 +100,12 @@ export function OrderDetailPage() {
   const { address } = useAccount();
   const read = useSessionRead();
   const sign = useRampAuth();
-  const { sendDirect } = useSend();
+  const { sendForOrder } = useSend();
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
+  const now = useNowSec();
 
   const q = useQuery<{ order: OrderRecord }>({
     queryKey: ["ramp", "order", id],
@@ -137,11 +138,12 @@ export function OrderDetailPage() {
   if (!o) return <Shell title={t("detailTitle")}><LoadState isLoading={q.isLoading} error={q.error} retry={() => q.refetch()} /></Shell>;
 
   const inbound = o.direction === "on-ramp";
-  const actions = orderActions(o);
-  const next = orderNext(o);
+  const actions = orderActions(o, now);
+  const next = orderNext(o, now);
+  const expired = next.hint === "quoteExpired";
   const usdt = `${formatIou(BigInt(o.usdtAmount))} ${unit}`;
   const fiat = <FiatAmount value={o.fiatAmount} fiat={o.fiat} />;
-  const tone = o.status === "SETTLED" ? "done" : o.status === "REJECTED" ? "failed" : next.actor === "you" ? "you" : "open";
+  const tone = o.status === "SETTLED" ? "done" : o.status === "REJECTED" || expired ? "failed" : next.actor === "you" ? "you" : "open";
 
   // No hash: the indexer finds the transfer itself.
   const report = () =>
@@ -160,7 +162,7 @@ export function OrderDetailPage() {
       <section className="flex flex-col gap-md rounded-lg bg-surface p-xl shadow-card">
         <div className="flex items-center justify-between gap-sm text-xs text-muted">
           <DeskTag sarraf={o.sarraf} />
-          <StatusPill label={t(`status_${o.status}`)} tone={tone} />
+          <StatusPill label={t(expired ? "status_rfqExpired" : `status_${o.status}`)} tone={tone} />
         </div>
         <Amounts rows={inbound ? [[t("youPay"), fiat], [t("youReceive"), usdt]] : [[t("youSend"), usdt], [t("youReceive"), fiat]]} />
         {o.payMethod && (
@@ -168,7 +170,7 @@ export function OrderDetailPage() {
             {t("payMethod")}: {tG(`method_${o.payMethod}`)}
           </p>
         )}
-        {inbound && !isFinal(o.status) && (
+        {inbound && !isFinal(o.status) && !expired && (
           <div className="rounded-md bg-surface-alt p-md">
             <p className="text-xs font-medium text-muted">{t("deskBank")}</p>
             <p dir={o.sarrafBank ? "ltr" : undefined} className={`mt-xs text-sm ${o.sarrafBank ? "text-foreground" : "text-muted"}`}>
@@ -185,6 +187,7 @@ export function OrderDetailPage() {
       </section>
 
       <Now actor={next.actor} hint={next.hint} />
+      <PayBy order={o} now={now} />
 
       {actions.length > 0 && (
         <section data-testid="order-actions" className="flex flex-col gap-sm">
@@ -216,15 +219,20 @@ export function OrderDetailPage() {
                 type="button"
                 disabled={busy || blocked}
                 onClick={() =>
-                  run(async () => {
-                    const hash = await sendDirect(o.sarraf as Hex, BigInt(o.usdtAmount));
-                    await ramp.reportIouSent(o.id, { as: address, txHash: hash, auth: await sign.iouSent(o.id, hash) });
-                  })
+                  run(() =>
+                    sendForOrder(o, async (txHash) =>
+                      ramp.reportIouSent(o.id, { as: address, txHash, auth: await sign.iouSent(o.id, txHash) }),
+                    ),
+                  )
                 }
                 className={PRIMARY}
               >
                 {t("actSendIou", { amount: usdt })}
               </button>
+            </>
+          )}
+          {(actions.includes("sendIou") || actions.includes("reportIou")) && (
+            <>
               <details className="rounded-md bg-surface p-md text-sm">
                 <summary className="cursor-pointer text-muted">{t("alreadySent")}</summary>
                 <p className="mt-sm text-xs text-muted">{t("alreadySentHint")}</p>

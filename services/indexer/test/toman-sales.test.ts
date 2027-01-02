@@ -452,6 +452,76 @@ describe("escrow, card, receipt, confirmation, ledger", () => {
     expect((await s.post(`/toman/sales/${sale.id}/sync`, cust, { txHash: tx })).json().sale.state).toBe("funded");
     expect((await s.get("/toman/rep", shop)).json().figures.reserved).toBe("1450000");
   });
+
+  it("a late confirmation is checked again: one that no longer fits is only given back", async () => {
+    const SHEBA = { method: "pol", card: { sheba: "IR820540102680020817909002", holder: "Sara Karimi" } };
+    /** Two accepted sales of 10,000 USDT (100,000,000 toman each) that lapsed; the shop holds toman for one. */
+    const lapsed = async () => {
+      const s = setup();
+      s.rate(sarrafB, "100000");
+      await s.nameCheck();
+      const { code } = await s.ready("150000000");
+      const sales: any[] = [];
+      for (let i = 0; i < 2; i++) {
+        sales.push((await sell(s, code, "10000000000", SHEBA)).json().sale);
+        expect(sales[i].state).toBe("accepted");
+        s.clock.t += 601;
+        expect((await s.get(`/toman/sales/${sales[i].id}`, cust)).json().state).toBe("expired");
+      }
+      const late = (i: number) => {
+        const { tx, id } = s.fund(sales[i], `0x${String(i + 1).repeat(64)}`);
+        return { id, sync: () => s.post(`/toman/sales/${sales[i].id}/sync`, cust, { txHash: tx }) };
+      };
+      const reserved = async () => (await s.get("/toman/rep", shop)).json().figures.reserved;
+      return { s, sales, late, reserved };
+    };
+    const refused = async (x: Awaited<ReturnType<typeof lapsed>>, i: number, reserved = "0") => {
+      const { id, sync } = x.late(i);
+      const r = await sync();
+      expect(r.statusCode).toBe(409);
+      expect(r.json().code).toBe("lapsed");
+      // Nothing for the shop to pay or keep, but the keeper knows the deal and gives the hawala back.
+      expect((await x.s.get(`/toman/sales/${x.sales[i].id}`, shop)).json().state).toBe("returned");
+      expect((await x.s.get(`/toman/sales/${x.sales[i].id}/card`, shop)).statusCode).toBe(404);
+      expect(await x.reserved()).toBe(reserved);
+      expect(x.s.linked).toContainEqual([id, 1]);
+      expect((await sync()).json().sale.state).toBe("returned");
+    };
+
+    // The sarraf's rate fell.
+    const a = await lapsed();
+    a.s.rate(sarrafB, "70000");
+    await refused(a, 1);
+    // The escrow is still followed: marked sent there anyway, the customer sees it and can answer; else it ends as given back.
+    const sale = async () => (await a.s.get(`/toman/sales/${a.sales[1].id}`, cust)).json();
+    await a.s.routes.syncSales();
+    expect((await sale()).state).toBe("returned");
+    const deal = BigInt((await sale()).escrow.dealId);
+    a.s.setParts(deal, () => ({ state: "sent" }));
+    await a.s.routes.syncSales();
+    expect((await sale()).state).toBe("sent");
+    a.s.setParts(deal, () => ({ state: "closed", paid: false, toPayee: 0n }));
+    await a.s.routes.syncSales();
+    expect(await sale()).toMatchObject({ state: "returned", escrow: { parts: [{ state: "closed" }] } });
+    expect((await a.s.get("/toman/sale/terms", cust)).json().left7dUsdt).toBe("20000000000");
+    // Weeks later, at the same rate.
+    const b = await lapsed();
+    b.s.clock.t += 20 * 86_400;
+    await b.s.nameCheck();
+    await refused(b, 1);
+    // The shop closed.
+    const c = await lapsed();
+    await c.s.post("/toman/rep/self", shop, { open: false });
+    await refused(c, 1);
+    // The shop's toman covers one of the two.
+    const e = await lapsed();
+    expect((await e.late(0).sync()).json().sale.state).toBe("funded");
+    await refused(e, 1, "100000000");
+    // The customer's 7 days are used up meanwhile.
+    const f = await lapsed();
+    f.s.db.prepare("UPDATE toman_deals SET status = 'ended', usdt = '15000000000' WHERE id = ?").run(f.sales[0].id);
+    await refused(f, 1);
+  }, 60_000);
 });
 
 describe("review fixes: bank limits, automatic acceptance, late links", () => {

@@ -35,7 +35,7 @@ import { encodeFunctionData } from "viem";
 import { tomanEscrowAbi, type Hex } from "@dovizir/sdk";
 import type { DB } from "./db.js";
 import type { DataKey } from "./toman-crypto.js";
-import { getIndicativeRate } from "./ramp-store.js";
+import { getIndicativeRate, rialRateToToman } from "./ramp-store.js";
 import { loadTomanSettings, type TomanSettings } from "./toman-settings.js";
 import {
   accountsOf,
@@ -107,6 +107,9 @@ export interface TomanPurchaseDeps {
   floatScanFrom?: bigint;
 }
 
+/** A late link failed its checks: thrown inside the transaction so that it rolls back. */
+class LinkLapsed extends Error {}
+
 type Role = "customer" | "representative" | "sarraf";
 const ZERO_HASH = `0x${"0".repeat(64)}`;
 const str = (x: bigint) => x.toString();
@@ -144,7 +147,7 @@ const backBody = z.object({ code: z.string().min(1).max(60), codeLabel: label })
 export function sellRateToman(db: DB, sarraf: string): bigint | null {
   const r = getIndicativeRate(db, sarraf, "IRR");
   if (!r) return null;
-  const v = BigInt(r.sellRate.split(".")[0]!) / 10n; // stored in rial
+  const v = rialRateToToman(r.sellRate);
   return v > 0n ? v : null;
 }
 
@@ -340,7 +343,7 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
     const other = purchaseByEscrowId(db, hit.dealId);
     if (other && !other.adopted) return "that escrow deal belongs to another purchase";
     const t = now();
-    const refused = db.transaction((): string | null => {
+    const takeOver = db.transaction((): void => {
       // A hold the server already recorded on its own (seen on chain before this link): this purchase takes it over.
       if (other?.adopted) db.prepare("DELETE FROM toman_purchases WHERE id = ? AND adopted = 1 AND ledger_done = 0").run(other.id);
       if (fresh.state === "expired") {
@@ -348,7 +351,8 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
         const r = getRep(db, fresh.rep!);
         const floats = [{ trancheId: hit.trancheId, amount: hit.amount + floatPromised(db, fresh.rep!, hit.trancheId, t, fresh.id) }];
         const b = r ? bind(r, fresh.customer, fresh.usdt, fresh.way, fresh.transferBy, floats, fresh.id) : null;
-        if (!b || !b.ok) return "lapsed";
+        // Thrown, not returned: the server's own record of the hold (deleted above) must come back.
+        if (!b || !b.ok) throw new LinkLapsed();
       }
       updatePurchase(
         db,
@@ -366,10 +370,15 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
         t,
       );
       setDealStatus(db, fresh.id, "open", t);
-      return null;
-    })();
-    if (refused === null) deps.onLinked?.(hit.dealId, 1);
-    return refused;
+    });
+    try {
+      takeOver();
+    } catch (e) {
+      if (e instanceof LinkLapsed) return "lapsed";
+      throw e;
+    }
+    deps.onLinked?.(hit.dealId, 1);
+    return null;
   }
 
   async function refresh(p: Purchase): Promise<Purchase> {

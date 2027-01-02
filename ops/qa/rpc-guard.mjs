@@ -178,6 +178,17 @@ export function hideUpstream(text, upstream) {
   return out;
 }
 
+/**
+ * The last resort when a request's handler threw (hostile JSON, a client that
+ * hung up): end that request. Uncaught, the rejection would stop the process.
+ */
+export function failRequest(res, e, who) {
+  console.error(`${who}: request failed: ${e?.code ?? e?.name}`);
+  if (res.headersSent) return res.destroy();
+  res.writeHead(400, { "content-type": "application/json" });
+  res.end('{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"bad request"}}');
+}
+
 function serve() {
   const port = Number(process.env.GUARD_PORT ?? 8545);
   const upstream = process.env.UPSTREAM; // no default: never proxy a chain by guess
@@ -198,8 +209,9 @@ function serve() {
   http
     .createServer((req, res) => {
       const reply = (code, obj) => {
+        const text = JSON.stringify(obj); // may throw: before the status goes out
         res.writeHead(code, { "content-type": "application/json" });
-        res.end(JSON.stringify(obj));
+        res.end(text);
       };
       if (req.method !== "POST") return reply(405, refusal(null, req.method));
       let raw = "";
@@ -207,7 +219,7 @@ function serve() {
         raw += c;
         if (raw.length > MAX) req.destroy();
       });
-      req.on("end", async () => {
+      const answer = async () => {
         let body;
         try { body = JSON.parse(raw); } catch { return reply(400, refusal(null, "(bad json)")); }
         const verdict = guardBody(body);
@@ -225,12 +237,14 @@ function serve() {
             headers: { "content-type": "application/json" },
             body: raw,
           });
+          const text = hideUpstream(await r.text(), upstream); // may throw: before the status goes out
           res.writeHead(r.status, { "content-type": "application/json" });
-          res.end(hideUpstream(await r.text(), upstream));
+          res.end(text);
         } catch (e) {
           reply(502, { jsonrpc: "2.0", id: body?.id ?? null, error: { code: -32603, message: "upstream down" } });
         }
-      });
+      };
+      req.on("end", () => answer().catch((e) => failRequest(res, e, "rpc-guard")));
     })
     .listen(port, "127.0.0.1", () => console.log(`rpc-guard :${port} → ${safeOrigin(upstream)}` +
       `${global > 0 ? ` (${global}/min fair-shared by /24 and /48` : " (no global limit"}, ${perIp > 0 ? `${perIp}/min/IP)` : "no per-IP limit)"}`));

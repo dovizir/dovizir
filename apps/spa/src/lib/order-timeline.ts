@@ -21,6 +21,7 @@ export type CustomerAction =
   | "accept"
   | "uploadReceipt"
   | "sendIou"
+  | "reportIou"
   | "cancel"
   | "reject"
   | "viewReceipt";
@@ -80,20 +81,34 @@ export function isFinal(status: OrderStatus): boolean {
 
 type OrderLike = Pick<
   OrderRecord,
-  "direction" | "status" | "sarrafBank" | "receiptId" | "redeemTx" | "issueTx" | "createdAt" | "updatedAt"
+  "direction" | "status" | "sarrafBank" | "receiptId" | "redeemTx" | "issueTx" | "payBy" | "createdAt" | "updatedAt"
 >;
 
+const clock = () => Math.floor(Date.now() / 1000);
+
+/** Accepted, but not paid in time: the price no longer holds. */
+export function orderExpired(o: Pick<OrderRecord, "status" | "payBy">, nowSec: number): boolean {
+  return o.status === "QUOTED" && o.payBy !== undefined && o.payBy <= nowSec;
+}
+
+/** As ORDER_LATE_SECONDS in ramp-routes.ts: an upload after `payBy` is still taken this long. */
+const UPLOAD_LATE_SECONDS = 600;
+
 /** The actions the indexer accepts from the CUSTOMER for this order. */
-export function orderActions(o: OrderLike): CustomerAction[] {
+export function orderActions(o: OrderLike, nowSec = clock()): CustomerAction[] {
   const out: CustomerAction[] = [];
   const s = o.status;
+  const expired = orderExpired(o, nowSec);
   if (o.direction === "on-ramp") {
     // Upload needs the desk's bank details first (the customer pays there).
-    if (s === "QUOTED" && o.sarrafBank) out.push("uploadReceipt");
+    // Who paid in time can still upload for a moment after the price ended.
+    const late = expired && nowSec >= (o.payBy ?? 0) + UPLOAD_LATE_SECONDS;
+    if (s === "QUOTED" && o.sarrafBank && !late) out.push("uploadReceipt");
     if (s === "OPEN" || s === "QUOTED") out.push("cancel");
     if (s === "FIAT_CLAIMED") out.push("reject");
   } else {
-    if (s === "QUOTED") out.push("sendIou");
+    // Too late to send, but a hawala sent in time can still be reported.
+    if (s === "QUOTED") out.push(expired ? "reportIou" : "sendIou");
     if (s === "OPEN" || s === "QUOTED") out.push("cancel");
     // IOU_SENT: no customer reject (#65) — only the desk may abort.
   }
@@ -105,7 +120,8 @@ export function rfqActions(r: RfqEntry, nowSec: number): CustomerAction[] {
   return r.status === "quoted" && r.validUntil !== undefined && r.validUntil > nowSec ? ["accept"] : [];
 }
 
-export function orderNext(o: OrderLike): { actor: Actor; hint: NextHint } {
+export function orderNext(o: OrderLike, nowSec = clock()): { actor: Actor; hint: NextHint } {
+  if (orderExpired(o, nowSec)) return { actor: "none", hint: "quoteExpired" };
   switch (o.status) {
     case "SETTLED":
       return { actor: "none", hint: o.direction === "on-ramp" ? "settledIn" : "settledOut" };

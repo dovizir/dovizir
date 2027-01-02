@@ -83,6 +83,7 @@ contract StepRouter {
 
     // TomanEscrow steps and their exact call sizes.
     bytes4 internal constant MARK_SENT = bytes4(keccak256("markSent(uint256,uint256,bytes32,bytes32)"));
+    bytes4 internal constant MARK_SENT_MANY = bytes4(keccak256("markSentMany(uint256,uint256[],bytes32,bytes32)"));
     bytes4 internal constant DISPUTE = bytes4(keccak256("dispute(uint256,uint256,uint8,bytes32)"));
     bytes4 internal constant ADD_EVIDENCE = bytes4(keccak256("addEvidence(uint256,uint256,bytes32)"));
     bytes4 internal constant REFUSE_JUDGE = bytes4(keccak256("refuseJudge(uint256,uint256,address)"));
@@ -145,14 +146,20 @@ contract StepRouter {
         if (target == shopEscrow) return IRoutedBuyerSteps(shopEscrow).takeBuyerStep(who, callData);
         if (target != address(0) && target == sealedPay && value == 0) return _sealedStep(who, data);
         if (target != tomanEscrow || value != 0) return address(0);
-        (bytes4 step, uint256 id, uint256 partId) = _tomanStep(data);
+        (bytes4 step, uint256 id, uint256[] memory partIds) = _tomanStep(data);
         if (step == 0) return address(0);
-        payer = partyStep(id, partId, who, step);
-        if (payer == address(0)) return payer;
-        bytes32 key = keccak256(abi.encode(id, partId, step, who));
+        // Every part must be due before any try is counted.
+        for (uint256 i; i < partIds.length; ++i) {
+            payer = partyStep(id, partIds[i], who, step);
+            if (payer == address(0)) return payer;
+        }
+        for (uint256 i; i < partIds.length; ++i) {
+            bytes32 key = keccak256(abi.encode(id, partIds[i], step, who));
+            require(stepTries[key] < STEP_TRIES, "Toman: step budget");
+            stepTries[key] += 1;
+        }
         uint256 day = block.timestamp / 1 days;
-        require(stepTries[key] < STEP_TRIES && stepsOn[payer][who][day] < STEPS_PER_DAY, "Toman: step budget");
-        stepTries[key] += 1;
+        require(stepsOn[payer][who][day] < STEPS_PER_DAY, "Toman: step budget");
         stepsOn[payer][who][day] += 1;
         // Below the largest op's cost the paymaster may fall back to what the
         // tank holds back for account security, or to the maintainer's
@@ -217,22 +224,34 @@ contract StepRouter {
         }
     }
 
-    /// A fixed-size TomanEscrow step: its selector, deal and part; else zero.
-    function _tomanStep(bytes memory data) internal pure returns (bytes4 step, uint256 id, uint256 partId) {
-        if (data.length < 36) return (bytes4(0), 0, 0);
+    /// A TomanEscrow step of exactly the size of its arguments: its selector,
+    /// deal and part; else zero. markSentMany is MARK_SENT for each of its parts.
+    function _tomanStep(bytes memory data) internal pure returns (bytes4 step, uint256 id, uint256[] memory partIds) {
+        if (data.length < 36) return (bytes4(0), 0, partIds);
         step = bytes4(data);
         uint256 want;
         if (step == PAY_OUT) want = 36;
         else if (step == DRAW_JUDGES) want = 68;
         else if (step == ADD_EVIDENCE || step == REFUSE_JUDGE) want = 100;
         else if (step == MARK_SENT || step == DISPUTE) want = 132;
-        if (want == 0 || data.length != want) return (bytes4(0), 0, 0);
+        else if (step == MARK_SENT_MANY && data.length > 164) {
+            // The list is the call's tail: its offset is 128, its length at 132.
+            uint256 offset;
+            assembly {
+                offset := mload(add(data, 68))
+                partIds := add(data, 164)
+            }
+            if (offset == 128 && partIds.length == data.length / 32 - 5) want = 164 + 32 * partIds.length;
+        }
+        if (want == 0 || data.length != want) return (bytes4(0), 0, partIds);
         assembly {
             id := mload(add(data, 36))
         }
+        if (step == MARK_SENT_MANY) return (MARK_SENT, id, partIds);
+        partIds = new uint256[](1);
         if (want > 36) {
             assembly {
-                partId := mload(add(data, 68))
+                mstore(add(partIds, 32), mload(add(data, 68)))
             }
         }
     }

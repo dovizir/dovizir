@@ -10,7 +10,9 @@
 # ~/dovizir-prod/sarraf-profiles.json and its ~/dovizir-prod/sarraf-logos/) are
 # NOT in the DB: they go into files-<ts>.tar.gz, with paths relative to the
 # DB's parent's parent (~/dovizir-prod), so `tar -xzf` there restores them.
-# Restore: gunzip -c indexer-<ts>.db.gz > state/indexer-42220.db (indexer stopped),
+# Restore: stop the indexer, gunzip -c indexer-<ts>.db.gz > state/indexer-42220.db.new,
+# rm -f state/indexer-42220.db-wal state/indexer-42220.db-shm (or SQLite replays
+# the old log over the copy), mv the .new file over state/indexer-42220.db,
 # tar -xzf files-<ts>.tar.gz -C ~/dovizir-prod, start the indexer.
 set -euo pipefail
 # The copies hold what the DB holds (bank details, receipts, names, push

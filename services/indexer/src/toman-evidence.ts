@@ -61,8 +61,8 @@ export interface PartHistory {
   sentTx: string | null;
   /** Evidence events of this part: fingerprint → who and where. */
   evidence: { hash: string; by: string; block: number; at: number }[];
-  /** The decision's record: the judge and the written reason's fingerprint. */
-  decision: { judge: string; ref: string; block: number; at: number } | null;
+  /** The decision's record: the judge and the written reason's fingerprint (null: the judge gave none). */
+  decision: { judge: string; ref: string | null; block: number; at: number } | null;
 }
 
 /** Who an address is in this deal (never shown as an address). */
@@ -125,16 +125,15 @@ export function historyOf(logs: EscrowLog[], partId: number, deal: ChainDeal, pa
           // By silence: the one who settled it did not confirm anything.
           if (silentTx === l.tx) steps.push({ ...base, kind: "received-by-silence", by: { role: "anyone", name: null } });
           else steps.push({ ...base, kind: "confirmed", by: who(by) });
-        } else if (st === 3 && ref !== ZERO32) {
+        } else if (st === 3 && state === 3) {
+          // A part is disputed once at most: "disputed" again is a judge's decision, also without a reason.
+          const reason = ref === ZERO32 ? null : ref;
           decidedTx = l.tx;
-          decision = { judge: lc(by), ref, block: l.block, at: l.time };
-          steps.push({ ...base, kind: "decided", by: who(by), ref });
+          decision = { judge: lc(by), ref: reason, block: l.block, at: l.time };
+          steps.push({ ...base, kind: "decided", by: who(by), ...(reason ? { ref: reason } : {}) });
         } else if (st === 4) steps.push({ ...base, kind: "undecided", by: who(by) });
         else if (st === 5) closer = { by: lc(by), tx: l.tx };
-        if (st !== 5 && !(st === 3 && ref !== ZERO32)) {
-
-          state = st;
-        }
+        if (st !== 5) state = st;
         break;
       }
       case "Disputed": {
@@ -313,7 +312,7 @@ export async function evidenceFile(
   }
   let decision: EvidenceFileInput["decision"] = null;
   if (h.decision) {
-    const r = reasonByHash(db, key, h.decision.ref);
+    const r = h.decision.ref ? reasonByHash(db, key, h.decision.ref) : null;
     const toPayee = h.result?.toPayee ?? 0n;
     const check: HashCheck = !r || r.text === null ? "missing" : reasonHashOf(dealId, partId, toPayee, r.text) === h.decision.ref ? "ok" : "changed";
     decision = { judge: who(h.decision.judge), text: r?.text ?? null, hash: h.decision.ref, check };
@@ -362,7 +361,7 @@ export async function evidenceFile(
     fingerprints: [
       ...images.map((i) => ({ kind: i.kind, hash: i.hash, check: i.check, block: i.onChain?.block ?? null })),
       ...notes.map((x) => ({ kind: "note", hash: x.hash, check: x.check, block: x.onChain?.block ?? null })),
-      ...(decision ? [{ kind: "reason", hash: decision.hash, check: decision.check, block: h.decision!.block }] : []),
+      ...(decision?.hash ? [{ kind: "reason", hash: decision.hash, check: decision.check, block: h.decision!.block }] : []),
     ],
     codes: codes.map((c) => ({ label: c.label, check: c.check })),
     generatedAt: now,

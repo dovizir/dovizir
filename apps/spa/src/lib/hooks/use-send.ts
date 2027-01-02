@@ -1,13 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { useAccount, useSignTypedData, useWriteContract } from "wagmi";
+import { useAccount, usePublicClient, useSignTypedData, useWriteContract } from "wagmi";
 import {
   buildTransferAuthorization,
+  getChainId,
   iouTokenAbi,
   type Hex,
   type TransferAuthorization,
 } from "@dovizir/sdk";
+import type { OrderRecord } from "@/lib/ramp";
+import { rememberedSent, rememberSent, sentKey } from "@/lib/v1d/sent";
 import { useAddresses } from "./use-addresses";
 import { useIouBalance, type TrancheBalance } from "./use-iou-balance";
 
@@ -30,6 +33,7 @@ function pickTranche(byTranche: TrancheBalance[], amount: bigint) {
  */
 export function useSend() {
   const { address } = useAccount();
+  const publicClient = usePublicClient();
   const { addresses, deployed } = useAddresses();
   const { byTranche } = useIouBalance();
   const { writeContractAsync, isPending: isSending } = useWriteContract();
@@ -53,6 +57,23 @@ export function useSend() {
       functionName: "safeTransferFrom",
       args: [address!, to, tranche.id, amount, "0x"],
     });
+  }
+
+  /**
+   * Cash-out: the transfer, then its report. Once the transfer has a hash it is
+   * remembered for this order, and trying again only reports it. It stays
+   * remembered after the report: the page may still show the order as unpaid.
+   */
+  async function sendForOrder(o: OrderRecord, report: (txHash: Hex) => Promise<unknown>) {
+    const key = sentKey(getChainId(), address!, `order.${o.id}`);
+    let hash = rememberedSent(key)?.hash;
+    // Refused by the chain: nothing moved, so it may be sent again.
+    if (hash && (await publicClient?.getTransactionReceipt({ hash }).catch(() => null))?.status === "reverted") hash = undefined;
+    if (!hash) {
+      hash = await sendDirect(o.sarraf as Hex, BigInt(o.usdtAmount));
+      rememberSent(key, { hash, at: Date.now() });
+    }
+    await report(hash);
   }
 
   /** Courier path, step 1: sign the offline authorization. */
@@ -87,6 +108,7 @@ export function useSend() {
 
   return {
     sendDirect,
+    sendForOrder,
     signCourierAuthorization,
     relayAuthorization,
     signed,

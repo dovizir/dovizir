@@ -237,17 +237,21 @@ async function main() {
   const isCertified = (sarraf: string) => certStatus(recentEvents(), sarraf);
   // Off-ramp IOU reports: the receipt must show a successful IOU transfer of
   // the order amount from the customer to the sarraf (TransferSingle/Batch
-  // logs of OUR IouToken; the tx sender may be a bundler for smart accounts).
-  const verifyIouTransfer = async (q: { txHash: string; from: string; to: string; amount: bigint }) => {
+  // logs of OUR IouToken; the tx sender may be a bundler for smart accounts),
+  // mined no earlier than `since`: an older transfer paid for something else.
+  const verifyIouTransfer = async (q: { txHash: string; from: string; to: string; amount: bigint; since: number; notAfter?: number }) => {
     const iou = cfg.addresses.iouToken.toLowerCase();
     if (iou === ZERO) return "IOU token not configured";
-    let rc;
+    let rc, block;
     try {
       rc = await chainClient.waitForTransactionReceipt({ hash: q.txHash as `0x${string}`, timeout: 20_000 });
+      block = await chainClient.getBlock({ blockNumber: rc.blockNumber });
     } catch {
       return "transaction not found on-chain (yet)";
     }
     if (rc.status !== "success") return "transaction failed on-chain";
+    if (Number(block.timestamp) < q.since) return "that transfer is older than the order";
+    if (q.notAfter !== undefined && Number(block.timestamp) > q.notAfter) return "the hawala was sent after the time for this price was over";
     const logs = parseEventLogs({ abi: iouTransferAbi, logs: rc.logs.filter((l) => l.address.toLowerCase() === iou) });
     let moved = 0n;
     for (const l of logs) {

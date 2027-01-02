@@ -8,7 +8,7 @@ import { registerShopRoutes } from "../src/shop.js";
 import type { IndexedEvent } from "../src/types.js";
 
 const a = (n: number) => `0x${n.toString(16).padStart(40, "0")}`;
-const BUYER = a(1), SHOP = a(2), SARRAF = a(3), MAINTAINER = a(4), STRANGER = a(5);
+const BUYER = a(1), SHOP = a(2), SARRAF = a(3), MAINTAINER = a(4), STRANGER = a(5), OTHER_SHOP = a(6);
 const SALT = `0x${"ab".repeat(16)}`;
 const Z = `0x${"0".repeat(64)}`;
 
@@ -83,6 +83,31 @@ describe("shop routes", () => {
     const forged = await note(STRANGER, "not the buyer's words");
     upsertEvents(db, [paid(forged)]);
     expect((await me(BUYER)).orders[0].details).toBeNull();
+  });
+
+  it("never shows a text whose hash was copied from another order", async () => {
+    const { db, note, me } = await setup();
+    const details = await note(BUYER, "insulin, 12 Palm Street");
+    const track = await note(SHOP, "tracking 998877");
+    const ruling = await note(SARRAF, "the box was broken");
+    const other = { buyer: STRANGER, shop: SHOP, sarraf: SARRAF, trancheId: "7", amount: "1", shipDays: "3" };
+    upsertEvents(db, [
+      paid(details),
+      status(3, SHOP, track),
+      status(8, SARRAF, ruling),
+      // A buyer pays the same shop with the hashes of its and its sarraf's texts.
+      ev("OrderPaid", { id: "2", ...other, detailsHash: track }),
+      ev("OrderPaid", { id: "3", ...other, detailsHash: ruling }),
+      // Another shop ships to the same buyer with the hash of that buyer's order.
+      ev("OrderPaid", { id: "4", ...other, buyer: BUYER, shop: OTHER_SHOP, detailsHash: Z }),
+      status(3, OTHER_SHOP, details, "0", "4"),
+    ]);
+    const texts = async (who: string) =>
+      (await me(who)).orders.map((o: { details: string | null; steps: { text: string | null }[] }) => [o.details, ...o.steps.map((s) => s.text)]);
+    expect(await texts(STRANGER)).toEqual([[null, null], [null, null]]);
+    expect(await texts(OTHER_SHOP)).toEqual([[null, null, null]]);
+    // The order the texts were written for still shows them.
+    expect((await texts(SHOP)).at(-1)).toEqual(["insulin, 12 Palm Street", "insulin, 12 Palm Street", "tracking 998877", "the box was broken"]);
   });
 
   it("follows the order; added evidence does not restart the clock; claims net out", async () => {

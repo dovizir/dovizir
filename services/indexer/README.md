@@ -98,6 +98,8 @@ until acknowledged, 12 times at most; the rest in one daily summary. A push says
 - A `meta.lastBlock` cursor tracks progress. Each poll rewinds the cursor by
   `REORG_DEPTH`, deletes that tail, and re-reads it, so a shallow reorg
   self-heals without a full resync.
+- A range the RPC refuses (providers cap the results of one `getLogs`) is halved
+  until it fits. IouToken approvals are not indexed.
 - Block timestamps are resolved and cached per block (needed for the TWAB).
 
 ## Derived state
@@ -156,13 +158,13 @@ maintainer do. The chain stays public; this governs what the service hands out. 
 | GET    | `/directory/handle/:handle` | the maintainer's session: whose it is, for a revoke  |
 | POST   | `/directory/token`   | session: a 15-minute opaque pay target                     |
 | POST   | `/directory/resolve` | session of a member or sarraf, rate-limited per account and IP: `{q}` = @handle, ~token, sarraf slug, phone or email |
-| POST   | `/directory/register` | phone/email of a member, by its certified sarraf (session); an entry of another sarraf or its member is refused. The operator token may correct any entry |
+| POST   | `/directory/register` | phone/email of a member, by its certified sarraf (session); an entry of another sarraf or its member is refused. Rate-limited per sarraf, refusals included (`REGISTRATIONS` in `src/directory.ts`). The operator token may correct any entry |
 | GET    | `/admin/sarrafs`     | certified sarrafs; with the maintainer's session all of them (`all: true`) and their business approvals |
 | POST   | `/business-details`  | a sarraf sets or deletes the details of its business, signed (`BusinessDetails`); 10 changes a day |
 | POST   | `/business-details/request` | what has to change, signed by the business approver, or by the maintainer while nobody is named (`BusinessChangeRequest`) |
 | POST   | `/business-details/seen` | session of whoever decides: the version on the screen an approval is signed from; an approval answers that version only |
 | GET    | `/business-details/:sarraf` | session of that sarraf; of the maintainer or the business approver (with every version); or the evidence collector's token while a check of that sarraf is open |
-| POST   | `/members/join`      | a signed join request; for an uncertified sarraf with the account's `consent` (the registry checks it). Deleted when the sarraf adds or dismisses the account, or after 30 days |
+| POST   | `/members/join`      | a signed join request; for an uncertified sarraf with the account's `consent` (the registry checks it). Deleted when the sarraf adds or dismisses the account, or after 30 days. 429 past 10 an hour per IP; 503 while 200 wait for that sarraf (or 20,000 in all, unless that sarraf has deposited) |
 | GET    | `/sarraf-slug/:slug` | the sarraf behind an invite link                           |
 | POST   | `/sarraf-requests`   | public `/ask` form: `{city, sarrafName, sarrafContact?, visitorContact?, mayTellSarraf?}`; rate-limited, encrypted, deleted after 90 days |
 | GET    | `/admin/sarraf-requests` | maintainer session: the list; `POST …/:id/contacted {contacted}` marks, `DELETE …/:id` deletes |

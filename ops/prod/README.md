@@ -194,6 +194,8 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
        recovers over the op's hash, checked by the guard (Solady tries ecrecover before ERC-1271, so that is final
        on-chain). Without this, a stranger's self-paid CSW with a timestamp-dependent ERC-1271 owner reverted 6 of 6 and
        11 of 11 of our bundles on a fork (about 0.056 CELO of executor gas each, nothing for the attacker).
+     - An op whose `maxFeePerGas` is below the latest base fee is refused: the EntryPoint refunds the executor at the op's
+       own price, so an op offering 0 cost its tank nothing and the executor everything.
      - `eip7702Auth` is refused, and the guard rate-limits every call before any upstream call: every bundler call costs
        Alto several paid-RPC calls, and `/_bundler` is outside `RPC_RATE_PER_MIN_GLOBAL`. rc4 replaced rc3's single
        global bucket (`BUNDLER_RATE_PER_MIN_GLOBAL`, which ~5 IPs could drain for every member; it is now ignored, with a
@@ -270,9 +272,9 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
      subnet's share of the lane. A lane keyed on a verified signature would close this; it is not built.
    - **Volumetric floods** (more requests than the box can parse) are below this layer: Caddy and the host, or a CDN.
 
-   **Sizing to the RPC plan.** Rough paid-RPC cost per admitted call: estimate ~3–5, send ~3 (guard reads) + ~3 (Alto's
+   **Sizing to the RPC plan.** Rough paid-RPC cost per admitted call: estimate ~3–5, send ~4 (guard reads) + ~3 (Alto's
    simulation) + its share of the bundle, receipt / byHash ~1 (`eth_getLogs`), chainId / entry points / status ~0. So the
-   worst sustained load on the plan is about `5 × READ + 6 × (KNOWN + SEND)` paid calls/minute through `/_bundler`, plus
+   worst sustained load on the plan is about `5 × READ + 7 × (KNOWN + SEND)` paid calls/minute through `/_bundler`, plus
    `RPC_RATE_PER_MIN_GLOBAL` through `/_rpc`, plus the indexer and health. Pick the lane sizes so that sum fits the
    plan's per-minute limit with headroom, then check the guarantee: a member needs ~1 send per payment (known lane) and
    ~1 estimate + ~5 receipt polls (read lane) within ~10 s. Raising a lane raises both the protected client count and the
@@ -425,7 +427,11 @@ chain is the source of truth for balances; the DB holds rates, ramp orders and t
 Restore (rehearsed by the dress rehearsal: a second indexer on the restored copy serves identical state):
 ```bash
 ops/prod/stack.sh stop indexer
-gunzip -c ~/dovizir-prod/backups/indexer-<ts>.db.gz > ~/dovizir-prod/state/indexer-42220.db
+# The stopped indexer leaves its write-ahead log (-wal, -shm); SQLite would replay it over the restored file.
+# Unpack first: with a wrong <ts> the old database and its log stay as they are.
+gunzip -c ~/dovizir-prod/backups/indexer-<ts>.db.gz > ~/dovizir-prod/state/indexer-42220.db.new &&
+  rm -f ~/dovizir-prod/state/indexer-42220.db-wal ~/dovizir-prod/state/indexer-42220.db-shm &&
+  mv ~/dovizir-prod/state/indexer-42220.db.new ~/dovizir-prod/state/indexer-42220.db
 tar -xzf ~/dovizir-prod/backups/files-<ts>.tar.gz -C ~/dovizir-prod
 ops/prod/stack.sh start indexer        # needs the SAME indexer-secrets.env (the pepper)
 ```

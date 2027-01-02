@@ -13,9 +13,10 @@ import {
   rampBankPayload,
   type RampAuthAction,
 } from "@dovizir/sdk";
-import { openDb } from "../src/db.js";
-import { getFirmQuote, initRampSchema, insertOrder, insertRfq } from "../src/ramp-store.js";
-import { MAX_OPEN_RFQS, OPEN_RFQ_WINDOW_SECONDS, registerRampRoutes } from "../src/ramp-routes.js";
+import { openDb, upsertEvents } from "../src/db.js";
+import { findTransfers } from "../src/activity.js";
+import { getFirmQuote, getOrder, initRampSchema, insertOrder, insertRfq, listRfqs } from "../src/ramp-store.js";
+import { MAX_OPEN_RFQS, OPEN_RFQ_WINDOW_SECONDS, ORDER_LATE_SECONDS, ORDER_PAY_WINDOW_SECONDS, registerRampRoutes } from "../src/ramp-routes.js";
 import { registerTradeRoutes } from "../src/trade-routes.js";
 
 const CHAIN = 31337;
@@ -34,7 +35,7 @@ type Chain = { verifyTypedData: (x: any) => Promise<boolean> }; // eslint-disabl
 const dbOf = new WeakMap<object, ReturnType<typeof openDb>>();
 const setupDb = (app: object) => dbOf.get(app)!;
 
-type IouCheck = { txHash: string; from: string; to: string; amount: bigint };
+type IouCheck = { txHash: string; from: string; to: string; amount: bigint; since: number; notAfter?: number };
 interface SetupOpts {
   sessionRate?: { burst: number; perSecond: number };
   /** Certified sarrafs (lower-case). Default: the test sarraf only. */
@@ -367,6 +368,14 @@ describe("private reads (session token)", () => {
     expect((await app.inject({ method: "POST", url: "/session", payload: { party: sarraf.address, nonce: foreign, signature: sig2 } })).statusCode).toBe(401);
   });
 
+  it("nobody signs in as the zero address, though the chain's validator says yes to it", async () => {
+    // viem's on-chain validator compares ecrecover's answer with the signer, and a broken signature recovers to zero.
+    const { app } = setup({ verifyTypedData: async (x) => BigInt(x.address) === 0n });
+    const { nonce } = (await app.inject({ method: "POST", url: "/session/challenge" })).json();
+    const body = { party: `0x${"00".repeat(20)}`, nonce, signature: `0x${"00".repeat(64)}1b` };
+    expect((await app.inject({ method: "POST", url: "/session", payload: body })).statusCode).toBe(401);
+  });
+
   it("tokens and challenges expire", async () => {
     const { app, clock, id } = await withBankedOrder();
     const token = (await login(app, sarraf)).json().token;
@@ -446,6 +455,30 @@ describe("POST /rfq needs the customer's session", () => {
     clock.t = NOW + OPEN_RFQ_WINDOW_SECONDS + 1;
     const fresh = (await login(app, customer)).json().token;
     expect((await app.inject({ method: "POST", url: "/rfq", payload: body(), headers: bearer(fresh) })).statusCode).toBe(201);
+  });
+
+  it("amounts are short digit strings and the body is small: nobody can store megabytes", async () => {
+    const { app, db } = setup();
+    const cust = (await login(app, customer)).json().token;
+    const file = async (extra: object) =>
+      (await app.inject({ method: "POST", url: "/rfq", payload: { ...body(), ...extra }, headers: bearer(cust) })).statusCode;
+    expect(await file({ usdtAmount: "1".repeat(500_000) })).toBe(413);
+    for (const bad of ["1".repeat(31), "-1", "1.5", "0x10", "abc"]) {
+      expect(await file({ usdtAmount: bad })).toBe(400);
+      expect(await file({ usdtAmount: undefined, fiatAmount: bad })).toBe(400);
+    }
+    expect(listRfqs(db, {})).toHaveLength(0);
+    expect(await file({ usdtAmount: "1".repeat(30) })).toBe(201);
+    expect(await file({ usdtAmount: undefined, fiatAmount: "1".repeat(30) })).toBe(201);
+  });
+
+  it("the bank text sent with an acceptance is capped like the one of /orders/:id/bank", async () => {
+    const { app } = setup();
+    const cust = (await login(app, customer)).json().token;
+    const accept = async (customerBank: string) =>
+      (await app.inject({ method: "POST", url: "/orders", payload: { quoteId: randomQuoteId(), customerBank }, headers: bearer(cust) })).statusCode;
+    expect(await accept("x".repeat(501))).toBe(400);
+    expect(await accept("x".repeat(500))).toBe(404); // well-formed, but no such quote
   });
 });
 
@@ -605,6 +638,51 @@ describe("phishing desk: uncertified keys get nowhere", () => {
     certified.clear();
     expect((await app.inject({ method: "GET", url: "/rates" })).json().rates).toHaveLength(0);
   });
+
+  it("a rate that is not a plain number is refused, however well signed", async () => {
+    const { app } = setup();
+    const { buildIndicativeRateTypedData } = await import("@dovizir/sdk");
+    let nonce = 0;
+    const send = async (over: { buyRate?: string; sellRate?: string }) => {
+      const rate = { sarraf: sarraf.address, fiat: "IRR", buyRate: "2900000", sellRate: "2920000", minUsdt: "1", maxUsdt: "10", ...over };
+      const sig = await sarraf.signTypedData(buildIndicativeRateTypedData({ ...rate, effectiveFrom: BigInt(NOW), nonce: BigInt(++nonce) }, CHAIN, GUARD) as never);
+      return (await app.inject({ method: "POST", url: "/rates", payload: { rate: { ...rate, effectiveFrom: NOW, nonce }, signature: sig } })).statusCode;
+    };
+    for (const bad of ["2,920,000", "x", "", "-1", "0x10", "1e6", "1.", ".5", "1.2.3", " 1", "1\n", "9".repeat(16)]) {
+      expect(await send({ sellRate: bad }), bad).toBe(400);
+      expect(await send({ buyRate: bad }), bad).toBe(400);
+    }
+    expect(await send({ sellRate: "2920000.50" })).toBe(201);
+  });
+});
+
+describe("a firm quote is single-use over HTTP", () => {
+  it("one signed quote binds once, however its quoteId is spelled", async () => {
+    const { app, db } = setup();
+    const token = (await login(app, customer)).json().token;
+    const quoteId: `0x${string}` = `0x${"ab".repeat(32)}`;
+    const quote = {
+      sarraf: sarraf.address, customer: customer.address, direction: "on-ramp" as const,
+      usdtAmount: "1000000", fiatAmount: "1000", validUntil: BigInt(NOW + 600), quoteId, nonce: 1n,
+    };
+    const signature = await sarraf.signTypedData(buildFirmQuoteTypedData(quote, CHAIN, GUARD));
+    const post = (id: string) => {
+      const rfq = insertRfq(db, { sarraf: sarraf.address, customer: customer.address, direction: "on-ramp", fiat: "IRR", usdtAmount: "1000000" }, NOW);
+      return app.inject({
+        method: "POST", url: `/rfq/${rfq.id}/quote`,
+        payload: { quote: { ...quote, quoteId: id, validUntil: NOW + 600, nonce: 1 }, signature },
+      });
+    };
+    const accept = (id: string) =>
+      app.inject({ method: "POST", url: "/orders", payload: { quoteId: id }, headers: { authorization: `Bearer ${token}` } });
+    // The signature covers the 32 bytes, so every spelling is the same quote.
+    const upper = `0x${"AB".repeat(32)}`;
+    const mixed = `0x${"aB".repeat(32)}`;
+    expect((await post(upper)).statusCode).toBe(201);
+    for (const id of [upper, quoteId, mixed]) expect((await post(id)).statusCode, id).toBe(409);
+    expect((await accept(mixed)).statusCode).toBe(201);
+    for (const id of [upper, quoteId, mixed]) expect((await accept(id)).statusCode, id).toBe(409);
+  });
 });
 
 describe("off-ramp IOU report is verified on-chain", () => {
@@ -623,7 +701,7 @@ describe("off-ramp IOU report is verified on-chain", () => {
     const ok = await report(TX);
     expect(ok.statusCode).toBe(200);
     expect(ok.json().status).toBe("IOU_SENT");
-    expect(seen[1]).toMatchObject({ from: customer.address.toLowerCase(), to: sarraf.address.toLowerCase(), amount: 1000000n });
+    expect(seen[1]).toMatchObject({ from: customer.address.toLowerCase(), to: sarraf.address.toLowerCase(), amount: 1000000n, since: NOW - 60 });
     // The same tx cannot pay a second order.
     const id2 = await order("off-ramp");
     expect((await report(TX, id2)).statusCode).toBe(409);
@@ -669,5 +747,60 @@ describe("session cap refuses instead of evicting", () => {
     expect((await app.inject({ method: "GET", url: "/orders", headers: { authorization: `Bearer ${a}` } })).statusCode).toBe(200);
     clock.t += 1801;
     expect((await login(app, stranger, stranger.address, "10.0.0.3")).statusCode).toBe(200);
+  });
+});
+
+describe("an accepted firm price ends", () => {
+  const TX = "0x" + "aa".repeat(32);
+  const LATE = ORDER_PAY_WINDOW_SECONDS + ORDER_LATE_SECONDS;
+  const accepted = async (direction: "on-ramp" | "off-ramp", minedAt = NOW) => {
+    // The stub stands for server.ts: a transfer mined after `notAfter` is refused.
+    const s = setup(undefined, undefined, {
+      verifyIouTransfer: async (q) => (q.notAfter !== undefined && minedAt > q.notAfter ? "sent too late" : null),
+    });
+    const id = await s.order(direction);
+    const signed = { expiresAt: NOW + LATE + 300 };
+    return {
+      ...s, id,
+      receipt: async () => s.app.inject({ method: "POST", url: `/orders/${id}/receipt`, payload: await upload(customer, id, PNG, signed) }),
+      report: async () => s.app.inject({ method: "POST", url: `/orders/${id}/iou-sent`, payload: { txHash: TX, auth: await auth(customer, id, "iou-sent", TX, signed) } }),
+    };
+  };
+
+  it("both parties read the deadline on the order", async () => {
+    const { app, id } = await accepted("on-ramp");
+    for (const who of [customer, sarraf]) {
+      const headers = { authorization: `Bearer ${(await login(app, who)).json().token}` };
+      expect((await app.inject({ method: "GET", url: `/orders/${id}`, headers })).json().order.payBy).toBe(NOW + ORDER_PAY_WINDOW_SECONDS);
+    }
+  });
+
+  it("cash-in: a receipt is taken until the deadline and refused after it", async () => {
+    const inTime = await accepted("on-ramp");
+    inTime.clock.t = NOW + LATE;
+    expect((await inTime.receipt()).statusCode).toBe(201);
+    const late = await accepted("on-ramp");
+    late.clock.t = NOW + LATE + 1;
+    expect((await late.receipt()).statusCode).toBe(410);
+    expect(getOrder(late.db, late.id)).toMatchObject({ status: "QUOTED", receiptId: undefined });
+  });
+
+  it("cash-out: the time of the transfer counts, not the time of the report", async () => {
+    const late = await accepted("off-ramp", NOW + LATE + 1);
+    late.clock.t = NOW + LATE + 2;
+    expect((await late.report()).statusCode).toBe(422);
+    expect(getOrder(late.db, late.id)!.status).toBe("QUOTED");
+    const inTime = await accepted("off-ramp", NOW + 60);
+    inTime.clock.t = NOW + LATE + 2;
+    expect((await inTime.report()).json().status).toBe("IOU_SENT");
+  });
+
+  it("findTransfers skips a transfer mined after the deadline", () => {
+    const { db } = setup();
+    const args = { from: customer.address, to: sarraf.address, value: "5" };
+    upsertEvents(db, [100, 200].map((t) => ({
+      contract: "iouToken", event: "TransferSingle", blockNumber: t, blockTime: t, logIndex: 0, txHash: `0x${t}`, args,
+    })) as never);
+    expect(findTransfers(db, { from: customer.address, to: sarraf.address, amount: 5n, since: 50, until: 150 })).toEqual(["0x100"]);
   });
 });

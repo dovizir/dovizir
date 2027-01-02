@@ -213,6 +213,19 @@ describe("toman disputes", () => {
     expect((await x.as(judgeB, "GET", "/toman/disputes")).json()).toMatchObject({ judging: { on: true, pool: 2 }, disputes: [{ role: "judge", judgeSlot: 2 }] });
   });
 
+  it("an empty field of the escrow is nobody: the zero address has no role", async () => {
+    const x = setup();
+    const read = async () => (await x.as({ address: ZERO }, "GET", "/toman/disputes/7/0")).statusCode;
+    x.disputeOnChain(lo(cust), 1);
+    expect(await read()).toBe(404); // judges not drawn yet
+    x.draw();
+    x.part.judge2 = ZERO;
+    expect(await read()).toBe(404); // one eligible sarraf: one judge
+    x.part.payer = ZERO;
+    x.part.state = "waiting";
+    expect(await read()).toBe(404); // an order's part without a representative
+  });
+
   it("evidence: fingerprints, one use, 24 hours, and the sender's own until the escrow records it", async () => {
     const x = setup();
     const img = png("statement-line");
@@ -274,6 +287,24 @@ describe("toman disputes", () => {
     expect(v.result).toEqual({ toPayee: "2500000", toOwner: "2500000", by: "judge2", reason: body.text });
     // The judge who decided still reads its case.
     expect((await x.as(judgeB, "GET", "/toman/disputes/7/0")).statusCode).toBe(200);
+  });
+
+  it("a judge who decides without a reason (a zero hash) still decided: never shown as a split both sides signed", async () => {
+    const x = setup();
+    x.disputeOnChain(lo(cust), 1);
+    x.draw();
+    x.warp(DAY + 10);
+    x.close(lo(judgeA), 2_000_000n, `0x${"0".repeat(64)}`);
+    const v = (await x.as(cust, "GET", "/toman/disputes/7/0")).json();
+    expect(v.result).toEqual({ toPayee: "2000000", toOwner: "3000000", by: "judge1", reason: null });
+    expect(v.steps.map((s: { kind: string }) => s.kind)).toEqual(["opened", "sent", "disputed", "judges-drawn", "decided"]);
+    expect(v.steps.at(-1)).toMatchObject({ by: "judge", slot: 1, amounts: { toPayee: "2000000", toOwner: "3000000" } });
+    const pdf = await x.as(cust, "GET", "/toman/disputes/7/0/pdf");
+    expect(pdf.statusCode).toBe(200);
+    const records = JSON.parse(extractEmbeddedFiles(pdf.rawPayload).find((f) => f.name === "records.json")!.bytes.toString());
+    expect(records.part.outcome).toBe("judge1");
+    expect(records.steps.at(-1)).not.toHaveProperty("ref");
+    expect(records.fingerprints.map((f: { kind: string }) => f.kind)).toEqual(["receipt"]); // no reason to check
   });
 
   it("while sent, both sides see what silence does and the escrow's exact time", async () => {
@@ -493,6 +524,17 @@ describe("toman disputes", () => {
     await x.r.syncAll();
     const list = (await x.as(judgeA, "GET", "/toman/disputes")).json().disputes;
     expect(list).toMatchObject([{ dealId: "7", partId: 0, role: "judge", state: "disputed", toman: "1450000" }]);
+  });
+  it("a picture whose pixels do not decode does not keep the places of the evidence file", async () => {
+    const x = setup();
+    // 10×10 with an alpha channel; its IDAT is not zlib data (the checksums are not read).
+    const broken = Buffer.from(`89504e470d0a1a0a0000000d494844520000000a0000000a0806000000000000000000000849444154${"00".repeat(12)}0000000049454e4400000000`, "hex");
+    const up = await x.as(cust, "POST", "/toman/disputes/7/0/evidence", { image: dataUrl(broken) });
+    expect(up.statusCode).toBe(201);
+    x.disputeOnChain(lo(cust), 1, up.json().hash);
+    const both = await Promise.all([1, 2].map(() => x.as(cust, "GET", "/toman/disputes/7/0/pdf")));
+    expect(both.map((q) => q.statusCode)).toEqual([200, 200]);
+    expect((await x.as(shop, "GET", "/toman/disputes/7/0/pdf")).statusCode).toBe(200);
   });
   it("the evidence file is rate limited; without the escrow's history no partial view is shown", async () => {
     const x = setup();

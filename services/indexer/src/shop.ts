@@ -9,8 +9,9 @@
  *
  * Who reads what: an order and its texts, only its buyer, its shop, its sarraf
  * and the maintainer. The buyer and the shop see each other by @handle: no
- * address and no transaction hash. A text is shown on an order only when its
- * author is one of those four.
+ * address and no transaction hash. A text is shown on a step only when its
+ * author is the one who put its hash on chain: hashes are public, and anyone
+ * can copy one into an order of their own.
  */
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -174,14 +175,10 @@ export function registerShopRoutes(app: FastifyInstance, deps: ShopDeps): void {
     const note = db.prepare(`SELECT body FROM shop_notes WHERE hash = ? AND author = ?`);
 
     const view = (o: ShopOrder) => {
-      const parties = [o.buyer, o.shop, o.sarraf, maintainer].filter(Boolean) as string[];
-      const text = (ref: string) => {
-        if (ref === ZERO_REF) return null;
-        for (const p of parties) {
-          const row = note.get(ref, p) as { body: string } | undefined;
-          if (row) return row.body;
-        }
-        return null;
+      const text = (ref: string, by: ShopStep["by"]) => {
+        const author = by === "maintainer" ? maintainer : by && o[by];
+        if (ref === ZERO_REF || !author) return null;
+        return (note.get(ref, author) as { body: string } | undefined)?.body ?? null;
       };
       const { buyer, shop, sarraf, detailsHash, steps, ...rest } = o;
       return {
@@ -190,8 +187,8 @@ export function registerShopRoutes(app: FastifyInstance, deps: ShopDeps): void {
         sarrafCanJudge: sarraf !== buyer && sarraf !== shop && (deps.canJudge?.(sarraf) ?? true),
         buyerHandle: handleOfAccount(db, buyer),
         shopHandle: handleOfAccount(db, shop),
-        details: text(detailsHash),
-        steps: steps.map((s) => ({ status: s.status, at: s.at, by: s.by, toBuyer: s.toBuyer, text: text(s.ref) })),
+        details: text(detailsHash, "buyer"),
+        steps: steps.map((s) => ({ status: s.status, at: s.at, by: s.by, toBuyer: s.toBuyer, text: text(s.ref, s.by) })),
       };
     };
 

@@ -9,7 +9,7 @@
  *                             (session of a member or sarraf; rate-limited)
  *   POST /pay/seal            { q, ref, id, amount } → a sealed payment (sealed-pay.ts)
  *   POST /shop/target         { q } → an open shop, to order from it (same session and limits)
- *   POST /directory/register  phone/email → account             (member's certified sarraf, or operator token)
+ *   POST /directory/register  phone/email → account             (member's certified sarraf, rate-limited; or operator token)
  *   GET  /sarraf-slug/:slug   the sarraf behind an invite link  (public: sarraf addresses are)
  *
  * Resolve says who somebody is, not which account: the handle, the sarraf, a
@@ -51,6 +51,7 @@ import {
   registerContact,
   retireHandle,
   spendLookup,
+  spendRegistration,
 } from "./directory.js";
 import { createSeal, initSealedPaySchema, recipientCode, recipientRef, SEAL_PAY_WITHIN_S } from "./sealed-pay.js";
 
@@ -319,6 +320,8 @@ export function registerDirectoryRoutes(app: FastifyInstance, deps: DirectoryDep
       if ((await sponsor(b.data.wallet)) !== who) return reply.code(403).send({ error: "not this sarraf's member" });
       // People pay a phone number on trust, so a newcomer may not say whose it is.
       if (!deps.isCertified(who!)) return reply.code(403).send({ error: "only a certified sarraf registers contacts" });
+      // Counted BEFORE saying whether somebody has it, so refusals spend budget too (anti-enumeration).
+      if (!spendRegistration(db, who!, now())) return reply.code(429).send({ error: "rate limited" });
       // It may follow its own member to a new account, or somebody who has no
       // sarraf now. Never away from another sarraf or its member: the operator
       // settles who owns the number.

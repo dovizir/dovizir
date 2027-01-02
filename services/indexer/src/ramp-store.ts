@@ -158,6 +158,14 @@ export function getIndicativeRate(
   return row ? rowToRate(row) : undefined;
 }
 
+/** A posted rate: plain digits with an optional decimal part. */
+export const RATE_RE = /^\d{1,15}(\.\d{1,15})?$/;
+
+/** A stored rial rate in whole toman; 0 if it is not a number (rows stored before POST /rates checked the format). */
+export function rialRateToToman(rate: string): bigint {
+  return RATE_RE.test(rate) ? BigInt(rate.split(".")[0]!) / 10n : 0n;
+}
+
 export function listIndicativeRates(db: DB, fiat?: string): IndicativeRateRecord[] {
   const rows = (
     fiat
@@ -438,25 +446,46 @@ export function updateOrder(
 
 /**
  * Find the open on-ramp order an Issued(sarraf, to, amount) event settles.
- * Matches a FIAT_CLAIMED order awaiting the Sarraf's on-chain issuance.
+ * Matches a FIAT_CLAIMED order awaiting the Sarraf's on-chain issuance, whose
+ * receipt was there by `issuedAt`: a hand-out never pays for a later order.
  */
 export function findClaimedOnRampOrder(
   db: DB,
   sarraf: string,
   customer: string,
   usdtAmount: string,
+  issuedAt: number,
 ): OrderRecord | undefined {
   const row = db
     .prepare(
-      `SELECT * FROM ramp_orders
-       WHERE direction = 'on-ramp' AND status = 'FIAT_CLAIMED'
-         AND sarraf = ? AND customer = ? AND usdt_amount = ?
-       ORDER BY created_at ASC LIMIT 1`,
+      `SELECT o.* FROM ramp_orders o LEFT JOIN receipts r ON r.id = o.receipt_id
+       WHERE o.direction = 'on-ramp' AND o.status = 'FIAT_CLAIMED'
+         AND o.sarraf = ? AND o.customer = ? AND o.usdt_amount = ?
+         AND COALESCE(r.created_at, o.created_at) <= ?
+       ORDER BY o.created_at ASC LIMIT 1`,
     )
-    .get(sarraf.toLowerCase(), customer.toLowerCase(), usdtAmount) as
+    .get(sarraf.toLowerCase(), customer.toLowerCase(), usdtAmount, issuedAt) as
     | Record<string, unknown>
     | undefined;
   return row ? rowToOrder(row) : undefined;
+}
+
+/** The on-ramp orders that hand-outs of this amount in transaction `txHash` already settled. */
+export function ordersSettledBy(
+  db: DB,
+  txHash: string,
+  sarraf: string,
+  customer: string,
+  usdtAmount: string,
+): OrderRecord[] {
+  const rows = db
+    .prepare(
+      `SELECT * FROM ramp_orders
+       WHERE direction = 'on-ramp' AND status = 'SETTLED' AND lower(issue_tx) = ?
+         AND sarraf = ? AND customer = ? AND usdt_amount = ?`,
+    )
+    .all(txHash.toLowerCase(), sarraf.toLowerCase(), customer.toLowerCase(), usdtAmount) as Record<string, unknown>[];
+  return rows.map(rowToOrder);
 }
 
 // ---------------------------------------------------------------- receipts

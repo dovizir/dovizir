@@ -77,6 +77,8 @@ export interface OrderRecord {
   customerBank?: string;
   /** Optional: older orders predate it. */
   payMethod?: PayMethod;
+  /** Until when the customer may pay (or send the hawala) at this price. */
+  payBy?: number;
   createdAt: number;
   updatedAt: number;
 }

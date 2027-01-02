@@ -634,6 +634,13 @@ describe("flow 4: a customer buys a large amount", () => {
 });
 
 describe("what the reviewer found", () => {
+  it("a long array is refused by its size, before its elements are checked", async () => {
+    const s = setup();
+    const long = Array(20_000).fill(0);
+    expect((await s.post("/toman/orders", cust, { direction: "sell", usdt: "1", accounts: long })).statusCode).toBe(413);
+    expect((await s.post("/toman/orders/x/quote", sarraf, { rate: "290000", workingDays: 1, parts: long })).statusCode).toBe(413);
+  });
+
   /** A 2,000 USDT sale (580,000,000 toman) quoted across the sarraf and three shops. */
   async function quoted(s: ReturnType<typeof setup>, usdt = 2_000n * USDT) {
     await s.nameCheck();

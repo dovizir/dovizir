@@ -648,7 +648,7 @@ export function registerTomanOrderRoutes(app: FastifyInstance, deps: TomanOrderD
     };
   });
 
-  app.post("/toman/orders", async (req, reply) => {
+  app.post("/toman/orders", { bodyLimit: 16 * 1024 }, async (req, reply) => {
     const who = deps.reader(req);
     if (!who) return reply.code(401).send(unauth);
     if (deps.limited(who, reply)) return reply;
@@ -788,7 +788,7 @@ export function registerTomanOrderRoutes(app: FastifyInstance, deps: TomanOrderD
     return planView(p.o, plan(p.o, rate, days), rate, days);
   });
 
-  app.post("/toman/orders/:id/quote", async (req, reply) => {
+  app.post("/toman/orders/:id/quote", { bodyLimit: 16 * 1024 }, async (req, reply) => {
     const who = deps.reader(req);
     const p = party((req.params as { id: string }).id, who, reply);
     if (!p || sarrafOnly(p, reply)) return reply;

@@ -14,6 +14,8 @@ export interface Sent {
   /** Its sender and number, once a node has told them. */
   from?: Hex;
   nonce?: number;
+  /** It was carried out, and is kept for a step that comes after it. */
+  done?: boolean;
 }
 
 export type SentEnd =

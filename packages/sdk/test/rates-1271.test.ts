@@ -54,6 +54,12 @@ describe("rate signatures from smart-account sarrafs", () => {
     expect(await verifyIndicativeRate(rate(SMART), "0x1234", 31337, G, c)).toBe(false);
   });
 
+  it("the zero address signs nothing, even when the chain says yes", async () => {
+    const zero = `0x${"00".repeat(20)}` as const;
+    expect(await verifyIndicativeRate(rate(zero), "0x1234", 31337, G, fakeClient(true))).toBe(false);
+    expect(await verifyFirmQuote({ sarraf: zero } as unknown as FirmQuote, "0x1234", 31337, G, fakeClient(true))).toBe(false);
+  });
+
   it("without a client, plain ECDSA still verifies (back-compat)", async () => {
     const r = rate(eoa.address);
     const sig = await eoa.signTypedData(buildIndicativeRateTypedData(r, 31337, G));

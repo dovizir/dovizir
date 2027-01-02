@@ -89,8 +89,8 @@ const PART_CLOSED = parseAbiItem("event PartClosed(uint256 indexed id, uint256 p
 const PART_STATUS = parseAbiItem("event PartStatus(uint256 indexed id, uint256 partId, uint8 state, address indexed by, bytes32 ref)");
 
 export function viemEscrowChain(client: PublicClient, address: `0x${string}`, iouToken?: `0x${string}`): EscrowChain {
-  const read = <T>(functionName: string, args: readonly unknown[]) =>
-    client.readContract({ address, abi: tomanEscrowAbi, functionName, args } as never) as Promise<T>;
+  const read = <T>(functionName: string, args: readonly unknown[], blockNumber?: bigint) =>
+    client.readContract({ address, abi: tomanEscrowAbi, functionName, args, blockNumber } as never) as Promise<T>;
   return {
     address: lc(address),
     async fundedIn(txHash) {
@@ -134,9 +134,11 @@ export function viemEscrowChain(client: PublicClient, address: `0x${string}`, io
       return [...opened.values()];
     },
     async partsOf(dealId, count, fromBlock) {
+      // Events and states of one block: a part paid out between two reads would look given back.
+      const head = await client.getBlockNumber({ cacheTime: 0 });
       const [closedLogs, statusLogs] = await Promise.all([
-        client.getLogs({ address, event: PART_CLOSED, args: { id: dealId }, fromBlock: BigInt(fromBlock), toBlock: "latest" }),
-        client.getLogs({ address, event: PART_STATUS, args: { id: dealId }, fromBlock: BigInt(fromBlock), toBlock: "latest" }),
+        client.getLogs({ address, event: PART_CLOSED, args: { id: dealId }, fromBlock: BigInt(fromBlock), toBlock: head }),
+        client.getLogs({ address, event: PART_STATUS, args: { id: dealId }, fromBlock: BigInt(fromBlock), toBlock: head }),
       ]);
       const closedBy = new Map<number, bigint>();
       for (const l of closedLogs) closedBy.set(Number(l.args.partId), l.args.toPayee as bigint);
@@ -144,8 +146,10 @@ export function viemEscrowChain(client: PublicClient, address: `0x${string}`, io
       for (const l of statusLogs) if (Number(l.args.state) === 2) confirmed.add(Number(l.args.partId));
       const out: PartNow[] = [];
       for (let i = 0; i < count; i++) {
-        const p = await read<{ amount: bigint; toPayee: bigint; state: number; drawBlock: bigint; judge1: string; payer: string; silenceReleases: boolean }>("partOf", [dealId, BigInt(i)]);
+        const p = await read<{ amount: bigint; toPayee: bigint; state: number; drawBlock: bigint; judge1: string; payer: string; silenceReleases: boolean }>("partOf", [dealId, BigInt(i)], head);
         const state = STATES[Number(p.state)] ?? "closed";
+        // A node that is behind may answer without the newest events: ask again later, do not guess.
+        if (state === "closed" && !confirmed.has(i) && !closedBy.has(i)) throw new Error(`deal ${dealId} part ${i}: closed, but its events are missing`);
         const paid = state === "closed" && confirmed.has(i) && !closedBy.has(i);
         out.push({
           id: i,

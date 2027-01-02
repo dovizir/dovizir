@@ -691,6 +691,34 @@ describe("what the reviewer found", () => {
     expect((await s.get("/toman/purchases", shop)).json().purchases.filter((x: any) => x.unrequested)).toHaveLength(1);
   });
 
+  it("a stored rate that is not a number counts as none, and the scan records every sarraf's holds", async () => {
+    const s = setup();
+    await s.nameCheck();
+    await s.ready(100n * M);
+    await s.appoint({}, shop2);
+    s.db.prepare("UPDATE toman_reps SET sarraf = ? WHERE rep = ?").run(lo(other), lo(shop2));
+    s.db.prepare(
+      `INSERT INTO indicative_rates (sarraf, fiat, buy_rate, sell_rate, min_usdt, max_usdt, effective_from, nonce, signature, updated_at)
+       VALUES (?, 'IRR', '2,900,000', '2,920,000', '1', '1000', 0, 1, '0x', 0)`,
+    ).run(lo(other));
+    for (const [dealId, by, rep, block] of [[81n, other, shop2, 50], [82n, sarraf, shop, 51]] as const) {
+      s.chain.floatDeals.push({
+        dealId, owner: lo(by), sarraf: lo(by), customer: lo(cust), trancheId: BigInt(by.address), amount: 20n * M,
+        payBy: T + 900, customerPays: true, floatRep: lo(rep), block, blockTime: T,
+      });
+      s.chain.parts.set(dealId, [{ id: 0, state: "waiting", amount: 20n * M, toPayee: 0n, paid: false, drawBlock: 0n, judge1: ZERO }]);
+    }
+    await s.toman.syncSales();
+    expect(s.linked).toEqual([[81n, 1], [82n, 1]]);
+    expect((await s.get("/toman/purchases", shop)).json().purchases[0]).toMatchObject({ state: "held", toman: "5840000", unrequested: true });
+    // The screens that read the rate answer as if there were none.
+    expect((await s.get("/toman/purchase/terms", custB)).statusCode).toBe(200);
+    expect((await s.get("/toman/sale/terms", custB)).statusCode).toBe(200);
+    s.db.prepare("UPDATE indicative_rates SET buy_rate = 'x', sell_rate = '0x2c8e40' WHERE sarraf = ?").run(lo(sarraf));
+    const q = await s.post(`/toman/reps/${shop.address}/hawala/quote`, shop, { amount: "1" });
+    expect([q.statusCode, q.json().code]).toEqual([409, "no-rate"]);
+  });
+
   it("a hold landing after the request lapsed is checked again", async () => {
     const s = setup();
     await s.nameCheck();
@@ -706,6 +734,45 @@ describe("what the reviewer found", () => {
     expect((await s.post(`/toman/purchases/${a.id}/sync`, shop, { txHash: h.tx })).json().code).toBe("lapsed");
     await s.post("/toman/rep/self", shop, { open: true });
     expect((await s.post(`/toman/purchases/${a.id}/sync`, shop, { txHash: h.tx })).json().purchase.state).toBe("held");
+  });
+
+  it("a late link that is refused keeps the server's record of the hold, so its toman is still booked", async () => {
+    const s = setup();
+    await s.nameCheck();
+    const { code } = await s.ready(100n * M);
+    const a = (await s.buy(code, "50000000")).json().purchase;
+    s.clock.t += 301;
+    expect((await s.get(`/toman/purchases/${a.id}`, cust)).json().state).toBe("expired");
+    // The hold lands late and the scan records it before the shop links it.
+    const h = s.hold({ usdt: "50000000", way: "cash" });
+    const { parts: _, ...deal } = s.chain.funded.get(h.tx)![0]!;
+    s.chain.floatDeals.push(deal);
+    await s.toman.syncSales();
+    const unrequested = async () => (await s.get("/toman/purchases", sarraf)).json().purchases.filter((x: any) => x.unrequested);
+    expect(await unrequested()).toHaveLength(1);
+    await s.post("/toman/rep/self", shop, { open: false });
+    expect((await s.post(`/toman/purchases/${a.id}/sync`, shop, { txHash: h.tx })).json().code).toBe("lapsed");
+    expect(await unrequested()).toMatchObject([{ state: "held", usdt: "50000000" }]);
+    expect((await s.get(`/toman/purchases/${a.id}`, cust)).json().state).toBe("expired");
+    s.setPart(h.id, { state: "closed", paid: true, toPayee: 50n * M });
+    await s.toman.syncSales();
+    expect((await s.figures()).held).toBe(String(14_600_000 - 14_600));
+  });
+
+  it("a late link that passes the check takes over the server's record, which does not count twice", async () => {
+    const s = setup();
+    await s.nameCheck();
+    // Room for this hold once, not twice.
+    const { code } = await s.ready(100n * M, { ceiling: "20000000" });
+    const a = (await s.buy(code, "50000000")).json().purchase;
+    s.clock.t += 301;
+    expect((await s.get(`/toman/purchases/${a.id}`, cust)).json().state).toBe("expired");
+    const h = s.hold({ usdt: "50000000", way: "cash" });
+    const { parts: _, ...deal } = s.chain.funded.get(h.tx)![0]!;
+    s.chain.floatDeals.push(deal);
+    await s.toman.syncSales();
+    expect((await s.post(`/toman/purchases/${a.id}/sync`, shop, { txHash: h.tx })).json().purchase).toMatchObject({ state: "held", id: a.id });
+    expect((await s.get("/toman/purchases", shop)).json().purchases).toHaveLength(1);
   });
 
   it("a divided deal books the toman for the part the customer got", async () => {

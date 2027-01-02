@@ -4,6 +4,7 @@ import {
   isFinal,
   isUnauthorized,
   orderActions,
+  orderExpired,
   orderNext,
   orderTimeline,
   rfqActions,
@@ -45,6 +46,24 @@ describe("orderActions mirrors the indexer's customer-allowed transitions", () =
     expect(orderActions(on("SETTLED", { receiptId: "r" }))).toEqual(["viewReceipt"]);
     expect(orderActions(off("SETTLED", { receiptId: "r" }))).toEqual(["viewReceipt"]);
     expect(orderActions(off("REJECTED"))).toEqual([]);
+  });
+});
+
+describe("an accepted price ends at payBy", () => {
+  const bank = { sarrafBank: "b", payBy: 100 };
+  it("offers the payment before the deadline, not after it", () => {
+    expect(orderActions(on("QUOTED", bank), 99)).toEqual(["uploadReceipt", "cancel"]);
+    // Paid in time, uploaded a little late: the indexer still takes it.
+    expect(orderNext(on("QUOTED", bank), 100)).toEqual({ actor: "none", hint: "quoteExpired" });
+    expect(orderActions(on("QUOTED", bank), 699)).toEqual(["uploadReceipt", "cancel"]);
+    expect(orderActions(on("QUOTED", bank), 700)).toEqual(["cancel"]);
+    expect(orderActions(off("QUOTED", bank), 99)).toEqual(["sendIou", "cancel"]);
+    expect(orderActions(off("QUOTED", bank), 100)).toEqual(["reportIou", "cancel"]);
+    expect(orderNext(off("QUOTED", bank), 100)).toEqual({ actor: "none", hint: "quoteExpired" });
+  });
+  it("only an unpaid order can end", () => {
+    expect(orderExpired(on("FIAT_CLAIMED", bank), 100)).toBe(false);
+    expect(orderNext(off("IOU_SENT", bank), 100)).toEqual({ actor: "desk", hint: "waitPayout" });
   });
 });
 

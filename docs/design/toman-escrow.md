@@ -257,13 +257,15 @@ transaction hash, except the encoded `refuseJudge` calls their app sends.
 
 ## The parties can always act
 
-`markSent`, `dispute`, `addEvidence`, `refuseJudge`, `drawJudges` and (for the
-customer) `payOut`, by a party when due, are sponsored even if the party's
+`markSent` (and `markSentMany`, if every part in it is the caller's and due),
+`dispute`, `addEvidence`, `refuseJudge`, `drawJudges` and (for the customer)
+`payOut`, by a party when due, are sponsored even if the party's
 sarraf removed it, emptied its tank or used its quota: the paymaster's one
 escrow slot holds the `StepRouter`, which asks the escrow being called. The
 owner of the hawala gets the same for `dispute`. The deal's sarraf pays, else
 the maintainer. The router allows 2 tries per account, part and step, and 10
-sponsored steps a day per account and paying sarraf, so neither side can use up
+sponsored steps a day per account and paying sarraf (`markSentMany` is one step,
+and one `markSent` try of each of its parts), so neither side can use up
 the other's tries. While the paying sarraf's tank holds less than the largest op
 can cost (`maxCostPerOp`), the maintainer may pay, so those steps also share 20
 a day per paying sarraf (as the paymaster's security calls and the shop escrow's

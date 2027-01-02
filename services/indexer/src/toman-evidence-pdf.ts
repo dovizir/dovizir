@@ -343,8 +343,13 @@ class Writer {
         }
         // A single word wider than the line: break it by characters.
         while (this.measure(w) > width && (breakAnywhere || w.length > 12)) {
-          let k = w.length;
-          while (k > 1 && this.measure(w.slice(0, k)) > width) k--;
+          // Binary search: each measurement shapes the text again, so never try every prefix.
+          let k = 1;
+          for (let over = w.length; over - k > 1; ) {
+            const mid = (k + over) >> 1;
+            if (this.measure(w.slice(0, mid)) > width) over = mid;
+            else k = mid;
+          }
           lines.push(w.slice(0, k));
           w = w.slice(k);
         }
@@ -501,6 +506,9 @@ const extOf = (mime: string) => (mime === "image/png" ? "png" : mime === "image/
 const drawable = (mime: string, b: Buffer | null) =>
   !!b && ((mime === "image/png" && b[0] === 0x89 && b[1] === 0x50) || (mime === "image/jpeg" && b[0] === 0xff && b[1] === 0xd8));
 
+/** A picture as pdfkit opens it (not in its types). */
+type PdfImage = { width: number; height: number; obj: { end(): void } | null; embed(doc: unknown): void };
+
 export async function renderEvidencePdf(x: EvidenceFileInput): Promise<Buffer> {
   const f = loadFonts();
   const doc = new PDFDocument({
@@ -634,15 +642,18 @@ export async function renderEvidencePdf(x: EvidenceFileInput): Promise<Buffer> {
     // Title, image, fingerprint and check stay together on one page.
     let ih = 0;
     let iw = 0;
+    let im: PdfImage | undefined;
     const canDraw = drawable(img.mime, img.bytes);
     if (canDraw) {
       try {
-        const im = (doc as unknown as { openImage(b: Buffer): { width: number; height: number } }).openImage(img.bytes!);
+        im = (doc as unknown as { openImage(b: Buffer): PdfImage }).openImage(img.bytes!);
+        im.embed(doc); // decodes the pixels of some PNGs
         const scale = Math.min(240 / im.width, 170 / im.height, 2);
         iw = im.width * scale;
         ih = im.height * scale;
       } catch {
-        ih = 0;
+        // pdfkit opens the picture's object before it decodes; left open, the document would never end.
+        im?.obj?.end();
       }
     }
     w.ensure(ih + 110);
@@ -650,7 +661,7 @@ export async function renderEvidencePdf(x: EvidenceFileInput): Promise<Buffer> {
     w.para(`پیوست: ${name}`, { size: 8.5, color: MUTED, gap: 2 });
     if (canDraw && ih > 0) {
       try {
-        doc.image(img.bytes!, w.right - iw, w.y, { width: iw, height: ih });
+        doc.image(im as never, w.right - iw, w.y, { width: iw, height: ih });
         doc.rect(w.right - iw, w.y, iw, ih).lineWidth(0.4).strokeColor(RULE).stroke();
         w.y += ih + 6;
       } catch {
@@ -680,9 +691,12 @@ export async function renderEvidencePdf(x: EvidenceFileInput): Promise<Buffer> {
   if (!x.decision) w.para("هنوز داوری تصمیم نگرفته است.", { color: MUTED });
   else {
     w.para(actor(x.decision.judge), { bold: true, size: 10, gap: 0 });
-    w.para(x.decision.text ?? "متن دلیل در دسترس نیست.", { size: 10, color: x.decision.text ? INK : MUTED, dir: autoDir(x.decision.text ?? "") });
-    w.fingerprint("اثر (keccak256)", x.decision.hash);
-    w.check(x.decision.check, x.decision.check === "ok" ? "این متن همان است که داور هنگام تصمیم در قرارداد ثبت کرد" : checkText(x.decision.check));
+    if (!x.decision.hash) w.para("داور دلیلی در قرارداد ثبت نکرد.", { size: 10, color: MUTED });
+    else {
+      w.para(x.decision.text ?? "متن دلیل در دسترس نیست.", { size: 10, color: x.decision.text ? INK : MUTED, dir: autoDir(x.decision.text ?? "") });
+      w.fingerprint("اثر (keccak256)", x.decision.hash);
+      w.check(x.decision.check, x.decision.check === "ok" ? "این متن همان است که داور هنگام تصمیم در قرارداد ثبت کرد" : checkText(x.decision.check));
+    }
   }
 
   // 10 the escrow records.

@@ -29,6 +29,7 @@ import {
   NEWCOMER_LOOKUPS,
   normalizeIdentifier,
   registerContact,
+  REGISTRATIONS,
   spendLookup,
 } from "../src/directory.js";
 
@@ -196,6 +197,33 @@ describe("contacts at rest", () => {
     // Two at once for a free number: one wins, the other is told.
     const both = await Promise.all([register(s, sarraf, ali.address), register(s, otherSarraf, stranger.address)]);
     expect(both.sort()).toEqual([201, 409]);
+  });
+
+  it("registration is rate limited per sarraf, refusals included, before it says whose a number is", async () => {
+    const s = setup();
+    const carol = key(104);
+    s.members.set(lc(carol.address), lc(otherSarraf.address));
+    const num = (i: number) => `+98912${1_000_000 + i}`;
+    const { minute, day } = REGISTRATIONS;
+    registerContact(s.db, SECRET, num(0), carol.address);
+    registerContact(s.db, SECRET, num(minute), carol.address);
+    const codes: number[] = [];
+    for (let i = 0; i < minute + 2; i++) codes.push(await register(s, sarraf, ali.address, num(i)));
+    // Past the limit a taken number and a free one look the same, and nothing is stored.
+    expect(codes).toEqual([409, ...Array(minute - 1).fill(201), 429, 429]);
+    expect(accountOfContact(s.db, SECRET, num(minute + 1))).toBeNull();
+    // Another sarraf and the operator are not held up.
+    expect(await register(s, otherSarraf, carol.address, num(minute + 1))).toBe(201);
+    expect(await register(s, "operator", carol.address, num(minute + 2))).toBe(201);
+
+    let more = 0;
+    for (let i = 0; i < day; i++) {
+      s.clock.t += 61;
+      if ((await register(s, sarraf, ali.address, num(100 + i))) === 201) more++;
+    }
+    expect(more).toBe(day - minute);
+    s.clock.t += 86_400;
+    expect(await register(s, sarraf, ali.address, num(999))).toBe(201);
   });
 });
 

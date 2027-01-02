@@ -293,6 +293,7 @@ export function initPushSchema(db: DB): void {
     CREATE INDEX IF NOT EXISTS push_subscriptions_account ON push_subscriptions(account);
     -- chain events are re-scanned every poll (reorg window): push each once
     CREATE TABLE IF NOT EXISTS push_once (key TEXT PRIMARY KEY, at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS push_once_at ON push_once(at);
   `);
 }
 
@@ -468,9 +469,10 @@ export function createPushService(o: PushServiceOpts): PushService {
 
   const notify: Notifier = (account, type, id, opts) => {
     try {
-      if (opts?.once && !firstTime(o.db, opts.once, now())) return;
+      // Subscriptions first: anyone can emit a log for an address nobody subscribed to, and it must not cost a write.
       const subs = subscriptionsOf(o.db, account);
       if (!subs.length) return;
+      if (opts?.once && !firstTime(o.db, opts.once, now())) return;
       const payload = pushPayload(type, id, opts?.at);
       for (const sub of subs) {
         if (queue.length >= maxQueue) {

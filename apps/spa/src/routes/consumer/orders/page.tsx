@@ -86,12 +86,12 @@ function Row({ e, now, unit }: { e: Entry; now: number; unit: string }) {
   const fiat = e.kind === "order" ? e.order.fiat : e.rfq.fiat;
   const usdt = e.kind === "order" ? e.order.usdtAmount : (e.quote?.usdtAmount ?? e.rfq.usdtAmount);
   const fiatAmount = e.kind === "order" ? e.order.fiatAmount : e.quote?.fiatAmount;
-  const next = e.kind === "order" ? orderNext(e.order) : rfqNext(e.rfq, now);
+  const next = e.kind === "order" ? orderNext(e.order, now) : rfqNext(e.rfq, now);
   const label =
-    e.kind === "order"
-      ? t(`status_${e.order.status}`)
-      : next.hint === "quoteExpired"
-        ? t("status_rfqExpired")
+    next.hint === "quoteExpired"
+      ? t("status_rfqExpired")
+      : e.kind === "order"
+        ? t(`status_${e.order.status}`)
         : t(e.rfq.status === "quoted" ? "status_rfqQuoted" : "status_rfqPending");
   const tone =
     e.kind === "order" && e.order.status === "SETTLED"
