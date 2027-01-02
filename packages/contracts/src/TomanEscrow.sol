@@ -14,6 +14,10 @@ interface ITomanPause {
 
 interface ITomanMembers {
     function sarrafOf(address member) external view returns (address);
+    /// The sarraf of the current membership, else of the last one.
+    function lastSarrafOf(address account) external view returns (address);
+    /// Whether `account` is, or ever was, `sarraf`'s member.
+    function everMemberOf(address account, address sarraf) external view returns (bool);
 }
 
 interface ITomanSarrafs {
@@ -130,7 +134,7 @@ contract TomanEscrow {
         address sarraf; //   the deal's sarraf (its representatives pay or receive)
         address customer;
         address floatRep; // flow 2: returns go back to this rep's float
-        address custSarraf; // the customer's own sarraf when the deal opened: never a judge
+        address custSarraf; // the customer's own sarraf when the deal opened, or its last one
         uint256 trancheId;
         uint64 payBy; //     Waiting parts may be returned from then on
         bool customerPays; // flows 2, 4
@@ -377,7 +381,7 @@ contract TomanEscrow {
             d.fromFloat = true;
             d.floatRep = rep;
         }
-        address cs = members.sarrafOf(customer);
+        address cs = members.lastSarrafOf(customer);
         if (cs != address(0)) d.custSarraf = cs;
         d.trancheId = tid;
         _opened(id, d, amount);
@@ -945,7 +949,7 @@ contract TomanEscrow {
 
     /// Fill the empty judge slots from the pool: in it before block `at` (the
     /// one whose hash is the seed), certified, not suspended, not the deal's
-    /// sarraf, not the customer's own sarraf (then or now), not a party, not
+    /// sarraf, never a sarraf of the customer ({_mayJudge}), not a party, not
     /// already drawn or refused for this part. Uniform over those that pass; a
     /// slot stays empty when nobody is left.
     ///
@@ -955,17 +959,7 @@ contract TomanEscrow {
     /// turn to the next one.
     function _draw(uint256 id, P storage p, bytes32 seed, uint256 at) internal {
         D storage d = _deals[id];
-        address[9] memory skip = [
-            d.sarraf,
-            d.custSarraf,
-            members.sarrafOf(d.customer),
-            d.customer,
-            p.who,
-            p.judge1,
-            p.judge2,
-            p.refusedByPayer,
-            p.refusedByConfirmer
-        ];
+        address[4] memory skip = [p.judge1, p.judge2, p.refusedByPayer, p.refusedByConfirmer];
         uint256 n = _judgePool.length;
         // Rank in the upper 96 bits, address below; 0: joined too late, or used up.
         uint256[] memory cand = new uint256[](n);
@@ -995,18 +989,18 @@ contract TomanEscrow {
             cand[pick] = 0;
             address c = address(uint160(best));
             uint256 k;
-            while (k < 9 && c != skip[k]) ++k;
-            if (k != 9 || !_active(c)) continue;
+            while (k < 4 && c != skip[k]) ++k;
+            if (k != 4 || !_mayJudge(c, d, p)) continue;
             if (p.judge1 == address(0)) p.judge1 = c;
             else p.judge2 = c;
         }
     }
 
-    /// The parties (customer, `who`, the sarraf) and both sarrafs of the
-    /// customer are never judges.
+    /// The parties (customer, `who`, the sarraf) are never judges, nor is any
+    /// sarraf the customer belongs to or ever belonged to: it cannot remove the
+    /// customer, or pass it on to another sarraf, to become one.
     function _mayJudge(address j, D storage d, P storage p) internal view returns (bool) {
-        return _active(j) && j != d.sarraf && j != d.custSarraf && j != members.sarrafOf(d.customer)
-            && j != d.customer && j != p.who;
+        return j != d.sarraf && j != d.customer && j != p.who && !members.everMemberOf(d.customer, j) && _active(j);
     }
 
     function _removeJudge(address sarraf, uint256 idx) internal {

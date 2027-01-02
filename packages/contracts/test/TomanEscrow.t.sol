@@ -866,7 +866,7 @@ contract TomanEscrowTest is TomanBase {
         uint256 id = _disputed(100e6);
         address j1 = escrow.partOf(id, 0).judge1;
         vm.warp(block.timestamp + 24 hours);
-        vm.mockCall(address(registry), abi.encodeCall(ITomanMembers.sarrafOf, (cust)), abi.encode(j1));
+        vm.mockCall(address(registry), abi.encodeCall(ITomanMembers.everMemberOf, (cust, j1)), abi.encode(true));
         vm.prank(j1);
         vm.expectRevert("Toman: judge not eligible");
         escrow.decide(id, 0, 0, 0);

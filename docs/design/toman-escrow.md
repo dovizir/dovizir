@@ -29,8 +29,9 @@ representative's float; the sarraf takes back what is not in a deal with
 
 Representatives are the sarraf's own: a sale's payers and a purchase's
 confirmers must be the deal's sarraf or its members, and so must a float's
-holder. The customer's sarraf at the time the deal opens is stored and never
-judges it.
+holder. The customer's sarraf at the time the deal opens (its last one, if it
+has none then) is stored with the deal. No sarraf the customer belongs to, or
+ever belonged to, judges it (see "Judges").
 
 A sarraf may send its own tranche here (the ReservePool's `handOutEscrow`),
 but the escrow only pays it to the sarraf's own members: a sale with one's own
@@ -199,8 +200,11 @@ A certified sarraf opts in with `setJudging(true)` (at most 24, which keeps a
 draw under 250k gas). Opening a dispute commits to the next block; once it
 exists anyone calls `drawJudges`, and that block's hash, with the deal and
 part, picks two judges uniformly from the pool members that are certified, not
-suspended, and not the deal's sarraf, the customer's sarraf (then or now), the
-customer or the part's representative. Neither side knows the hash when it
+suspended, and not the deal's sarraf, a sarraf the customer belongs to or ever
+belonged to, the customer or the part's representative. `MemberRegistry` keeps
+that history (`everMemberOf`, never cleared), so a sarraf cannot remove the
+customer just before the deal, or pass it through another sarraf, to become a
+possible judge. Neither side knows the hash when it
 opens the dispute and the caller cannot pick it; a Celo sequencer still has
 some influence. The hash gives every sarraf in the pool a rank of its own
 (from the hash and its address) and the two highest judge, so the order of the
@@ -220,7 +224,7 @@ block. While a draw is waiting nobody may refuse ("draw first"): a side could
 otherwise read the coming judge in the hash and throw it away unseen. So the
 second side to refuse waits a few seconds, until the draw is made. With one eligible sarraf there is one judge; with none the part is
 Undecided once drawn. A judge who has since lost certification, been
-suspended or become the customer's sarraf cannot decide; the next judge's turn
+suspended or had the customer as a member cannot decide; the next judge's turn
 comes when its 3 days start. Judges are not paid.
 
 The maintainer has no power over a deal. The protocol pause only delays

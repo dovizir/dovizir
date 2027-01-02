@@ -87,6 +87,10 @@ contract MemberRegistry is IMemberRegistry {
 
     /// The sarraf of an account's current or last membership.
     mapping(address => address) public lastSarrafOf;
+    /// account => sarraf => whether it is, or ever was, that sarraf's member.
+    /// Never cleared: {TomanEscrow} lets no sarraf judge a customer it has had,
+    /// whatever memberships came after.
+    mapping(address => mapping(address => bool)) public everMemberOf;
 
     /// The paymaster (set once): tanks and the account factory.
     address public paymaster;
@@ -288,6 +292,7 @@ contract MemberRegistry is IMemberRegistry {
         }
         _sarrafOf[member] = msg.sender;
         lastSarrafOf[member] = msg.sender;
+        if (!everMemberOf[member][msg.sender]) everMemberOf[member][msg.sender] = true;
         ++memberCount[msg.sender];
         emit MemberAdded(member, msg.sender);
         require(kyc != address(0), "MemberRegistry: KYC not wired");
@@ -334,6 +339,7 @@ contract MemberRegistry is IMemberRegistry {
         require(newSarraf != address(0), "MemberRegistry: zero sarraf");
         _sarrafOf[member] = newSarraf;
         lastSarrafOf[member] = newSarraf;
+        everMemberOf[member][newSarraf] = true;
         --memberCount[fromSarraf];
         ++memberCount[newSarraf];
         ++membershipEpochOf[member];
