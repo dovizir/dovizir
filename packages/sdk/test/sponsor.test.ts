@@ -31,6 +31,13 @@ describe("sponsored gas fields", () => {
     expect(() => sponsoredGasFields({ ...est, verificationGasLimit: 1_300_000n }, fees, PM)).toThrow(/verificationGasLimit/);
   });
 
+  it("near the cap the paymaster's allowance shrinks to what a payment needs, and no further", () => {
+    const at = (verificationGasLimit: bigint) => sponsoredGasFields({ ...est, verificationGasLimit }, fees, PM).verificationGasLimit;
+    expect(at(1_000_000n)).toBe(1_150_000n + 130_000n);
+    expect(at(1_200_000n)).toBe(C.maxVerificationGasLimit); // 1,380,000 + 120,000
+    expect(() => at(1_230_000n)).toThrow(/verificationGasLimit/); // 1,414,500 + 90,000
+  });
+
   it("everything it returns is within every cap", () => {
     const f = sponsoredGasFields(est, fees, PM);
     expect(f.preVerificationGas <= C.maxPreVerificationGas).toBe(true);
@@ -75,7 +82,7 @@ describe("recovery veto sponsorship (Celo caps)", () => {
   it("pads the measured veto to the gas the paymaster test assumes, within the veto cap", () => {
     const f = sponsoredGasFields(vetoEstimate, celoFees, PM, celo);
     expect(f.preVerificationGas).toBe(81_057n);
-    expect(f.verificationGasLimit).toBe(232_409n);
+    expect(f.verificationGasLimit).toBe(272_409n);
     expect(f.callGasLimit).toBe(109_515n);
     expect(f.callGasLimit > 100_000n).toBe(true); // what the old cap refused
     expect(f.callGasLimit <= CANCEL_CALL_GAS).toBe(true);

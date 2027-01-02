@@ -63,6 +63,8 @@ export const DEFAULT_PAYMASTER_CAPS: PaymasterCaps = {
 /** Paymaster validation (membership, quota and step-budget reads and writes, cold) on top
  *  of the account's own. The largest is a toman step for two parts (StepRouter). */
 export const PAYMASTER_VALIDATION_OVERHEAD = 130_000n;
+/** What an ordinary payment's validation needs: an operation near the cap may go out with this. */
+export const PAYMASTER_VALIDATION_LEAST = 90_000n;
 
 export interface GasEstimate {
   preVerificationGas: bigint;
@@ -130,7 +132,10 @@ export function sponsoredGasFields(
 ) {
   const pad = (g: bigint) => (g * 115n) / 100n; // 15% headroom on the estimate
   const preVerificationGas = pad(est.preVerificationGas);
-  const verificationGasLimit = pad(est.verificationGasLimit) + PAYMASTER_VALIDATION_OVERHEAD;
+  const own = pad(est.verificationGasLimit);
+  let verificationGasLimit = own + PAYMASTER_VALIDATION_OVERHEAD;
+  if (verificationGasLimit > caps.maxVerificationGasLimit && own + PAYMASTER_VALIDATION_LEAST <= caps.maxVerificationGasLimit)
+    verificationGasLimit = caps.maxVerificationGasLimit;
   const callGasLimit = pad(est.callGasLimit);
   const tip = fees.maxPriorityFeePerGas < caps.maxPriorityFeePerGas ? fees.maxPriorityFeePerGas : caps.maxPriorityFeePerGas;
   let maxFeePerGas = fees.maxFeePerGas < caps.maxFeePerGas ? fees.maxFeePerGas : caps.maxFeePerGas;

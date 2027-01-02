@@ -6,7 +6,7 @@
 import { BaseError, encodeFunctionData, http, type PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { createBundlerClient, formatUserOperationRequest, toCoinbaseSmartAccount } from "viem/account-abstraction";
-import { iouTokenAbi, openSealData, PAYMASTER_VALIDATION_OVERHEAD, readPaymasterCaps, refundSealData, sealedPayAbi, sponsoredGasFields, type PaymasterCaps } from "@dovizir/sdk";
+import { iouTokenAbi, openSealData, OP_LIFETIME_S, PAYMASTER_VALIDATION_OVERHEAD, readPaymasterCaps, refundSealData, sealedPayAbi, sponsoredGasFields, type PaymasterCaps } from "@dovizir/sdk";
 import type { Answer, Openers, SealChain, SealRow, SealStep } from "./sealed-pay.js";
 
 type Hex = `0x${string}`;
@@ -103,7 +103,7 @@ export function viemSealChain(o: {
         ...draft,
         ...sponsoredGasFields(
           { ...est, verificationGasLimit: wanted < room ? wanted : room, callGasLimit: STEP_CALL_GAS },
-          fees, o.paymaster, caps,
+          fees, o.paymaster, caps, block.timestamp + OP_LIFETIME_S,
         ),
       };
       op.signature = await account.signUserOperation({ ...op, chainId: o.chainId } as never);
