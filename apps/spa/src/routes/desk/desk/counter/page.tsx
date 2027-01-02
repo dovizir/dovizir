@@ -33,6 +33,8 @@ export default function CounterPage() {
   const tu = useTranslations("v1ui");
   const a = useV1();
   const tx = useTx();
+  /** Another payment is typed: what was said about the one before no longer holds the button. */
+  const edited = () => tx.state.unknown && tx.reset();
   const [to, setTo] = useState("");
   const [amount, setAmount] = useState("");
   const target = useAccountInput(to);
@@ -46,14 +48,14 @@ export default function CounterPage() {
     <div className="flex flex-col gap-xl">
       <CertNotice />
       <Card title={t("counterTitle")} hint={t("counterHint")} help={<HelpLink audience="desk" article="counter" />}>
-        <ScanButton onText={(txt) => { const p = parsePayInput(txt); setTo(p.to); if (p.amount) setAmount(p.amount); }} />
+        <ScanButton onText={(txt) => { edited(); const p = parsePayInput(txt); setTo(p.to); if (p.amount) setAmount(p.amount); }} />
         <Field label={t("customerAccount")}>
-          <input dir="ltr" className={inputCls} value={to} onChange={(e) => setTo(e.target.value)} placeholder={tu("handleOrAddress")} />
+          <input dir="ltr" className={inputCls} value={to} onChange={(e) => { edited(); setTo(e.target.value); }} placeholder={tu("handleOrAddress")} />
         </Field>
         {(target.state === "notFound" || target.state === "invalid") && <Msg tone="danger">{t("badAddress")}</Msg>}
         {target.state === "notYours" && <Msg tone="danger">{t("notYourMember")}</Msg>}
         <Field label={t("counterAmount")}>
-          <input dir="ltr" inputMode="decimal" className={inputCls} value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" />
+          <input dir="ltr" inputMode="decimal" className={inputCls} value={amount} onChange={(e) => { edited(); setAmount(e.target.value); }} placeholder="0.00" />
         </Field>
         {held !== undefined ? <Row label={t("yourHawala")} value={<span data-testid="counter-held">{formatUsdt(held)} USDT</span>} /> : null}
         {short ? (
@@ -63,7 +65,7 @@ export default function CounterPage() {
         ) : null}
         {blocked && <RecipientBlockedNote />}
         <button type="button" className={btnCls}
-          disabled={target.state !== "found" || units === 0n || short || blocked || tx.state.status === "pending"}
+          disabled={target.state !== "found" || units === 0n || short || blocked || tx.state.status === "pending" || !!tx.state.unknown}
           onClick={() => tx.send({ address: a.reservePool, abi: issueAbi, functionName: "issue", args: [target.address!, units] })}>
           {t("counterIssue")}
         </button>

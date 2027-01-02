@@ -68,8 +68,11 @@ describe("the payer's call", () => {
   it("the pay screen asks for a seal unless the server named an account, and keeps the payment before sending it", () => {
     const s = readFileSync(join(__dirname, "../../components/v1c-pay.tsx"), "utf8");
     expect(s.indexOf("addSealed(address, item)")).toBeGreaterThan(s.indexOf("await askSeal("));
-    expect(s.indexOf("await transfer(SEALED_PAY_ADDRESS, seal)")).toBeGreaterThan(s.indexOf("addSealed(address, item)"));
-    expect(s.match(/transfer\(to\.account/g)).toHaveLength(1);
+    expect(s.indexOf("await sendAs(sealedRequest")).toBeGreaterThan(s.indexOf("addSealed(address, item)"));
+    expect(s.match(/request\(to\.account/g)).toHaveLength(1);
+    // One whose page was closed is looked for before a new seal is asked for: two seals are two payments.
+    expect(s.indexOf("await finish(address, earlier)")).toBeGreaterThan(0);
+    expect(s.indexOf("await finish(address, earlier)")).toBeLessThan(s.indexOf("await askSeal("));
   });
 });
 

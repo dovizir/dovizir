@@ -464,7 +464,7 @@ function DeskOrder({ o }: { o: OrderView }) {
 function DeskOrderById({ id }: { id: string }) {
   const q = useOrder(id);
   if (!q.data) return null;
-  return <DeskOrder o={q.data} />;
+  return <DeskOrder key={q.data.id} o={q.data} />;
 }
 
 export default function DeskLargeOrdersPage() {

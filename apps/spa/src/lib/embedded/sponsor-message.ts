@@ -24,6 +24,9 @@ export function unconfirmed(e: unknown): boolean {
   return false;
 }
 
+/** What to show for an error of a send: an unconfirmed one in its own words, never as a failure. */
+export const plainError = (e: unknown): string => (unconfirmed(e) ? messages.unconfirmed : (e as Error).message);
+
 export function sponsorMessage(key: keyof typeof messages): string {
   return messages[key];
 }

@@ -20,12 +20,14 @@ const LEAST_PERCENT = 97n;
 
 /** `message` of the refusal: the exchange offers less than the average price allows, or the price cannot be read. */
 export const BAD_PRICE = "bad-price";
+/** The app was built without the address of the price: waiting will not help. */
+export const NO_PRICE = "no-price";
 
 type Reader = Pick<PublicClient, "readContract">;
 
 async function priceRef(pc: Reader): Promise<Address> {
   const treasury = process.env.NEXT_PUBLIC_COST_TREASURY_ADDRESS ?? "";
-  if (!/^0x[0-9a-fA-F]{40}$/.test(treasury)) throw new Error(BAD_PRICE);
+  if (!/^0x[0-9a-fA-F]{40}$/.test(treasury)) throw new Error(NO_PRICE);
   const ref = await pc.readContract({ address: treasury as Address, abi: treasuryAbi, functionName: "priceRef" });
   if (BigInt(ref) === 0n) throw new Error(BAD_PRICE);
   return ref;

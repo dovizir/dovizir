@@ -813,7 +813,9 @@
     "txLate": "Gönderildi, ağ hâlâ bekleniyor. Yeniden göndermeyin; sonuç burada kendiliğinden görünür.",
     "txRefused": "Sözleşme bunu reddetti. Hiçbir şey değişmedi.",
     "txCancelled": "Cüzdanınızda iptal edildi. Hiçbir işlem yapılmadı.",
-    "txUnknown": "Bunun gerçekleşip gerçekleşmediğini doğrulayamadık. Yeniden göndermeden önce son duruma bakın."
+    "txUnknown": "Bunun gerçekleşip gerçekleşmediğini doğrulayamadık. Yeniden göndermeden önce son duruma bakın.",
+    "earlierDone": "Daha önce gönderdiğiniz işlem tamamlandı.",
+    "earlierEnded": "Daha önce gönderdiğiniz işlem gerçekleşmedi. Hiçbir şey aktarılmadı."
   },
   "v1g1": {
     "balanceIrr": "≈ {amount}",

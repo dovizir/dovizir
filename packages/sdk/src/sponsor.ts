@@ -99,11 +99,14 @@ export async function operationEnd(client: any): Promise<bigint> {
 export interface SignedOperation {
   hash: Hex;
   nonce: bigint;
-  /** The last second in which it may run. */
-  validUntil: bigint;
+  /** The last second in which it may run; a self-paid one has none. */
+  validUntil?: bigint;
+  /** What it offers: another one with the same nonce replaces it in the bundler only for 10% more of both. */
+  maxFeePerGas: bigint;
+  maxPriorityFeePerGas: bigint;
 }
 
-async function signedOperation(bundler: any, account: any, op: any, validUntil: bigint): Promise<SignedOperation> {
+async function signedOperation(bundler: any, account: any, op: any, validUntil?: bigint): Promise<SignedOperation> {
   const { getUserOperationHash } = await import("viem/account-abstraction");
   return {
     hash: getUserOperationHash({
@@ -114,7 +117,37 @@ async function signedOperation(bundler: any, account: any, op: any, validUntil: 
     }),
     nonce: op.nonce,
     validUntil,
+    maxFeePerGas: op.maxFeePerGas,
+    maxPriorityFeePerGas: op.maxPriorityFeePerGas,
   };
+}
+
+/** Hands over EXACTLY the signed operation, once. viem's transport would repeat
+ *  it when the answer is lost, and the answer to the repetition (a refusal,
+ *  say) would hide that the first copy was taken. */
+async function submit(bundler: any, account: any, op: any): Promise<Hex> {
+  const { formatUserOperationRequest } = await import("viem/account-abstraction");
+  return bundler.request(
+    { method: "eth_sendUserOperation", params: [formatUserOperationRequest(op), account.entryPoint.address] },
+    { retryCount: 0 },
+  );
+}
+
+/** An operation the account pays for itself (or a paymaster service of `bundler` does).
+ *  It has no end time: until its nonce is used, it can run. */
+export async function sendSelfPaidUserOperation(args: {
+  bundler: any;
+  account: any;
+  calls: readonly { to: Address; data?: Hex; value?: bigint }[];
+  fees?: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
+  /** As in {@link sendSponsoredUserOperation}. */
+  onSigned?: (op: SignedOperation) => void;
+}): Promise<Hex> {
+  const { bundler, account, calls } = args;
+  const op = await bundler.prepareUserOperation({ account, calls, nonce: await account.getNonce({ key: OP_NONCE_KEY }), ...args.fees });
+  op.signature = await account.signUserOperation(op);
+  args.onSigned?.(await signedOperation(bundler, account, op));
+  return submit(bundler, account, op);
 }
 
 /**
@@ -203,14 +236,10 @@ export async function sendSponsoredUserOperation(args: {
     ...sponsoredGasFields(draft, fees, paymaster, args.caps, validUntil),
   };
   op.signature = await account.signUserOperation(op);
-  // Send EXACTLY the signed op. viem's sendUserOperation re-prepares when given
-  // an account, which can re-estimate gas after signing and void the signature.
-  const { formatUserOperationRequest } = await import("viem/account-abstraction");
+  // viem's sendUserOperation re-prepares when given an account, which can
+  // re-estimate gas after signing and void the signature.
   args.onSigned?.(await signedOperation(bundler, account, op, validUntil));
-  return bundler.request({
-    method: "eth_sendUserOperation",
-    params: [formatUserOperationRequest(op), account.entryPoint.address],
-  });
+  return submit(bundler, account, op);
 }
 
 /** The paymaster needs this much verificationGasLimit to swap in postOp
@@ -388,9 +417,5 @@ export async function sendFuelUserOperation(args: {
   op.signature = await account.signUserOperation(op);
   // The paymaster ends a top-up one second before its authorization does.
   args.onSigned?.(await signedOperation(bundler, account, op, args.validBefore - 1n));
-  const { formatUserOperationRequest } = await import("viem/account-abstraction");
-  return bundler.request({
-    method: "eth_sendUserOperation",
-    params: [formatUserOperationRequest(op), account.entryPoint.address],
-  });
+  return submit(bundler, account, op);
 }

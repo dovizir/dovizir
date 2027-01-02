@@ -17,7 +17,9 @@ import { classifyRecipient, DirectoryError, useResolve, useSeal, type DirectoryP
 import { parsePayInput } from "@/lib/v1c/pay-link";
 import { rememberPaid, type Paid } from "@/lib/v1h/recipient";
 import { SEALED_PAY, SEALED_PAY_ADDRESS } from "@/lib/sealed/flag";
-import { addSealed, type SealedItem } from "@/lib/sealed/pending";
+import { addSealed, loadSealed, type SealedItem } from "@/lib/sealed/pending";
+import { pendingAction, sendAs } from "@/lib/embedded/pending";
+import { finish } from "@/lib/embedded/send";
 import { useSealed } from "@/lib/sealed/use-sealed";
 import { unconfirmed } from "@/lib/embedded/sponsor-message";
 import { SealedPayments } from "@/components/sealed-payment";
@@ -106,20 +108,34 @@ export function V1cPay({ initial }: { initial: { to: string; amount: string; mem
       const id = sarraf ? trancheId(sarraf) : byTranche[0]?.id;
       if (id === undefined) throw new Error("no tranche");
       setPaidTo(recipient.handle ? `@${recipient.handle}` : "");
-      const transfer = (dest: `0x${string}`, data: `0x${string}`) =>
-        writeContractAsync({ address: addresses.iouToken, abi: iouTokenAbi, functionName: "safeTransferFrom", args: [address, dest, id, value, data] });
+      const request = (dest: `0x${string}`, data: `0x${string}`) =>
+        ({ address: addresses.iouToken, abi: iouTokenAbi, functionName: "safeTransferFrom", args: [address, dest, id, value, data] }) as const;
       if (to.account) {
-        await transfer(to.account, "0x");
+        await writeContractAsync(request(to.account, "0x"));
         rememberPaid(address, recipient);
         setStatus("done");
         return;
+      }
+      // Every seal is new, so the same payment made again is known by its recipient and amount.
+      const action = `sealed.${address}.${to.ref}.${id}.${value}`;
+      const earlier = pendingAction(address, action);
+      if (earlier) {
+        const item = loadSealed(address).find((x) => x.seal === earlier.note) ?? null;
+        setSent(item);
+        if (await finish(address, earlier)) {
+          setStatus("sealed");
+          void sealed.refetch();
+          return;
+        }
+        setSent(null);
       }
       const seal = await askSeal({ q, ref: to.ref, id, amount: value });
       const item: SealedItem = { seal, id: id.toString(), amount: value.toString(), ...recipient, at: Math.floor(Date.now() / 1000) };
       // Kept before the money leaves: whatever happens next, it can be taken back.
       addSealed(address, item);
       setSent(item);
-      await transfer(SEALED_PAY_ADDRESS, seal);
+      const sealedRequest = request(SEALED_PAY_ADDRESS, seal);
+      await sendAs(sealedRequest, { action, note: seal }, () => writeContractAsync(sealedRequest));
       setStatus("sealed");
       void sealed.refetch();
     } catch (e) {

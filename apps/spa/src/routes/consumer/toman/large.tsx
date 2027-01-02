@@ -231,7 +231,7 @@ function OrderById({ id }: { id: string }) {
   const q = useOrder(id);
   if (q.isError) return <Msg tone="danger">{t("noSuchOrder")}</Msg>;
   if (!q.data) return <p className="text-sm text-muted">…</p>;
-  return <CustomerOrder o={q.data} />;
+  return <CustomerOrder key={q.data.id} o={q.data} />;
 }
 
 export default function LargeTomanPage() {

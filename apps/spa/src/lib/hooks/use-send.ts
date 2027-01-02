@@ -10,6 +10,7 @@ import {
   type TransferAuthorization,
 } from "@dovizir/sdk";
 import type { OrderRecord } from "@/lib/ramp";
+import { sendAs } from "@/lib/embedded/pending";
 import { rememberedSent, rememberSent, sentKey } from "@/lib/v1d/sent";
 import { useAddresses } from "./use-addresses";
 import { useIouBalance, type TrancheBalance } from "./use-iou-balance";
@@ -48,15 +49,12 @@ export function useSend() {
     return tranche;
   }
 
-  /** Direct on-chain transfer. */
-  async function sendDirect(to: Hex, amount: bigint) {
+  /** Direct on-chain transfer. `action`: the sent.ts key it is for. */
+  async function sendDirect(to: Hex, amount: bigint, action?: string) {
     const tranche = requireTranche(amount);
-    return writeContractAsync({
-      address: addresses.iouToken,
-      abi: iouTokenAbi,
-      functionName: "safeTransferFrom",
-      args: [address!, to, tranche.id, amount, "0x"],
-    });
+    const req = { address: addresses.iouToken, abi: iouTokenAbi, functionName: "safeTransferFrom", args: [address!, to, tranche.id, amount, "0x"] } as const;
+    const write = () => writeContractAsync(req);
+    return action ? sendAs(req, { action, remembered: true }, write) : write();
   }
 
   /**
@@ -70,7 +68,7 @@ export function useSend() {
     // Refused by the chain: nothing moved, so it may be sent again.
     if (hash && (await publicClient?.getTransactionReceipt({ hash }).catch(() => null))?.status === "reverted") hash = undefined;
     if (!hash) {
-      hash = await sendDirect(o.sarraf as Hex, BigInt(o.usdtAmount));
+      hash = await sendDirect(o.sarraf as Hex, BigInt(o.usdtAmount), key);
       rememberSent(key, { hash, at: Date.now() });
     }
     await report(hash);

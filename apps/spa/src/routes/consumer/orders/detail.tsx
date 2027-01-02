@@ -1,5 +1,6 @@
 "use client";
 
+import { plainError } from "@/lib/embedded/sponsor-message";
 import { RecipientBlockedNote } from "@/components/recovery/holding-note";
 import { useRecipientBlocked } from "@/lib/recovery/state";
 import { scrub } from "@/lib/directory";
@@ -128,7 +129,7 @@ export function OrderDetailPage() {
       await q.refetch();
       void qc.invalidateQueries({ queryKey: ["ramp", "my-orders"] });
     } catch (e) {
-      setError(scrub((e as Error).message));
+      setError(scrub(plainError(e)));
     } finally {
       setBusy(false);
     }

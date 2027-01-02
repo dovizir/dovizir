@@ -813,7 +813,9 @@
     "txLate": "Sent, and still waiting for the network. Do not send it again: this updates by itself.",
     "txRefused": "The contract refused it. Nothing changed.",
     "txCancelled": "It was cancelled in your wallet. Nothing was done.",
-    "txUnknown": "We could not confirm whether this went through. Check how things stand before you send it again."
+    "txUnknown": "We could not confirm whether this went through. Check how things stand before you send it again.",
+    "earlierDone": "What you sent earlier went through.",
+    "earlierEnded": "What you sent earlier did not go through. Nothing moved."
   },
   "v1g1": {
     "balanceIrr": "≈ {amount}",

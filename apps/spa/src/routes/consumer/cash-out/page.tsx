@@ -1,4 +1,5 @@
 import { RecipientBlockedNote } from "@/components/recovery/holding-note";
+import { plainError } from "@/lib/embedded/sponsor-message";
 import { useRecipientBlocked } from "@/lib/recovery/state";
 import { defaultFiat } from "@/lib/fiat";
 import { HelpLink } from "@/components/help/help-link";
@@ -184,7 +185,7 @@ function CashOutInner() {
       );
       await order.refetch();
     } catch (e) {
-      setError((e as Error).message);
+      setError(plainError(e));
     } finally {
       setBusy(false);
     }

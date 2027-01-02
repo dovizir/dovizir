@@ -6,6 +6,7 @@ import { PersonaSwitcher } from "@/components/persona-switcher";
 import { DeskNav } from "@/components/desk/desk-nav";
 import { DeskTankNotice } from "@/components/tank/notice";
 import { V1cRecoveryBanner } from "@/components/v1c-recovery-banner";
+import { EarlierSend } from "@/components/earlier-send";
 import { WordsBanner, WordsStep } from "@/components/recovery/words";
 
 /** Sarraf desk shell: desktop-first dashboard chrome with a side rail. */
@@ -41,6 +42,7 @@ export default function DeskLayout() {
         <main className="flex flex-col gap-lg px-lg py-xl md:px-xl">
           {/* A recovery pending on the DESK's own account, on every desk screen. */}
           <V1cRecoveryBanner />
+          <EarlierSend />
           <WordsBanner href="/desk/account-recovery" />
           <DeskTankNotice />
           <WordsStep audience="desk" />

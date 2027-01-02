@@ -325,6 +325,8 @@ class FakeChain implements SealChain {
   /** false: the bundler takes it and it never lands. */
   lands = true;
   sent: { step: SealStep; seal: string; lane: number }[] = [];
+  /** The time from which each step must not run. */
+  before: (bigint | undefined)[] = [];
   async states(keys: Hex[]) {
     if (this.failStates) throw new Error("rpc down");
     return { states: keys.map((k) => this.state.get(k) ?? 0n), time: this.time, block: BigInt(this.time) };
@@ -335,7 +337,8 @@ class FakeChain implements SealChain {
     expect(block).toBe(BigInt(this.time)); // the block the payment was seen in
     return a;
   }
-  async send(step: SealStep, r: SealRow, lane: number) {
+  async send(step: SealStep, r: SealRow, lane: number, before?: bigint) {
+    this.before.push(before);
     if (this.failSend) throw new Error("bundler down");
     this.sent.push({ step, seal: r.seal, lane });
     if (this.lands) this.state.set(r.key, step === "open" ? 1n : 2n);
@@ -362,6 +365,20 @@ function keeper(db: DB = openDb(":memory:")) {
 }
 
 describe("the keeper", () => {
+  it("an opening must end before the money goes back; a return has no such limit", async () => {
+    const t = keeper();
+    const r = t.add();
+    t.chain.pay(r);
+    const back = t.chain.state.get(r.key);
+    await t.run(1);
+    expect(t.chain.before).toEqual([back]);
+    const other = t.add();
+    t.chain.answer = "no";
+    t.chain.pay(other);
+    await t.run(1);
+    expect(t.chain.sent.at(-1)!.step).toBe("refund");
+    expect(t.chain.before.at(-1)).toBeUndefined();
+  });
   it("does nothing before the money is there, opens within a second after, then forgets who it was for", async () => {
     const t = keeper();
     const r = t.add();
