@@ -804,3 +804,42 @@ describe("an accepted firm price ends", () => {
     expect(findTransfers(db, { from: customer.address, to: sarraf.address, amount: 5n, since: 50, until: 150 })).toEqual(["0x100"]);
   });
 });
+
+describe("a request that names only the local amount", () => {
+  const ask = async (body: object) => {
+    const { app } = setup();
+    const token = (await login(app, customer)).json().token;
+    const res = await app.inject({
+      method: "POST", url: "/rfq", headers: { authorization: `Bearer ${token}` },
+      payload: { sarraf: sarraf.address, customer: customer.address, direction: "off-ramp", fiat: "TRY", ...body },
+    });
+    return { app, token, res };
+  };
+  const answer = async (app: ReturnType<typeof setup>["app"], id: string, usdtAmount: string) => {
+    const quote = {
+      sarraf: sarraf.address, customer: customer.address, direction: "off-ramp" as const,
+      usdtAmount, fiatAmount: "35000", validUntil: BigInt(NOW + 600), quoteId: randomQuoteId(), nonce: 1n,
+    };
+    const signature = await sarraf.signTypedData(buildFirmQuoteTypedData(quote, CHAIN, GUARD));
+    return app.inject({
+      method: "POST", url: `/rfq/${id}/quote`, payload: { quote: { ...quote, validUntil: NOW + 600, nonce: 1 }, signature },
+    });
+  };
+
+  it("reaches the sarraf as asked, and is answered with the hawala it takes", async () => {
+    const { app, token, res } = await ask({ fiatAmount: "35000" });
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({ fiat: "TRY", fiatAmount: "35000", status: "pending" });
+    expect(res.json().usdtAmount).toBeUndefined();
+    const id = res.json().id;
+    expect((await answer(app, id, "0")).statusCode).toBe(400); // a price without hawala is no price
+    expect((await answer(app, id, "855370000")).statusCode).toBe(201);
+    const got = await app.inject({ method: "GET", url: `/rfq/${id}`, headers: { authorization: `Bearer ${token}` } });
+    expect(got.json().quote).toMatchObject({ usdtAmount: "855370000", fiatAmount: "35000" });
+  });
+
+  it("must be a whole number above zero", async () => {
+    for (const fiatAmount of ["0", "-1", "35.5", "abc", ""]) expect((await ask({ fiatAmount })).res.statusCode, fiatAmount).toBe(400);
+    for (const usdtAmount of ["0", "1.5", "abc"]) expect((await ask({ usdtAmount })).res.statusCode, usdtAmount).toBe(400);
+  });
+});

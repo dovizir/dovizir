@@ -6,11 +6,12 @@ import { useQuery } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
 import { useRampSession } from "@/lib/ramp-auth";
-import { formatIou, type Hex } from "@dovizir/sdk";
+import { formatIou, parseIou, type Hex } from "@dovizir/sdk";
 import { useRampSign } from "@/lib/hooks";
 import { FiatAmount } from "@/components/fiat-amount";
 import { fiatKeystroke, fiatUnit, formatFiatAmount, parseFiatInput, toTypedAmount } from "@/lib/fiat-amount";
-import { deskSuggestedFiat, ramp, type RfqRecord } from "@/lib/ramp";
+import { toAsciiDigits } from "@/lib/ascii-digits";
+import { deskSuggestedFiat, deskSuggestedHawala, ramp, wholeFiat, type RfqRecord } from "@/lib/ramp";
 import { useRedeemBps } from "@/components/desk/issuance-fee";
 
 /** Sarraf desk: incoming RFQs → sign & send a firm quote (indicative pre-fills). */
@@ -63,8 +64,12 @@ export default function DeskRfqPage() {
                       {r.customer.slice(0, 10)}…
                     </span>
                     <span className="text-muted">{r.direction === "on-ramp" ? tDir("onRamp") : tDir("offRamp")}</span>
-                    <span dir="ltr" className="font-medium text-foreground">
-                      {r.usdtAmount ? formatIou(BigInt(r.usdtAmount)) : "—"}
+                    <span className="font-medium text-foreground">
+                      {r.usdtAmount ? (
+                        <bdi dir="ltr">{formatIou(BigInt(r.usdtAmount))}</bdi>
+                      ) : (
+                        <FiatAmount value={r.fiatAmount ?? ""} fiat={r.fiat} />
+                      )}
                     </span>
                   </li>
                 ))}
@@ -96,8 +101,15 @@ function RfqRow({ rfq, onQuoted }: { rfq: RfqRecord; onQuoted: () => void }) {
 
   // Indicative suggestion: on-ramp = sell rate on the gross; off-ramp = buy
   // rate on the amount net of the redeem fee (what the customer was shown).
-  const usdtBase = rfq.usdtAmount ? BigInt(rfq.usdtAmount) : 0n;
-  const suggested = deskSuggestedFiat(rfq.direction, usdtBase, rate.data, redeemBps);
+  // A request may name the local amount instead ("I need 35,000 lira"): that
+  // amount is then fixed, and the desk's price is the hawala it takes for it.
+  const wantsFiat = rfq.usdtAmount ? null : wholeFiat(rfq.fiatAmount);
+  const suggestedHawala = wantsFiat !== null ? deskSuggestedHawala(rfq.direction, rfq.fiatAmount, rate.data, redeemBps) : null;
+  const [hawala, setHawala] = useState("");
+  const typedHawala = hawala ? parseIou(hawala) : (suggestedHawala ?? 0n);
+
+  const usdtBase = rfq.usdtAmount ? BigInt(rfq.usdtAmount) : typedHawala;
+  const suggested = wantsFiat !== null ? null : deskSuggestedFiat(rfq.direction, usdtBase, rate.data, redeemBps);
 
   const [fiatAmount, setFiatAmount] = useState("");
   const [ttl, setTtl] = useState("180");
@@ -107,11 +119,12 @@ function RfqRow({ rfq, onQuoted }: { rfq: RfqRecord; onQuoted: () => void }) {
 
   // `fiatAmount` is as typed (toman for IRR); `effectiveFiat` is what gets signed (rial).
   const suggestedTyped = suggested !== null ? toTypedAmount(suggested, rfq.fiat) : "";
-  const effectiveFiat = parseFiatInput(fiatAmount || suggestedTyped, rfq.fiat);
+  const effectiveFiat = wantsFiat !== null ? String(wantsFiat) : parseFiatInput(fiatAmount || suggestedTyped, rfq.fiat);
+  const ready = !!effectiveFiat && usdtBase > 0n;
 
   async function send() {
     setError(null);
-    if (!address || !effectiveFiat) return;
+    if (!address || !effectiveFiat || usdtBase <= 0n) return;
     try {
       setBusy(true);
       const nonce = Math.floor(Date.now() / 1000);
@@ -119,7 +132,7 @@ function RfqRow({ rfq, onQuoted }: { rfq: RfqRecord; onQuoted: () => void }) {
         sarraf: address as Hex,
         customer: rfq.customer as Hex,
         direction: rfq.direction,
-        usdtAmount: rfq.usdtAmount ?? "0",
+        usdtAmount: usdtBase.toString(),
         fiatAmount: effectiveFiat,
         ttlSeconds: Number(ttl) || 180,
         nonce,
@@ -147,48 +160,79 @@ function RfqRow({ rfq, onQuoted }: { rfq: RfqRecord; onQuoted: () => void }) {
 
       <div className="mb-md text-sm">
         <span className="text-muted">{t("wants")}: </span>
-        <span className="font-bold text-foreground">
+        <span data-testid="rfq-wants" className="font-bold text-foreground">
           {rfq.usdtAmount ? (
             <bdi dir="ltr">{formatIou(BigInt(rfq.usdtAmount))} {unit}</bdi>
           ) : (
             <FiatAmount value={rfq.fiatAmount ?? ""} fiat={rfq.fiat} />
           )}
         </span>
+        {wantsFiat !== null && rfq.direction === "off-ramp" && (
+          <p className="mt-xs text-xs text-muted">{t("needsExact")}</p>
+        )}
       </div>
 
       {rate.data === null ? (
         <p className="text-xs text-warning-ink">{t("noRate")}</p>
       ) : (
-        suggested !== null && (
+        (suggested !== null || suggestedHawala !== null) && (
           <p className="mb-sm text-xs text-muted">
             {t("suggested")}:{" "}
             <span className="text-foreground">
-              <FiatAmount value={suggested} fiat={rfq.fiat} approx />
+              {suggestedHawala !== null ? (
+                <bdi dir="ltr">{formatIou(suggestedHawala)} {unit}</bdi>
+              ) : (
+                <FiatAmount value={suggested!} fiat={rfq.fiat} approx />
+              )}
             </span>
           </p>
         )
       )}
 
       <div className="flex flex-wrap items-end gap-md">
-        <label className="block">
-          <span className="mb-xs block text-xs font-medium text-muted">
-            {t("yourFiat")} ({currency})
-          </span>
-          <span className="flex items-center gap-xs">
-            <input
-              dir="ltr"
-              inputMode="numeric"
-              value={fiatAmount}
-              placeholder={suggestedTyped}
-              onChange={(e) => {
-                const v = fiatKeystroke(e.target.value);
-                if (v !== null) setFiatAmount(v);
-              }}
-              className="w-40 rounded-md border border-border bg-surface-alt px-md py-sm text-sm text-foreground outline-none focus:border-focus"
-            />
-            <span aria-hidden className="text-xs font-medium text-foreground">{currency}</span>
-          </span>
-        </label>
+        {wantsFiat !== null ? (
+          <label className="block">
+            <span className="mb-xs block text-xs font-medium text-muted">
+              {t("yourHawala")} ({unit})
+            </span>
+            <span className="flex items-center gap-xs">
+              <input
+                dir="ltr"
+                inputMode="decimal"
+                data-testid="rfq-hawala"
+                value={hawala}
+                placeholder={suggestedHawala !== null ? formatIou(suggestedHawala) : ""}
+                onChange={(e) => {
+                  // Whole cents: what is typed is exactly what the confirmation line shows.
+                  const v = toAsciiDigits(e.target.value);
+                  if (/^(\d+\.?\d{0,2})?$/.test(v)) setHawala(v);
+                }}
+                className="w-40 rounded-md border border-border bg-surface-alt px-md py-sm text-sm text-foreground outline-none focus:border-focus"
+              />
+              <span aria-hidden className="text-xs font-medium text-foreground">{unit}</span>
+            </span>
+          </label>
+        ) : (
+          <label className="block">
+            <span className="mb-xs block text-xs font-medium text-muted">
+              {t("yourFiat")} ({currency})
+            </span>
+            <span className="flex items-center gap-xs">
+              <input
+                dir="ltr"
+                inputMode="numeric"
+                value={fiatAmount}
+                placeholder={suggestedTyped}
+                onChange={(e) => {
+                  const v = fiatKeystroke(e.target.value);
+                  if (v !== null) setFiatAmount(v);
+                }}
+                className="w-40 rounded-md border border-border bg-surface-alt px-md py-sm text-sm text-foreground outline-none focus:border-focus"
+              />
+              <span aria-hidden className="text-xs font-medium text-foreground">{currency}</span>
+            </span>
+          </label>
+        )}
         <label className="block">
           <span className="mb-xs block text-xs font-medium text-muted">{t("ttl")}</span>
           <input
@@ -204,16 +248,16 @@ function RfqRow({ rfq, onQuoted }: { rfq: RfqRecord; onQuoted: () => void }) {
         </label>
         <button
           type="button"
-          disabled={busy || sent || !effectiveFiat}
+          disabled={busy || sent || !ready}
           onClick={send}
           className="rounded-pill bg-primary px-xl py-sm text-sm font-bold text-primary-foreground disabled:opacity-50"
         >
           {busy ? t("sending") : sent ? t("sent", { ttl }) : t("sendQuote")}
         </button>
       </div>
-      {effectiveFiat && !sent && (
+      {ready && !sent && (
         <p data-testid="sign-confirm" className="mt-md rounded-md border border-primary/40 bg-primary/5 p-md text-sm font-semibold text-foreground">
-          {t("confirm", { usdt: `${formatIou(usdtBase)} ${unit}`, amount: formatFiatAmount(effectiveFiat, rfq.fiat, locale) })}
+          {t("confirm", { usdt: `${formatIou(usdtBase)} ${unit}`, amount: formatFiatAmount(effectiveFiat!, rfq.fiat, locale) })}
         </p>
       )}
       {error && <p className="mt-sm text-sm text-danger">{error}</p>}

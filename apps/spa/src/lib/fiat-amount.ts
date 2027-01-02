@@ -105,7 +105,8 @@ export function formatFiatAmount(
   const unit = fiatUnit(fiat, locale);
   if (fiat !== "IRR") {
     const n = Number(stored);
-    const s = Number.isFinite(n) ? n.toLocaleString("en-US", { maximumFractionDigits: 0 }) : String(stored);
+    // A Turkish reader takes "35,000" for thirty-five: their own grouping, 35.000.
+    const s = Number.isFinite(n) ? n.toLocaleString(locale === "tr" ? "tr-TR" : "en-US", { maximumFractionDigits: 0 }) : String(stored);
     return `${s} ${unit}`;
   }
   const s = storedString(stored);

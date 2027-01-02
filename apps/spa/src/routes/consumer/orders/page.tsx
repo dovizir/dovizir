@@ -85,7 +85,7 @@ function Row({ e, now, unit }: { e: Entry; now: number; unit: string }) {
   const sarraf = e.kind === "order" ? e.order.sarraf : e.rfq.sarraf;
   const fiat = e.kind === "order" ? e.order.fiat : e.rfq.fiat;
   const usdt = e.kind === "order" ? e.order.usdtAmount : (e.quote?.usdtAmount ?? e.rfq.usdtAmount);
-  const fiatAmount = e.kind === "order" ? e.order.fiatAmount : e.quote?.fiatAmount;
+  const fiatAmount = e.kind === "order" ? e.order.fiatAmount : (e.quote?.fiatAmount ?? e.rfq.fiatAmount);
   const next = e.kind === "order" ? orderNext(e.order, now) : rfqNext(e.rfq, now);
   const label =
     next.hint === "quoteExpired"

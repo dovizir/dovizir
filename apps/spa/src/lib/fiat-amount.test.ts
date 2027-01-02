@@ -99,6 +99,8 @@ describe("display", () => {
   it("leaves other currencies unchanged, and never invents a figure", () => {
     expect(formatFiatAmount("70500", "AFN", "fa-AF")).toBe("70,500 AFN");
     expect(formatFiatAmount("40", "TRY", "fa")).toBe("40 TRY");
+    expect(formatFiatAmount("35000", "TRY", "en")).toBe("35,000 TRY");
+    expect(formatFiatAmount("35000", "TRY", "tr")).toBe("35.000 TRY"); // "35,000" reads as thirty-five there
     expect(formatFiatAmount("", "IRR", "en")).toBe("— Toman");
   });
 });

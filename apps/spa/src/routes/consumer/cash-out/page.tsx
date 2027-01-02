@@ -16,11 +16,12 @@ import { useRampAuth, useRampSession } from "@/lib/ramp-auth";
 import { formatIou, parseIou, type Hex } from "@dovizir/sdk";
 import { AmountField } from "@/components/amount-field";
 import { NotDeployedBanner } from "@/components/not-deployed-banner";
-import { useSend } from "@/lib/hooks";
+import { useIouBalance, useSend } from "@/lib/hooks";
 import { NoSarraf, PayMethodPicker, SarrafLine } from "@/components/v1g1-ramp-bits";
 import { useMyRate } from "@/lib/hooks/use-my-rate";
 import {
   cashOutBreakdown,
+  hawalaForFiat,
   ramp,
   type CashOutBreakdown,
   type OrderRecord,
@@ -28,7 +29,37 @@ import {
 } from "@/lib/ramp";
 import { useRedeemBps, useRedeemPct } from "@/components/desk/issuance-fee";
 import { FiatAmount } from "@/components/fiat-amount";
-import { formatFiatAmount } from "@/lib/fiat-amount";
+import { fiatUnit, formatFiatAmount, parseFiatInput } from "@/lib/fiat-amount";
+
+type AmountMode = "dollars" | "local";
+
+/** Which currency the amount is typed in. Each side keeps its own text, as typed. */
+function AmountModeSwitch({ value, onChange, fiat, disabled }: { value: AmountMode; onChange: (m: AmountMode) => void; fiat: string; disabled: boolean }) {
+  const t = useTranslations("ramp.cashOut");
+  const locale = useLocale();
+  return (
+    <fieldset className="mb-md mt-md" disabled={disabled}>
+      <legend className="mb-xs text-sm font-medium text-muted">{t("amountIn")}</legend>
+      <div className="grid grid-cols-2 gap-sm" role="radiogroup">
+        {(["dollars", "local"] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            role="radio"
+            aria-checked={value === m}
+            data-testid={`cashout-in-${m}`}
+            onClick={() => onChange(m)}
+            className={`rounded-pill px-md py-sm text-sm font-medium disabled:opacity-50 ${
+              value === m ? "bg-primary text-primary-foreground" : "bg-surface-alt text-foreground"
+            }`}
+          >
+            {m === "dollars" ? t("inDollars") : fiat === "TRY" ? t("inLira") : fiat === "AFN" ? t("inAfghani") : fiatUnit(fiat, locale)}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
 
 /** Gross → redeem fee → net, the same math ReservePool.redeem applies. */
 function FeeRows({ b, unit, testid }: { b: CashOutBreakdown; unit: string; testid?: string }) {
@@ -76,7 +107,12 @@ function CashOutInner() {
   const my = useMyRate(fiat, params.get("sarraf"));
   const sarraf = my.sarraf;
 
+  const { byTranche, isKnown: balanceKnown } = useIouBalance();
+  const [mode, setMode] = useState<AmountMode>("dollars");
   const [amount, setAmount] = useState("");
+  const [localAmount, setLocalAmount] = useState("");
+  // What was typed in local currency, as it is requested (toman becomes rial).
+  const wanted = mode === "local" ? parseFiatInput(localAmount, fiat) : null;
   const [bank, setBank] = useState("");
   const [method, setMethod] = useState<PayMethod>("card");
   const [rfqId, setRfqId] = useState<string | null>(null);
@@ -107,14 +143,13 @@ function CashOutInner() {
     if (!address) return setError(tc("connectFirst"));
     try {
       setBusy(true);
-      const usdtAmount = parseIou(amount).toString();
       const created = await session.wrap(() =>
         ramp.createRfq({
           sarraf,
           customer: address,
           direction: "off-ramp",
           fiat,
-          usdtAmount,
+          ...(mode === "local" ? { fiatAmount: wanted! } : { usdtAmount: parseIou(amount).toString() }),
         }),
       );
       setRfqId(created.id);
@@ -156,8 +191,13 @@ function CashOutInner() {
   }
 
   // The fee comes off what is cashed out; the indicative fiat is for the net.
-  const breakdown = amount ? cashOutBreakdown(parseIouSafe(amount), my.rate?.buyRate, bps) : null;
-  const suggested = breakdown?.fiatNet ?? null;
+  // A local amount runs the other way: how much hawala it takes, if the rate is known.
+  const gross = mode === "local" ? hawalaForFiat(wanted, my.rate?.buyRate, bps) : amount ? parseIouSafe(amount) : null;
+  const breakdown = gross !== null ? cashOutBreakdown(gross, my.rate?.buyRate, bps) : null;
+  const suggested = mode === "dollars" ? (breakdown?.fiatNet ?? null) : null;
+  // One sarraf's hawala pays for the whole cash-out (useSend), so the largest holding is the limit.
+  const toSend = quote ? BigInt(quote.usdtAmount) : gross;
+  const short = balanceKnown && toSend !== null && toSend > (byTranche[0]?.balance ?? 0n);
 
   return (
     <div className="flex flex-col gap-xl">
@@ -184,8 +224,36 @@ function CashOutInner() {
       ) : !orderId ? (
         <section className="rounded-lg bg-surface p-xl shadow-card">
           <SarrafLine sarraf={sarraf} source={my.source} fiat={fiat} resetHref="/cash-out" />
-          <AmountField value={amount} onChange={setAmount} id="cashout-amount" />
-          {breakdown && breakdown.gross > 0n && (
+          <AmountModeSwitch value={mode} onChange={setMode} fiat={fiat} disabled={busy || !!rfqId} />
+          {mode === "local" ? (
+            <AmountField
+              key="local"
+              value={localAmount}
+              onChange={setLocalAmount}
+              id="cashout-local-amount"
+              localUnit={fiatUnit(fiat, locale)}
+              disabled={busy || !!rfqId}
+            />
+          ) : (
+            <AmountField key="dollars" value={amount} onChange={setAmount} id="cashout-amount" disabled={busy || !!rfqId} />
+          )}
+          {mode === "local" && wanted && breakdown && !quote && (
+            <dl data-testid="cashout-needed" className="mt-sm flex flex-col gap-xs text-sm">
+              <div className="flex items-center justify-between gap-sm">
+                <dt className="text-muted">{t("youNeed")}</dt>
+                <dd className="font-medium text-foreground">
+                  <FiatAmount value={wanted} fiat={fiat} />
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-sm">
+                <dt className="text-muted">{t("hawalaNeeded")}</dt>
+                <dd dir="ltr" className="font-bold text-foreground">
+                  ≈ {formatIou(breakdown.gross)} {unit}
+                </dd>
+              </div>
+            </dl>
+          )}
+          {breakdown && breakdown.gross > 0n && !(mode === "local" && quote) && (
             <FeeRows b={breakdown} unit={unit} testid="cashout-breakdown" />
           )}
           {suggested !== null ? (
@@ -194,8 +262,18 @@ function CashOutInner() {
             </p>
           ) : (
             !my.rateLoading && !my.rate && (
-              <p className="mt-sm text-xs text-muted">{tc("noSarrafRate")}</p>
+              <p data-testid="cashout-no-rate" className="mt-sm text-xs text-muted">
+                {tc("noSarrafRate")} {mode === "local" && t("noRateLocal")}
+              </p>
             )
+          )}
+          {mode === "local" && breakdown && !quote && (
+            <p className="mt-sm text-xs text-muted">{t("hawalaNeededNote", { feePct })}</p>
+          )}
+          {short && (
+            <p data-testid="cashout-short" role="alert" className="mt-sm text-xs font-medium text-danger">
+              {t("notEnough")}
+            </p>
           )}
           <p className="mt-xs text-xs text-muted">{tG("feeNote", { feePct })}</p>
 
@@ -229,7 +307,7 @@ function CashOutInner() {
           {!quote ? (
             <button
               type="button"
-              disabled={!isConnected || !amount || !bank || busy || !!rfqId}
+              disabled={!isConnected || (mode === "local" ? !wanted : !amount) || !bank || busy || !!rfqId}
               onClick={requestQuote}
               className="mt-lg w-full rounded-pill bg-primary py-md text-sm font-bold text-primary-foreground disabled:opacity-50"
             >

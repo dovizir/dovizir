@@ -307,7 +307,9 @@ export function RfqDetailPage() {
   const canAccept = rfqActions(entry, now).includes("accept");
   const usdtRaw = quote?.usdtAmount ?? rfq.usdtAmount;
   const usdt = usdtRaw ? `${formatIou(BigInt(usdtRaw))} ${unit}` : "—";
-  const fiat = quote ? <FiatAmount value={quote.fiatAmount} fiat={rfq.fiat} /> : "—";
+  // Before the quote: the local amount, if that is what was asked for.
+  const fiatRaw = quote?.fiatAmount ?? rfq.fiatAmount;
+  const fiat = fiatRaw ? <FiatAmount value={fiatRaw} fiat={rfq.fiat} /> : "—";
 
   async function accept() {
     if (!quote) return;
