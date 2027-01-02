@@ -173,3 +173,37 @@ it("finish() says null for a self-paid one that can still run", async () => {
   expect(await until(r)).toBeNull();
   expect(w.waiting).toHaveLength(1); // still in the bundler
 });
+it.each([5, 3 * 24 * 60])("paid while the phone's clock was %i minutes ahead, then the clock is corrected: a NEW equal payment is made", async (ahead) => {
+  const a = await tab();
+  const real = Date.now();
+  vi.setSystemTime(real + ahead * MINUTE);
+  await until(a.send.sendFromAccount(account, ALI as never));
+  expect(w.ran).toHaveLength(1);
+  vi.setSystemTime(real + MINUTE); // corrected
+  const b = await tab();
+  for (let i = 0; i < 3; i++) await until(b.send.sendFromAccount(account, ALI as never));
+  expect(w.ran).toHaveLength(4);
+});
+it("an expired one, its number used by another phone, on a node that keeps no old state: still settled", async () => {
+  w.quick = false;
+  const a = await tab();
+  void a.send.sendFromAccount(account, ALI as never).catch(() => {});
+  await vi.waitFor(() => expect(w.waiting).toHaveLength(1));
+  w.later(3_000n);
+  w.nonce = 5n;
+  w.ran.push({ hash: `0x${"9".repeat(64)}`, nonce: 4n, fee: 1n, tip: 1n, callData: "0x", end: null, success: true, block: w.block, tx: `0x${"8".repeat(64)}` });
+  w.later(3_000n);
+  vi.setSystemTime(Date.now() + 100 * MINUTE);
+  const b = await tab();
+  const real = globalThis.fetch;
+  vi.stubGlobal("fetch", async (u: string, i: { body: string }) => {
+    const q = JSON.parse(i.body);
+    const at = q.params?.[1];
+    if (q.method === "eth_call" && typeof at === "string" && at.startsWith("0x") && BigInt(at) + 128n < w.block)
+      return { ok: true, status: 200, statusText: "", headers: new Headers({ "content-type": "application/json" }), json: async () => ({ jsonrpc: "2.0", id: q.id, error: { code: -32000, message: "missing trie node" } }) };
+    return real(u, i as never);
+  });
+  expect(await b.notice.askEarlier(ME)).toBe("ended");
+  w.quick = true;
+  expect(await until(said(b.send.sendFromAccount(account, ALI as never)))).toMatch(/^ok/);
+});

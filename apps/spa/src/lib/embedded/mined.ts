@@ -67,7 +67,8 @@ export async function endOf(pub: Pick<PublicClient, "getBlock" | "readContract" 
         // Past its end time there is nothing to find. If its number was still free then, another one used it later.
         if (to >= number || op.validUntil === undefined) continue;
         if ((await pub.getBlock({ blockNumber: to })).timestamp <= op.validUntil) continue;
-        const then = await pub.readContract({ address: entryPoint, abi: entryPointAbi, functionName: "getNonce", args: [sender, OP_NONCE_KEY], blockNumber: to });
+        const then = await pub.readContract({ address: entryPoint, abi: entryPointAbi, functionName: "getNonce", args: [sender, OP_NONCE_KEY], blockNumber: to }).catch(() => null);
+        if (then === null) continue; // a node that keeps no old state: look for the event of the one that used it
         return { end: then <= op.nonce ? "never" : "unknown" };
       }
       if (it.args.userOpHash?.toLowerCase() !== op.hash.toLowerCase()) return { end: "never" };

@@ -126,7 +126,7 @@ function doneOps(account: Address): Done[] {
 export function keepDone(account: Address, { what, hash, at }: PendingOp, tx: Hex): void {
   const k = doneKey(account);
   // Nobody waits longer than that for a turn: what was paid is not kept any longer either.
-  const next = [...doneOps(account).filter((x) => x.hash !== hash && Date.now() - x.at < DONE_MS), { what, hash, tx, at }];
+  const next = [...doneOps(account).filter((x) => x.hash !== hash && Math.abs(Date.now() - x.at) < DONE_MS), { what, hash, tx, at }];
   unstoredDone.delete(k);
   try {
     localStorage.setItem(k, JSON.stringify(next));
@@ -137,7 +137,8 @@ export function keepDone(account: Address, { what, hash, at }: PendingOp, tx: He
 
 /** That payment was signed at `since` or later, and went through: who asked for it at `since` asked for that one. */
 export const doneSince = (account: Address, what: Hex, since: number): Hex | undefined =>
-  doneOps(account).find((x) => x.what === what && x.at >= since)?.tx;
+  // One from "the future" was signed before the phone's clock was set back.
+  doneOps(account).find((x) => x.what === what && x.at >= since && x.at <= Date.now())?.tx;
 export const doneOf = (account: Address, hashes: Hex[]): Hex | undefined => doneOps(account).find((x) => hashes.includes(x.hash))?.tx;
 
 // ------------------------------------------------------------------- names
