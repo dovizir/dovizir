@@ -68,7 +68,8 @@ export interface EscrowChain {
   /**
    * Hawala that moved from `from` to `to` in one successful transaction (IouToken
    * TransferSingle / TransferBatch events): what "the hawala arrived" means when a
-   * representative buys toman with hawala. null = the transaction failed or is unknown.
+   * representative buys toman with hawala. null = the transaction failed.
+   * Throws while no node knows it.
    */
   hawalaSent(txHash: Hex, from: string, to: string): Promise<{ amount: bigint; trancheIds: bigint[]; byTranche: { trancheId: bigint; amount: bigint }[]; blockTime: number; headTime: number } | null>;
   /**
@@ -77,7 +78,9 @@ export interface EscrowChain {
    * representative can hold the float for anyone on chain; the server records
    * every such deal so none escapes the ledger.
    */
-  floatDealsFrom(fromBlock: bigint): Promise<{ deals: Omit<FundedDeal, "parts" | "headTime">[]; next: bigint }>;
+  floatDealsFrom(fromBlock: bigint): Promise<{ deals: (Omit<FundedDeal, "parts"> & { txHash?: Hex })[]; next: bigint }>;
+  /** The other deals (no float), from `fromBlock` one page on; `atHead`: that page ends at the newest block (toman-scan.ts). */
+  openedFrom?(fromBlock: bigint): Promise<{ deals: { dealId: bigint; owner: string; amount: bigint; txHash: Hex }[]; next: bigint; atHead: boolean }>;
 }
 
 const ZERO = "0x0000000000000000000000000000000000000000";
@@ -89,8 +92,8 @@ const PART_CLOSED = parseAbiItem("event PartClosed(uint256 indexed id, uint256 p
 const PART_STATUS = parseAbiItem("event PartStatus(uint256 indexed id, uint256 partId, uint8 state, address indexed by, bytes32 ref)");
 
 export function viemEscrowChain(client: PublicClient, address: `0x${string}`, iouToken?: `0x${string}`): EscrowChain {
-  const read = <T>(functionName: string, args: readonly unknown[]) =>
-    client.readContract({ address, abi: tomanEscrowAbi, functionName, args } as never) as Promise<T>;
+  const read = <T>(functionName: string, args: readonly unknown[], blockNumber?: bigint) =>
+    client.readContract({ address, abi: tomanEscrowAbi, functionName, args, blockNumber } as never) as Promise<T>;
   return {
     address: lc(address),
     async fundedIn(txHash) {
@@ -134,9 +137,11 @@ export function viemEscrowChain(client: PublicClient, address: `0x${string}`, io
       return [...opened.values()];
     },
     async partsOf(dealId, count, fromBlock) {
+      // Events and states of one block: a part paid out between two reads would look given back.
+      const head = await client.getBlockNumber({ cacheTime: 0 });
       const [closedLogs, statusLogs] = await Promise.all([
-        client.getLogs({ address, event: PART_CLOSED, args: { id: dealId }, fromBlock: BigInt(fromBlock), toBlock: "latest" }),
-        client.getLogs({ address, event: PART_STATUS, args: { id: dealId }, fromBlock: BigInt(fromBlock), toBlock: "latest" }),
+        client.getLogs({ address, event: PART_CLOSED, args: { id: dealId }, fromBlock: BigInt(fromBlock), toBlock: head }),
+        client.getLogs({ address, event: PART_STATUS, args: { id: dealId }, fromBlock: BigInt(fromBlock), toBlock: head }),
       ]);
       const closedBy = new Map<number, bigint>();
       for (const l of closedLogs) closedBy.set(Number(l.args.partId), l.args.toPayee as bigint);
@@ -144,8 +149,10 @@ export function viemEscrowChain(client: PublicClient, address: `0x${string}`, io
       for (const l of statusLogs) if (Number(l.args.state) === 2) confirmed.add(Number(l.args.partId));
       const out: PartNow[] = [];
       for (let i = 0; i < count; i++) {
-        const p = await read<{ amount: bigint; toPayee: bigint; state: number; drawBlock: bigint; judge1: string; payer: string; silenceReleases: boolean }>("partOf", [dealId, BigInt(i)]);
+        const p = await read<{ amount: bigint; toPayee: bigint; state: number; drawBlock: bigint; judge1: string; payer: string; silenceReleases: boolean }>("partOf", [dealId, BigInt(i)], head);
         const state = STATES[Number(p.state)] ?? "closed";
+        // A node that is behind may answer without the newest events: ask again later, do not guess.
+        if (state === "closed" && !confirmed.has(i) && !closedBy.has(i)) throw new Error(`deal ${dealId} part ${i}: closed, but its events are missing`);
         const paid = state === "closed" && confirmed.has(i) && !closedBy.has(i);
         out.push({
           id: i,
@@ -183,8 +190,9 @@ export function viemEscrowChain(client: PublicClient, address: `0x${string}`, io
     },
     async hawalaSent(txHash, from, to) {
       if (!iouToken) return null;
-      const r = await client.getTransactionReceipt({ hash: txHash }).catch(() => null);
-      if (!r || r.status !== "success") return null;
+      // Not known (yet, or to this node): an error, so that the caller asks again.
+      const r = await client.getTransactionReceipt({ hash: txHash });
+      if (r.status !== "success") return null;
       let amount = 0n;
       const ids = new Set<bigint>();
       const per = new Map<bigint, bigint>();
@@ -207,6 +215,16 @@ export function viemEscrowChain(client: PublicClient, address: `0x${string}`, io
       const [b, h] = await Promise.all([client.getBlock({ blockNumber: r.blockNumber }), client.getBlock({ blockTag: "latest" })]);
       return { amount, trancheIds: [...ids], byTranche: [...per].map(([trancheId, a]) => ({ trancheId, amount: a })), blockTime: Number(b.timestamp), headTime: Number(h.timestamp) };
     },
+    async openedFrom(fromBlock) {
+      const head = await client.getBlockNumber({ cacheTime: 0 });
+      if (fromBlock > head) return { deals: [], next: fromBlock, atHead: true };
+      const to = fromBlock + 4_999n < head ? fromBlock + 4_999n : head;
+      const logs = await client.getLogs({ address, event: OPENED_EVENT, fromBlock, toBlock: to });
+      const deals = logs
+        .filter((l) => lc(l.args.floatRep ?? ZERO) === ZERO)
+        .map((l) => ({ dealId: l.args.id!, owner: lc(l.args.owner!), amount: l.args.amount!, txHash: l.transactionHash! }));
+      return { deals, next: to + 1n, atHead: to === head };
+    },
     async floatDealsFrom(fromBlock) {
       const head = await client.getBlockNumber({ cacheTime: 0 });
       if (fromBlock > head) return { deals: [], next: fromBlock };
@@ -214,9 +232,14 @@ export function viemEscrowChain(client: PublicClient, address: `0x${string}`, io
       const logs = await client.getLogs({ address, event: OPENED_EVENT, fromBlock, toBlock: to });
       const deals = [];
       const times = new Map<bigint, number>();
+      let headTime: number | undefined;
       for (const l of logs) {
         const a = l.args as Record<string, unknown>;
         if (!a.floatRep || lc(a.floatRep as string) === ZERO) continue;
+        const deal = await read<{ sarraf: string; cash: boolean }>("dealOf", [a.id]);
+        // A node behind the one that gave the event knows nothing of the deal yet: try again later.
+        if (lc(deal.sarraf) !== lc(a.sarraf as string)) throw new Error(`deal ${a.id} is not on this node yet`);
+        headTime ??= Number((await client.getBlock({ blockNumber: head })).timestamp);
         if (!times.has(l.blockNumber!)) times.set(l.blockNumber!, Number((await client.getBlock({ blockNumber: l.blockNumber! })).timestamp));
         deals.push({
           dealId: a.id as bigint,
@@ -228,8 +251,11 @@ export function viemEscrowChain(client: PublicClient, address: `0x${string}`, io
           payBy: Number(a.payBy),
           customerPays: a.customerPays as boolean,
           floatRep: lc(a.floatRep as string),
+          cash: deal.cash,
           block: Number(l.blockNumber),
           blockTime: times.get(l.blockNumber!)!,
+          headTime,
+          txHash: l.transactionHash!,
         });
       }
       return { deals, next: to + 1n };
@@ -266,8 +292,9 @@ export interface KeeperChain {
   /** Deal and part ids that events since `fromBlock` (inclusive) mention: opened deals, new parts (a split adds one), disputes, refusals. */
   touched(fromBlock: bigint, toBlock: bigint): Promise<{ dealId: bigint; partId: number | null; parts?: number }[]>;
   partCount(dealId: bigint): Promise<number>;
-  part(dealId: bigint, partId: number): Promise<{ state: PartState; drawBlock: bigint; judge1: string; due: number }>;
+  part(dealId: bigint, partId: number): Promise<{ state: PartState; drawBlock: bigint; judge1: string; due: number; amount?: bigint }>;
   deal(dealId: bigint): Promise<{ open: number; confirmed: number }>;
+  /** Throws {@link NotSent} when nothing was sent, any other error when it was sent (and paid for) and failed. */
   send(functionName: "drawJudges" | "settle" | "payOut", args: bigint[]): Promise<void>;
 }
 
@@ -284,7 +311,18 @@ export class NotSent extends Error {}
  * passkey wallet's answer takes about 90,000 where the chain itself checks
  * P-256 signatures, as Celo does (ops/qa/e2e-toman-dispute.mjs measures it).
  */
-export const RELAY_GAS = 1_000_000n;
+export const RELAY_GAS = 250_000n;
+/** Gas the keeper's key keeps for its own steps (settling, judges): a relayed answer never uses it. */
+export const KEEPER_RESERVE_GAS = 3_000_000n;
+/**
+ * Added to the estimate of a step that can pay out. A payee's contract may use
+ * more gas when the step is mined than when it was estimated; the escrow gives
+ * each payee up to 150,000 and keeps 60,000 to book what failed (TomanEscrow
+ * PAY_GAS, PAY_RESERVE), and reverts when it cannot. Room for three payees.
+ */
+export const PAYOUT_ROOM = 3n * 210_000n;
+/** A part this small, in a deal the server did not record, is nobody's the keeper pays for (1 USDT). */
+export const MIN_STRANGER_PART = 1_000_000n;
 
 export interface KeeperStore {
   cursor(): bigint | null;
@@ -295,6 +333,12 @@ export interface KeeperStore {
   /** The parts to look at, longest waiting first: whoever fills the list only makes it go round more slowly. */
   watched(): { dealId: bigint; partId: number; retryAt: number }[];
   backoff(dealId: bigint, partId: number, until: number): void;
+  /** How many of a part's transactions in a row were mined and failed. `failed` adds one and returns the count, `worked` forgets them. */
+  failed(dealId: bigint, partId: number): number;
+  worked(dealId: bigint, partId: number): void;
+  /** Transactions spent on deals the server did not record, by the chain's clock. */
+  strangerSent(at: number): void;
+  strangerSends(since: number): number;
 }
 
 export function keeperStore(db: import("./db.js").DB): KeeperStore {
@@ -306,7 +350,10 @@ export function keeperStore(db: import("./db.js").DB): KeeperStore {
       PRIMARY KEY (deal, part)
     );
     CREATE TABLE IF NOT EXISTS toman_keeper_cursor (id INTEGER PRIMARY KEY CHECK (id = 1), block TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS toman_keeper_strangers (id INTEGER PRIMARY KEY, at INTEGER NOT NULL);
   `);
+  const cols = db.prepare("PRAGMA table_info(toman_keeper_watch)").all() as { name: string }[];
+  if (!cols.some((c) => c.name === "fails")) db.exec("ALTER TABLE toman_keeper_watch ADD COLUMN fails INTEGER NOT NULL DEFAULT 0");
   return {
     cursor: () => {
       const x = db.prepare("SELECT block FROM toman_keeper_cursor WHERE id = 1").get() as { block: string } | undefined;
@@ -323,6 +370,14 @@ export function keeperStore(db: import("./db.js").DB): KeeperStore {
         (x) => ({ dealId: BigInt(x.deal), partId: x.part, retryAt: x.retry_at }),
       ),
     backoff: (d, p, until) => void db.prepare("UPDATE toman_keeper_watch SET retry_at = ? WHERE deal = ? AND part = ?").run(until, d.toString(), p),
+    failed: (d, p) =>
+      (db.prepare("UPDATE toman_keeper_watch SET fails = fails + 1 WHERE deal = ? AND part = ? RETURNING fails").get(d.toString(), p) as { fails: number } | undefined)?.fails ?? 1,
+    worked: (d, p) => void db.prepare("UPDATE toman_keeper_watch SET fails = 0 WHERE deal = ? AND part = ?").run(d.toString(), p),
+    strangerSent: (at) => void db.prepare("INSERT INTO toman_keeper_strangers (at) VALUES (?)").run(at),
+    strangerSends: (since) => {
+      db.prepare("DELETE FROM toman_keeper_strangers WHERE at <= ?").run(since);
+      return (db.prepare("SELECT COUNT(*) AS n FROM toman_keeper_strangers").get() as { n: number }).n;
+    },
   };
 }
 
@@ -337,18 +392,20 @@ export interface KeeperDeps {
   onMoved?: (dealId: bigint) => void;
   log?: (m: string) => void;
   /**
-   * Whether a deal is one of ours (a linked sale). Anyone holding hawala can open
-   * escrow deals of up to 12 one-unit parts naming any sarraf's representative,
-   * so settling every Waiting part the escrow ever saw would let one cheap
-   * transaction make the keeper pay for twelve. A Waiting part past its time goes
-   * back to its owner, who can settle it from their own app; the keeper does
-   * that only for deals it knows, and stops watching the others' (a deal linked
-   * later is watched again: {@link watchDeal}). Disputes, refusals and payOut
-   * need a representative's markSent first, so they are not cheap to fake.
-   * Absent: every deal (tests).
+   * Whether a deal is one of ours (the server recorded it). Anyone holding hawala
+   * can open escrow deals of 12 one-unit parts, and any member of the sarraf can
+   * be their payer and mark all 12 sent in one call: two cheap transactions that
+   * would make the keeper pay for 36. So for a deal it does not know the keeper
+   *  - drops a Waiting part past its time: its owner can settle it;
+   *  - drops a part below {@link MIN_STRANGER_PART};
+   *  - sends at most `strangerSends` transactions a day, all such deals together.
+   * The parties can take every one of these steps themselves, and a deal linked
+   * later is watched again ({@link watchDeal}). Absent: every deal (tests).
    */
   known?: (dealId: bigint) => boolean;
-  /** Most transactions one pass sends (a burst waits for the next pass). Default 10. */
+  /** Most transactions a day for deals the server did not record. Default 20. */
+  strangerSends?: number;
+  /** Most transactions one pass pays for, also those that fail (a burst waits for the next pass). Default 10. */
   maxSends?: number;
   /** Seconds between looks at a part with nothing to do (sooner when its due time comes first). Default 30. */
   idleSeconds?: number;
@@ -369,6 +426,7 @@ export function watchDeal(store: KeeperStore, dealId: bigint, parts: number): vo
 export async function keeperTick(k: KeeperDeps): Promise<{ sent: string[] }> {
   const log = k.log ?? (() => {});
   const sent: string[] = [];
+  let paid = 0; // transactions mined, also those that reverted
   const head = await k.chain.head();
   const page = k.pageSize ?? 5_000n;
   let from = k.store.cursor() ?? k.startBlock;
@@ -389,12 +447,13 @@ export async function keeperTick(k: KeeperDeps): Promise<{ sent: string[] }> {
   const idle = k.idleSeconds ?? 30;
   for (const w of k.store.watched()) {
     if (w.retryAt > head.timestamp) continue;
-    if (sent.length >= maxSends) break;
+    if (paid >= maxSends) break;
     const tag = `${w.dealId}/${w.partId}`;
     try {
       const p = await k.chain.part(w.dealId, w.partId);
       const over = p.due !== 0 && head.timestamp >= p.due;
-      if (p.state === "closed" || (p.state === "waiting" && over && k.known && !k.known(w.dealId))) {
+      const stranger = !!k.known && !k.known(w.dealId);
+      if (p.state === "closed" || (stranger && ((p.state === "waiting" && over) || (p.amount !== undefined && p.amount < MIN_STRANGER_PART)))) {
         k.store.unwatch(w.dealId, w.partId);
         continue;
       }
@@ -413,13 +472,31 @@ export async function keeperTick(k: KeeperDeps): Promise<{ sent: string[] }> {
         k.store.backoff(w.dealId, w.partId, p.due > head.timestamp ? Math.min(p.due, next) : next);
         continue;
       }
-      await k.chain.send(act.fn, act.args);
+      if (stranger && k.store.strangerSends(head.timestamp - 86_400) >= (k.strangerSends ?? 20)) {
+        k.store.backoff(w.dealId, w.partId, head.timestamp + 3_600);
+        continue;
+      }
+      try {
+        await k.chain.send(act.fn, act.args);
+      } catch (e) {
+        if (e instanceof NotSent) throw e;
+        // Mined and failed, so it was paid for: it counts, and each one in a row doubles the wait.
+        paid++;
+        if (stranger) k.store.strangerSent(head.timestamp);
+        const n = k.store.failed(w.dealId, w.partId);
+        k.store.backoff(w.dealId, w.partId, head.timestamp + Math.min(60 * 2 ** (n - 1), 86_400));
+        log(`[toman-keeper] ${tag}: ${(e as Error).message.split("\n")[0]?.slice(0, 160)}`);
+        continue;
+      }
+      paid++;
+      if (stranger) k.store.strangerSent(head.timestamp);
+      k.store.worked(w.dealId, w.partId);
       if (act.fn === "payOut") paidOut.add(String(w.dealId));
       sent.push(`${act.fn} ${tag}`);
       log(`[toman-keeper] ${act.fn} deal ${tag}`);
       k.onMoved?.(w.dealId);
     } catch (e) {
-      // A revert (someone was first, or not due yet by the chain's clock): look again in a minute.
+      // Nothing was sent (someone was first, not due yet by the chain's clock, an RPC error): look again in a minute.
       k.store.backoff(w.dealId, w.partId, head.timestamp + 60);
       log(`[toman-keeper] ${tag}: ${(e as Error).message.split("\n")[0]?.slice(0, 160)}`);
     }
@@ -443,9 +520,17 @@ export function viemKeeperChain(client: PublicClient, wallet: WalletClient, addr
     if (r.status !== "success") throw new Error(`${functionName} reverted`);
   };
   const write = (functionName: string, args: readonly unknown[]) =>
-    inTurn(async () =>
-      mined(functionName, await wallet.writeContract({ address, abi: tomanEscrowAbi, functionName, args, chain: wallet.chain, account: wallet.account! } as never)),
-    );
+    inTurn(async () => {
+      const call = { address, abi: tomanEscrowAbi, functionName, args, account: wallet.account! };
+      let hash: Hex;
+      try {
+        const gas = (await client.estimateContractGas(call as never)) + (functionName === "drawJudges" ? 0n : PAYOUT_ROOM);
+        hash = await wallet.writeContract({ ...call, gas, chain: wallet.chain } as never);
+      } catch (e) {
+        throw new NotSent((e as Error).message);
+      }
+      await mined(functionName, hash);
+    });
   const OPENED = parseAbiItem(
     "event DealOpened(uint256 indexed id, address indexed owner, address indexed sarraf, address customer, uint256 trancheId, uint256 amount, uint64 payBy, bool customerPays, address floatRep)",
   );
@@ -472,10 +557,10 @@ export function viemKeeperChain(client: PublicClient, wallet: WalletClient, addr
     partCount: async (id) => Number(await read<bigint>("partCount", [id])),
     async part(id, partId) {
       const [p, due] = await Promise.all([
-        read<{ state: number; drawBlock: bigint; judge1: string }>("partOf", [id, BigInt(partId)]),
+        read<{ state: number; drawBlock: bigint; judge1: string; amount: bigint }>("partOf", [id, BigInt(partId)]),
         read<bigint>("dueAt", [id, BigInt(partId)]),
       ]);
-      return { state: STATES[Number(p.state)] ?? "closed", drawBlock: p.drawBlock, judge1: lc(p.judge1), due: Number(due) };
+      return { state: STATES[Number(p.state)] ?? "closed", drawBlock: p.drawBlock, judge1: lc(p.judge1), due: Number(due), amount: p.amount };
     },
     async deal(id) {
       const d = await read<{ open: bigint; confirmed: bigint }>("dealOf", [id]);
@@ -489,6 +574,8 @@ export function viemKeeperChain(client: PublicClient, wallet: WalletClient, addr
         try {
           // Tried first with the same gas: an answer the escrow refuses costs nothing.
           await client.simulateContract(call as never);
+          const [balance, price] = await Promise.all([client.getBalance({ address: wallet.account!.address }), client.getGasPrice()]);
+          if (balance < (RELAY_GAS + KEEPER_RESERVE_GAS) * price) throw new Error("the keeper's balance is kept for its own steps");
           hash = await wallet.writeContract({ ...call, chain: wallet.chain } as never);
         } catch (e) {
           throw new NotSent((e as Error).message);

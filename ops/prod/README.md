@@ -62,7 +62,8 @@ the new sarraf; a desk pays for its own ops, certified or not (so does any accou
 The maintainer's own balance (`maintainerFund`, filled by `deposit()`, taken back by `withdrawTo`, never more than
 itself) pays only: recovery vetoes (3 per request), and, when a sarraf's tank cannot, other account-security calls
 (owner keys, recovery opt-in and opt-out, backup keys, leaving the sarraf, moving a balance off a decertified desk;
-6 per account for good, 20 per sarraf per day). It also floats a top-up's gas until the swap settles, so **an empty maintainer balance stops USDT top-ups**.
+6 per account for good, 20 per day per group of a sarraf's members, `MemberRegistry.budgetOf`), and moves to another
+sarraf (same limits). It also floats a top-up's gas until the swap settles, so **an empty maintainer balance stops USDT top-ups**.
 
 **Top-up with USDT.** The desk signs one op that carries a token authorization (EIP-3009): the paymaster takes the
 USDT in validation, swaps it in `postOp` through `DovizirTankSwap` (Uniswap v3 CELO/USDT 0.01% on Celo) and credits the
@@ -71,7 +72,9 @@ the USDT, less 0.50 if the tank cannot pay the gas; `withdrawUsdt(to)` collects 
 
 - **Replacing the swap** (the pool's liquidity moved): deploy a new `DovizirTankSwap` for the better pool, then
   `cast send <paymaster> "setTopUpSwap(address)" <new>` with the maintainer wallet. The paymaster checks each top-up's
-  minimum itself, so a wrong swap cannot take a top-up for less. `verify-deployment.mjs` checks the launch pool: update
+  signed minimum itself, and the app never signs one below 97% of the 30-minute average price
+  (`CostTreasury.priceRef`, which cannot be replaced), so a wrong swap cannot take a top-up for less. The app needs
+  `NEXT_PUBLIC_COST_TREASURY_ADDRESS`: without it top-ups and "take back" are refused. `verify-deployment.mjs` checks the launch pool: update
   its address there.
 - **ERC-7562.** Tether reads the clock while it checks the authorization, which strict public bundlers forbid in
   validation. Our Alto runs with those rules off; every other path keeps to them. Do not move to a strict bundler without
@@ -189,11 +192,17 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
      component, the public `:4437`; Alto itself listens on the private `:4438`) admits only Coinbase Smart Wallet senders,
      only DovizirPaymaster or self-paid ops, and only the app's methods. It replaces what safe mode did against strangers'
      entities. `node --test ops/prod/bundler-guard.test.mjs` covers it.
+   - Every sponsored op carries its end time (`paymasterAndData` = the paymaster's address and 6 bytes; the app gives it
+     five minutes), and the guard refuses one with less than 2 minutes left: an op that ends before its bundle lands
+     reverts the whole bundle. Contracts, guard, app and indexer must be deployed together: the paymaster before this
+     change refuses the new format, and this one refuses the old.
      - The CSW's code is fixed but its **owners** are not: an owner that is a contract is asked through ERC-1271, which is
        arbitrary code. So the signing owner must be a passkey (64 bytes) or an address whose plain 65-byte ECDSA signature
        recovers over the op's hash, checked by the guard (Solady tries ecrecover before ERC-1271, so that is final
        on-chain). Without this, a stranger's self-paid CSW with a timestamp-dependent ERC-1271 owner reverted 6 of 6 and
        11 of 11 of our bundles on a fork (about 0.056 CELO of executor gas each, nothing for the attacker).
+     - An op whose `maxFeePerGas` is below the latest base fee is refused: the EntryPoint refunds the executor at the op's
+       own price, so an op offering 0 cost its tank nothing and the executor everything.
      - `eip7702Auth` is refused, and the guard rate-limits every call before any upstream call: every bundler call costs
        Alto several paid-RPC calls, and `/_bundler` is outside `RPC_RATE_PER_MIN_GLOBAL`. rc4 replaced rc3's single
        global bucket (`BUNDLER_RATE_PER_MIN_GLOBAL`, which ~5 IPs could drain for every member; it is now ignored, with a
@@ -270,9 +279,9 @@ Layout (separate from qa, so both run on one box; no sudo except step 6):
      subnet's share of the lane. A lane keyed on a verified signature would close this; it is not built.
    - **Volumetric floods** (more requests than the box can parse) are below this layer: Caddy and the host, or a CDN.
 
-   **Sizing to the RPC plan.** Rough paid-RPC cost per admitted call: estimate ~3–5, send ~3 (guard reads) + ~3 (Alto's
+   **Sizing to the RPC plan.** Rough paid-RPC cost per admitted call: estimate ~3–5, send ~4 (guard reads) + ~3 (Alto's
    simulation) + its share of the bundle, receipt / byHash ~1 (`eth_getLogs`), chainId / entry points / status ~0. So the
-   worst sustained load on the plan is about `5 × READ + 6 × (KNOWN + SEND)` paid calls/minute through `/_bundler`, plus
+   worst sustained load on the plan is about `5 × READ + 7 × (KNOWN + SEND)` paid calls/minute through `/_bundler`, plus
    `RPC_RATE_PER_MIN_GLOBAL` through `/_rpc`, plus the indexer and health. Pick the lane sizes so that sum fits the
    plan's per-minute limit with headroom, then check the guarantee: a member needs ~1 send per payment (known lane) and
    ~1 estimate + ~5 receipt polls (read lane) within ~10 s. Raising a lane raises both the protected client count and the
@@ -425,7 +434,11 @@ chain is the source of truth for balances; the DB holds rates, ramp orders and t
 Restore (rehearsed by the dress rehearsal: a second indexer on the restored copy serves identical state):
 ```bash
 ops/prod/stack.sh stop indexer
-gunzip -c ~/dovizir-prod/backups/indexer-<ts>.db.gz > ~/dovizir-prod/state/indexer-42220.db
+# The stopped indexer leaves its write-ahead log (-wal, -shm); SQLite would replay it over the restored file.
+# Unpack first: with a wrong <ts> the old database and its log stay as they are.
+gunzip -c ~/dovizir-prod/backups/indexer-<ts>.db.gz > ~/dovizir-prod/state/indexer-42220.db.new &&
+  rm -f ~/dovizir-prod/state/indexer-42220.db-wal ~/dovizir-prod/state/indexer-42220.db-shm &&
+  mv ~/dovizir-prod/state/indexer-42220.db.new ~/dovizir-prod/state/indexer-42220.db
 tar -xzf ~/dovizir-prod/backups/files-<ts>.tar.gz -C ~/dovizir-prod
 ops/prod/stack.sh start indexer        # needs the SAME indexer-secrets.env (the pepper)
 ```

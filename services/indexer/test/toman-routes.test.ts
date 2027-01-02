@@ -45,7 +45,7 @@ function setup(opts: { key?: boolean } = {}) {
   ]);
   const clock = { t: T };
   const certified = new Set([lo(sarraf), lo(sarraf2), SMART]);
-  const app = Fastify();
+  const app = Fastify({ bodyLimit: 12 * 1024 * 1024 }); // as server.ts
   const dataKey = opts.key === false ? null : loadDataKey({ TOMAN_DATA_KEY: "ab".repeat(32) });
   registerTomanRoutes(app, {
     db,
@@ -309,6 +309,38 @@ describe("review fixes over HTTP", () => {
     for (let i = 0; i < 62; i++) codes.push((await s.post("/admin/toman-settings", undefined, bad)).statusCode);
     expect(codes.slice(0, 60).every((c) => c === 401)).toBe(true);
     expect(codes.at(-1)).toBe(429);
+  });
+
+  it("the appointment route is rate limited per IP before the body is checked", async () => {
+    const s = setup();
+    const codes: number[] = [];
+    for (let i = 0; i < 62; i++) codes.push((await s.post("/toman/reps", undefined, {})).statusCode);
+    expect(codes.slice(0, 60).every((c) => c === 400)).toBe(true);
+    expect(codes.at(-1)).toBe(429);
+  });
+
+  it("a long array is refused by its size, before its elements are checked", async () => {
+    const s = setup();
+    await s.appoint();
+    const long = Array(20_000).fill(0);
+    const ledger = `/toman/reps/${shop.address}/ledger`;
+    expect((await s.post("/toman/reps", undefined, { appoint: { pays: long } })).statusCode).toBe(413);
+    expect((await s.post("/admin/toman-settings", undefined, { settings: { bankLimits: { arrival: { holidays: long } } }, issuedAt: T, signature: `0x${"11".repeat(65)}` })).statusCode).toBe(413);
+    expect((await s.post("/toman/rep/self", shop, { limits: { methods: { ...long } } })).statusCode).toBe(413);
+    expect((await s.post(ledger, shop, { entries: long })).statusCode).toBe(413);
+    expect((await s.post(`${ledger}/sign`, shop, { hashes: long })).statusCode).toBe(413);
+  });
+
+  it("the longest bodies the schemas allow still fit", async () => {
+    const s = setup();
+    await s.appoint();
+    const signature = `0x${"11".repeat(4096)}`;
+    const appoint = { sarraf: sarraf.address, representative: shop.address, kind: "branch", ceiling: "9".repeat(16), workingAmount: "9".repeat(16), pays: ["card", "pol", "paya", "satna"], receives: ["pos", "transfer", "cash"], commissionBps: 100, paused: false, issuedAt: T };
+    expect((await s.post("/toman/reps", undefined, { appoint, signature })).statusCode).toBe(401);
+    const w = toWire(DEFAULT_TOMAN_SETTINGS);
+    const settings = { ...w, bankLimits: { ...w.bankLimits, arrival: { ...w.bankLimits.arrival, holidays: Array(400).fill("2027-01-01") } } };
+    expect((await s.post("/admin/toman-settings", undefined, { settings, issuedAt: T, signature })).statusCode).toBe(401);
+    expect((await s.post(`/toman/reps/${shop.address}/ledger/sign`, shop, { hashes: Array(50).fill(`0x${"ab".repeat(32)}`), issuedAt: T, signature })).statusCode).toBe(401);
   });
 
   it("the ledger refuses a flood of proposals the other side has not signed", async () => {

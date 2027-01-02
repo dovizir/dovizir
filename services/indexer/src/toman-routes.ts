@@ -49,6 +49,7 @@ import { tokenBucket } from "./rate-limit.js";
 import { initRampSchema } from "./ramp-store.js";
 import type { DataKey } from "./toman-crypto.js";
 import type { EscrowChain, NotReceivedRelay, OnLinked } from "./toman-escrow-chain.js";
+import { openedScan } from "./toman-scan.js";
 import { registerTomanSaleRoutes } from "./toman-sale-routes.js";
 import { registerTomanPurchaseRoutes } from "./toman-purchase-routes.js";
 import { purgeHandoverReceipts, registerTomanSettleRoutes } from "./toman-settle-routes.js";
@@ -269,7 +270,8 @@ export function registerTomanRoutes(
 
   app.get("/toman/settings", async () => toWire(loadTomanSettings(db)));
 
-  app.post("/admin/toman-settings", async (req, reply) => {
+  // 400 holidays and the longest signature are about 16 KB.
+  app.post("/admin/toman-settings", { bodyLimit: 32 * 1024 }, async (req, reply) => {
     // Per IP before the signature check: each attempt can cost a chain call (ERC-1271).
     if (limited(`ip:${req.ip}`, reply)) return reply;
     const b = settingsBody.safeParse(req.body);
@@ -360,13 +362,15 @@ export function registerTomanRoutes(
 
   // ------------------------------------------------------------------ representatives
 
-  app.post("/toman/reps", async (req, reply) => {
+  // Small body limits here and below: zod checks every element of an array, even past its .max().
+  app.post("/toman/reps", { bodyLimit: 16 * 1024 }, async (req, reply) => {
+    // Per IP before the body is checked: no session is needed to get here.
+    if (limited(`ip:${req.ip}`, reply)) return reply;
     const b = appointBody.safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: b.error.issues[0]?.message ?? "bad request" });
     const a = b.data.appoint;
     const sarraf = a.sarraf.toLowerCase();
     const rep = a.representative.toLowerCase();
-    if (limited(`ip:${req.ip}`, reply)) return reply;
     if (a.ceiling <= 0n) return reply.code(400).send({ error: "set a ceiling the sarraf can afford to lose before the representative starts" });
     if (!fresh(a.issuedAt)) return reply.code(401).send({ error: "stale: sign again" });
     const terms = {
@@ -465,7 +469,7 @@ export function registerTomanRoutes(
     };
   });
 
-  app.post("/toman/rep/self", async (req, reply) => {
+  app.post("/toman/rep/self", { bodyLimit: 16 * 1024 }, async (req, reply) => {
     const who = deps.reader(req);
     if (!who) return reply.code(401).send(unauth);
     if (limited(who, reply)) return reply;
@@ -548,7 +552,7 @@ export function registerTomanRoutes(
     return { verified, entries: entries.map((e) => entryView(e, s.as === "sarraf")), figures: figures(s.r.rep) };
   });
 
-  app.post("/toman/reps/:rep/ledger", async (req, reply) => {
+  app.post("/toman/reps/:rep/ledger", { bodyLimit: 16 * 1024 }, async (req, reply) => {
     const who = deps.reader(req);
     const s = side(who, (req.params as { rep: string }).rep);
     if ("code" in s) return reply.code(s.code).send({ error: s.error });
@@ -570,7 +574,7 @@ export function registerTomanRoutes(
     }
   });
 
-  app.post("/toman/reps/:rep/ledger/sign", async (req, reply) => {
+  app.post("/toman/reps/:rep/ledger/sign", { bodyLimit: 16 * 1024 }, async (req, reply) => {
     const who = deps.reader(req);
     const s = side(who, (req.params as { rep: string }).rep);
     if ("code" in s) return reply.code(s.code).send({ error: s.error });
@@ -726,6 +730,7 @@ export function registerTomanRoutes(
     limited,
     answers,
     onLinked: deps.onLinked,
+    searching: (...x) => opened.searching(...x),
   });
 
   const purchases = registerTomanPurchaseRoutes(app, {
@@ -759,6 +764,7 @@ export function registerTomanRoutes(
     limited,
     answers,
     onLinked: deps.onLinked,
+    searching: (...x) => opened.searching(...x),
   });
   registerTomanSettleRoutes(app, {
     db,
@@ -774,7 +780,17 @@ export function registerTomanRoutes(
     entryView,
   });
 
+  const opened = openedScan({
+    db,
+    escrow: deps.escrow ?? null,
+    from: deps.floatScanFrom ?? 0n,
+    now,
+    known: (id) => !!saleByEscrowId(db, id) || orders.known(id) || purchases.known(id),
+    flows: [sales.scanFlow, orders.scanFlow],
+  });
   const syncDeal = async (dealId?: bigint) => {
+    if (dealId === undefined)
+      await opened.scan().catch((e) => console.log(`[toman] search for unreported deals: ${(e as Error).message.split("\n")[0]?.slice(0, 120)}`));
     if (dealId === undefined || saleByEscrowId(db, dealId)) await sales.syncAll(dealId);
     if (dealId === undefined || purchases.known(dealId)) await purchases.syncAll(dealId);
     if (dealId === undefined || orders.known(dealId)) await orders.syncAll(dealId);

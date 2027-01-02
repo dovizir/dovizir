@@ -387,19 +387,11 @@ contract SealedPayTest is SealedBase {
         assertEq(_bal(address(pay)), 50e6);
     }
 
-    function test_recipientWithoutWords_orCapped_payerGetsItBack() public {
+    function test_recipientWithoutWords_payerGetsItBack() public {
         _pay(1_000e6, payee, SALT); // payee has no recovery words
         pay.open(payer, tid, 1_000e6, payee, SALT);
         assertEq(_bal(payee), 0);
         assertEq(_bal(payer), 5_000e6);
-        vm.prank(maintainer);
-        guard.setWalletCap(payee, 10e6);
-        _pay(11e6, payee, SALT);
-        pay.open(payer, tid, 11e6, payee, SALT);
-        assertEq(_bal(payer), 5_000e6);
-        _pay(10e6, payee, SALT);
-        pay.open(payer, tid, 10e6, payee, SALT);
-        assertEq(_bal(payee), 10e6);
     }
 
     /// Many people's money is here: a cap on wallets must not stop payments.
@@ -409,6 +401,20 @@ contract SealedPayTest is SealedBase {
         _pay(1_500e6, payee, SALT);
         _pay(1_500e6, payee, keccak256("2"));
         assertEq(_bal(address(pay)), 3_000e6);
+    }
+
+    /// Nor may it keep the money here: both ways out work at any cap.
+    function test_walletCap_stopsNeitherOpenNorRefund() public {
+        _pay(1_500e6, payee, SALT);
+        bytes32 seal = _pay(3_000e6, payee, keccak256("2"));
+        gate.set(payee, true);
+        vm.prank(maintainer);
+        guard.setDefaultWalletCap(0);
+        pay.open(payer, tid, 1_500e6, payee, SALT);
+        assertEq(_bal(payee), 1_500e6);
+        vm.warp(block.timestamp + 10 minutes);
+        pay.refund(payer, tid, 3_000e6, seal);
+        assertEq(_bal(payer), 3_500e6);
     }
 
     /// The payer's own limit can block a return; the money waits, unspendable

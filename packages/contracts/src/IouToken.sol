@@ -140,8 +140,11 @@ contract IouToken is IIouToken {
         return _totalBalance[account];
     }
 
-    function _guardInflow(address to) internal view {
-        if (address(guard) != address(0)) guard.checkInflow(to, _totalBalance[to]);
+    /// @dev Hawala leaving a protocol contract that held it for others is no
+    /// inflow: a wallet cap must not trap it there. The pause is checked by
+    /// {_guardOutflow}, so it still applies.
+    function _guardInflow(address from, address to) internal view {
+        if (address(guard) != address(0) && !holdingExempt[from]) guard.checkInflow(to, _totalBalance[to]);
     }
 
     /// @dev Tranche id == uint160(sarraf): the sender is moving its own paper.
@@ -167,7 +170,7 @@ contract IouToken is IIouToken {
         _totalBalance[to] += amount;
         // A sarraf receiving its own tranche (a deposit) is never stopped by a
         // wallet cap; the pool's checkIssue covers pause and the sarraf cap.
-        if (to != address(uint160(trancheId))) _guardInflow(to);
+        if (to != address(uint160(trancheId))) _guardInflow(address(0), to);
         // Unlike a cap, this one also stops a sarraf's own deposit.
         _checkHolding(to);
         emit TransferSingle(msg.sender, address(0), to, trancheId, amount);
@@ -308,7 +311,7 @@ contract IouToken is IIouToken {
             _balances[ids[i]][to] += amounts[i];
             _totalBalance[to] += amounts[i];
         }
-        _guardInflow(to);
+        _guardInflow(from, to);
         _checkHolding(to);
         emit TransferBatch(msg.sender, from, to, ids, amounts);
         if (to.code.length > 0) {
@@ -346,7 +349,7 @@ contract IouToken is IIouToken {
         }
         _balances[id][to] += amount;
         _totalBalance[to] += amount;
-        _guardInflow(to);
+        _guardInflow(from, to);
         _checkHolding(to);
         emit TransferSingle(operator, from, to, id, amount);
         _checkReceiver(operator, from, to, id, amount, data);

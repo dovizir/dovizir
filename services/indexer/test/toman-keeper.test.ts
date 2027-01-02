@@ -5,9 +5,9 @@
 // its real chain reads and sends, with only the RPC client faked.
 import { describe, expect, it } from "vitest";
 import { openDb } from "../src/db.js";
-import { keeperStore, keeperTick, NotSent, RELAY_GAS, viemKeeperChain, watchDeal, type KeeperChain, type PartState } from "../src/toman-escrow-chain.js";
+import { KEEPER_RESERVE_GAS, keeperStore, keeperTick, MIN_STRANGER_PART, NotSent, PAYOUT_ROOM, RELAY_GAS, viemKeeperChain, watchDeal, type KeeperChain, type PartState } from "../src/toman-escrow-chain.js";
 
-type P = { state: PartState; drawBlock: bigint; due: number };
+type P = { state: PartState; drawBlock: bigint; due: number; amount?: bigint };
 
 function fake() {
   const c = {
@@ -106,6 +106,76 @@ describe("toman keeper", () => {
 });
 
 describe("toman keeper, bounded", () => {
+  const strangers = (n: number, x: Partial<P> = {}) => {
+    const store = keeperStore(openDb(":memory:"));
+    const f = fake();
+    for (let d = 1n; d <= n; d++) {
+      f.c.events.push({ block: 10n, dealId: d, partId: null, parts: 12 });
+      for (let i = 0; i < 12; i++) f.c.parts.set(`${d}/${i}`, { state: "sent", drawBlock: 0n, due: 900, amount: MIN_STRANGER_PART, ...x });
+    }
+    return { ...f, store, k: { chain: f.chain, store, startBlock: 0n, known: (d: bigint) => d === 99n } };
+  };
+
+  it("pays nothing for an unknown deal of dust, whatever state its parts are in", async () => {
+    for (const x of [{ state: "sent", due: 900 }, { state: "disputed", drawBlock: 99n, due: 0 }, { state: "undecided", due: 900 }] as Partial<P>[]) {
+      const { c, k, store } = strangers(1, { ...x, amount: 1n });
+      await keeperTick(k);
+      expect(c.sent).toEqual([]);
+      expect(store.watched()).toEqual([]);
+    }
+  });
+
+  it("unknown deals share 20 transactions a day; ours go on", async () => {
+    const { c, k } = strangers(5);
+    for (let i = 0; i < 30; i++) {
+      c.head = { number: c.head.number + 1n, timestamp: c.head.timestamp + 5 };
+      await keeperTick(k);
+    }
+    expect(c.sent).toHaveLength(20);
+    c.events.push({ block: c.head.number + 1n, dealId: 99n, partId: null, parts: 1 });
+    c.parts.set("99/0", { state: "sent", drawBlock: 0n, due: 900, amount: 1n });
+    c.head = { number: c.head.number + 1n, timestamp: c.head.timestamp + 5 };
+    expect((await keeperTick(k)).sent).toEqual(["settle 99/0"]);
+    // A day later there is a new share.
+    c.head = { number: c.head.number + 1n, timestamp: c.head.timestamp + 86_400 };
+    expect((await keeperTick(k)).sent).toHaveLength(10);
+  });
+
+  it("transactions that are mined and revert count towards the pass, and each one in a row doubles the wait; what was never sent does not", async () => {
+    const { c, k, chain } = strangers(40);
+    const all = { ...k, known: () => true };
+    let tx = 0;
+    chain.send = async () => {
+      tx++;
+      throw new Error("settle reverted");
+    };
+    await keeperTick(all);
+    expect(tx).toBe(10);
+    // One part alone: tried after 1, 2, 4, 8 … minutes, so 11 times in its first day, not 1,440.
+    const one = strangers(0);
+    one.c.events.push({ block: 10n, dealId: 99n, partId: null, parts: 1 });
+    one.c.parts.set("99/0", { state: "sent", drawBlock: 0n, due: 900 });
+    let n = 0;
+    one.chain.send = async () => {
+      n++;
+      throw new Error("settle reverted");
+    };
+    for (let t = 0; t < 86_400; t += 60) {
+      one.c.head = { number: one.c.head.number + 1n, timestamp: 1_000 + t };
+      await keeperTick(one.k);
+    }
+    expect(n).toBe(11);
+    // Refused before it was sent: free, so the pass goes on to the others.
+    tx = 0;
+    c.head = { number: 200n, timestamp: 1_060 };
+    chain.send = async () => {
+      tx++;
+      throw new NotSent("Toman: not due");
+    };
+    await keeperTick(all);
+    expect(tx).toBe(480);
+  });
+
   const watched = (store: ReturnType<typeof keeperStore>) => store.watched().map((w) => `${w.dealId}/${w.partId}`);
 
   it("settles a Waiting part only for deals it knows, stops watching the others' once their time is over, and sends at most maxSends a pass", async () => {
@@ -120,7 +190,7 @@ describe("toman keeper, bounded", () => {
     expect((await keeperTick(k)).sent).toEqual(["settle 9/0"]);
     c.parts.set("9/0", { state: "closed", drawBlock: 0n, due: 0 });
     expect(watched(store)).toHaveLength(13);
-    // A dispute or a sent part needs a representative's markSent: those are acted on for any deal, within the cap.
+    // A sent or disputed part is acted on for any deal, within the cap.
     for (let i = 0; i < 3; i++) c.parts.set(`8/${i}`, { state: "sent", drawBlock: 0n, due: 1_050 });
     c.head = { number: 101n, timestamp: 1_050 };
     expect((await keeperTick(k)).sent).toEqual(["settle 8/0", "settle 8/1"]);
@@ -167,6 +237,8 @@ function rpc() {
     refuses: false,
     status: "success",
     gas: [] as unknown[],
+    settleGas: [] as unknown[],
+    balance: 10n ** 18n,
   };
   const client = {
     getBlock: async () => s.head,
@@ -178,6 +250,12 @@ function rpc() {
       const x = s.parts.get(`${d}/${p}`)!;
       return functionName === "dueAt" ? x.due : { state: x.state, drawBlock: 0n, judge1: ZERO };
     },
+    estimateContractGas: async () => {
+      if (s.refuses) throw new Error("Toman: not due");
+      return 100_000n;
+    },
+    getBalance: async () => s.balance,
+    getGasPrice: async () => 2n,
     simulateContract: async (q: { gas: bigint }) => {
       s.gas.push(q.gas);
       if (s.refuses) throw new Error("Toman: not signed");
@@ -191,6 +269,7 @@ function rpc() {
       s.sent.push(`${q.functionName}(${q.args.slice(0, 2).join(",")})`);
       if (q.functionName === "disputeBySignature") s.gas.push(q.gas);
       if (q.functionName === "settle") {
+        s.settleGas.push(q.gas);
         const x = s.parts.get(`${q.args[0]}/${q.args[1]}`)!;
         Object.assign(x, { state: x.state === SENT ? CONFIRMED : CLOSED, due: 0n });
         const of = [...s.parts].filter(([k]) => k.startsWith(`${q.args[0]}/`)).map(([, y]) => y);
@@ -241,7 +320,7 @@ describe("toman keeper, its chain", () => {
     const { s, chain } = rpc();
     await chain.relayNotReceived(1n, 0, 1, "0x01");
     expect(s.gas).toEqual([RELAY_GAS, RELAY_GAS]);
-    expect(RELAY_GAS).toBeLessThanOrEqual(1_000_000n);
+    expect(RELAY_GAS).toBeLessThanOrEqual(250_000n);
     s.refuses = true;
     await expect(chain.relayNotReceived(1n, 0, 1, "0x01")).rejects.toThrow(NotSent);
     expect(s.sent).toEqual(["disputeBySignature(1,0)"]);
@@ -250,5 +329,25 @@ describe("toman keeper, its chain", () => {
     const e = await chain.relayNotReceived(1n, 0, 1, "0x01").catch((x: unknown) => x);
     expect(e).toBeInstanceOf(Error);
     expect(e).not.toBeInstanceOf(NotSent);
+  });
+
+  it("a relayed answer never uses what the key keeps for its own steps", async () => {
+    const { s, chain } = rpc();
+    s.balance = (RELAY_GAS + KEEPER_RESERVE_GAS) * 2n - 1n;
+    await expect(chain.relayNotReceived(1n, 0, 1, "0x01")).rejects.toThrow(NotSent);
+    expect(s.sent).toEqual([]);
+    s.balance += 1n;
+    await chain.relayNotReceived(1n, 0, 1, "0x01");
+    expect(s.sent).toHaveLength(1);
+  });
+
+  it("a step that may pay out gets room for the payees' own contracts; one the escrow refuses is not sent", async () => {
+    const { s, open, SENT, chain } = rpc();
+    open(1n, [{ state: SENT, due: 900n }], 90n);
+    s.refuses = true;
+    await expect(chain.send("settle", [1n, 0n])).rejects.toThrow(NotSent);
+    s.refuses = false;
+    await chain.send("settle", [1n, 0n]);
+    expect(s.settleGas).toEqual([100_000n + PAYOUT_ROOM]);
   });
 });

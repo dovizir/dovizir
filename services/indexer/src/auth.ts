@@ -4,12 +4,13 @@
  *  - `verifierOf` picks the chain client when there is one (ERC-1271 for a
  *    deployed smart account, ERC-6492 for a counterfactual one, ECDSA for an
  *    EOA) and falls back to pure ECDSA otherwise. Any throw → false (an RPC
- *    outage fails CLOSED, never open).
+ *    outage fails CLOSED, never open). The zero address never signs: a broken
+ *    signature recovers to it, so the on-chain validator says yes.
  *  - `consumeOnce` makes a signed authorisation single-use: the EIP-712 digest
  *    (not the signature bytes — smart-account signatures have many valid
  *    encodings of one message) is recorded until the message expires.
  */
-import { hashTypedData, verifyTypedData } from "viem";
+import { hashTypedData, verifyTypedData, zeroAddress } from "viem";
 import type { TypedDataVerifier } from "@dovizir/sdk";
 import type { DB } from "./db.js";
 
@@ -23,6 +24,7 @@ export async function verifySigned(
   typed: Record<string, unknown>,
   signature: string,
 ): Promise<boolean> {
+  if (signer === zeroAddress) return false;
   try {
     return (await verifier.verifyTypedData({ address: signer, ...typed, signature })) === true;
   } catch {

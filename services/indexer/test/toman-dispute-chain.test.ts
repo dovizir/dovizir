@@ -138,4 +138,27 @@ describe("a receiver who said nothing", () => {
       ["waiting", false, false],
     ]);
   });
+
+  /** One part, sent; its receiver's confirm() (which also pays the deal) is mined in block 101, after the events were answered. */
+  function confirmedBetweenReads({ behind }: { behind: boolean }) {
+    const before = node([status(0n, SENT)], [{ state: SENT, silenceReleases: false }]);
+    const after = node([status(0n, SENT), status(0n, CONFIRMED), ["DealPaid", { id: 7n }]], [{ state: CLOSED, silenceReleases: false }]);
+    let mined = false;
+    const request = async (q: { method: string; params?: unknown[] }) => {
+      // `behind`: the calls go to a node that is ahead of the one that answers the events.
+      const old = q.method === "eth_call" ? !behind && (!mined || q.params![1] === toHex(100)) : true;
+      if (q.method === "eth_getLogs") mined = true;
+      return (old ? before : after).request(q as never);
+    };
+    return createPublicClient({ transport: custom({ request: request as never }) }) as PublicClient;
+  }
+
+  it("a part confirmed and paid while it is read: as it was at one block, never as given back", async () => {
+    const [part] = await viemEscrowChain(confirmedBetweenReads({ behind: false }), ESCROW).partsOf(7n, 1, 1);
+    expect([part!.state, part!.paid]).toEqual(["sent", false]);
+  });
+
+  it("a closed part whose events do not say how it closed is not answered: the next pass reads it again", async () => {
+    await expect(viemEscrowChain(confirmedBetweenReads({ behind: true }), ESCROW).partsOf(7n, 1, 1)).rejects.toThrow("part 0");
+  });
 });

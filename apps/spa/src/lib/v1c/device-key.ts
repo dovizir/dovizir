@@ -22,7 +22,8 @@ export function parseDeviceKey(raw: string): { x: `0x${string}`; y: `0x${string}
 
 /** Creates a passkey WITHOUT activating it as this device's account. */
 export async function createPendingDeviceKey() {
-  const cred = await createWebAuthnCredential({ name: "Dovizir (new phone)" });
+  // Random user id, as in createCredential: a shared one overwrites the passkey already on this keychain.
+  const cred = await createWebAuthnCredential({ user: { id: crypto.getRandomValues(new Uint8Array(32)), name: "Dovizir (new phone)" } });
   window.localStorage.setItem(PENDING, JSON.stringify({ id: cred.id, publicKey: cred.publicKey }));
   return splitPublicKey(cred.publicKey);
 }

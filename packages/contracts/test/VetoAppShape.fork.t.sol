@@ -92,7 +92,7 @@ contract VetoAppShapeForkTest is Test {
         );
         // sponsor.ts on the measured Alto estimate (PVG 70,485 / VGL 123,834 / CGL 95,231)
         op.preVerificationGas = 81_057; // 70,485 x 1.15
-        op.verificationGasLimit = 142_409 + 90_000; // 123,834 x 1.15 + overhead
+        op.verificationGasLimit = 142_409 + 160_000; // 123,834 x 1.15 + overhead
         op.callGasLimit = 109_515; // 95,231 x 1.15
         uint256 maxFee = 2 * block.basefee + 1_000_000;
         if (maxFee > dep.maxFeePerGas()) maxFee = dep.maxFeePerGas();
@@ -100,7 +100,7 @@ contract VetoAppShapeForkTest is Test {
         if (maxFee > dep.maxCostPerOp() / gas) maxFee = dep.maxCostPerOp() / gas;
         op.maxFeePerGas = maxFee;
         op.maxPriorityFeePerGas = 1_000_000;
-        op.paymasterAndData = abi.encodePacked(address(v.paymaster));
+        op.paymasterAndData = abi.encodePacked(address(v.paymaster), uint48(block.timestamp + 10 minutes));
         (uint8 vv, bytes32 r, bytes32 s) = vm.sign(pk, EP.getUserOpHash(op));
         op.signature = abi.encode(SignatureWrapper(0, abi.encodePacked(r, s, vv)));
 

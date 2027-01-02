@@ -119,3 +119,63 @@ describe("the reorg re-scan", () => {
     expect(allEvents(db)).toHaveLength(0);
   });
 });
+
+describe("a log flood (the RPC caps the results of one getLogs)", () => {
+  const CAP = 20;
+  type Log = { address: string; eventName: string; blockNumber: bigint; logIndex: number; transactionHash: string; args: Record<string, unknown> };
+  const log = (address: string, eventName: string, block: number, logIndex: number, args: Record<string, unknown>): Log =>
+    ({ address, eventName, blockNumber: BigInt(block), logIndex, transactionHash: `0x${block.toString(16)}`, args });
+  // 45 logs over blocks 200..202: over the cap together, under it block by block.
+  const flood = (address: string, eventName: string, args: Record<string, unknown>) =>
+    Array.from({ length: 45 }, (_, i) => log(address, eventName, 200 + (i % 3), i, args));
+
+  function capped(chain: Log[]) {
+    return {
+      getBlockNumber: async () => 1_000n,
+      getBlock: async () => ({ timestamp: BigInt(Math.floor(Date.now() / 1000)) }),
+      getLogs: async (q: { address?: string; event?: { name: string }; events?: { name: string }[]; fromBlock: bigint; toBlock: bigint }) => {
+        const names = (q.events ?? [q.event!]).map((e) => e.name);
+        const hit = chain.filter((l) =>
+          (!q.address || l.address === q.address) && names.includes(l.eventName) && l.blockNumber >= q.fromBlock && l.blockNumber <= q.toBlock);
+        if (hit.length > CAP) throw new Error(`query exceeds max results ${CAP}`);
+        return hit;
+      },
+    };
+  }
+
+  it("is read in smaller block ranges: every event is indexed once and the cursor moves on", async () => {
+    const { allEvents, getLastBlock } = await import("../src/db.js");
+    const db = openDb(":memory:");
+    const chain = [
+      ...flood(a(1), "TransferSingle", { operator: a(8), from: a(8), to: a(8), id: 1n, value: 0n }),
+      log(a(5), "MemberAdded", 300, 0, { member: a(9), sarraf: a(8) }),
+    ];
+    await expect(syncOnce({ db, cfg: cfg(), client: capped(chain) as never, sources: buildSources(cfg()) })).resolves.toBe(1_000n);
+    expect(getLastBlock(db, 0n)).toBe(1_000n);
+    expect(allEvents(db).filter((e) => e.event === "TransferSingle")).toHaveLength(45);
+    expect(allEvents(db).filter((e) => e.event === "MemberAdded")).toHaveLength(1);
+  });
+
+  it("of approvals, which anyone can emit and nothing here reads, is not fetched at all", () => {
+    const iou = buildSources(cfg()).find((s) => s.name === "iouToken")!;
+    expect(iou.events.map((e) => e.name)).toEqual(expect.arrayContaining(["TransferSingle", "TransferBatch"]));
+    expect(iou.events.map((e) => e.name)).not.toContain("ApprovalForAll");
+  });
+
+  it("of AddOwner from strangers does not silence a member's new-device alert", async () => {
+    const owner = `0x${"11".repeat(64)}`;
+    const chain = [...flood(a(8), "AddOwner", { index: 0n, owner }), log(a(9), "AddOwner", 300, 0, { index: 2n, owner })];
+    const sent: unknown[][] = [];
+    await syncOnce({ db: openDb(":memory:"), cfg: cfg(), client: capped(chain) as never, sources: [], notify: (...x) => void sent.push(x) });
+    expect(sent).toEqual([[a(9), "device-added", undefined, { once: "chain:0x12c:0" }]]);
+  });
+
+  it("still fails the pass when one block alone is refused, and keeps the cursor", async () => {
+    const { getLastBlock } = await import("../src/db.js");
+    const db = openDb(":memory:");
+    setLastBlock(db, 150n);
+    const refusing = { ...capped([]), getLogs: async () => { throw new Error("no getLogs here"); } };
+    await expect(syncOnce({ db, cfg: cfg(), client: refusing as never, sources: buildSources(cfg()) })).rejects.toThrow("no getLogs here");
+    expect(getLastBlock(db, 0n)).toBe(150n);
+  });
+});

@@ -8,7 +8,7 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { sealedPayAbi } from "@dovizir/sdk";
 import { openDb } from "../src/db.js";
 import { createSeal, initSealedPaySchema, liveSeals, SealKeeper, type SealStep } from "../src/sealed-pay.js";
-import { viemSealChain } from "../src/sealed-pay-chain.js";
+import { lastSecond, viemSealChain } from "../src/sealed-pay-chain.js";
 
 type Hex = `0x${string}`;
 const CHAIN = 31337;
@@ -125,5 +125,14 @@ describe("the opener", () => {
     const other = fresh();
     const { chain } = real({ head: NOW, lag: 0, random: () => 0, key: "0x", paidAt: 0, takes: true, opener: other });
     expect(await chain.openers()).toEqual({ named: other, ours: OURS });
+  });
+});
+
+describe("when a step ends", () => {
+  it("after five minutes, and an opening never in the second from which the money goes back", () => {
+    expect(lastSecond(1_000n)).toBe(1_300n);
+    expect(lastSecond(1_000n, 1_600n)).toBe(1_300n);
+    expect(lastSecond(1_000n, 1_300n)).toBe(1_299n);
+    expect(lastSecond(1_000n, 1_200n)).toBe(1_199n);
   });
 });

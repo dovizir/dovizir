@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { formatIou } from "@dovizir/sdk";
 import { FiatAmount } from "@/components/fiat-amount";
-import { btn2Cls, inputCls } from "@/components/v1d-ui";
+import { Msg, btn2Cls, btnCls, inputCls } from "@/components/v1d-ui";
 import { tomanToStored } from "@/lib/fiat-amount";
 import { TomanError, tomanImage } from "@/lib/toman/api";
 
@@ -116,6 +116,20 @@ export function useTomanErrorText() {
     }
     return t("generic");
   };
+}
+
+/** Hawala that left, with its report to the server missing (use-reported-tx.ts): the one button only reports. */
+export function FinishReport({ unreported, busy, onFinish }: { unreported: boolean; busy: boolean; onFinish: () => void }) {
+  const t = useTranslations("toman.answer");
+  if (!unreported) return null;
+  return (
+    <div className="flex flex-col gap-sm" data-testid="finish-report">
+      <Msg tone="danger">{t("reportLeft")}</Msg>
+      <button type="button" className={btnCls} data-testid="finish-report-go" disabled={busy} onClick={onFinish}>
+        {t("finishReport")}
+      </button>
+    </div>
+  );
 }
 
 export const CODE_LABELS = ["کد پیگیری", "شماره ارجاع", "شماره مرجع", "کد رهگیری"];

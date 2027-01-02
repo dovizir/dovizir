@@ -75,6 +75,10 @@ FirmQuote (EIP-712, Sarraf →):  sarraf, customer, direction, usdtAmount, fiatA
   size. The indicative board may show size-tiered guidance (e.g. a rate band for
   `<min`, `min–max`, and "RFQ for larger"), and `minUsdt/maxUsdt` on the
   IndicativeRate bound where the board number even applies.
+- **An accepted price ends too.** The customer pays (or sends the hawala) within
+  one hour of accepting (`payBy` on the order). Later the app stops offering the
+  payment, and ten minutes after that the indexer refuses the receipt or a
+  hawala mined after that; a hawala sent in time can be reported at any time.
 - The **FirmQuote (not the indicative board rate) is what the order snapshots**
   for dispute evidence — it's the size-specific price both sides actually agreed.
 - In the PoC the Sarraf answers RFQs manually from the desk (the indicative

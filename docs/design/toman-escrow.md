@@ -29,8 +29,10 @@ representative's float; the sarraf takes back what is not in a deal with
 
 Representatives are the sarraf's own: a sale's payers and a purchase's
 confirmers must be the deal's sarraf or its members, and so must a float's
-holder. The customer's sarraf at the time the deal opens is stored and never
-judges it.
+holder. The customer's sarraf at the time the deal opens (its last one, if it
+has none then) is stored with the deal. Neither that sarraf, nor
+the customer's sarraf now, nor one that ever removed the customer, is drawn to
+judge it (see "Judges").
 
 A sarraf may send its own tranche here (the ReservePool's `handOutEscrow`),
 but the escrow only pays it to the sarraf's own members: a sale with one's own
@@ -53,9 +55,13 @@ hashes; the app asks for both for a کارتخوان slip or transfer, and for n
 with cash); the representative
 ticks that the payer's name is the customer's checked name and confirms
 (`confirm`, allowed before or after "I paid"). A transfer from another name is
-sent back with its کد پیگیری recorded; the customer then lets the hawala go
-(`returnToOwner`), or the 15 minutes run out and `settle` returns it to the
-float. Every receipt into a representative's account counts toward that
+sent back, and the representative records the return with its receipt's picture
+and کد پیگیری. That record is only the representative's word. The customer's app
+shows it and asks them to look in their bank: if the money is back they let the
+hawala go (`returnToOwner`); if it is not, "I paid" still works, and the
+representative must then answer "received" or "not received" (judges decide a
+dispute, with both records in front of them). If the customer does neither, the
+15 minutes run out and `settle` returns the hawala to the float. Every receipt into a representative's account counts toward that
 account's receive limits; every payment out (a transfer sent back, a handover)
 toward its send limits.
 
@@ -158,8 +164,11 @@ part is Confirmed (event `ReceivedBySilence`) and paid like any other.
   `StepRouter` (below). If that is used up or down, the receiver signs
   `NotReceived(dealId, partId, reason)` (EIP-712) and anyone sends it with
   `disputeBySignature`; the indexer does so from the keeper's key
-  (`POST /toman/disputes/:deal/:part/not-received`), with at most 1,000,000 gas
-  each and 12 a day per account.
+  (`POST /toman/disputes/:deal/:part/not-received`), with at most 250,000 gas
+  each and 12 a day per account. All accounts together get 100 a day for deals
+  the server recorded, and 24 a day for other deals, where the part must be at
+  least 1 USDT. The server never spends the last 3,000,000 gas' worth of the
+  keeper's balance on them: that is kept for the keeper's own steps.
 - **Anyone may call `settle`** and pays its gas; the keeper does it normally.
   If it has not, the payer's app offers "Release the hawala now" once the time
   has passed.
@@ -196,13 +205,25 @@ does.
 ## Judges
 
 A certified sarraf opts in with `setJudging(true)` (at most 24, which keeps a
-draw near 250k gas). Opening a dispute commits to the next block; once it
+draw under 250k gas). Opening a dispute commits to the next block; once it
 exists anyone calls `drawJudges`, and that block's hash, with the deal and
 part, picks two judges uniformly from the pool members that are certified, not
-suspended, and not the deal's sarraf, the customer's sarraf (then or now), the
-customer or the part's representative. Neither side knows the hash when it
+suspended, and not the deal's sarraf, the customer's sarraf when the deal
+opened or now, a sarraf that ever removed the customer, the customer or the
+part's representative. `MemberRegistry` keeps those removals (`boundTo`, never
+cleared), so a sarraf cannot remove the customer just before the deal, or pass it
+through another sarraf, to become a possible judge. A sarraf the customer left by
+itself can be drawn: otherwise a customer could join and leave the honest ones
+until only the judge it wants is left. Who may judge is asked at the draw only, so
+joining a drawn judge does not take the case from it. Neither side knows the hash when it
 opens the dispute and the caller cannot pick it; a Celo sequencer still has
-some influence. If nobody draws while the hash is readable it is gone and a new
+some influence. The hash gives every sarraf in the pool a rank of its own
+(from the hash and its address) and the two highest judge, so the order of the
+pool means nothing. A sarraf takes part only in draws committed after it
+joined: each pool entry keeps the block it joined in. So once the hash can be
+read, leaving, being pruned or coming back only loses a sarraf its own turn, to
+the next in rank; it cannot give the turn to somebody it chose. Leaving and
+pruning work at once, also while a draw waits. If nobody draws while the hash is readable it is gone and a new
 block is committed: a reroll. The escrow reads a hash for 256 blocks through
 the opcode and, where the chain keeps EIP-2935's history (Celo does), for
 8191 blocks (about 2 h 15 min on Celo). A party who dislikes the judges the
@@ -210,9 +231,11 @@ committed hash gives can still refuse to draw and wait for a reroll, as often
 as it likes, for as long as the other side never draws; so the other side's
 app (or a keeper) must draw as soon as the block exists. Each side may refuse one judge in the 24 h evidence window: the other
 judge takes the first turn and a new second one is drawn from a new committed
-block. With one eligible sarraf there is one judge; with none the part is
+block. While a draw is waiting nobody may refuse ("draw first"): a side could
+otherwise read the coming judge in the hash and throw it away unseen. So the
+second side to refuse waits a few seconds, until the draw is made. With one eligible sarraf there is one judge; with none the part is
 Undecided once drawn. A judge who has since lost certification, been
-suspended or become the customer's sarraf cannot decide; the next judge's turn
+suspended or had the customer as a member cannot decide; the next judge's turn
 comes when its 3 days start. Judges are not paid.
 
 The maintainer has no power over a deal. The protocol pause only delays
@@ -257,19 +280,44 @@ transaction hash, except the encoded `refuseJudge` calls their app sends.
 
 ## The parties can always act
 
-`markSent`, `dispute`, `addEvidence`, `refuseJudge`, `drawJudges` and (for the
-customer) `payOut`, by a party when due, are sponsored even if the party's
+`markSent` (and `markSentMany`, if every part in it is the caller's and due),
+`dispute`, `addEvidence`, `refuseJudge`, `drawJudges` and (for the customer)
+`payOut`, by a party when due, are sponsored even if the party's
 sarraf removed it, emptied its tank or used its quota: the paymaster's one
 escrow slot holds the `StepRouter`, which asks the escrow being called. The
 owner of the hawala gets the same for `dispute`. The deal's sarraf pays, else
 the maintainer. The router allows 2 tries per account, part and step, and 10
-sponsored steps a day per account and paying sarraf, so neither side can use up
+sponsored steps a day per account and paying sarraf (`markSentMany` is one step,
+and one `markSent` try of each of its parts), so neither side can use up
 the other's tries. While the paying sarraf's tank holds less than the largest op
 can cost (`maxCostPerOp`), the maintainer may pay, so those steps also share 20
 a day per paying sarraf (as the paymaster's security calls and the shop escrow's
 buyer steps do): parties cannot drain the maintainer's balance through one
 sarraf's deals. A sarraf that keeps its tank filled is never under that shared
-limit. Against silence that limit is not the last word: a signed "not received"
+limit.
+
+A party that is not, and never was, the paying sarraf's member is a visitor:
+usually the customer of another sarraf. Any address can open a sale that names a
+sarraf, without asking it, so visitors have tighter limits, apart from the
+members':
+
+- Only a visitor whose own sarraf (or last one) was certified at some time. An
+  account that was never anybody's member, or only a never-certified sarraf's,
+  is not sponsored here. The app makes no toman deal for such an account.
+- 5 steps a day per account at one paying sarraf (instead of 10; no count per
+  part), and 20 a day for all visitors from the same sarraf together. So nobody
+  can use up the steps of another sarraf's customers.
+- From the tank only while it can pay 10 of the largest ops (30 CELO on Celo),
+  not counting what it holds back for account security. Below that the
+  maintainer pays, at most 10 visitors' steps a day per paying sarraf. The rest
+  of the tank is for the sarraf's own members.
+
+These limits matter only when the visitor's own sarraf does not pay: the
+paymaster asks the router only if the visitor's own sarraf has an empty tank or
+a quota is used up. Accounts of a sarraf's own members, and those it once had,
+keep the limits above.
+
+Against silence that limit is not the last word: a signed "not received"
 goes out through the keeper without the paymaster (see "Silence"). `settle` and
 `claim` are not sponsored this way: they are ordinary steps, paid by the
 account's own sarraf or by the account. Shop-escrow steps pass through unchanged
@@ -279,12 +327,39 @@ and keep their own budget.
 
 Stored: amounts, times, parties and evidence hashes. Never names, card numbers
 or toman balances. An evidence hash is accepted once in the whole contract, so
-a receipt or tracking code cannot be used twice. The app must hash a tracking
+a receipt or tracking code cannot be used twice. On the server
+(`toman-evidence-use.ts`) the one who paid is barred only by a use the chain saw
+or by its own other records. What somebody else only wrote down never stops it:
+the other side's bank shows the same number, so it could be typed first. Both
+sides of one purchase may give the same slip. The app must hash a tracking
 code with one fixed, secret key (not per deal), or the short code could be
 guessed from its hash while reuse stays detectable. The indexer derives that
 key from `TOMAN_DATA_KEY` (HMAC-SHA256 of the normalised code: any digit
 script, spaces and dashes dropped), and the receipt image's hash is its
 keccak256.
+
+## Hawala sent, but never reported
+
+The app sends the hawala to the escrow and then tells the server the
+transaction's hash. That second step can be lost (the app was closed, no
+connection). So:
+
+- The app keeps the hash until the server took it (`use-reported-tx.ts`). While
+  it is kept, the button only reports and never sends again.
+- The server also looks at every deal the escrow opens (`toman-scan.ts`). It
+  waits a minute for the app's own report. Then a deal it does not know is linked
+  if exactly one QR sale or large order of the same owner fits it: the same
+  people, amount, parts and length of the lock, and funded while that request
+  could be. While two fit, it waits for the report. Once the deal's time to be
+  paid has passed it is recorded only to be given back. Each deal is read once,
+  with a few reads a pass and per owner.
+- A representative's hold that was not reported is linked to the one request of
+  that customer it fits, or else recorded on its own. Once a receipt was given or
+  the toman booked there, a late report no longer moves it to the request.
+- A request that ran out of time is shown as "still checking" until that search
+  has passed its time. Only then does the app say that nothing was locked.
+- A representative's hawala to its sarraf counts when it was sent within the
+  quote's 15 minutes, however late it is reported.
 
 ## Keeper
 
@@ -294,9 +369,14 @@ refusal commits (so a reroll needs both sides to stay silent AND the keeper
 to be down), `settle` once `dueAt` has passed, and `payOut` for confirmed
 parts held back by a dispute. It follows every part from the escrow's own
 events, also one added by a split, and looks first at the part that has waited
-longest. A part that was never marked sent, in a deal this server does not
-know, is dropped once its time has passed (its owner settles it); linking the
-deal brings it back. It also sends signed "not received" answers
+longest. Anybody can open worthless deals in the escrow,
+so a deal this server did not record gets little: a part that was never marked
+sent is dropped once its time has passed (its owner settles it), a part below
+1 USDT is dropped at once, and all such deals together get 20 transactions a
+day. The parties can take the same steps themselves, and linking the deal brings
+it back. One pass pays for at most 10 transactions, also counting those that
+were mined and failed; a part whose transaction failed waits 1 minute, then 2,
+then 4, up to a day. It also sends signed "not received" answers
 (`disputeBySignature`) for receivers whose own step could not be paid. It sends from its own key,
 `TOMAN_KEEPER_KEY` in the indexer's secrets: an EOA holding a little gas
 coin, never a party's key and never the paymaster. Unset or malformed: the

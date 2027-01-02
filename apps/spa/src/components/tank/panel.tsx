@@ -4,8 +4,8 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useAccount, usePublicClient } from "wagmi";
-import { encodeFunctionData, formatUnits, maxUint256, parseUnits } from "viem";
-import { getChain, MIN_FUEL_USDT, minimumOut, readPaymasterCaps, surelySold, tankAbi, tankSwapAbi } from "@dovizir/sdk";
+import { formatUnits, parseUnits } from "viem";
+import { getChain, MIN_FUEL_USDT, readPaymasterCaps } from "@dovizir/sdk";
 import { Card, Msg, btn2Cls, btnCls, inputCls } from "@/components/v1d-ui";
 import { AddFromTron } from "@/components/tank/tron-add";
 import { peekCredential } from "@/lib/embedded/passkey";
@@ -13,6 +13,8 @@ import { sendBatch, sendFuel } from "@/lib/embedded/send";
 import { erc20Abi } from "@/lib/v1d/abi";
 import { fmt6, useV1 } from "@/lib/v1d/use-v1d";
 import { formatNative } from "@/lib/v1d/desk-math";
+import { sponsorMessage, unconfirmed, wentBefore } from "@/lib/embedded/sponsor-message";
+import { BAD_PRICE, NO_PRICE, takeBackCalls, takeBackMinimum } from "@/lib/tank/price";
 import { useTank } from "@/lib/tank/use-tank";
 import { scrub } from "@/lib/directory";
 
@@ -68,7 +70,14 @@ export function TankPanel() {
       setStatus({ kind: "ok", text: done });
     } catch (e) {
       const why = (e as { shortMessage?: string }).shortMessage ?? (e as Error).message;
-      setStatus({ kind: "error", text: why === "top-up-failed" ? failed : `${t("error")} ${scrub(why).slice(0, 160)}` });
+      const text =
+        why === "top-up-failed" ? failed
+        : why === BAD_PRICE ? t("badPrice")
+        : why === NO_PRICE ? t("unavailable")
+        : unconfirmed(e) ? sponsorMessage("unconfirmed") // it may have gone through
+        : wentBefore(e) ? sponsorMessage("earlier")
+        : `${t("error")} ${scrub(why).slice(0, 160)}`;
+      setStatus({ kind: "error", text });
     }
     refresh();
   }
@@ -81,19 +90,11 @@ export function TankPanel() {
       // Less than the whole balance comes back: this step's own fee is held
       // from it first, so the minimum is set on what surely remains.
       const { maxCostPerOp } = await readPaymasterCaps(pc!, a.paymaster);
-      const quote = await pc!.readContract({
-        address: tank!.swap!,
-        abi: tankSwapAbi,
-        functionName: "quoteCeloToUsdt",
-        args: [surelySold(tank!.withdrawable, maxCostPerOp!)],
-      });
-      await sendBatch([
-        { to: a.paymaster, data: encodeFunctionData({ abi: tankAbi, functionName: "withdraw", args: [tank!.swap!, maxUint256] }) },
-        {
-          to: tank!.swap!,
-          data: encodeFunctionData({ abi: tankSwapAbi, functionName: "sellCelo", args: [minimumOut(quote), address!] }),
-        },
+      const [least, held] = await Promise.all([
+        takeBackMinimum(pc!, tank!.swap!, tank!.withdrawable, maxCostPerOp!),
+        pc!.readContract({ address: a.usdt, abi: erc20Abi, functionName: "balanceOf", args: [address!] }),
       ]);
+      await sendBatch(takeBackCalls({ paymaster: a.paymaster, swap: tank!.swap!, usdt: a.usdt, me: address!, held, least }), "tank.take-back");
     });
 
   const level = tank.level;

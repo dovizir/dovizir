@@ -29,7 +29,7 @@ import type { TypedDataVerifier } from "@dovizir/sdk";
 import { verifySigned } from "./auth.js";
 import type { DataKey } from "./toman-crypto.js";
 import type { TomanAnswers } from "./toman-answers.js";
-import { NotSent, type NotReceivedRelay } from "./toman-escrow-chain.js";
+import { MIN_STRANGER_PART, NotSent, type NotReceivedRelay } from "./toman-escrow-chain.js";
 import { parseImage, receiptHashOf } from "./toman-sales.js";
 import {
   dealContext,
@@ -97,6 +97,13 @@ const str = (x: bigint) => x.toString();
 export const MAX_EVIDENCE_PER_SIDE = 10;
 /** Most "not received" answers the keeper's key pays for, per account in 24 hours: one for every part of a full deal. */
 export const RELAYS_PER_DAY = 12;
+/**
+ * Most it pays for in 24 hours for everybody together: a new account costs
+ * nothing, so the limit per account alone bounds nothing. Deals the server did
+ * not record have a small share of their own, so worthless ones opened straight
+ * in the escrow cannot use up what real deals need.
+ */
+export const RELAYS_ALL_PER_DAY = { known: 100, stranger: 24 };
 
 const ids = z.object({ deal: z.string().regex(/^\d{1,30}$/).transform(BigInt), part: z.string().regex(/^\d{1,2}$/).transform(Number) });
 const evidenceBody = z
@@ -134,6 +141,7 @@ export function registerTomanDisputeRoutes(app: FastifyInstance, deps: TomanDisp
   }
 
   function roleOf(who: string, deal: ChainDeal, part: ChainPart): Role | null {
+    if (who === ZERO) return null; // in the escrow zero is an empty field, not a person
     if (who === part.payer) return "payer";
     if (who === part.confirmer) return "confirmer";
     if (part.state === "disputed" && (who === part.judge1 || who === part.judge2)) return "judge";
@@ -240,7 +248,7 @@ export function registerTomanDisputeRoutes(app: FastifyInstance, deps: TomanDisp
     const offers = splitOffers(db, dealId, partId);
     const mine = offers.find((o) => o.by === who) ?? null;
     const theirs = party ? (offers.find((o) => o.by !== who && (o.by === part.payer || o.by === part.confirmer)) ?? null) : null;
-    const reason = h.decision ? reasonByHash(db, key, h.decision.ref) : null;
+    const reason = h.decision?.ref ? reasonByHash(db, key, h.decision.ref) : null;
     const customerName = key ? names(deal.customer) : null;
     const checked = key ? checkedName(db, key, deal.customer, deps.homeOf(deal.customer)) : null;
     const rep = part.payer === deal.customer ? part.confirmer : part.payer;
@@ -547,7 +555,8 @@ export function registerTomanDisputeRoutes(app: FastifyInstance, deps: TomanDisp
    * sarraf's tank is empty, or the sarraf removed them. They sign it, the
    * keeper's key sends it. It can only stop a release, and a part is sent once,
    * so one signature costs the keeper one transaction at most; an account gets
-   * RELAYS_PER_DAY of them, whatever its own wallet makes of the signature.
+   * RELAYS_PER_DAY of them and everybody together RELAYS_ALL_PER_DAY, whatever
+   * their own wallets make of the signature.
    */
   const relaying = new Set<string>();
   app.post("/toman/disputes/:deal/:part/not-received", async (req, reply) => {
@@ -561,7 +570,8 @@ export function registerTomanDisputeRoutes(app: FastifyInstance, deps: TomanDisp
     if (!deps.chain) return reply.code(503).send({ error: "toman disputes are off here" });
     const b = notReceivedBody.safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: b.error.issues[0]?.message ?? "bad request" });
-    if (!deps.known(dealId) && !deps.answers?.waitsFor(dealId, partId, w)) return reply.code(404).send({ error: "no such part" });
+    const known = deps.known(dealId);
+    if (!known && !deps.answers?.waitsFor(dealId, partId, w)) return reply.code(404).send({ error: "no such part" });
     let part: ChainPart;
     try {
       if (partId >= (await deps.chain.deal(dealId)).parts) return reply.code(404).send({ error: "no such part" });
@@ -574,14 +584,21 @@ export function registerTomanDisputeRoutes(app: FastifyInstance, deps: TomanDisp
     const typed = buildTomanNotReceivedTypedData(dealId, BigInt(partId), b.data.reason, deps.d.chainId, deps.chain.address as Hex);
     if (!(await verifySigned(deps.verifier, w, typed as never, b.data.signature))) return reply.code(401).send({ error: "the signature is not yours" });
     if (!deps.relay) return reply.code(503).send({ error: "this server cannot send it for you; send it from your own account", code: "no-relay" });
+    if (!known && part.amount < MIN_STRANGER_PART)
+      return reply.code(422).send({ error: "this server does not send answers for such a small part; send it from your own account", code: "relay-limit" });
     const tag = `${dealId}/${partId}`;
     if (relaying.has(tag)) return reply.code(409).send({ error: "it is being sent already", code: "sending" });
     db.prepare("DELETE FROM toman_relays WHERE at <= ?").run(now() - 86_400);
     const used = db.prepare("SELECT COUNT(*) AS n, MIN(at) AS first FROM toman_relays WHERE account = ?").get(w) as { n: number; first: number };
     if (used.n >= RELAYS_PER_DAY)
       return reply.header("retry-after", String(used.first + 86_400 - now())).code(429).send({ error: "this server has sent as many answers for you as it can today; send this one from your own account", code: "relay-limit" });
+    const all = db.prepare("SELECT COUNT(*) AS n, MIN(at) AS first FROM toman_relays WHERE known = ?").get(known ? 1 : 0) as { n: number; first: number };
+    if (all.n >= RELAYS_ALL_PER_DAY[known ? "known" : "stranger"]) {
+      console.warn(`[toman] the day's signed answers are used up (${known ? "recorded deals" : "deals the server did not record"})`);
+      return reply.header("retry-after", String(all.first + 86_400 - now())).code(429).send({ error: "this server has sent as many answers as it can today; send this one from your own account", code: "relay-limit" });
+    }
     // Counted before it is sent: several at once cannot pass the limit together.
-    const count = db.prepare("INSERT INTO toman_relays (account, at) VALUES (?, ?)").run(w, now()).lastInsertRowid;
+    const count = db.prepare("INSERT INTO toman_relays (account, at, known) VALUES (?, ?, ?)").run(w, now(), known ? 1 : 0).lastInsertRowid;
     relaying.add(tag);
     try {
       await deps.relay(dealId, partId, b.data.reason, b.data.signature as Hex);

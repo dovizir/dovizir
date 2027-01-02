@@ -116,7 +116,7 @@ contract PaymasterTankForkTest is Test {
         op.preVerificationGas = 60_000;
         op.maxPriorityFeePerGas = 0.001 gwei;
         op.maxFeePerGas = block.basefee * 2 + 0.001 gwei;
-        op.paymasterAndData = abi.encodePacked(address(pm));
+        op.paymasterAndData = abi.encodePacked(address(pm), uint48(block.timestamp + 10 minutes));
         if (sender == desk && sender.code.length == 0) {
             op.initCode = abi.encodePacked(address(FACTORY), abi.encodeCall(ICbf.createAccount, (deskOwners, 0)));
             op.verificationGasLimit = 850_000;

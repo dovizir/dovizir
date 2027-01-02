@@ -14,6 +14,10 @@ export interface Sent {
   /** Its sender and number, once a node has told them. */
   from?: Hex;
   nonce?: number;
+  /** It was carried out, and is kept for a step that comes after it. */
+  done?: boolean;
+  /** What that step needs besides the hash (a quote's id). */
+  note?: string;
 }
 
 export type SentEnd =
@@ -101,27 +105,35 @@ const local = (): Store | null => {
   }
 };
 
+/** What the browser would not store (private mode, quota): kept until the page is closed. */
+const unstored = new Map<string, Sent>();
+
 export function rememberedSent(key: string, store = local()): Sent | null {
   try {
     const s = JSON.parse(store?.getItem(key) ?? "null") as Sent | null;
-    return s && /^0x[0-9a-f]{64}$/i.test(s.hash) && Number.isFinite(s.at) ? s : null;
+    if (s && /^0x[0-9a-f]{64}$/i.test(s.hash) && Number.isFinite(s.at)) return s;
   } catch {
-    return null;
+    /* as if there were none */
   }
+  return unstored.get(key) ?? null;
 }
 
 export function rememberSent(key: string, sent: Sent, store = local()): void {
+  unstored.delete(key);
   try {
-    store?.setItem(key, JSON.stringify(sent));
+    if (!store) throw new Error("no store");
+    store.setItem(key, JSON.stringify(sent));
   } catch {
-    /* private mode, quota: this page still waits for it */
+    unstored.set(key, sent);
   }
 }
 
 /** Only that one: another tab may have sent the next already. */
 export function forgetSent(key: string, hash: Hex, store = local()): void {
   try {
-    if (rememberedSent(key, store)?.hash === hash) store?.removeItem(key);
+    if (rememberedSent(key, store)?.hash !== hash) return;
+    unstored.delete(key);
+    store?.removeItem(key);
   } catch {
     /* as above */
   }

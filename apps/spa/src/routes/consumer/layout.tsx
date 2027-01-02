@@ -6,6 +6,7 @@ import { LocaleSwitcher } from "@/components/locale-switcher";
 import { PersonaSwitcher } from "@/components/persona-switcher";
 import { JoinCapture } from "@/components/join-capture";
 import { HelpIndexLink } from "@/components/help/help-link";
+import { EarlierSend } from "@/components/earlier-send";
 import { WordsBanner } from "@/components/recovery/words";
 import { MemberTankNotice } from "@/components/tank/notice";
 
@@ -33,6 +34,7 @@ export default function ConsumerLayout() {
         </div>
       </header>
       <main className="mx-auto flex max-w-[28rem] flex-col gap-lg px-lg py-xl pb-[96px]">
+        <EarlierSend />
         <WordsBanner href="/recovery" />
         <MemberTankNotice />
         <div><Outlet /></div>

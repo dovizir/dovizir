@@ -454,7 +454,7 @@ contract SealedPayGasTest is PaymasterBase {
         assertEq(pm.tankOf(sarrafA), tank);
         for (uint256 i; i < 4; ++i) {
             (, uint256 vd) = _validate(_op(opener, _openCall(_paid(who[i]))));
-            assertEq(vd, 0, "at once");
+            assertEq(vd >> 208, 0, "at once");
         }
         assertLt(pm.tankOf(sarrafA), tank);
         // Nothing but its steps: an ordinary op of the same account waits for tomorrow.

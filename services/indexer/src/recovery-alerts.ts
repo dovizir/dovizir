@@ -55,17 +55,19 @@ export function initRecoveryAlertSchema(db: DB): void {
 export function recordRecoveryEvents(db: DB, batch: IndexedEvent[]): void {
   if (!batch.some((e) => e.contract === "recoveryModule")) return;
   initRecoveryAlertSchema(db); // sync-cli and tests may not have created it
+  // A reorg can move the same transaction to another block: keep the position current.
   const insert = db.prepare(
-    `INSERT OR IGNORE INTO recovery_alerts (id, account, block, initiated_at, ready_at, kind) VALUES (?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO recovery_alerts (id, account, block, initiated_at, ready_at, kind) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET block = excluded.block, initiated_at = excluded.initiated_at, ready_at = excluded.ready_at`,
   );
   // An execute closes every request of the account, a cancel those of its kind;
   // a new initiation supersedes older ones (one request per account and kind).
-  const closeUpTo = db.prepare(`UPDATE recovery_alerts SET closed = 1 WHERE account = ? AND block <= ? AND closed = 0`);
+  // Each closes only rows logged BEFORE it, also within its own block: on a
+  // re-scan the rows after it exist already. The log index is the end of the id.
+  const before = `(block, CAST(substr(id, instr(id, ':') + 1) AS INTEGER)) < (?, ?)`;
+  const closeUpTo = db.prepare(`UPDATE recovery_alerts SET closed = 1 WHERE account = ? AND ${before} AND closed = 0`);
   const closeKind = db.prepare(
-    `UPDATE recovery_alerts SET closed = 1 WHERE account = ? AND block <= ? AND kind = ? AND closed = 0`,
-  );
-  const supersede = db.prepare(
-    `UPDATE recovery_alerts SET closed = 1 WHERE account = ? AND block < ? AND kind = ? AND closed = 0`,
+    `UPDATE recovery_alerts SET closed = 1 WHERE account = ? AND ${before} AND kind = ? AND closed = 0`,
   );
   const sorted = batch
     .filter((e) => e.contract === "recoveryModule" && e.args.account)
@@ -76,10 +78,10 @@ export function recordRecoveryEvents(db: DB, batch: IndexedEvent[]): void {
       if (e.event === "RecoveryInitiated" || e.event === "DovizirRecoveryInitiated") {
         const kind = e.event === "RecoveryInitiated" ? "sarraf" : "dovizir";
         insert.run(`${e.txHash}:${e.logIndex}`, account, e.blockNumber, e.blockTime, Number(e.args.readyAt ?? 0), kind);
-        supersede.run(account, e.blockNumber, kind);
-      } else if (e.event === "RecoveryCancelled") closeKind.run(account, e.blockNumber, "sarraf");
-      else if (e.event === "DovizirRecoveryCancelled") closeKind.run(account, e.blockNumber, "dovizir");
-      else if (e.event === "RecoveryExecuted") closeUpTo.run(account, e.blockNumber);
+        closeKind.run(account, e.blockNumber, e.logIndex, kind);
+      } else if (e.event === "RecoveryCancelled") closeKind.run(account, e.blockNumber, e.logIndex, "sarraf");
+      else if (e.event === "DovizirRecoveryCancelled") closeKind.run(account, e.blockNumber, e.logIndex, "dovizir");
+      else if (e.event === "RecoveryExecuted") closeUpTo.run(account, e.blockNumber, e.logIndex);
     }
   })();
 }

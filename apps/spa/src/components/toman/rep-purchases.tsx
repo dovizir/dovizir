@@ -16,8 +16,9 @@ import { decodeFunctionData } from "viem";
 import { tomanEscrowAbi } from "@dovizir/sdk";
 import { Card, Msg, TxStatus, btn2Cls, btnCls, inputCls } from "@/components/v1d-ui";
 import { V1cScanner } from "@/components/v1c-scanner";
-import { Countdown, ReceiptImage, ReceiptInput, Toman, Usdt, emptyReceipt, receiptBody, useTomanErrorText } from "@/components/toman/ui";
+import { Countdown, FinishReport, ReceiptImage, ReceiptInput, Toman, Usdt, emptyReceipt, receiptBody, useTomanErrorText } from "@/components/toman/ui";
 import { useTx } from "@/lib/v1d/use-v1d";
+import { useReportedTx } from "@/lib/v1d/use-reported-tx";
 import { tomanCall, usePurchases, useTomanSigner, type MyRep, type PurchaseView } from "@/lib/toman/api";
 import { TOMAN_ESCROW_ADDRESS } from "@/lib/toman/flag";
 
@@ -81,14 +82,13 @@ export function PosRisks({ rep }: { rep: MyRep }) {
 function HoldRow({ p }: { p: PurchaseView }) {
   const t = useTranslations("toman.rp");
   const way = useWay();
-  const tx = useTx();
+  const tx = useReportedTx(`toman.hold.${p.id}`, (txHash) => tomanCall(`/toman/purchases/${p.id}/sync`, { txHash }));
   const { busy, error, run } = useRun();
   async function hold() {
     if (!p.hold) return;
     const call = decodeFunctionData({ abi: tomanEscrowAbi, data: p.hold.data });
     if (call.functionName !== "openFromFloat") return;
-    const hash = await tx.send({ address: p.hold.escrow, abi: tomanEscrowAbi, functionName: "openFromFloat", args: call.args as readonly unknown[] });
-    if (hash) await tomanCall(`/toman/purchases/${p.id}/sync`, { txHash: hash });
+    await tx.send({ address: p.hold.escrow, abi: tomanEscrowAbi, functionName: "openFromFloat", args: call.args as readonly unknown[] });
   }
   return (
     <li className="flex flex-col gap-sm py-md" data-testid="rep-buy-request" data-state={p.state}>
@@ -109,11 +109,12 @@ function HoldRow({ p }: { p: PurchaseView }) {
       ) : null}
       <p className="text-xs text-muted">{t("holdHint")}</p>
       <BeforeFunding />
+      <FinishReport unreported={tx.unreported} busy={busy} onFinish={() => run(tx.again)} />
       <div className="flex gap-sm">
-        <button type="button" className={btnCls} data-testid="rep-hold" disabled={busy || !p.hold || tx.state.status === "pending"} onClick={() => run(hold)}>
+        <button type="button" className={btnCls} data-testid="rep-hold" disabled={busy || !p.hold || tx.locked || tx.unreported} onClick={() => run(hold)}>
           {t("hold")}
         </button>
-        <button type="button" className={btn2Cls} data-testid="rep-decline" disabled={busy} onClick={() => run(() => tomanCall(`/toman/purchases/${p.id}/answer`, { accept: false }))}>
+        <button type="button" className={btn2Cls} data-testid="rep-decline" disabled={busy || tx.locked || tx.unreported} onClick={() => run(() => tomanCall(`/toman/purchases/${p.id}/answer`, { accept: false }))}>
           {t("decline")}
         </button>
       </div>
@@ -133,7 +134,7 @@ function ReceiveRow({ p }: { p: PurchaseView }) {
   const answer = useNotReceived();
   const [matches, setMatches] = useState(false);
   const [receipt, setReceipt] = useState(emptyReceipt);
-  const [backCode, setBackCode] = useState("");
+  const [back, setBack] = useState(emptyReceipt);
   const [backing, setBacking] = useState(false);
   const theirs = p.receipts.find((r) => r.by === "customer");
   const name = p.customer?.checkedName?.name ?? null;
@@ -148,7 +149,7 @@ function ReceiveRow({ p }: { p: PurchaseView }) {
   }
   /** The transfer went back: on a payment already marked, silence would still release the hawala, so it is answered in the same step. */
   async function sendBack() {
-    await tomanCall(`/toman/purchases/${p.id}/sent-back`, { code: backCode.trim(), codeLabel: "کد پیگیری" });
+    await tomanCall(`/toman/purchases/${p.id}/sent-back`, receiptBody(back));
     if (p.state === "sent" && p.escrow)
       await answer(p.escrow.dealId, 0, 3).catch((e) => {
         if (!(e instanceof AnswerCancelled)) throw e; // closed the prompt: the row stays, with "Not received"
@@ -159,6 +160,7 @@ function ReceiveRow({ p }: { p: PurchaseView }) {
   return (
     <li className="flex flex-col gap-md py-md" data-testid="rep-receive" data-way={p.way} data-state={p.state}>
       <p className="text-sm font-semibold text-foreground">{t("receiveTitle")}</p>
+      {p.sentBack ? <Msg tone="danger">{ta("sentBack")}</Msg> : null}
       {p.unrequested ? <Msg tone="danger">{t("unrequested")}</Msg> : null}
       <p className="flex flex-wrap justify-between gap-sm text-sm">
         <span className="text-muted">{t("amount")}</span>
@@ -205,18 +207,18 @@ function ReceiveRow({ p }: { p: PurchaseView }) {
       <button type="button" className={btnCls} data-testid="rep-received" disabled={busy || !ready || tx.state.status === "pending"} onClick={() => run(received)}>
         {t("received")}
       </button>
-      {p.state === "sent" && p.escrow ? <NotReceived parts={[{ dealId: p.escrow.dealId, partId: 0 }]} /> : null}
+      {p.state === "sent" && p.escrow ? <NotReceived parts={[{ dealId: p.escrow.dealId, partId: 0 }]} {...(p.sentBack ? { reason: 3 as const } : {})} /> : null}
       {p.state === "sent" && p.escrow ? <ProblemLink dealId={p.escrow.dealId} partId={0} state={p.escrow.part} /> : null}
-      {p.way === "transfer" ? (
+      {p.way === "transfer" && !p.sentBack ? (
         backing ? (
           <div className="flex flex-col gap-sm rounded-md border border-border p-md">
             <p className="text-sm text-foreground">{t("sendBackHow")}</p>
-            <input inputMode="numeric" dir="ltr" className={inputCls} data-testid="rep-back-code" value={backCode} maxLength={40} onChange={(e) => setBackCode(e.target.value)} placeholder={t("backCode")} aria-label={t("backCode")} />
+            <ReceiptInput value={back} onChange={setBack} testId="rep-back" />
             <button
               type="button"
               className={btn2Cls}
               data-testid="rep-sent-back"
-              disabled={busy || backCode.trim().length < 3}
+              disabled={busy || !back.image || back.code.trim().length < 3}
               onClick={() => run(sendBack)}
             >
               {t("sentBack")}
@@ -269,16 +271,14 @@ function ScanCustomer() {
 
 export function RepPurchases() {
   const t = useTranslations("toman.rp");
-  const ta = useTranslations("toman.answer");
   const ts = useTranslations("toman.pstate");
   const way = useWay();
   const q = usePurchases(3_000);
   const mine = (q.data?.purchases ?? []).filter((p) => p.role === "representative");
   const asking = mine.filter((p) => p.state === "requested");
-  const toReceive = mine.filter((p) => (p.state === "held" || p.state === "sent") && !p.sentBack);
-  // Sent back, and the customer marked it paid all the same: it still needs "Not received".
-  const backButSent = mine.filter((p) => p.state === "sent" && p.sentBack && p.escrow);
-  const rest = mine.filter((p) => !asking.includes(p) && !toReceive.includes(p) && !backButSent.includes(p)).slice(0, 10);
+  // Sent back, and the customer marked it paid all the same: it needs an answer like any other.
+  const toReceive = mine.filter((p) => (p.state === "held" && !p.sentBack) || p.state === "sent");
+  const rest = mine.filter((p) => !asking.includes(p) && !toReceive.includes(p)).slice(0, 10);
   return (
     <>
       <Card title={t("buyTitle")} hint={t("buyHint")}>
@@ -300,23 +300,6 @@ export function RepPurchases() {
           <ul className="divide-y divide-border">
             {toReceive.map((p) => (
               <ReceiveRow key={p.id} p={p} />
-            ))}
-          </ul>
-        </Card>
-      ) : null}
-      {backButSent.length ? (
-        <Card title={ta("title")}>
-          <ul className="divide-y divide-border">
-            {backButSent.map((p) => (
-              <li key={p.id} className="flex flex-col gap-sm py-md" data-testid="rep-back-but-sent">
-                <p className="flex flex-wrap justify-between gap-sm text-sm">
-                  <span dir="auto">{customerOf(p, t("customer"))}</span>
-                  <Toman value={p.toman} />
-                </p>
-                <Msg tone="danger">{ta("sentBack")}</Msg>
-                <SilenceNote silence={p.silence} mine />
-                <NotReceived parts={[{ dealId: p.escrow!.dealId, partId: 0 }]} reason={3} />
-              </li>
             ))}
           </ul>
         </Card>

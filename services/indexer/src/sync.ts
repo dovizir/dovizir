@@ -4,6 +4,7 @@
  * re-scans the last `reorgDepth` blocks (delete-then-reinsert) so a shallow
  * reorg self-heals without a full resync.
  */
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { parseAbiItem, type AbiEvent } from "viem";
 import {
   iouTokenAbi,
@@ -29,7 +30,7 @@ import {
 } from "./db.js";
 import type { ContractName, IndexedEvent } from "./types.js";
 import { applyOrderEvent } from "./ramp.js";
-import { findClaimedOnRampOrder, updateOrder } from "./ramp-store.js";
+import { findClaimedOnRampOrder, ordersSettledBy, updateOrder } from "./ramp-store.js";
 import { statusFromEvent } from "./p2p.js";
 import { patchOrderFromChain, upsertCreatedOrder } from "./p2p-store.js";
 import { CHAIN_PUSH_MAX_AGE_S, type Notifier } from "./push.js";
@@ -61,7 +62,8 @@ const eventsOf = (abi: readonly unknown[]): AbiEvent[] =>
 
 export function buildSources(cfg: IndexerConfig): Source[] {
   const specs: Array<[ContractName, `0x${string}`, readonly unknown[]]> = [
-    ["iouToken", cfg.addresses.iouToken, iouTokenAbi],
+    // Without approvals: anyone can emit them for next to nothing, and nothing here reads them.
+    ["iouToken", cfg.addresses.iouToken, eventsOf(iouTokenAbi).filter((e) => e.name !== "ApprovalForAll")],
     ["reservePool", cfg.addresses.reservePool, reservePoolAbi],
     ["insuranceFund", cfg.addresses.insuranceFund, insuranceFundAbi],
     ["sarrafRegistry", cfg.addresses.sarrafRegistry, sarrafRegistryAbi],
@@ -114,6 +116,21 @@ export interface SyncDeps {
   notify?: Notifier;
   /** Runs after every successful pass (the recovery-alert schedule tick). */
   afterSync?: () => void;
+}
+
+/**
+ * getLogs over [from, to], halving the range when the RPC refuses it. Providers cap the
+ * number of results of one call (forno: 20,000) and each words that error its own way, so
+ * any failure splits; a real outage fails at the first single block, a few calls later.
+ */
+async function splitLogs<T>(get: (r: { fromBlock: bigint; toBlock: bigint }) => Promise<T[]>, from: bigint, to: bigint): Promise<T[]> {
+  try {
+    return await get({ fromBlock: from, toBlock: to });
+  } catch (err) {
+    if (from >= to) throw err;
+    const mid = (from + to) / 2n;
+    return (await splitLogs(get, from, mid)).concat(await splitLogs(get, mid + 1n, to));
+  }
 }
 
 /** One sync pass from `fromBlock` to the chain head. Returns the new cursor. */
@@ -174,7 +191,10 @@ const addOwnerEvent = parseAbiItem("event AddOwner(uint256 indexed index, bytes 
  * OWN account, so it is read by topic across all addresses; only accounts with
  * a push subscription hear anything (notify drops the rest). Index 0 and the
  * RecoveryModule (an address owner) are account creation, not a new device.
- * Best effort: an RPC that refuses the query never stalls the sync.
+ * Anyone can emit it, in any number: the loop yields to waiting requests, and a
+ * range the node refuses (too many results) is halved, down to one block.
+ * Best effort: an RPC that refuses even one block never stalls the sync, but the
+ * scan stops there, so alerts in that block and just after it can be lost.
  */
 async function pushDeviceAlerts(
   deps: SyncDeps,
@@ -189,8 +209,9 @@ async function pushDeviceAlerts(
   try {
     for (let start = from > floor ? from : floor; start <= to; start += cfg.pageSize + 1n) {
       const end = start + cfg.pageSize > to ? to : start + cfg.pageSize;
-      const logs = await client.getLogs({ event: addOwnerEvent, fromBlock: start, toBlock: end });
-      for (const l of logs) {
+      const logs = await splitLogs((r) => client.getLogs({ event: addOwnerEvent, ...r }), start, end);
+      for (const [i, l] of logs.entries()) {
+        if (i % 100 === 99) await nextTurn();
         const { index, owner } = (l.args ?? {}) as { index?: bigint; owner?: string };
         // 64 bytes = a passkey; 32 = an address (recovery words, hardware wallet).
         if (!index || !owner || l.blockNumber == null) continue;
@@ -220,8 +241,8 @@ async function scanRange(
     const batch: IndexedEvent[] = [];
     for (const src of sources) {
       const logs = src.args
-        ? await client.getLogs({ address: src.address, event: src.events[0], args: src.args as never, fromBlock: start, toBlock: end })
-        : await client.getLogs({ address: src.address, events: src.events, fromBlock: start, toBlock: end });
+        ? await splitLogs((r) => client.getLogs({ address: src.address, event: src.events[0], args: src.args as never, ...r }), start, end)
+        : await splitLogs((r) => client.getLogs({ address: src.address, events: src.events, ...r }), start, end);
       for (const l of logs) {
         if (l.blockNumber == null || l.logIndex == null) continue;
         batch.push({
@@ -286,13 +307,21 @@ function reconcileSerials(db: DB, batch: IndexedEvent[]): void {
  * order it closes: a FIAT_CLAIMED order whose Sarraf just issued IOU to the
  * customer for the agreed amount advances to SETTLED (fiat-ramp.md §3). The
  * Sarraf's desk "confirm" also settles it; whichever lands first wins and the
- * other is a no-op (guarded on the FIAT_CLAIMED status inside the finder).
+ * other is a no-op. The reorg window is re-scanned every poll, so the orders
+ * that already carry the transaction are counted: each event settles one order.
  */
 function settleOnRampOrders(db: DB, batch: IndexedEvent[], notify?: Notifier): void {
   const now = Math.floor(Date.now() / 1000);
+  const seen = new Map<string, number>();
   for (const e of batch) {
     if (e.contract !== "reservePool" || e.event !== "Issued") continue;
-    const order = findClaimedOnRampOrder(db, e.args.sarraf, e.args.to, e.args.amount);
+    const { sarraf, to, amount } = e.args;
+    // One transaction can hold several equal hand-outs: the nth is free while fewer than n orders carry it.
+    const key = `${e.txHash}:${sarraf}:${to}:${amount}`;
+    const nth = (seen.get(key) ?? 0) + 1;
+    seen.set(key, nth);
+    if (ordersSettledBy(db, e.txHash, sarraf, to, amount).length >= nth) continue;
+    const order = findClaimedOnRampOrder(db, sarraf, to, amount, e.blockTime);
     if (!order) continue;
     const next = applyOrderEvent(order.direction, order.status, "ISSUE_CONFIRMED");
     updateOrder(db, order.id, { status: next, issueTx: e.txHash }, now);

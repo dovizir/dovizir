@@ -55,7 +55,8 @@ import { incomingToman, purchaseByEscrowId, tomanToPay } from "./toman-purchases
 import { codeHashOf, normalizeCode, parseImage, receiptHashOf, saleByEscrowId, tomanForUsdt } from "./toman-sales.js";
 import { buyRateToman } from "./toman-sale-routes.js";
 import { sellRateToman } from "./toman-purchase-routes.js";
-import type { EscrowChain, OnLinked, PartNow } from "./toman-escrow-chain.js";
+import type { EscrowChain, FundedDeal, OnLinked, PartNow } from "./toman-escrow-chain.js";
+import { fundedInTime, type ScanFlow } from "./toman-scan.js";
 import type { TomanAnswers } from "./toman-answers.js";
 import {
   arrivalTime,
@@ -90,6 +91,8 @@ import {
   openOrderOf,
   orderAccounts,
   orderByEscrowId,
+  hasUnfundedOrder,
+  unfundedOrders,
   ordersOf,
   partReceipt,
   partReceiptImage,
@@ -124,6 +127,8 @@ export interface TomanOrderDeps {
   limited: (who: string, reply: FastifyReply) => boolean;
   answers?: TomanAnswers;
   onLinked?: OnLinked;
+  /** A price that ended at this moment may still turn out to be taken (toman-scan.ts). */
+  searching?: (until: number | null, owner: string, amount: bigint) => boolean;
 }
 
 type Who = "customer" | "sarraf" | "representative";
@@ -421,6 +426,7 @@ export function registerTomanOrderRoutes(app: FastifyInstance, deps: TomanOrderD
       parts: mine.map((p) => partView(o, p, role, accounts)),
       escrow: o.escrowId === null ? null : { dealId: str(o.escrowId) },
       late: isLate(db, o.id),
+      ...(o.state === "expired" && o.escrowId === null && o.quotedAt !== null && deps.searching?.(o.quoteUntil, o.direction === "sell" ? o.customer : o.sarraf, o.usdt) ? { searching: true } : {}),
     };
     if (role === "customer") {
       const own = accounts ?? [];
@@ -442,15 +448,12 @@ export function registerTomanOrderRoutes(app: FastifyInstance, deps: TomanOrderD
 
   // ------------------------------------------------------------------ the escrow
 
-  /** Link the funding transaction (the customer's for a sale, the sarraf's for a purchase) from its own events. */
-  async function link(o: Order, txHash: Hex): Promise<string | null> {
-    if (!deps.escrow) return "the toman escrow is not deployed here";
-    const deals = await deps.escrow.fundedIn(txHash);
+  /** Is this escrow deal what the order's own funding call opens? */
+  const opens = (o: Order, x: FundedDeal): boolean => {
     const parts = partsOfOrder(db, o.id);
     const sells = o.direction === "sell";
     const slack = 15 * 60;
-    const hit = deals.find(
-      (x) =>
+    return (
         x.owner === (sells ? o.customer : o.sarraf) &&
         x.customer === o.customer &&
         x.sarraf === o.sarraf &&
@@ -462,14 +465,25 @@ export function registerTomanOrderRoutes(app: FastifyInstance, deps: TomanOrderD
         // The promised time: never a longer lock than the firm price said, and never a shorter one
         // (the representatives' later-day parts must still be payable before the escrow's time runs out).
         x.payBy - x.blockTime <= (o.finishBy ?? 0) - (o.quotedAt ?? 0) + slack &&
-        x.payBy - x.blockTime >= (o.finishBy ?? 0) - (o.quoteUntil ?? 0) - slack,
+        x.payBy - x.blockTime >= (o.finishBy ?? 0) - (o.quoteUntil ?? 0) - slack
     );
-    if (!hit) return "that transaction did not open this order in the escrow";
+  };
+
+  /** Link the funding transaction (the customer's for a sale, the sarraf's for a purchase) from its own events. */
+  async function link(o: Order, txHash: Hex): Promise<string | null> {
+    if (!deps.escrow) return "the toman escrow is not deployed here";
+    const hit = (await deps.escrow.fundedIn(txHash)).find((x) => opens(o, x));
+    return hit ? attach(o, hit, false) : "that transaction did not open this order in the escrow";
+  }
+
+  function attach(o: Order, hit: FundedDeal, giveBack: boolean): string | null {
+    const parts = partsOfOrder(db, o.id);
+    const sells = o.direction === "sell";
     const fresh = getOrder(db, o.id)!;
     if (fresh.escrowId !== null) return fresh.escrowId === hit.dealId ? null : "this order is already linked";
     // A funding that landed after the price lapsed, was declined or cancelled is still recorded (the
     // hawala is in the escrow either way), but only to give it back: no limit or toman was kept for it.
-    const late = fresh.state !== "quoted" || (fresh.quoteUntil ?? 0) < now();
+    const late = giveBack || fresh.state !== "quoted" || (fresh.quoteUntil ?? 0) < now();
     if (late && !(["quoted", "expired", "cancelled", "declined"].includes(fresh.state) && fresh.quotedAt !== null)) return "this order is not waiting for the hawala";
     if (orderByEscrowId(db, hit.dealId)) return "that escrow deal belongs to another order";
     if (saleByEscrowId(db, hit.dealId) || purchaseByEscrowId(db, hit.dealId)) return "that escrow deal belongs to another deal";
@@ -502,6 +516,15 @@ export function registerTomanOrderRoutes(app: FastifyInstance, deps: TomanOrderD
     deps.onLinked?.(hit.dealId, hit.parts.length);
     return null;
   }
+
+  /** For a deal the scan found in the escrow (toman-scan.ts): the orders it can be the funding of. */
+  const scanFlow: ScanFlow = {
+    asked: (owner, amount) => hasUnfundedOrder(db, owner, amount),
+    fits: (x, fundedAt) =>
+      unfundedOrders(db, x.owner, x.customer, x.amount, fundedAt - 7 * 86_400)
+        .filter((o) => opens(o, x) && fundedInTime(fundedAt, o.quotedAt ?? o.createdAt, o.quoteUntil))
+        .map((o) => ({ link: (giveBack) => attach(lapse(o), { ...x, headTime: x.blockTime + Math.max(0, now() - fundedAt) }, giveBack) })),
+  };
 
   /** The calls of a reassignment the escrow does not show yet, in order. */
   function remainingCalls(pend: Pending, chain: PartNow[]): Pending["calls"] {
@@ -648,7 +671,7 @@ export function registerTomanOrderRoutes(app: FastifyInstance, deps: TomanOrderD
     };
   });
 
-  app.post("/toman/orders", async (req, reply) => {
+  app.post("/toman/orders", { bodyLimit: 16 * 1024 }, async (req, reply) => {
     const who = deps.reader(req);
     if (!who) return reply.code(401).send(unauth);
     if (deps.limited(who, reply)) return reply;
@@ -788,7 +811,7 @@ export function registerTomanOrderRoutes(app: FastifyInstance, deps: TomanOrderD
     return planView(p.o, plan(p.o, rate, days), rate, days);
   });
 
-  app.post("/toman/orders/:id/quote", async (req, reply) => {
+  app.post("/toman/orders/:id/quote", { bodyLimit: 16 * 1024 }, async (req, reply) => {
     const who = deps.reader(req);
     const p = party((req.params as { id: string }).id, who, reply);
     if (!p || sarrafOnly(p, reply)) return reply;
@@ -1065,6 +1088,6 @@ export function registerTomanOrderRoutes(app: FastifyInstance, deps: TomanOrderD
     return { dealId: str(p.o.escrowId), partId: part.idx };
   });
 
-  return { syncAll, known: (dealId: bigint) => !!orderByEscrowId(db, dealId) };
+  return { syncAll, scanFlow, known: (dealId: bigint) => !!orderByEscrowId(db, dealId) };
 }
 

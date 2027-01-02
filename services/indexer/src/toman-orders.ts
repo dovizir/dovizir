@@ -27,7 +27,8 @@ import { open, seal, type DataKey } from "./toman-crypto.js";
 import type { TomanSettings } from "./toman-settings.js";
 import type { Method, Role } from "./toman-split.js";
 import type { PartState } from "./toman-escrow-chain.js";
-import { appendPayment, heldAsEvidence, setDealStatus, type Deployment } from "./toman-store.js";
+import { evidenceBarred, stepAside } from "./toman-evidence-use.js";
+import { appendPayment, setDealStatus, type Deployment } from "./toman-store.js";
 import { codeHashOf, normalizeCode, receiptHashOf } from "./toman-sales.js";
 
 export type OrderDirection = "sell" | "buy";
@@ -253,6 +254,18 @@ export function openOrderOf(db: DB, customer: string): Order | undefined {
     .prepare("SELECT * FROM toman_orders WHERE customer = ? AND state IN ('asking','quoted','funded') ORDER BY created_at DESC LIMIT 1")
     .get(lc(customer)) as Row | undefined;
   return x && rowToOrder(x);
+}
+
+/** Priced orders whose hawala comes from `funder`, for this much, that no deal is linked to: the one still open first, then the newest. */
+const UNFUNDED = `((direction = 'sell' AND customer = ?) OR (direction = 'buy' AND sarraf = ?)) AND usdt = ? AND escrow_id IS NULL
+  AND quoted_at IS NOT NULL AND state IN ('quoted','expired','cancelled','declined')`;
+export const hasUnfundedOrder = (db: DB, funder: string, usdt: bigint): boolean =>
+  !!db.prepare(`SELECT 1 FROM toman_orders WHERE ${UNFUNDED}`).get(lc(funder), lc(funder), usdt.toString());
+/** Those of `customer` quoted since `since`, newest first. */
+export function unfundedOrders(db: DB, funder: string, customer: string, usdt: bigint, since: number): Order[] {
+  return (
+    db.prepare(`SELECT * FROM toman_orders WHERE ${UNFUNDED} AND customer = ? AND quoted_at >= ? ORDER BY created_at DESC`).all(lc(funder), lc(funder), usdt.toString(), lc(customer), since) as Row[]
+  ).map(rowToOrder);
 }
 
 export function linkedOpenOrders(db: DB): Order[] {
@@ -523,20 +536,6 @@ export function bankOf(a: { sheba?: string; card?: string }): string {
 const imgAad = (o: string, i: number) => `oreceipt|${o}|${i}`;
 const codeAad = (o: string, i: number) => `ocode|${o}|${i}`;
 
-/** A hash already serves another payment: a QR sale's, a purchase's, a handover's, or another part's. */
-function takenByOtherPart(db: DB, hash: string, order: string, idx: number): boolean {
-  if (otherTables(db, hash)) return true;
-  return !!db.prepare("SELECT 1 FROM toman_order_receipts WHERE (receipt_hash = ? OR code_hash = ?) AND NOT (order_id = ? AND idx = ?)").get(hash, hash, order, idx);
-}
-
-function otherTables(db: DB, hash: string): boolean {
-  if (heldAsEvidence(db, hash)) return true;
-  if (db.prepare("SELECT 1 FROM toman_receipts WHERE receipt_hash = ? OR code_hash = ?").get(hash, hash)) return true;
-  if (db.prepare("SELECT 1 FROM toman_purchase_receipts WHERE receipt_hash = ? OR code_hash = ?").get(hash, hash)) return true;
-  const h = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'toman_handovers'").get();
-  return !!h && !!db.prepare("SELECT 1 FROM toman_handovers WHERE receipt_hash = ? OR code_hash = ?").get(hash, hash);
-}
-
 /** Keep a part's receipt (replacing one not yet on chain). "used": the image or the code serves another payment. */
 export function storePartReceipt(
   db: DB,
@@ -549,7 +548,11 @@ export function storePartReceipt(
   const receiptHash = receiptHashOf(r.bytes);
   const codeHash = codeHashOf(key, r.code);
   return db.transaction(() => {
-    for (const h of [receiptHash, codeHash]) if (takenByOtherPart(db, h, order, idx)) return { ok: false as const };
+    const o = getOrder(db, order);
+    const payer = (o?.direction === "buy" ? o.customer : partsOfOrder(db, order).find((p) => p.idx === idx)?.rep) ?? "";
+    for (const h of [receiptHash, codeHash]) if (evidenceBarred(db, h, { order, idx }, payer)) return { ok: false as const };
+    const own = db.prepare("SELECT rowid AS n FROM toman_order_receipts WHERE order_id = ? AND idx = ?").get(order, idx) as { n: number } | undefined;
+    stepAside(db, "toman_order_receipts", [receiptHash, codeHash], own?.n ?? null);
     db.prepare(
       `INSERT INTO toman_order_receipts (order_id, idx, mime, image_blob, receipt_hash, code_hash, code_label, code_blob, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)

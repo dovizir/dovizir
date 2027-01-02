@@ -51,7 +51,7 @@ function SaleById({ id }: { id: string }) {
   const q = useSale(id);
   if (q.isError) return <Msg tone="danger">{t("noSuchSale")}</Msg>;
   if (!q.data) return <p className="text-sm text-muted">…</p>;
-  return <CustomerSale sale={q.data} />;
+  return <CustomerSale key={q.data.id} sale={q.data} />;
 }
 
 export default function SellTomanPage() {

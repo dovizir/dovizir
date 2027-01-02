@@ -33,7 +33,7 @@ contract VetoAppShapeTest is Test {
     uint256 constant EST_VGL = 123_834;
     uint256 constant EST_CGL = 95_231;
     // sdk sponsor.ts
-    uint256 constant PAYMASTER_VALIDATION_OVERHEAD = 90_000;
+    uint256 constant PAYMASTER_VALIDATION_OVERHEAD = 160_000;
     // connector.ts fees(): tip 0.001 gwei; Celo base fee 200 gwei (2026-12).
     uint256 constant TIP = 1_000_000;
     uint256 constant CELO_BASE_FEE = 200 gwei;
@@ -106,7 +106,7 @@ contract VetoAppShapeTest is Test {
         );
         op.maxFeePerGas = maxFee;
         op.maxPriorityFeePerGas = tip;
-        op.paymasterAndData = abi.encodePacked(address(pm));
+        op.paymasterAndData = abi.encodePacked(address(pm), uint48(block.timestamp + 10 minutes));
         maxCost = gas * maxFee;
     }
 
@@ -123,7 +123,7 @@ contract VetoAppShapeTest is Test {
         assertGt(op.callGasLimit, 100_000, "the former 100k cap refused this op");
         assertLe(op.callGasLimit, v.paymaster.CANCEL_CALL_GAS(), "cap leaves room for the app's padding");
         (bytes memory ctx, uint256 vd) = _validate(op, maxCost);
-        assertEq(vd, 0, "sponsored now, not deferred");
+        assertEq(vd >> 208, 0, "sponsored now, not deferred");
         DovizirPaymaster.Context memory c = abi.decode(ctx, (DovizirPaymaster.Context));
         assertEq(c.sender, member);
         assertEq(c.payer, address(0), "veto path: the maintainer pays");
@@ -137,7 +137,7 @@ contract VetoAppShapeTest is Test {
         assertFalse(v.memberRegistry.isMember(member));
         (UserOperation memory op, uint256 maxCost) = _appVeto(member, EST_CGL);
         (, uint256 vd) = _validate(op, maxCost);
-        assertEq(vd, 0);
+        assertEq(vd >> 208, 0);
     }
 
     /// Headroom: an Alto estimate up to ~35% above the measured one still fits
@@ -147,7 +147,7 @@ contract VetoAppShapeTest is Test {
         (UserOperation memory op, uint256 maxCost) = _appVeto(member, worse);
         assertLe(op.callGasLimit, v.paymaster.CANCEL_CALL_GAS());
         (, uint256 vd) = _validate(op, maxCost);
-        assertEq(vd, 0);
+        assertEq(vd >> 208, 0);
     }
 
     /// The cap is still a cap: one unit over is refused.

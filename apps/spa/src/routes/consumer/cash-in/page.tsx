@@ -8,6 +8,8 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
+import { orderExpired } from "@/lib/order-timeline";
+import { PayBy } from "../orders/shared";
 import { useRampAuth, useRampSession } from "@/lib/ramp-auth";
 import { formatIou, parseIou } from "@dovizir/sdk";
 import { AmountField } from "@/components/amount-field";
@@ -237,8 +239,11 @@ function CashInInner() {
             </p>
           ) : o?.status === "FIAT_CLAIMED" ? (
             <p className="rounded-md bg-primary/5 p-lg text-sm text-muted">{t("receiptUploaded")}</p>
+          ) : o && orderExpired(o, nowSec) ? (
+            <p className="text-sm text-danger">{tO("hint_quoteExpired")}</p>
           ) : (
             <>
+              {o && <PayBy order={o} now={nowSec} />}
               <p className="text-sm text-muted">{t("payHint")}</p>
               <p data-testid="order-pay-method" className="mt-sm text-xs text-muted">
                 {tG("payMethodIn")}: {tG(`method_${o?.payMethod ?? method}`)}

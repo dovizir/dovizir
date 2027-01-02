@@ -69,6 +69,7 @@ contract AuditAccountsUnitTest is ArmBase {
     function _cancelOp(address acct) internal view returns (UserOperation memory op) {
         op.sender = acct;
         op.verificationGasLimit = 100_000;
+        op.paymasterAndData = abi.encodePacked(address(pm), uint48(block.timestamp + 10 minutes));
         op.callData = abi.encodeWithSelector(
             bytes4(0xb61d27f6), address(rec), 0, abi.encodeCall(RecoveryModule.cancel, (acct))
         );
@@ -255,7 +256,7 @@ contract AuditAccountsForkTest is Test {
         op.preVerificationGas = dep.maxPreVerificationGas(); // charged in full
         op.maxFeePerGas = block.basefee + 1 gwei;
         op.maxPriorityFeePerGas = 1 gwei;
-        op.paymasterAndData = abi.encodePacked(address(v.paymaster));
+        op.paymasterAndData = abi.encodePacked(address(v.paymaster), uint48(block.timestamp + 10 minutes));
         (uint8 vv, bytes32 r, bytes32 s) = vm.sign(pk, EP.getUserOpHash(op));
         op.signature = abi.encode(SignatureWrapper(0, abi.encodePacked(r, s, vv)));
     }

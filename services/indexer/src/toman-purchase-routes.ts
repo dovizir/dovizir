@@ -14,7 +14,8 @@
  *   POST /toman/purchases/:id/sync     re-read the escrow (and link the representative's hold)
  *   POST /toman/purchases/:id/paid     the customer's "I paid" + receipt → the hashes for markSent
  *   POST /toman/purchases/:id/received the representative's "Toman received" (+ کارتخوان receipt)
- *   POST /toman/purchases/:id/sent-back a transfer from another name went back: its کد پیگیری
+ *   POST /toman/purchases/:id/sent-back the representative says a transfer from another name went back: its receipt and
+ *                                       کد پیگیری. Only its word: the customer can still say "I paid", and then judges can decide
  *   GET  /toman/purchases/:id/receipt/:by   a receipt image, to the parties
  *
  * The four rules, here: the customer never pays another customer (only the
@@ -35,7 +36,7 @@ import { encodeFunctionData } from "viem";
 import { tomanEscrowAbi, type Hex } from "@dovizir/sdk";
 import type { DB } from "./db.js";
 import type { DataKey } from "./toman-crypto.js";
-import { getIndicativeRate } from "./ramp-store.js";
+import { getIndicativeRate, rialRateToToman } from "./ramp-store.js";
 import { loadTomanSettings, type TomanSettings } from "./toman-settings.js";
 import {
   accountsOf,
@@ -57,10 +58,13 @@ import {
   type Rep,
 } from "./toman-store.js";
 import type { EscrowChain, OnLinked } from "./toman-escrow-chain.js";
+import { SCAN_OVERLAP } from "./toman-scan.js";
 import type { TomanAnswers } from "./toman-answers.js";
 import { codeFromScan, normalizeCode, parseImage, repOfCode, usdtForToman } from "./toman-sales.js";
 import {
   adoptFloatDeal,
+  unheldRequests,
+  untouched,
   completePurchase,
   floatScanCursor,
   setFloatScanCursor,
@@ -107,6 +111,9 @@ export interface TomanPurchaseDeps {
   floatScanFrom?: bigint;
 }
 
+/** A late link failed its checks: thrown inside the transaction so that it rolls back. */
+class LinkLapsed extends Error {}
+
 type Role = "customer" | "representative" | "sarraf";
 const ZERO_HASH = `0x${"0".repeat(64)}`;
 const str = (x: bigint) => x.toString();
@@ -138,13 +145,13 @@ const receiptFields = {
 };
 const paidBody = z.object(receiptFields).strict();
 const receivedBody = z.object({ ...receiptFields, nameMatches: z.boolean().optional() }).strict();
-const backBody = z.object({ code: z.string().min(1).max(60), codeLabel: label }).strict();
+const backBody = z.object({ image: z.string().max(5_000_000).optional(), code: z.string().min(1).max(60), codeLabel: label }).strict();
 
 /** The sarraf's published sell rate (what a customer pays per USDT), toman; null if none. */
 export function sellRateToman(db: DB, sarraf: string): bigint | null {
   const r = getIndicativeRate(db, sarraf, "IRR");
   if (!r) return null;
-  const v = BigInt(r.sellRate.split(".")[0]!) / 10n; // stored in rial
+  const v = rialRateToToman(r.sellRate);
   return v > 0n ? v : null;
 }
 
@@ -258,10 +265,12 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
   const view = (p: Purchase, role: Role) => {
     const r = p.rep ? getRep(db, p.rep) : undefined;
     const acct = p.rep && p.account ? accountsOf(db, p.rep, true).find((a) => a.id === p.account) : undefined;
-    const receipts = purchaseReceipts(db, p.id)
+    const all = purchaseReceipts(db, p.id);
+    const returned = all.find((x) => x.by === "back");
+    const receipts = all
       .filter((x) => x.by !== "back")
       .map((x) => ({ by: x.by, hasImage: x.hasImage, codeLabel: x.codeLabel, code: x.codeLabel ? (purchaseReceiptCode(db, key, p.id, x.by) ?? "") : null }));
-    const back = p.back ? { at: p.back.at, codeLabel: purchaseReceipts(db, p.id).find((x) => x.by === "back")?.codeLabel ?? null, code: purchaseReceiptCode(db, key, p.id, "back") } : null;
+    const back = p.back ? { at: p.back.at, hasImage: !!returned?.hasImage, codeLabel: returned?.codeLabel ?? null, code: purchaseReceiptCode(db, key, p.id, "back") } : null;
     const base = {
       id: p.id,
       role,
@@ -338,9 +347,9 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
     // A hold that landed just after the request lapsed is still this purchase: show it as held.
     if (fresh.state !== "requested" && !(fresh.state === "expired" && fresh.escrowId === null && fresh.rep)) return "this purchase is not waiting for the hawala";
     const other = purchaseByEscrowId(db, hit.dealId);
-    if (other && !other.adopted) return "that escrow deal belongs to another purchase";
+    if (other && !untouched(db, other)) return "that escrow deal belongs to another purchase";
     const t = now();
-    const refused = db.transaction((): string | null => {
+    const takeOver = db.transaction((): void => {
       // A hold the server already recorded on its own (seen on chain before this link): this purchase takes it over.
       if (other?.adopted) db.prepare("DELETE FROM toman_purchases WHERE id = ? AND adopted = 1 AND ledger_done = 0").run(other.id);
       if (fresh.state === "expired") {
@@ -348,7 +357,8 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
         const r = getRep(db, fresh.rep!);
         const floats = [{ trancheId: hit.trancheId, amount: hit.amount + floatPromised(db, fresh.rep!, hit.trancheId, t, fresh.id) }];
         const b = r ? bind(r, fresh.customer, fresh.usdt, fresh.way, fresh.transferBy, floats, fresh.id) : null;
-        if (!b || !b.ok) return "lapsed";
+        // Thrown, not returned: the server's own record of the hold (deleted above) must come back.
+        if (!b || !b.ok) throw new LinkLapsed();
       }
       updatePurchase(
         db,
@@ -366,10 +376,15 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
         t,
       );
       setDealStatus(db, fresh.id, "open", t);
-      return null;
-    })();
-    if (refused === null) deps.onLinked?.(hit.dealId, 1);
-    return refused;
+    });
+    try {
+      takeOver();
+    } catch (e) {
+      if (e instanceof LinkLapsed) return "lapsed";
+      throw e;
+    }
+    deps.onLinked?.(hit.dealId, 1);
+    return null;
   }
 
   async function refresh(p: Purchase): Promise<Purchase> {
@@ -404,9 +419,22 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
   /** Record every float deal on chain that no request linked, so none escapes the ledger. */
   async function scanFloatDeals(): Promise<void> {
     if (!deps.escrow) return;
-    let from = floatScanCursor(db) ?? deps.floatScanFrom ?? 0n;
+    const first = deps.floatScanFrom ?? 0n;
+    let from = floatScanCursor(db) ?? first;
+    // Nodes behind one address can be some blocks apart: the newest blocks are read again.
+    from = from > first + SCAN_OVERLAP ? from - SCAN_OVERLAP : first;
     for (let i = 0; i < 20; i++) {
       const { deals, next } = await deps.escrow.floatDealsFrom(from);
+      for (const x of deals) {
+        if (purchaseByEscrowId(db, x.dealId)) continue;
+        const rep = getRep(db, x.floatRep);
+        if (!rep || rep.sarraf !== x.sarraf || !x.txHash) continue;
+        // The hold of a request whose report was lost: linked to it, if only one request fits.
+        const asked = unheldRequests(db, x, now() - Math.max(0, (x.headTime ?? x.blockTime) - x.blockTime));
+        if (asked.length !== 1) continue;
+        // Not linked (an error, or the request no longer fits): recorded on its own below; a report can still take it over.
+        await link(lapse(asked[0]!), x.txHash).catch(() => null);
+      }
       const t = now();
       db.transaction(() => {
         for (const x of deals) {
@@ -416,7 +444,7 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
           const rate = sellRateToman(db, x.sarraf) ?? 0n;
           const acct = accountsOf(db, r.rep);
           const account = (acct.find((a) => a.pays && a.receives) ?? acct.find((a) => a.pays) ?? acct[0])?.id ?? null;
-          const id = adoptFloatDeal(db, { ...x, payBy: t + Math.max(0, x.payBy - x.blockTime) }, rate, account, t);
+          const id = adoptFloatDeal(db, { ...x, payBy: t + Math.max(0, x.payBy - Math.max(x.blockTime, x.headTime ?? 0)) }, rate, account, t);
           if (!id) continue;
           console.warn(`[toman] float deal ${x.dealId} held by a representative without a request: recorded as ${id}`);
           deps.onLinked?.(x.dealId, 1);
@@ -737,7 +765,7 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
     if (!key || !deps.escrow) return reply.code(503).send({ error: "toman receipts are off here" });
     if (p.p.state !== "held" || p.p.escrowId === null) return reply.code(409).send({ error: "this purchase is not waiting for a payment", code: p.p.state });
     if (p.p.payBy !== null && now() >= p.p.payBy) return reply.code(409).send({ error: "the 15 minutes have passed", code: "too-late" });
-    if (p.p.back) return reply.code(409).send({ error: "the representative sent this transfer back", code: "sent-back" });
+    // A recorded return does not stop this: it is the representative's word, and only a part marked sent can be disputed.
     const b = paidBody.safeParse(req.body ?? {});
     if (!b.success) return reply.code(400).send({ error: b.error.issues[0]?.message ?? "bad request" });
     const ev = evidence(b.data, reply);
@@ -767,7 +795,8 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
     if (!key || !deps.escrow) return reply.code(503).send({ error: "toman receipts are off here" });
     if ((p.p.state !== "held" && p.p.state !== "sent" && p.p.state !== "disputed") || p.p.escrowId === null)
       return reply.code(409).send({ error: "nothing to confirm on this purchase", code: p.p.state });
-    if (p.p.back) return reply.code(409).send({ error: "you sent this transfer back", code: "sent-back" });
+    // Marked paid after a return: the customer may have paid again from their own account.
+    if (p.p.back && p.p.state === "held") return reply.code(409).send({ error: "you sent this transfer back", code: "sent-back" });
     const b = receivedBody.safeParse(req.body ?? {});
     if (!b.success) return reply.code(400).send({ error: b.error.issues[0]?.message ?? "bad request" });
     // The card that paid (کارتخوان) or the account that sent must be in the customer's checked name.
@@ -780,7 +809,10 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
       const r = storePurchaseReceipt(db, key, p.p.id, "representative", ev, now());
       if (!r.ok) return reply.code(409).send({ error: "this receipt or tracking number was already used", code: "evidence-used" });
       try {
-        if (await usedOnChain([r.receiptHash, r.codeHash])) return reply.code(409).send({ error: "this receipt or tracking number was already used", code: "evidence-used" });
+        // One slip, one number: what the customer marked this same purchase paid with is not used elsewhere.
+        const theirs = purchaseReceipts(db, p.p.id).find((x) => x.by === "customer");
+        const own = [r.receiptHash, r.codeHash].filter((h) => h !== theirs?.receiptHash && h !== theirs?.codeHash);
+        if (await usedOnChain(own)) return reply.code(409).send({ error: "this receipt or tracking number was already used", code: "evidence-used" });
       } catch {
         return reply.code(503).send({ error: "the chain could not be read; try again" });
       }
@@ -802,6 +834,7 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
     if (!b.success) return reply.code(400).send({ error: b.error.issues[0]?.message ?? "bad request" });
     const ev = evidence(b.data, reply);
     if (!ev) return reply;
+    if (!ev.image) return reply.code(400).send({ error: "add the picture of the return's receipt", code: "no-receipt" });
     const t = now();
     const out = db.transaction(() => {
       const r = storePurchaseReceipt(db, key, p.p.id, "back", ev, t);
@@ -818,7 +851,7 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
     const { id, by } = req.params as { id: string; by: string };
     const p = party(id, deps.reader(req), reply);
     if (!p) return reply;
-    if (by !== "customer" && by !== "representative") return reply.code(404).send({ error: "no receipt" });
+    if (by !== "customer" && by !== "representative" && by !== "back") return reply.code(404).send({ error: "no receipt" });
     if (!key) return reply.code(503).send({ error: "toman receipts are off here" });
     const img = purchaseReceiptImage(db, key, p.p.id, by as ReceiptBy);
     if (!img) return reply.code(404).send({ error: "no receipt" });

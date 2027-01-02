@@ -2,8 +2,9 @@
 // pages), carries records.json and every original image as attachments whose
 // bytes hash to the recorded fingerprints, lays Persian out right to left with
 // Persian digits (the bidi pieces), and prints no address but the escrow's.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { inflateSync, deflateSync } from "node:zlib";
+import PDFDocument from "pdfkit";
 import { keccak256, toHex } from "viem";
 import { autoDir, extractEmbeddedFiles, faDate, renderEvidencePdf, visualPieces } from "../src/toman-evidence-pdf.js";
 import type { EvidenceFileInput } from "../src/toman-evidence-types.js";
@@ -128,6 +129,22 @@ describe("the evidence PDF", () => {
     expect(pdf.toString("latin1")).toMatch(/\/BaseFont \/[A-Z]{6}\+Vazirmatn/);
   });
 
+  // pdfkit decodes a picture with an alpha channel (colour type 6) or an interlaced one; the others it copies as they are.
+  it.each([
+    ["with an alpha channel", 25, 6],
+    ["interlaced", 28, 1],
+  ])("a PNG %s whose pixels do not decode is only attached; the file is still built", async (_, at, value) => {
+    const broken = png(3);
+    broken[at] = value;
+    broken.fill(0, 41, 43); // the zlib header of its IDAT
+    const x = sample();
+    x.images[1] = { ...x.images[1]!, bytes: broken, hash: h(broken) };
+    const pdf = await renderEvidencePdf(x);
+    expect(Buffer.compare(extractEmbeddedFiles(pdf).find((f) => f.name === "evidence-1.png")!.bytes, broken)).toBe(0);
+    // Only the receipt is drawn.
+    expect(streams(pdf).flatMap((t) => t.match(/\/I\d+ Do\b/g) ?? [])).toHaveLength(1);
+  });
+
   it("prints no address but the escrow's, and only fingerprints as 32-byte hex", async () => {
     const x = sample();
     const pdf = await renderEvidencePdf(x);
@@ -152,6 +169,28 @@ describe("the evidence PDF", () => {
       expect(allowed.has(v.toLowerCase())).toBe(true);
     }
     expect(joined.length).toBeGreaterThanOrEqual(allowed.size);
+  });
+
+  it("breaks one very long word over lines without measuring every prefix of it", async () => {
+    const x = sample();
+    const word = "ب".repeat(400);
+    x.notes[0] = { ...x.notes[0]!, text: word, hash: keccak256(toHex(word)) };
+    const measure = vi.spyOn(PDFDocument.prototype, "widthOfString");
+    const draw = vi.spyOn(PDFDocument.prototype, "text");
+    try {
+      await renderEvidencePdf(x);
+      const ofWord = (calls: unknown[][]) => calls.map((c) => String(c[0])).filter((t) => /^ب{2,}$/.test(t));
+      // Nothing is lost at the breaks, and every line but the last is equally full.
+      const lines = ofWord(draw.mock.calls);
+      expect(lines.join("")).toBe(word);
+      expect(lines.length).toBeGreaterThan(1);
+      expect(new Set(lines.slice(0, -1).map((l) => l.length)).size).toBe(1);
+      // Each measurement shapes the text again and blocks the server: a few per line, not one per letter.
+      expect(ofWord(measure.mock.calls).length).toBeLessThan(lines.length * 40);
+    } finally {
+      measure.mockRestore();
+      draw.mockRestore();
+    }
   });
 
   it("orders mixed Persian and Latin right to left, with Persian digits", () => {

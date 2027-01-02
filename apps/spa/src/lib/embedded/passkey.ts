@@ -69,7 +69,9 @@ export function peekCredential(): StoredCredential | null {
  */
 export async function createCredential(name = "Dovizir"): Promise<StoredCredential> {
   if (!supportsPasskeys()) throw new Error("passkeys-unsupported");
-  const credential = await createWebAuthnCredential({ name });
+  // Random user id: without one ox hashes the name, and an authenticator
+  // overwrites the passkey it already holds for the same site and user id.
+  const credential = await createWebAuthnCredential({ user: { id: crypto.getRandomValues(new Uint8Array(32)), name } });
   const stored: StoredCredential = {
     id: credential.id,
     publicKey: credential.publicKey,

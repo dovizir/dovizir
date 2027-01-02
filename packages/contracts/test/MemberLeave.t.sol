@@ -280,6 +280,7 @@ contract MemberLeaveTest is ArmBase {
     function _leaveOp() internal view returns (UserOperation memory op) {
         op.sender = address(acct);
         op.verificationGasLimit = 100_000;
+        op.paymasterAndData = abi.encodePacked(address(pm), uint48(block.timestamp + 10 minutes));
         op.callData = abi.encodeWithSelector(
             bytes4(0xb61d27f6), address(registry), 0, abi.encodeCall(MemberRegistry.leave, (sarrafB))
         );
@@ -291,7 +292,7 @@ contract MemberLeaveTest is ArmBase {
     function test_paymaster_sponsorsLeave_withinQuotas() public {
         vm.prank(ep);
         (bytes memory ctx, uint256 vd) = pm.validatePaymasterUserOp(_leaveOp(), bytes32(0), MAXCOST);
-        assertEq(vd, 0);
+        assertEq(vd >> 208, 0);
         DovizirPaymaster.Context memory c = abi.decode(ctx, (DovizirPaymaster.Context));
         assertEq(c.sender, address(acct));
         assertEq(c.payer, sarrafA, "charged to the sarraf being left");

@@ -23,7 +23,7 @@
 #      (ops/qa/fork/*.sh, fork-only tooling)
 #   8c. ops/qa/e2e-toman-escrow.mjs: the toman escrow's sponsored steps (member
 #      and StepRouter paths) through /_bundler, also with --quick
-#   9. backup.sh, then a restore drill: the backup restored into a fresh dir, a
+#   9. backup.sh, then a restore drill: the backup restored over a used database, a
 #      second indexer started on it, and it must serve the same state
 #
 #   ops/prod/dress-rehearsal.sh [--quick]     (--quick: skip step 8; HOLD=1 keeps the stack up at exit)
@@ -270,9 +270,14 @@ grep -q "^TOMAN ESCROW E2E OK" "$T/e2e-toman.log" || fail "toman escrow e2e fail
 echo "== 9. backup.sh + restore drill"
 DB="$PROD_HOME/state/indexer-42220.db"
 "$REPO/ops/prod/backup.sh" "$DB" "$PROD_HOME/backups" 30 "$PROD_HOME/sarraf-profiles.json" "$PROD_HOME/sarraf-logos" | sed 's/^/   /'
-# Restore exactly as README §4 says, into a fresh prod home.
+# Restore exactly as README §4 says, into a second prod home that already holds
+# the live database and its -wal, as the box does.
 R="$T/restore"; mkdir -p "$R/state"
-gunzip -c "$(ls -t "$PROD_HOME"/backups/indexer-*.db.gz | head -1)" > "$R/state/indexer-42220.db"
+cp "$DB"* "$R/state/"
+[ -s "$R/state/indexer-42220.db-wal" ] || fail "restore drill: no -wal to restore over"
+gunzip -c "$(ls -t "$PROD_HOME"/backups/indexer-*.db.gz | head -1)" > "$R/state/indexer-42220.db.new"
+rm -f "$R/state/indexer-42220.db-wal" "$R/state/indexer-42220.db-shm"
+mv "$R/state/indexer-42220.db.new" "$R/state/indexer-42220.db"
 FILES=$(ls -t "$PROD_HOME"/backups/files-*.tar.gz 2>/dev/null | head -1 || true)
 [ -n "$FILES" ] && tar -xzf "$FILES" -C "$R"
 (

@@ -314,6 +314,8 @@
       "customerBank": "Müşteri banka bilgileri",
       "confirmIssue": "Onayla ve gönder",
       "issuing": "Zincir üstünde gönderiliyor…",
+      "sentFinish": "Havale gönderildi. Yeniden göndermeyin; yalnızca bu talebin onayı eksik.",
+      "finishConfirm": "Onayı tamamla",
       "confirmPayOut": "Ödeme dekontunu onayla",
       "reject": "Reddet",
       "settled": "Tamamlandı",
@@ -811,7 +813,10 @@
     "txLate": "Gönderildi, ağ hâlâ bekleniyor. Yeniden göndermeyin; sonuç burada kendiliğinden görünür.",
     "txRefused": "Sözleşme bunu reddetti. Hiçbir şey değişmedi.",
     "txCancelled": "Cüzdanınızda iptal edildi. Hiçbir işlem yapılmadı.",
-    "txUnknown": "Bunun gerçekleşip gerçekleşmediğini doğrulayamadık. Yeniden göndermeden önce son duruma bakın."
+    "txUnknown": "Bunun gerçekleşip gerçekleşmediğini doğrulayamadık. Yeniden göndermeden önce son duruma bakın.",
+    "earlierDone": "Daha önce gönderdiğiniz işlem tamamlandı.",
+    "earlierEnded": "Daha önce gönderdiğiniz işlem gerçekleşmedi. Hiçbir şey aktarılmadı.",
+    "earlierWent": "Daha önce gönderdiğiniz işlem zaten tamamlanmıştı, bu yüzden şimdi bir şey gönderilmedi. Yeniden göndermek için bir kez daha dokunun."
   },
   "v1g1": {
     "balanceIrr": "≈ {amount}",
@@ -1642,6 +1647,7 @@
     "needUsdt": "Önce masa hesabınızda en az {min} USDT olmalı. Hesaba USDT gönderin veya aşağıdan Tron’dan ekleyin.",
     "added": "Eklendi.",
     "failed": "Takas gerçekleşmedi. USDT’niz iade edildi (küçük bir ücret kesilmiş olabilir).",
+    "badPrice": "Takas için şu an verilen fiyat çok düşük, bu yüzden hiçbir şey gönderilmedi. Daha sonra yeniden deneyin.",
     "error": "İşlem gerçekleşmedi.",
     "withdraw": "USDT olarak geri al",
     "withdrawConfirm": "Bakiye USDT olarak masa hesabınıza geri alınsın mı? Yeniden ekleme yapana kadar üyeleriniz gönderemez. Bu işlemin ücreti için küçük bir miktar kalır.",
@@ -2115,6 +2121,7 @@
       "toRep": "Temsilciye giden havale (kendi tümeni için)",
       "declined": "Temsilci kabul etmedi. Hiçbir şey kilitlenmedi.",
       "expired": "Bu istek anlaşmasız bitti. Hiçbir şey kilitlenmedi.",
+      "searching": "Süre doldu. Havalenizin kilitlenip kilitlenmediğine hâlâ bakıyoruz. Yeniden göndermeden önce birkaç dakika bekleyin.",
       "returned": "Havaleniz size geri döndü.",
       "disputed": "Bu işlem itirazda. İkinci bir sarraf karar verene kadar havale emanette kalır."
     },
@@ -2465,7 +2472,8 @@
       "receiptTransfer": "Transferin ekran görüntüsünü ekleyin ve takip numarasını da yazın.",
       "iPaid": "Ödedim",
       "notPaying": "Ödemeyeceğim: havale serbest kalsın",
-      "sentBack": "Temsilci transferinizi geri gönderdi: kendi adınızdan değildi.",
+      "sentBack": "Temsilci, transferinizi kendi adınızdan olmadığı için geri gönderdiğini söylüyor.",
+      "sentBackCheck": "Banka hesabınıza bakın. Para geri geldiyse havaleyi serbest bırakın. Gelmediyse dekontunuzu ekleyin ve “Ödedim”e dokunun.",
       "sent": "Ödediğinizi söylediniz. Temsilcinin onayı bekleniyor.",
       "yourReceipt": "Makbuzunuz:",
       "done": "Tamamlandı: havale sizin.",
@@ -2500,8 +2508,7 @@
       "slipHint": "POS fişinin fotoğrafını çekin ya da numarasını yazın.",
       "cashHint": "Onaylamadan önce nakdi sayın. Nakit için makbuz gerekmez.",
       "received": "Tümen alındı: havaleyi ver",
-      "sendBackHow": "Başka bir isimden: parayı bankanızdan geri gönderin, sonra iadenin takip numarasını yazın.",
-      "backCode": "İadenin takip numarası",
+      "sendBackHow": "Başka bir isimden: parayı bankanızdan geri gönderin, sonra iadenin dekontunu ekleyin ve takip numarasını yazın.",
       "sentBack": "Geri gönderdim",
       "otherName": "Başka bir isimden mi?",
       "scanCustomer": "Müşteri kodunu tara",
@@ -2662,6 +2669,7 @@
       "returned": "Hiçbir şey ödenmedi; havale geri döndü.",
       "cancelled": "İptal edildi.",
       "expired": "Havale emanete girmeden fiyatın süresi doldu.",
+      "searching": "Süre doldu. Havalenizin kilitlenip kilitlenmediğine hâlâ bakıyoruz. Yeniden göndermeden önce birkaç dakika bekleyin.",
       "declined": "Sarrafınız bu sefer fiyat vermedi.",
       "partN": "Parça {n}",
       "method": {
@@ -2994,7 +3002,9 @@
         "s1h": "Genellikle bir saat içinde yanıt veriyorsunuz.",
         "s1d": "Genellikle bir gün içinde yanıt veriyorsunuz.",
         "s3d": "Yanıt vermeniz genellikle bir günden uzun sürüyor."
-      }
+      },
+      "reportLeft": "Havaleniz gönderildi. Tekrar göndermeyin: yalnızca buraya kaydedilmesi kaldı.",
+      "finishReport": "Kaydı tamamla"
     }
   },
   "business": {

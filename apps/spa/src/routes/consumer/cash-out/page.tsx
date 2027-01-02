@@ -1,4 +1,5 @@
 import { RecipientBlockedNote } from "@/components/recovery/holding-note";
+import { plainError } from "@/lib/embedded/sponsor-message";
 import { useRecipientBlocked } from "@/lib/recovery/state";
 import { defaultFiat } from "@/lib/fiat";
 import { HelpLink } from "@/components/help/help-link";
@@ -10,6 +11,8 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
 import { useAccount } from "wagmi";
+import { orderExpired } from "@/lib/order-timeline";
+import { PayBy, useNowSec } from "../orders/shared";
 import { useRampAuth, useRampSession } from "@/lib/ramp-auth";
 import { formatIou, parseIou, type Hex } from "@dovizir/sdk";
 import { AmountField } from "@/components/amount-field";
@@ -88,13 +91,14 @@ function CashOutInner() {
   const tCommon = useTranslations("common");
   const tG = useTranslations("v1g1");
   const tO = useTranslations("v1orders");
+  const nowSec = useNowSec();
   const bps = useRedeemBps();
   const feePct = useRedeemPct();
   const params = useSearchParams();
   const { address, isConnected } = useAccount();
   const sign = useRampAuth();
   const session = useRampSession();
-  const { sendDirect } = useSend();
+  const { sendForOrder } = useSend();
   const unit = tCommon("unit");
 
   const locale = useLocale();
@@ -176,11 +180,12 @@ function CashOutInner() {
     setError(null);
     try {
       setBusy(true);
-      const txHash = await sendDirect(o.sarraf as Hex, BigInt(o.usdtAmount));
-      await ramp.reportIouSent(o.id, { as: address, txHash, auth: await sign.iouSent(o.id, txHash) });
+      await sendForOrder(o, async (txHash) =>
+        ramp.reportIouSent(o.id, { as: address, txHash, auth: await sign.iouSent(o.id, txHash) }),
+      );
       await order.refetch();
     } catch (e) {
-      setError((e as Error).message);
+      setError(plainError(e));
     } finally {
       setBusy(false);
     }
@@ -352,8 +357,11 @@ function CashOutInner() {
             <p className="rounded-md bg-success/10 p-lg text-sm text-success">{t("settled")}</p>
           ) : o?.status === "IOU_SENT" ? (
             <p className="rounded-md bg-primary/5 p-lg text-sm text-muted">{t("iouSent")}</p>
+          ) : o && orderExpired(o, nowSec) ? (
+            <p className="text-sm text-danger">{tO("hint_quoteExpired")}</p>
           ) : (
             <>
+              {o && <PayBy order={o} now={nowSec} />}
               <div className="flex items-center justify-between text-sm">
                 <span className="text-muted">{t("youSend")}</span>
                 <span dir="ltr" className="font-bold text-foreground">

@@ -62,6 +62,9 @@ export default defineConfig(({ mode }) => {
         // App shell precache; runtime cache for the indexer/RPC is added later.
         globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
         navigateFallback: "/index.html",
+        // /_indexer, /_rpc and /_bundler are the server's: a receipt opens as a
+        // page load and must reach the indexer, not get the app shell.
+        navigateFallbackDenylist: [/^\/_/],
         // Web push handlers (push, notificationclick) live in a classic script
         // the generated SW imports; generateSW keeps owning the precache.
         importScripts: ["/push-sw.js"],

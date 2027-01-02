@@ -5,6 +5,11 @@
 // must make the public RPC behave like a real chain's: reads + signed raw txs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import http from "node:http";
+import net from "node:net";
+import { fileURLToPath } from "node:url";
 import { isAllowedMethod, guardBody, makeLimiter, makeFairLimiter, subnetOf, safeOrigin, clientIp, hideUpstream } from "./rpc-guard.mjs";
 
 test("ordinary dapp reads and signed transactions pass", () => {
@@ -181,4 +186,34 @@ test("a provider that echoes the request URL cannot leak the key through /_rpc",
   const ok = '{"result":"https://example.org/logo.png"}';
   assert.equal(hideUpstream(ok, up), ok);
   assert.equal(hideUpstream(ok, "https://forno.celo.org"), ok);
+});
+
+test("one bad request or a broken upstream reply never stops the running guard", async () => {
+  // A stub chain that cuts its reply to eth_getLogs short.
+  const stub = http.createServer(async (req, res) => {
+    let raw = "";
+    for await (const c of req) raw += c;
+    if (!raw.includes("eth_getLogs")) return res.end('{"jsonrpc":"2.0","id":1,"result":"0xa4ec"}');
+    res.writeHead(200, { "content-length": "100" });
+    res.write("{", () => res.destroy());
+  }).listen(0, "127.0.0.1");
+  const spare = net.createServer().listen(0, "127.0.0.1");
+  await Promise.all([once(stub, "listening"), once(spare, "listening")]);
+  const port = spare.address().port;
+  await new Promise((r) => spare.close(r));
+  const guard = spawn(process.execPath, [fileURLToPath(new URL("./rpc-guard.mjs", import.meta.url))],
+    { env: { PATH: process.env.PATH, GUARD_PORT: String(port), UPSTREAM: `http://127.0.0.1:${stub.address().port}` } });
+  const post = (body) => fetch(`http://127.0.0.1:${port}/`, { method: "POST", body })
+    .then(async (r) => [r.status, (await r.json()).error?.code], (e) => [e.message]);
+  const deep = "[".repeat(100_000) + "]".repeat(100_000);
+  try {
+    await new Promise((resolve, reject) => { guard.stdout.once("data", resolve); guard.once("exit", reject); });
+    assert.deepEqual(await post('{"id":1,"method":{"toString":null}}'), [400, -32600], "method that is not a string");
+    assert.deepEqual(await post(`{"id":${deep},"method":"x"}`), [400, -32600], "deeply nested id");
+    assert.deepEqual(await post('{"id":1,"method":"eth_getLogs"}'), [502, -32603], "upstream reply cut short");
+    assert.deepEqual(await post('{"id":1,"method":"eth_chainId"}'), [200, undefined], "the next client is served");
+  } finally {
+    guard.kill();
+    stub.close();
+  }
 });

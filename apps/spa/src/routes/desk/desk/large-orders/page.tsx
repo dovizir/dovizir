@@ -16,12 +16,13 @@ import { useAccount } from "wagmi";
 import type { Hex } from "viem";
 import { iouTokenAbi, tomanEscrowAbi } from "@dovizir/sdk";
 import { Card, Field, Msg, TxStatus, btn2Cls, btnCls, inputCls } from "@/components/v1d-ui";
-import { Countdown, Toman, Usdt } from "@/components/toman/ui";
+import { Countdown, FinishReport, Toman, Usdt } from "@/components/toman/ui";
 import { MyPartActions, PartLine, syncOrder, useOrderRun } from "@/components/toman/order-part";
 import { OrderProgress } from "@/routes/consumer/toman/large";
 import { parseTomanInput } from "@/lib/fiat-amount";
 import { useAddresses } from "@/lib/hooks";
 import { useTx } from "@/lib/v1d/use-v1d";
+import { useReportedTx } from "@/lib/v1d/use-reported-tx";
 import { tomanCall, useOrder, useOrderPlan, useOrders, TomanError, type EscrowCall, type OrderMethod, type OrderPlan, type OrderView, type PlanPart } from "@/lib/toman/api";
 import { useBankName } from "@/lib/toman/cards";
 import { TOMAN_ESCROW_ADDRESS } from "@/lib/toman/flag";
@@ -359,21 +360,17 @@ function DeskOrder({ o }: { o: OrderView }) {
   const locale = useLocale();
   const { address } = useAccount();
   const { addresses } = useAddresses();
-  const tx = useTx();
   const { busy, error, run, refresh } = useOrderRun();
+  const tx = useReportedTx(`toman.order.${o.id}`, async (hash) => (await syncOrder(o.id, hash), await refresh()));
   const flow4 = o.direction === "buy";
   async function fund() {
     if (!o.fund?.trancheId || !address) return;
-    const hash = await tx.send({
+    await tx.send({
       address: addresses.iouToken,
       abi: iouTokenAbi,
       functionName: "safeTransferFrom",
       args: [address, o.fund.escrow, BigInt(o.fund.trancheId), BigInt(o.fund.usdt), o.fund.data],
     });
-    if (hash) {
-      await syncOrder(o.id, hash);
-      await refresh();
-    }
   }
   const mineIdx = (p: OrderView["parts"][number]) => p.representativeAddress?.toLowerCase() === address?.toLowerCase();
   return (
@@ -422,11 +419,12 @@ function DeskOrder({ o }: { o: OrderView }) {
         {o.state === "quoted" && flow4 ? (
           <>
             <BeforeFunding owner />
-            <button type="button" className={btnCls} data-testid="desk-fund" disabled={busy || !o.fund || tx.state.status === "pending"} onClick={() => run(fund)}>
+            <button type="button" className={btnCls} data-testid="desk-fund" disabled={busy || !o.fund || tx.locked || tx.unreported} onClick={() => run(fund)}>
               {t("putHawala")}
             </button>
           </>
         ) : null}
+        <FinishReport unreported={tx.unreported} busy={busy} onFinish={() => run(tx.again)} />
         {o.state === "asking" || (o.state === "quoted" && !o.escrow) ? (
           <button type="button" className={btn2Cls} data-testid="desk-decline" disabled={busy} onClick={() => run(async () => (await tomanCall(`/toman/orders/${encodeURIComponent(o.id)}/decline`, {}), await refresh()))}>
             {t("noPrice")}
@@ -466,7 +464,7 @@ function DeskOrder({ o }: { o: OrderView }) {
 function DeskOrderById({ id }: { id: string }) {
   const q = useOrder(id);
   if (!q.data) return null;
-  return <DeskOrder o={q.data} />;
+  return <DeskOrder key={q.data.id} o={q.data} />;
 }
 
 export default function DeskLargeOrdersPage() {

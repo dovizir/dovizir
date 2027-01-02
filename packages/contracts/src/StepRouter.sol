@@ -25,6 +25,12 @@ interface ISealedSteps {
     function sarrafs() external view returns (address);
 }
 
+interface IStepMembers {
+    /// The account's sarraf, or its last one.
+    function lastSarrafOf(address account) external view returns (address);
+    function everMemberOf(address account, address sarraf) external view returns (bool);
+}
+
 interface IStepSarrafs {
     /// Zero: never certified.
     function firstCertifiedAt(address sarraf) external view returns (uint64);
@@ -41,6 +47,15 @@ interface IStepSarrafs {
 ///    while the sarraf's tank might not cover a step (the maintainer pays
 ///    then), those steps also share a daily budget per paying sarraf, so
 ///    the maintainer's balance cannot be drained through one sarraf's deals.
+///    VISITORS, parties that are not and never were the paying sarraf's members,
+///    have budgets of their own, so they can neither empty its tank nor use up
+///    what its members have: {VISITOR_STEPS_PER_ACCOUNT} each a day, and
+///    {VISITOR_STEPS_PER_SARRAF} a day for all who come from the same sarraf.
+///    They must come from a sarraf that was certified at some time: any address
+///    can open a sale, so accounts that cost nothing get nothing. The last
+///    {VISITOR_TANK_OPS} ops of a tank, and what it holds back for account
+///    security, are never theirs; then the maintainer pays, at most
+///    {MAINTAINER_VISITOR_STEPS_PER_DAY} a day per paying sarraf.
 ///  - {SealedPay}: the server opening or returning a payment, or the payer
 ///    taking back one that is due; paid from the payer's own tank if that
 ///    covers it, else by the payer's sarraf, as an ordinary op (never from what
@@ -64,6 +79,15 @@ contract StepRouter {
     /// (the maintainer pays): as {DovizirPaymaster.SECURITY_OPS_PER_DAY} and
     /// {ShopEscrow.BUYER_STEPS_PER_DAY}.
     uint256 public constant MAINTAINER_STEPS_PER_DAY = 20;
+    /// Toman steps of visitors (no limit per part) at one paying sarraf, per day: of one account, of
+    /// all accounts whose own sarraf is the same one, and of all of them
+    /// together when the maintainer pays.
+    uint256 public constant VISITOR_STEPS_PER_ACCOUNT = 5;
+    uint256 public constant VISITOR_STEPS_PER_SARRAF = 20;
+    uint256 public constant MAINTAINER_VISITOR_STEPS_PER_DAY = 10;
+    /// A visitor's step is paid from the tank only while it can cover this many
+    /// of the largest ops: what is below is for the sarraf's own members.
+    uint256 public constant VISITOR_TANK_OPS = 10;
     /// Sealed payments: sponsored tries per payment and account; steps per
     /// payer and day, as a multiple of the ops the paymaster gives one account;
     /// steps a day of a payer who has left, whoever takes them; steps a day per
@@ -83,6 +107,7 @@ contract StepRouter {
 
     // TomanEscrow steps and their exact call sizes.
     bytes4 internal constant MARK_SENT = bytes4(keccak256("markSent(uint256,uint256,bytes32,bytes32)"));
+    bytes4 internal constant MARK_SENT_MANY = bytes4(keccak256("markSentMany(uint256,uint256[],bytes32,bytes32)"));
     bytes4 internal constant DISPUTE = bytes4(keccak256("dispute(uint256,uint256,uint8,bytes32)"));
     bytes4 internal constant ADD_EVIDENCE = bytes4(keccak256("addEvidence(uint256,uint256,bytes32)"));
     bytes4 internal constant REFUSE_JUDGE = bytes4(keccak256("refuseJudge(uint256,uint256,address)"));
@@ -107,6 +132,10 @@ contract StepRouter {
     mapping(address => mapping(address => mapping(uint256 => uint256))) public stepsOn;
     /// paying sarraf => day => toman steps taken while its tank might not cover one.
     mapping(address => mapping(uint256 => uint256)) public maintainerStepsOn;
+    /// paying sarraf => the visitors' own sarraf => day => their toman steps.
+    mapping(address => mapping(address => mapping(uint256 => uint256))) public visitorStepsOn;
+    /// paying sarraf => day => visitors' toman steps that the maintainer pays.
+    mapping(address => mapping(uint256 => uint256)) public maintainerVisitorStepsOn;
     /// payer => day => sealed steps.
     mapping(address => mapping(uint256 => uint256)) public sealedStepsOn;
     /// payer => day => sealed steps since it left its sarraf.
@@ -145,23 +174,63 @@ contract StepRouter {
         if (target == shopEscrow) return IRoutedBuyerSteps(shopEscrow).takeBuyerStep(who, callData);
         if (target != address(0) && target == sealedPay && value == 0) return _sealedStep(who, data);
         if (target != tomanEscrow || value != 0) return address(0);
-        (bytes4 step, uint256 id, uint256 partId) = _tomanStep(data);
+        (bytes4 step, uint256 id, uint256[] memory partIds) = _tomanStep(data);
         if (step == 0) return address(0);
-        payer = partyStep(id, partId, who, step);
-        if (payer == address(0)) return payer;
-        bytes32 key = keccak256(abi.encode(id, partId, step, who));
+        // Every part must be due before any try is counted.
+        for (uint256 i; i < partIds.length; ++i) {
+            payer = partyStep(id, partIds[i], who, step);
+            if (payer == address(0)) return payer;
+        }
+        address home = _visitorsSarraf(who, payer);
+        // A visitor from nowhere, or from a sarraf nobody ever certified.
+        if (
+            home != address(0)
+                && IStepSarrafs(address(TomanEscrow(tomanEscrow).sarrafs())).firstCertifiedAt(home) == 0
+        ) return address(0);
+        // Not for visitors: their few steps a day are the tighter limit, and
+        // another first write may not fit an op's verification gas.
+        if (home == address(0)) {
+            for (uint256 i; i < partIds.length; ++i) {
+                bytes32 key = keccak256(abi.encode(id, partIds[i], step, who));
+                require(stepTries[key] < STEP_TRIES, "Toman: step budget");
+                stepTries[key] += 1;
+            }
+        }
         uint256 day = block.timestamp / 1 days;
-        require(stepTries[key] < STEP_TRIES && stepsOn[payer][who][day] < STEPS_PER_DAY, "Toman: step budget");
-        stepTries[key] += 1;
+        require(
+            stepsOn[payer][who][day] < (home == address(0) ? STEPS_PER_DAY : VISITOR_STEPS_PER_ACCOUNT),
+            "Toman: step budget"
+        );
         stepsOn[payer][who][day] += 1;
         // Below the largest op's cost the paymaster may fall back to what the
         // tank holds back for account security, or to the maintainer's
         // balance. Those steps are counted per sarraf too.
         IStepTanks pm = IStepTanks(paymaster);
-        if (pm.spendable(payer) < pm.maxCostPerOp()) {
+        uint256 most = pm.maxCostPerOp();
+        if (home != address(0)) {
+            require(visitorStepsOn[payer][home][day] < VISITOR_STEPS_PER_SARRAF, "Toman: visitor budget");
+            visitorStepsOn[payer][home][day] += 1;
+            if (pm.spendable(payer) >= VISITOR_TANK_OPS * most) return payer;
+            require(
+                maintainerVisitorStepsOn[payer][day] < MAINTAINER_VISITOR_STEPS_PER_DAY, "Toman: visitor budget"
+            );
+            maintainerVisitorStepsOn[payer][day] += 1;
+            return address(this); // it has no tank: the maintainer pays
+        }
+        if (pm.spendable(payer) < most) {
             require(maintainerStepsOn[payer][day] < MAINTAINER_STEPS_PER_DAY, "Toman: maintainer budget");
             maintainerStepsOn[payer][day] += 1;
         }
+    }
+
+    /// Zero for the paying sarraf itself and everybody who is, or ever was, its
+    /// member (only it can make somebody one). For others, the visitors: their
+    /// own sarraf, or their last one, or {NEW_SARRAFS} if they never had any.
+    function _visitorsSarraf(address who, address payer) internal view returns (address home) {
+        IStepMembers m = IStepMembers(address(TomanEscrow(tomanEscrow).members()));
+        if (who == payer || m.everMemberOf(who, payer)) return address(0);
+        home = m.lastSarrafOf(who);
+        if (home == address(0)) home = NEW_SARRAFS;
     }
 
     /// A sealed payment's step, inside its budgets: whose tank pays, or this
@@ -217,22 +286,34 @@ contract StepRouter {
         }
     }
 
-    /// A fixed-size TomanEscrow step: its selector, deal and part; else zero.
-    function _tomanStep(bytes memory data) internal pure returns (bytes4 step, uint256 id, uint256 partId) {
-        if (data.length < 36) return (bytes4(0), 0, 0);
+    /// A TomanEscrow step of exactly the size of its arguments: its selector,
+    /// deal and part; else zero. markSentMany is MARK_SENT for each of its parts.
+    function _tomanStep(bytes memory data) internal pure returns (bytes4 step, uint256 id, uint256[] memory partIds) {
+        if (data.length < 36) return (bytes4(0), 0, partIds);
         step = bytes4(data);
         uint256 want;
         if (step == PAY_OUT) want = 36;
         else if (step == DRAW_JUDGES) want = 68;
         else if (step == ADD_EVIDENCE || step == REFUSE_JUDGE) want = 100;
         else if (step == MARK_SENT || step == DISPUTE) want = 132;
-        if (want == 0 || data.length != want) return (bytes4(0), 0, 0);
+        else if (step == MARK_SENT_MANY && data.length > 164) {
+            // The list is the call's tail: its offset is 128, its length at 132.
+            uint256 offset;
+            assembly {
+                offset := mload(add(data, 68))
+                partIds := add(data, 164)
+            }
+            if (offset == 128 && partIds.length == data.length / 32 - 5) want = 164 + 32 * partIds.length;
+        }
+        if (want == 0 || data.length != want) return (bytes4(0), 0, partIds);
         assembly {
             id := mload(add(data, 36))
         }
+        if (step == MARK_SENT_MANY) return (MARK_SENT, id, partIds);
+        partIds = new uint256[](1);
         if (want > 36) {
             assembly {
-                partId := mload(add(data, 68))
+                mstore(add(partIds, 32), mload(add(data, 68)))
             }
         }
     }
@@ -256,7 +337,7 @@ contract StepRouter {
         // Also once silence counted as receipt, until the part is paid out.
         else if (step == DISPUTE) ok = st == TomanEscrow.State.Sent || (st == TomanEscrow.State.Confirmed && p.silenceReleases);
         else if (step == ADD_EVIDENCE) ok = evidence && (st == TomanEscrow.State.Disputed || st == TomanEscrow.State.Undecided);
-        else if (step == REFUSE_JUDGE) ok = evidence && st == TomanEscrow.State.Disputed;
+        else if (step == REFUSE_JUDGE) ok = evidence && st == TomanEscrow.State.Disputed && p.drawBlock == 0;
         else if (step == DRAW_JUDGES) ok = st == TomanEscrow.State.Disputed && p.drawBlock != 0 && block.number > p.drawBlock;
         return ok ? d.sarraf : address(0);
     }

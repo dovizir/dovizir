@@ -5,11 +5,14 @@
  * queue entry then disappears (the UI filters by MemberRegistry.isMember).
  * Signatures are verified through the chain (ERC-1271 / ERC-6492 / ECDSA).
  */
+import { randomBytes } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { eventsOf, getLastBlock, type DB } from "./db.js";
 import type { Notifier } from "./push.js";
-import { consumeOnce, initAuthSchema } from "./auth.js";
+import { consumeOnce, initAuthSchema, verifySigned } from "./auth.js";
+import { tokenBucket } from "./rate-limit.js";
+import { ipKey } from "./sarraf-requests.js";
 import {
   buildShopMarkTypedData,
   buildDeskAccessTypedData,
@@ -60,7 +63,7 @@ const joinBody = z.object({
     account: address,
     sarraf: address,
     name: z.string().trim().min(1).max(64),
-    issuedAt: z.union([z.string().regex(/^\d+$/), z.number().int()]),
+    issuedAt: z.union([z.string().regex(/^\d{1,12}$/), z.number().int()]),
   }),
   signature,
   // The account's JoinSarraf consent, which a sarraf without a certification
@@ -71,7 +74,7 @@ const accessBody = z.object({
   access: z.object({
     sarraf: address,
     purpose: z.literal("members-queue"),
-    issuedAt: z.union([z.string().regex(/^\d+$/), z.number().int()]),
+    issuedAt: z.union([z.string().regex(/^\d{1,12}$/), z.number().int()]),
   }),
   signature,
   dismiss: address.optional(),
@@ -79,6 +82,12 @@ const accessBody = z.object({
 
 /** Nobody answered: the request, and the name in it, go after this long. */
 export const JOIN_REQUEST_TTL_SECONDS = 30 * 86400;
+/** POST /members/join per client IP. Many customers share one carrier address, so this is not tight. */
+const JOIN_PER_IP = { burst: 10, perSecond: 10 / 3600 };
+/** Waiting requests, per sarraf and in all: a desk can still work through its queue, and a flood cannot fill the disk. */
+const MAX_WAITING_PER_SARRAF = 200;
+/** Made-up sarrafs cost nothing, so this total must not close the queue of one that has deposited. */
+const MAX_WAITING = 20_000;
 
 /**
  * Databases whose write-ahead log holds no deleted request. A deleted row is
@@ -168,15 +177,20 @@ export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): 
   initAuthSchema(db);
   const fresh = (t: bigint) => Math.abs(now() - Number(t)) <= DESK_ACCESS_TTL_SECONDS;
 
-  const verify = async (address: string, typed: Record<string, unknown>, sig: string) => {
-    try {
-      return await chain.verifyTypedData({ address, ...typed, signature: sig });
-    } catch {
-      return false; // RPC down → fail closed
-    }
-  };
+  const verify = (address: string, typed: Record<string, unknown>, sig: string) => verifySigned(chain, address, typed, sig);
+
+  const salt = randomBytes(32);
+  const joinsPerIp = tokenBucket({ ...JOIN_PER_IP, now, maxKeys: 10_000 });
+
+  const hasDeposited = (sarraf: string) =>
+    !!db
+      .prepare(`SELECT 1 FROM events WHERE contract = 'reservePool' AND event = 'Deposited' AND lower(json_extract(args, '$.sarraf')) = ? LIMIT 1`)
+      .get(sarraf.toLowerCase());
 
   app.post("/members/join", async (req, reply) => {
+    // Anyone can make keys and sign with them: limit before the signature check, which costs an RPC call.
+    const mine = joinsPerIp(ipKey(salt, req.ip));
+    if (!mine.ok) return reply.code(429).header("retry-after", String(mine.retryAfter)).send({ error: "too many requests" });
     const b = joinBody.safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: b.error.issues[0]?.message ?? "bad request" });
     const r = { ...b.data.request, issuedAt: BigInt(b.data.request.issuedAt) } as const;
@@ -184,6 +198,12 @@ export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): 
     const typed = buildJoinRequestTypedData(r as never, chainId, guard);
     if (!(await verify(r.account, typed, b.data.signature)))
       return reply.code(401).send({ error: "signature does not match the account" });
+    // Asking again replaces the account's own waiting request, so that always has room.
+    const waiting = db
+      .prepare(`SELECT COUNT(*) AS n, COUNT(CASE WHEN sarraf = ? THEN 1 END) AS here, COUNT(CASE WHEN account = ? AND sarraf = ? THEN 1 END) AS own FROM join_requests`)
+      .get(r.sarraf.toLowerCase(), r.account.toLowerCase(), r.sarraf.toLowerCase()) as { n: number; here: number; own: number };
+    if (!waiting.own && (waiting.here >= MAX_WAITING_PER_SARRAF || (waiting.n >= MAX_WAITING && !hasDeposited(r.sarraf))))
+      return reply.code(503).send({ error: "the queue is full" });
     // Single-use: a captured JoinRequest cannot re-queue an entry the desk dismissed.
     if (!consumeOnce(db, typed, Number(r.issuedAt) + DESK_ACCESS_TTL_SECONDS, now()))
       return reply.code(409).send({ error: "join request already used; sign again" });
@@ -197,8 +217,8 @@ export function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): 
       b.data.consent ? Number(b.data.consent.deadline) : null, b.data.consent?.signature ?? null, Number(getLastBlock(db, 0n)),
     );
     try {
-      // Anyone can sign a JoinRequest (no session, no rate limit), so a burst
-      // of throwaway keys must not become a burst of pushes: one per desk per window.
+      // Anyone can sign a JoinRequest (no session), so a burst of throwaway keys
+      // must not become a burst of pushes: one per desk per window.
       const sarrafLc = r.sarraf.toLowerCase();
       deps.notify?.(sarrafLc, "desk-join", undefined, {
         once: `desk-join:${sarrafLc}:${Math.floor(now() / DESK_JOIN_PUSH_WINDOW_S)}`,

@@ -27,6 +27,7 @@ import { getSale, receiptCode, receiptImage, receiptOf, saleByEscrowId } from ".
 import { purchaseByEscrowId, purchaseReceiptCode, purchaseReceiptImage, purchaseReceipts } from "./toman-purchases.js";
 import { getPart, orderByEscrowId, partReceipt, partReceiptImage } from "./toman-orders.js";
 import { receiptHashOf } from "./toman-sales.js";
+import { plainHash } from "./toman-evidence-use.js";
 
 const STATES: PartState[] = ["waiting", "sent", "confirmed", "disputed", "undecided", "closed"];
 export const ZERO = "0x0000000000000000000000000000000000000000";
@@ -261,7 +262,7 @@ export function initDisputeSchema(db: DB): void {
     CREATE TABLE IF NOT EXISTS toman_dispute_cursor (id INTEGER PRIMARY KEY CHECK (id = 1), block TEXT NOT NULL);
     -- Disputes the scan saw but could not record yet (an RPC error, a deal not linked yet): retried, never lost.
     -- "Not received" answers the keeper's key sent, per account (RELAYS_PER_DAY).
-    CREATE TABLE IF NOT EXISTS toman_relays (id INTEGER PRIMARY KEY, account TEXT NOT NULL, at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS toman_relays (id INTEGER PRIMARY KEY, account TEXT NOT NULL, at INTEGER NOT NULL, known INTEGER NOT NULL DEFAULT 1);
     CREATE TABLE IF NOT EXISTS toman_dispute_pending (escrow_id TEXT NOT NULL, part INTEGER NOT NULL, since INTEGER NOT NULL, PRIMARY KEY (escrow_id, part));
     -- Evidence one side added (or is about to add). Image or note encrypted; the hash is what goes on chain.
     CREATE TABLE IF NOT EXISTS toman_evidence (
@@ -297,6 +298,8 @@ export function initDisputeSchema(db: DB): void {
       PRIMARY KEY (escrow_id, part, by)
     );
   `);
+  const cols = db.prepare("PRAGMA table_info(toman_relays)").all() as { name: string }[];
+  if (!cols.some((c) => c.name === "known")) db.exec("ALTER TABLE toman_relays ADD COLUMN known INTEGER NOT NULL DEFAULT 1");
 }
 
 export interface DisputeRecord {
@@ -412,7 +415,8 @@ export function fingerprintTaken(db: DB, hash: string): boolean {
   if (db.prepare("SELECT 1 FROM toman_judge_reasons WHERE hash = ?").get(hash)) return true;
   for (const t of ["toman_receipts", "toman_purchase_receipts", "toman_handovers", "toman_order_receipts"]) {
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t)) continue;
-    if (db.prepare(`SELECT 1 FROM ${t} WHERE receipt_hash = ? OR code_hash = ?`).get(hash, hash)) return true;
+    // Also one held aside (toman-purchases.ts): its record's name and ":" stand before it.
+    if (db.prepare(`SELECT 1 FROM ${t} WHERE receipt_hash = ? OR code_hash = ? OR receipt_hash LIKE ? OR code_hash LIKE ?`).get(hash, hash, `%:${hash}`, `%:${hash}`)) return true;
   }
   return false;
 }
@@ -628,10 +632,10 @@ export function dealContext(db: DB, key: DataKey | null, escrowId: bigint): Deal
             by: o.direction === "sell" ? "representative" : "customer",
             mime: img?.mime ?? null,
             bytes: img?.bytes ?? null,
-            receiptHash: x?.receipt_hash ?? null,
+            receiptHash: plainHash(x?.receipt_hash),
             codeLabel: r.codeLabel,
             code: r.code || null,
-            codeHash: x?.code_hash ?? null,
+            codeHash: plainHash(x?.code_hash),
             at: x?.created_at ?? 0,
           },
         ];

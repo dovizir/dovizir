@@ -314,6 +314,8 @@
       "customerBank": "Customer bank details",
       "confirmIssue": "Confirm & send",
       "issuing": "Sending on-chain…",
+      "sentFinish": "The hawala has left your desk. Do not send it again: only the confirmation of this order is missing.",
+      "finishConfirm": "Finish confirming",
       "confirmPayOut": "Confirm payout receipt",
       "reject": "Reject",
       "settled": "Settled",
@@ -811,7 +813,10 @@
     "txLate": "Sent, and still waiting for the network. Do not send it again: this updates by itself.",
     "txRefused": "The contract refused it. Nothing changed.",
     "txCancelled": "It was cancelled in your wallet. Nothing was done.",
-    "txUnknown": "We could not confirm whether this went through. Check how things stand before you send it again."
+    "txUnknown": "We could not confirm whether this went through. Check how things stand before you send it again.",
+    "earlierDone": "What you sent earlier went through.",
+    "earlierEnded": "What you sent earlier did not go through. Nothing moved.",
+    "earlierWent": "What you sent before already went through, so nothing was sent now. To send it again, tap once more."
   },
   "v1g1": {
     "balanceIrr": "≈ {amount}",
@@ -1642,6 +1647,7 @@
     "needUsdt": "Your desk account needs at least {min} USDT first. Send USDT to it, or add from Tron below.",
     "added": "Added.",
     "failed": "The exchange did not go through. Your USDT was returned (a small fee may have been kept).",
+    "badPrice": "The exchange is offering too little right now, so nothing was sent. Try again later.",
     "error": "It did not go through.",
     "withdraw": "Take back as USDT",
     "withdrawConfirm": "Take the balance back to your desk account as USDT? Your members cannot send until you add to it again. A little stays behind for the fee of this step.",
@@ -2115,6 +2121,7 @@
       "toRep": "Hawala to the representative (their own toman)",
       "declined": "The representative did not accept. Nothing was locked.",
       "expired": "This request ended without a deal. Nothing was locked.",
+      "searching": "The time ran out. We are still checking whether your hawala was locked. Wait a few minutes before you send any again.",
       "returned": "Your hawala came back to you.",
       "disputed": "This deal is in dispute. The hawala stays in escrow until a second sarraf decides."
     },
@@ -2465,7 +2472,8 @@
       "receiptTransfer": "Add the transfer's screenshot and type its کد پیگیری.",
       "iPaid": "I paid",
       "notPaying": "I will not pay: let the hawala go",
-      "sentBack": "The representative sent your transfer back: it was not from your own name.",
+      "sentBack": "The representative says they sent your transfer back, because it was not from your own name.",
+      "sentBackCheck": "Check your bank account. If the money is back, let the hawala go. If it is not, add your receipt and tap “I paid”.",
       "sent": "You said you paid. Waiting for the representative to confirm.",
       "yourReceipt": "Your receipt:",
       "done": "Done: the hawala is yours.",
@@ -2500,8 +2508,7 @@
       "slipHint": "Photograph the کارتخوان slip, or type its number.",
       "cashHint": "Count the cash before you confirm. Cash needs no receipt.",
       "received": "Toman received: give the hawala",
-      "sendBackHow": "From another name: send the money back from your bank, then type the return's کد پیگیری.",
-      "backCode": "کد پیگیری of the return",
+      "sendBackHow": "From another name: send the money back from your bank, then add the return's receipt and type its کد پیگیری.",
       "sentBack": "I sent it back",
       "otherName": "From another name?",
       "scanCustomer": "Scan a customer's code",
@@ -2662,6 +2669,7 @@
       "returned": "Nothing was paid; the hawala went back.",
       "cancelled": "Cancelled.",
       "expired": "The price ran out before the hawala was in the escrow.",
+      "searching": "The time ran out. We are still checking whether your hawala was locked. Wait a few minutes before you send any again.",
       "declined": "Your sarraf did not give a price this time.",
       "partN": "Part {n}",
       "method": {
@@ -2994,7 +3002,9 @@
         "s1h": "You usually answer within an hour.",
         "s1d": "You usually answer within a day.",
         "s3d": "You usually take more than a day to answer."
-      }
+      },
+      "reportLeft": "Your hawala was sent. Do not send it again: only recording it here is left.",
+      "finishReport": "Finish recording"
     }
   },
   "business": {

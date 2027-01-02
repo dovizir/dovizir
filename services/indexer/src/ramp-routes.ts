@@ -18,6 +18,7 @@
  *           POST /orders/:id/iou-sent  off-ramp: customer sent/redeemed IOU on-chain
  *           POST /orders/:id/confirm   on-ramp: Sarraf issued IOU on-chain → SETTLED
  *           POST /orders/:id/reject    abort a non-terminal order
+ *           An accepted price is good until `payBy`: later payments are refused.
  *   Session POST /session/challenge  MACed single-use nonce (5 min, stateless)
  *                                    (both session steps share a per-IP token bucket)
  *           POST /session        RampSession signature → 30-min bearer token
@@ -73,6 +74,8 @@ import {
   listOrders,
   listRfqs,
   markRfqQuoted,
+  ordersSettledBy,
+  RATE_RE,
   updateOrder,
   upsertIndicativeRate,
 } from "./ramp-store.js";
@@ -85,15 +88,21 @@ const signature = z
   .regex(/^0x(?:[0-9a-fA-F]{2}){65,4096}$/, "expected a hex signature of 65..4096 bytes");
 const direction = z.enum(["on-ramp", "off-ramp"]);
 const fiatCode = z.string().min(1).max(8);
-/** Whole stored units above zero (rial, lira; 6dp USDT base units). */
-const positiveWhole = z.string().regex(/^0*[1-9]\d{0,30}$/, "expected a whole number above zero");
+const fiatRate = z.string().regex(RATE_RE, "expected a rate in plain digits");
+
+// The signature covers the 32 bytes, not their spelling: one lower-case form,
+// so the single-use checks on quote_id see 0xAB.. and 0xab.. as the same quote.
+const quoteId = z.string().regex(/^0x[0-9a-fA-F]{64}$/).transform((s) => s.toLowerCase());
+
+/** Whole stored units above zero (rial, lira; 6dp USDT base units). At most 30 digits: any session holder can store one. */
+const positiveWhole = z.string().regex(/^(?=\d{1,30}$)0*[1-9]\d*$/, "expected a whole number above zero, at most 30 digits");
 
 const indicativeBody = z.object({
   rate: z.object({
     sarraf: address,
     fiat: fiatCode,
-    buyRate: z.string(),
-    sellRate: z.string(),
+    buyRate: fiatRate,
+    sellRate: fiatRate,
     minUsdt: z.string(),
     maxUsdt: z.string(),
     effectiveFrom: z.number().int().nonnegative(),
@@ -120,7 +129,7 @@ const quoteBody = z.object({
     usdtAmount: positiveWhole,
     fiatAmount: z.string(),
     validUntil: z.number().int().positive(),
-    quoteId: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+    quoteId,
     nonce: z.number().int().nonnegative(),
   }),
   signature,
@@ -128,8 +137,8 @@ const quoteBody = z.object({
 });
 
 const acceptBody = z.object({
-  quoteId: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
-  customerBank: z.string().optional(),
+  quoteId,
+  customerBank: z.string().max(500).optional(),
   payMethod: z.enum(["card", "transfer"]).optional(),
 });
 
@@ -206,6 +215,11 @@ export const OPEN_RFQ_WINDOW_SECONDS = 3600;
 /** Every payment by @handle needs a session, and many customers share one carrier IP. */
 export const SESSION_RATE = { burst: 60, perSecond: 0.5 };
 
+/** How long the customer has to pay (or send the hawala) at an accepted firm price. */
+export const ORDER_PAY_WINDOW_SECONDS = 3600;
+/** Taken after `payBy` all the same: a transfer or an upload that was already under way. */
+export const ORDER_LATE_SECONDS = 600;
+
 /** How long a receipt read URL stays valid. */
 export const RECEIPT_URL_TTL_SECONDS = 300;
 
@@ -226,12 +240,13 @@ export function registerRampRoutes(
     isCertified: (sarraf: string) => boolean | Promise<boolean>;
     /**
      * Off-ramp: check on-chain that `txHash` succeeded and moved at least
-     * `amount` IOU from `from` (customer) to `to` (sarraf). null = verified,
-     * else the reason. Absent = IOU reports are refused (503).
+     * `amount` IOU from `from` (customer) to `to` (sarraf), in a block no older
+     * than `since`. null = verified, else the reason. Absent = IOU reports are refused (503).
      */
     /** Indexed transfers matching an off-ramp order, newest first. */
-  findIouTransfers?: (q: { from: string; to: string; amount: bigint; since: number }) => string[];
-  verifyIouTransfer?: (q: { txHash: string; from: string; to: string; amount: bigint }) => Promise<string | null>;
+  findIouTransfers?: (q: { from: string; to: string; amount: bigint; since: number; until: number }) => string[];
+  /** `since`: refuse a transfer mined earlier than this. `notAfter`: refuse one mined later. */
+  verifyIouTransfer?: (q: { txHash: string; from: string; to: string; amount: bigint; since: number; notAfter?: number }) => Promise<string | null>;
     /** Test seam: map capacity for sessions / receipt links. */
     mapCap?: number;
     /** Web push (push.ts). Fire-and-forget: payloads carry a type + id only. */
@@ -449,7 +464,7 @@ export function registerRampRoutes(
 
   // Filing an RFQ needs the customer's read session (the cash-in/out pages
   // already hold one): no RFQs in someone else's name, and a cap on open ones.
-  app.post("/rfq", async (req, reply) => {
+  app.post("/rfq", { bodyLimit: 4 * 1024 }, async (req, reply) => {
     const who = reader(req);
     if (!who) return reply.code(401).send(unauth);
     const parsed = rfqBody.safeParse(req.body);
@@ -541,11 +556,13 @@ export function registerRampRoutes(
 
   // ------------------------------------------------------------ orders
 
-  /** Only the sarraf sees transaction hashes. */
-  function forParty<T extends { sarraf: string; issueTx?: unknown; redeemTx?: unknown }>(o: T, who: string): T {
-    if (who === o.sarraf) return o;
+  const payBy = (o: { createdAt: number }) => o.createdAt + ORDER_PAY_WINDOW_SECONDS;
+
+  /** The order with its deadline. Only the sarraf sees transaction hashes. */
+  function forParty<T extends { sarraf: string; createdAt: number; issueTx?: unknown; redeemTx?: unknown }>(o: T, who: string): T & { payBy: number } {
+    if (who === o.sarraf) return { ...o, payBy: payBy(o) };
     const { issueTx: _i, redeemTx: _r, ...rest } = o;
-    return rest as T;
+    return { ...rest, payBy: payBy(o) } as T & { payBy: number };
   }
 
   // Accepting a quote is the CUSTOMER's act: it needs the customer's read
@@ -667,6 +684,8 @@ export function registerRampRoutes(
       if (e instanceof IllegalTransitionError) return reply.code(409).send({ error: e.message });
       throw e;
     }
+    if (order.direction === "on-ramp" && now() > payBy(order) + ORDER_LATE_SECONDS)
+      return reply.code(410).send({ error: "the time to pay at this price is over" });
     const receipt = insertReceipt(
       db,
       { orderId: id, uploader: who, mime: parsed.data.mime, hash, blob },
@@ -712,18 +731,21 @@ export function registerRampRoutes(
     // the customer to the sarraf: a made-up hash never gets fiat paid out.
     if (!deps.verifyIouTransfer) return reply.code(503).send({ error: "IOU transfer verification unavailable" });
     const amount = BigInt(order.usdtAmount);
+    const until = payBy(order) + ORDER_LATE_SECONDS;
     const txKeyOf = iouSentTxKey;
+    // Only a transfer made for this order (a minute of clock skew allowed).
+    const since = order.createdAt - 60;
     // No hash (a member never handles one): the newest matching transfer the
     // indexer has seen that no other order claimed.
     const txHash =
       reported ||
       (deps
-        .findIouTransfers?.({ from: order.customer, to: order.sarraf, amount, since: order.createdAt - 60 })
+        .findIouTransfers?.({ from: order.customer, to: order.sarraf, amount, since, until })
         .find((h) => !wasUsed(db, txKeyOf(h.toLowerCase())))
         ?.toLowerCase() ??
         "");
     if (!txHash) return reply.code(422).send({ error: "no matching transfer seen yet; try again in a moment" });
-    const bad = await deps.verifyIouTransfer({ txHash, from: order.customer, to: order.sarraf, amount });
+    const bad = await deps.verifyIouTransfer({ txHash, from: order.customer, to: order.sarraf, amount, since, notAfter: now() > until ? until : undefined });
     if (bad) return reply.code(422).send({ error: bad });
     // Re-check after the await (no await from here on), and one tx pays one order.
     const fresh = getOrder(db, id)!;
@@ -764,7 +786,12 @@ export function registerRampRoutes(
       if (e instanceof IllegalTransitionError) return reply.code(409).send({ error: e.message });
       throw e;
     }
-    const updated = updateOrder(db, id, { status: nextStatus as never, issueTx: parsed.data.txHash }, now());
+    // The sync may have given this hand-out to another order of the same amount
+    // (the event names none). The desk's word decides: that order is open again.
+    const { txHash } = parsed.data;
+    const guessed = txHash && ordersSettledBy(db, txHash, order.sarraf, order.customer, order.usdtAmount).find((o) => o.id !== id);
+    if (guessed) updateOrder(db, guessed.id, { status: "FIAT_CLAIMED", issueTx: undefined }, now());
+    const updated = updateOrder(db, id, { status: nextStatus as never, issueTx: txHash }, now());
     if (nextStatus === "SETTLED") notify(order.customer, "settled", id);
     return { order: updated, verification: verdict };
   });

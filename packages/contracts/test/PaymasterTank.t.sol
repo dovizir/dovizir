@@ -268,12 +268,12 @@ contract PaymasterTankTest is PaymasterBase {
     }
 
     /// A sarraf with sybil members and an empty tank draws at most today's and
-    /// tomorrow's budget (the usual first-day bound), then nothing.
-    function test_security_boundedPerSarrafPerDay() public {
+    /// tomorrow's budget (the usual first-day bound) per group of its members,
+    /// and 200 more members make only 8 groups.
+    function test_security_boundedPerGroupPerDay() public {
         _drainTank();
-        uint256 perDay = pm.SECURITY_OPS_PER_DAY();
         uint256 accepted;
-        for (uint256 i; i < 3 * perDay; ++i) {
+        for (uint256 i; i < 200; ++i) {
             address m = address(uint160(0x9000 + i));
             vm.prank(sarrafA);
             registry.addMember(m);
@@ -281,7 +281,8 @@ contract PaymasterTankTest is PaymasterBase {
                 accepted++;
             } catch {}
         }
-        assertEq(accepted, 2 * perDay);
+        // Places 2-3, 4-7, 8-15, 16-31, 32-63: one op each; 64-127, 128-201: full.
+        assertEq(accepted, 62 + 2 * (2 * pm.SECURITY_OPS_PER_DAY()));
     }
 
     function test_security_removedMember_keepsItsKeys_strangerDoesNot() public {

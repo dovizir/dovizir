@@ -17,8 +17,11 @@ import { classifyRecipient, DirectoryError, useResolve, useSeal, type DirectoryP
 import { parsePayInput } from "@/lib/v1c/pay-link";
 import { rememberPaid, type Paid } from "@/lib/v1h/recipient";
 import { SEALED_PAY, SEALED_PAY_ADDRESS } from "@/lib/sealed/flag";
-import { addSealed, type SealedItem } from "@/lib/sealed/pending";
+import { addSealed, loadSealed, type SealedItem } from "@/lib/sealed/pending";
+import { pendingAction, sendAs } from "@/lib/embedded/pending";
+import { finish } from "@/lib/embedded/send";
 import { useSealed } from "@/lib/sealed/use-sealed";
+import { unconfirmed, wentBefore } from "@/lib/embedded/sponsor-message";
 import { SealedPayments } from "@/components/sealed-payment";
 
 const HAS_ADDRESS = /0x[0-9a-fA-F]{40}/;
@@ -26,6 +29,7 @@ const HAS_ADDRESS = /0x[0-9a-fA-F]{40}/;
 /** v1 pay: to = @handle, phone, email or ~token, optional amount/memo (prefilled from the link). */
 export function V1cPay({ initial }: { initial: { to: string; amount: string; memo: string } }) {
   const t = useTranslations("v1c");
+  const tx = useTranslations("v1d");
   const { isConnected, address } = useAccount();
   const { addresses } = useAddresses();
   const { total, byTranche } = useIouBalance();
@@ -37,7 +41,7 @@ export function V1cPay({ initial }: { initial: { to: string; amount: string; mem
   const [amount, setAmount] = useState(initial.amount);
   const [memo, setMemo] = useState(initial.memo);
   const [scanning, setScanning] = useState(false);
-  const [status, setStatus] = useState<"idle" | "looking" | "busy" | "sealed" | "done" | "error">("idle");
+  const [status, setStatus] = useState<"idle" | "looking" | "busy" | "sealed" | "unsure" | "before" | "done" | "error">("idle");
   const resolve = useResolve();
   const askSeal = useSeal();
   const sealed = useSealed();
@@ -98,37 +102,53 @@ export function V1cPay({ initial }: { initial: { to: string; amount: string; mem
     const { q, recipient: to, amount: value } = confirming;
     setConfirming(null);
     setStatus("busy");
+    setSent(null);
     try {
       // v1: one sarraf, so the user's tranche is their sarraf's; fall back to the largest held tranche.
       const id = sarraf ? trancheId(sarraf) : byTranche[0]?.id;
       if (id === undefined) throw new Error("no tranche");
       setPaidTo(recipient.handle ? `@${recipient.handle}` : "");
-      const transfer = (dest: `0x${string}`, data: `0x${string}`) =>
-        writeContractAsync({ address: addresses.iouToken, abi: iouTokenAbi, functionName: "safeTransferFrom", args: [address, dest, id, value, data] });
+      const request = (dest: `0x${string}`, data: `0x${string}`) =>
+        ({ address: addresses.iouToken, abi: iouTokenAbi, functionName: "safeTransferFrom", args: [address, dest, id, value, data] }) as const;
       if (to.account) {
-        await transfer(to.account, "0x");
+        await writeContractAsync(request(to.account, "0x"));
         rememberPaid(address, recipient);
         setStatus("done");
         return;
+      }
+      // Every seal is new, so the same payment made again is known by its recipient and amount.
+      const action = `sealed.${address}.${to.ref}.${id}.${value}`;
+      const earlier = pendingAction(address, action);
+      if (earlier) {
+        const item = loadSealed(address).find((x) => x.seal === earlier.note) ?? null;
+        setSent(item);
+        if (await finish(address, earlier, { again: true })) {
+          setStatus("sealed");
+          void sealed.refetch();
+          return;
+        }
+        setSent(null);
       }
       const seal = await askSeal({ q, ref: to.ref, id, amount: value });
       const item: SealedItem = { seal, id: id.toString(), amount: value.toString(), ...recipient, at: Math.floor(Date.now() / 1000) };
       // Kept before the money leaves: whatever happens next, it can be taken back.
       addSealed(address, item);
-      await transfer(SEALED_PAY_ADDRESS, seal);
       setSent(item);
+      const sealedRequest = request(SEALED_PAY_ADDRESS, seal);
+      await sendAs(sealedRequest, { action, note: seal }, () => writeContractAsync(sealedRequest));
       setStatus("sealed");
       void sealed.refetch();
     } catch (e) {
       if (e instanceof DirectoryError) {
         setProblem(e.problem);
         setStatus("idle");
-      } else setStatus("error");
+        // It may have gone through: "failed, try again" would make the person pay twice.
+      } else setStatus(unconfirmed(e) ? "unsure" : wentBefore(e) ? "before" : "error");
     }
   }
 
   // Arrived = the contract said so, and it is off this phone's list.
-  const arrived = status === "sealed" && !!sent && sealed.rows.some((r) => r.item.seal === sent.seal && r.status.kind === "delivered");
+  const arrived = (status === "sealed" || status === "unsure") && !!sent && sealed.rows.some((r) => r.item.seal === sent.seal && r.status.kind === "delivered");
   useEffect(() => {
     if (arrived) setStatus("done");
   }, [arrived]);
@@ -138,6 +158,16 @@ export function V1cPay({ initial }: { initial: { to: string; amount: string; mem
         <SealedPayments sending />
         <Link to="/" className="text-center text-sm text-primary">{t("backHome")}</Link>
       </div>
+    );
+  }
+  if (status === "unsure") {
+    return (
+      <section className="flex flex-col gap-md rounded-lg bg-surface p-xl shadow-card" data-testid="pay-unsure">
+        <p role="alert" className="text-sm text-danger">{tx("txUnknown")}</p>
+        <p className="text-sm text-foreground" dir="ltr">{formatIou(amt)}{paidTo ? ` → ${paidTo}` : ""}</p>
+        {sent && <SealedPayments sending />}
+        <Link to="/" className="text-center text-sm text-primary">{t("backHome")}</Link>
+      </section>
     );
   }
   if (status === "done") {
@@ -188,6 +218,7 @@ export function V1cPay({ initial }: { initial: { to: string; amount: string; mem
         </p>
       )}
       {status === "error" && <p className="text-sm text-danger">{t("payFailed")}</p>}
+      {status === "before" && <p role="status" data-testid="pay-before" className="text-sm text-foreground">{tx("earlierWent")}</p>}
       {blocked && <RecipientBlockedNote />}
       <button
         type="button"

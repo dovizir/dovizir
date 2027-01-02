@@ -136,6 +136,43 @@ describe("recovery alert schedule", () => {
     expect(w.sent).toHaveLength(3);
   });
 
+  it.each([
+    ["RecoveryCancelled", "RecoveryInitiated"],
+    ["DovizirRecoveryCancelled", "DovizirRecoveryInitiated"],
+    ["RecoveryExecuted", "RecoveryInitiated"],
+  ])("%s, then %s in the same block: the re-scan keeps the live request open", async (closing, opening) => {
+    const w = world();
+    w.device();
+    const open = (block: number, logIndex: number) => ({ ...initiated(block), event: opening, logIndex });
+    // Log 9 closes the older request, log 10 opens the live one.
+    const batch = [open(9, 0), ev(closing, { account: WHO }, 10, T0, 9), open(10, 10)];
+    record(w.db, batch);
+    record(w.db, batch); // the next poll reads the reorg window again
+    expect(w.db.prepare("SELECT block FROM recovery_alerts WHERE closed = 0").all()).toEqual([{ block: 10 }]);
+    await at(w, T0);
+    record(w.db, batch);
+    await at(w, T0 + 24 * H);
+    expect(w.sent).toHaveLength(2);
+  });
+
+  it("a second initiation in the same block supersedes the first", async () => {
+    const w = world();
+    w.device();
+    const batch = [{ ...initiated(), logIndex: 9 }, { ...initiated(), logIndex: 10 }];
+    record(w.db, batch);
+    record(w.db, batch);
+    await at(w, T0);
+    expect(w.sent).toHaveLength(1);
+  });
+
+  it("a request that a reorg moved to an earlier block is still closed by a later cancel", () => {
+    const w = world();
+    const moved = (block: number) => ({ ...initiated(block), txHash: "0xaaaa", logIndex: 6 });
+    record(w.db, [moved(10)]);
+    record(w.db, [moved(9), ev("RecoveryCancelled", { account: WHO }, 10, T0, 2)]);
+    expect(w.db.prepare("SELECT block, closed FROM recovery_alerts").all()).toEqual([{ block: 9, closed: 1 }]);
+  });
+
   it("catching up late sends one alert for the latest due stage, not a burst", async () => {
     const w = world();
     w.device();

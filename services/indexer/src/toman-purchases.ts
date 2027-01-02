@@ -30,7 +30,8 @@ import { open, seal, type DataKey } from "./toman-crypto.js";
 import type { TomanSettings } from "./toman-settings.js";
 import { localDayOf } from "./toman-settings.js";
 import type { Method } from "./toman-split.js";
-import { appendPayment, heldAsEvidence, setDealStatus, type Deployment } from "./toman-store.js";
+import { evidenceBarred, plainHash } from "./toman-evidence-use.js";
+import { appendPayment, setDealStatus, type Deployment } from "./toman-store.js";
 import type { PartState } from "./toman-escrow-chain.js";
 import { codeHashOf, normalizeCode, receiptHashOf } from "./toman-sales.js";
 
@@ -354,18 +355,8 @@ export type ReceiptBy = "customer" | "representative" | "back";
 const imgAad = (p: string, by: ReceiptBy) => `preceipt|${p}|${by}`;
 const codeAad = (p: string, by: ReceiptBy) => `pcode|${p}|${by}`;
 
-/** A hash already serves another payment: a flow-1 receipt, another purchase's, or a handover's. */
-export function evidenceTaken(db: DB, hash: string, purchase: string, by: ReceiptBy): boolean {
-  if (heldAsEvidence(db, hash)) return true;
-  if (db.prepare("SELECT 1 FROM toman_receipts WHERE receipt_hash = ? OR code_hash = ?").get(hash, hash)) return true;
-  if (db.prepare("SELECT 1 FROM toman_purchase_receipts WHERE (receipt_hash = ? OR code_hash = ?) AND NOT (purchase = ? AND by = ?)").get(hash, hash, purchase, by))
-    return true;
-  const handovers = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'toman_handovers'").get();
-  if (handovers && db.prepare("SELECT 1 FROM toman_handovers WHERE receipt_hash = ? OR code_hash = ?").get(hash, hash)) return true;
-  // A large order's part receipts (toman-orders.ts): every flow shares one use per receipt.
-  const orders = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'toman_order_receipts'").get();
-  return !!orders && !!db.prepare("SELECT 1 FROM toman_order_receipts WHERE receipt_hash = ? OR code_hash = ?").get(hash, hash);
-}
+/** The hash columns are UNIQUE: a record that makes room for another holds its hash aside (toman-evidence-use.ts). */
+const aside = (purchase: string, by: ReceiptBy, hash: string) => `${purchase}|${by}:${hash}`;
 
 export interface PurchaseReceipt {
   by: ReceiptBy;
@@ -391,7 +382,17 @@ export function storePurchaseReceipt(
   const receiptHash = r.image ? receiptHashOf(r.image.bytes) : null;
   const codeHash = r.code ? codeHashOf(key, r.code) : null;
   return db.transaction(() => {
-    for (const h of [receiptHash, codeHash]) if (h && evidenceTaken(db, h, purchase, by)) return { ok: false as const };
+    const payer = by === "customer" ? (getPurchase(db, purchase)?.customer ?? "") : null;
+    for (const h of [receiptHash, codeHash]) if (h && evidenceBarred(db, h, { purchase, by }, payer)) return { ok: false as const };
+    // Every record the check let pass steps aside for the customer's; the representative's own steps aside for the customer's.
+    const mine: Record<"receipt_hash" | "code_hash", string | null> = { receipt_hash: receiptHash, code_hash: codeHash };
+    for (const c of ["receipt_hash", "code_hash"] as const)
+      for (const h of [receiptHash, codeHash]) {
+        const other = h && (db.prepare(`SELECT purchase, by FROM toman_purchase_receipts WHERE ${c} = ? AND NOT (purchase = ? AND by = ?)`).get(h, purchase, by) as { purchase: string; by: ReceiptBy } | undefined);
+        if (!other) continue;
+        if (by === "customer") db.prepare(`UPDATE toman_purchase_receipts SET ${c} = ? WHERE purchase = ? AND by = ?`).run(aside(other.purchase, other.by, h), other.purchase, other.by);
+        else if (mine[c] === h) mine[c] = aside(purchase, by, h);
+      }
     db.prepare(
       `INSERT INTO toman_purchase_receipts (purchase, by, mime, image_blob, receipt_hash, code_hash, code_label, code_blob, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -402,8 +403,8 @@ export function storePurchaseReceipt(
       by,
       r.image?.mime ?? null,
       r.image ? seal(key, r.image.bytes.toString("base64"), imgAad(purchase, by)) : null,
-      receiptHash,
-      codeHash,
+      mine.receipt_hash,
+      mine.code_hash,
       r.code ? (r.codeLabel ?? null) : null,
       r.code ? seal(key, normalizeCode(r.code), codeAad(purchase, by)) : null,
       now,
@@ -418,8 +419,8 @@ export function purchaseReceipts(db: DB, purchase: string): PurchaseReceipt[] {
       by: x.by as ReceiptBy,
       hasImage: typeof x.image_blob === "string",
       codeLabel: nstr(x.code_label),
-      receiptHash: nstr(x.receipt_hash),
-      codeHash: nstr(x.code_hash),
+      receiptHash: plainHash(x.receipt_hash),
+      codeHash: plainHash(x.code_hash),
     }),
   );
 }
@@ -494,6 +495,24 @@ export function setFloatScanCursor(db: DB, b: bigint): void {
   db.prepare("INSERT INTO toman_float_scan (id, block) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET block = excluded.block").run(b.toString());
 }
 
+/** Requests a hold made at `heldAt` (the server's clock) can belong to: the same people, amount and way, open at that moment or just over. */
+export function unheldRequests(db: DB, x: { sarraf: string; customer: string; floatRep: string; amount: bigint; cash?: boolean }, heldAt: number): Purchase[] {
+  return (
+    db
+      .prepare(
+        `SELECT * FROM toman_purchases WHERE customer = ? AND rep = ? AND sarraf = ? AND usdt = ? AND escrow_id IS NULL AND created_at BETWEEN ? AND ?
+           AND (state = 'requested' OR (state = 'expired' AND COALESCE(done_at, updated_at) >= ?))`,
+      )
+      .all(lc(x.customer), lc(x.floatRep), lc(x.sarraf), x.amount.toString(), heldAt - 1_800, heldAt, heldAt - 900) as Row[]
+  )
+    .map(rowToPurchase)
+    .filter((p) => x.cash === undefined || x.cash === (p.way === "cash"));
+}
+
+/** The server's own record of a hold may still go to the request it belongs to: nothing was written, paid or booked on it. */
+export const untouched = (db: DB, p: Purchase): boolean =>
+  p.adopted && p.state === "held" && !p.ledgerDone && !p.back && p.paidAt === null && !db.prepare("SELECT 1 FROM toman_purchase_receipts WHERE purchase = ?").get(p.id);
+
 /**
  * A float deal on chain that no purchase links (the representative held the
  * float without a request, or before linking it): recorded as a held cash
@@ -502,7 +521,7 @@ export function setFloatScanCursor(db: DB, b: bigint): void {
  */
 export function adoptFloatDeal(
   db: DB,
-  x: { dealId: bigint; sarraf: string; customer: string; floatRep: string; trancheId: bigint; amount: bigint; payBy: number; block: number },
+  x: { dealId: bigint; sarraf: string; customer: string; floatRep: string; trancheId: bigint; amount: bigint; cash?: boolean; payBy: number; block: number },
   rate: bigint,
   account: string | null,
   now: number,
@@ -512,8 +531,8 @@ export function adoptFloatDeal(
   db.prepare(
     `INSERT OR IGNORE INTO toman_purchases (id, customer, rep, sarraf, way, transfer_by, usdt, toman, rate, account, tranche, state,
        escrow_id, escrow_block, part_state, pay_by, adopted, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 'cash', NULL, ?, ?, ?, ?, ?, 'held', ?, ?, 'waiting', ?, 1, ?, ?)`,
-  ).run(id, lc(x.customer), lc(x.floatRep), lc(x.sarraf), x.amount.toString(), tomanToPay(x.amount, rate).toString(), rate.toString(), account, x.trancheId.toString(),
+     VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, 'held', ?, ?, 'waiting', ?, 1, ?, ?)`,
+  ).run(id, lc(x.customer), lc(x.floatRep), lc(x.sarraf), x.cash === false ? "transfer" : "cash", x.amount.toString(), tomanToPay(x.amount, rate).toString(), rate.toString(), account, x.trancheId.toString(),
     x.dealId.toString(), x.block, x.payBy, now, now);
   return id;
 }

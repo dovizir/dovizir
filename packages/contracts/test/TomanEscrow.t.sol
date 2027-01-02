@@ -861,15 +861,16 @@ contract TomanEscrowTest is TomanBase {
         assertFalse(escrow.isJudging(j1));
     }
 
-    function test_judgeWhoBecameTheCustomersSarraf_cannotDecide() public {
+    /// The customer cannot take the case from a drawn judge by joining it.
+    function test_judgeWhoBecameTheCustomersSarraf_stillDecides() public {
         _optIn(4);
         uint256 id = _disputed(100e6);
         address j1 = escrow.partOf(id, 0).judge1;
         vm.warp(block.timestamp + 24 hours);
-        vm.mockCall(address(registry), abi.encodeCall(ITomanMembers.sarrafOf, (cust)), abi.encode(j1));
+        vm.mockCall(address(registry), abi.encodeCall(ITomanMembers.boundTo, (cust, j1)), abi.encode(true));
         vm.prank(j1);
-        vm.expectRevert("Toman: judge not eligible");
         escrow.decide(id, 0, 0, 0);
+        _is(id, 0, TomanEscrow.State.Closed);
     }
 
     function test_setJudging_rules() public {
@@ -934,6 +935,19 @@ contract TomanEscrowTest is TomanBase {
         escrow.settle(id, 0);
         assertEq(escrow.owed(cust, tidB), 100e6);
         assertEq(escrow.owed(sA, tidB), 0, "never to the other side");
+    }
+
+    /// A cap bounds what comes into a wallet from others; it must not keep
+    /// hawala that already belongs to the payee in the escrow.
+    function test_walletCap_doesNotHoldBackAPayout() public {
+        uint256 id = _purchase(1_500e6, rep1, 1 days);
+        _sent(id, 0, custA);
+        vm.prank(maintainer);
+        guard.setWalletCap(custA, 1);
+        vm.prank(rep1);
+        escrow.confirm(id, 0);
+        assertEq(_bal(custA, tidA), 1_500e6);
+        assertEq(escrow.owed(custA, tidA), 0);
     }
 
     function test_holdingGate_payeeWithoutWords_owed() public {

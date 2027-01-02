@@ -24,7 +24,8 @@ import { keccak256, toHex } from "viem";
 import type { DB } from "./db.js";
 import { NoDataKey, open, seal, type DataKey } from "./toman-crypto.js";
 import type { TomanSettings } from "./toman-settings.js";
-import { appendPayment, heldAsEvidence, releaseReservation, setDealStatus, type Deployment } from "./toman-store.js";
+import { evidenceBarred, plainHash, stepAside } from "./toman-evidence-use.js";
+import { appendPayment, releaseReservation, setDealStatus, type Deployment } from "./toman-store.js";
 import type { PartState } from "./toman-escrow-chain.js";
 
 export type SaleState = "asking" | "accepted" | "funded" | "sent" | "done" | "declined" | "expired" | "returned" | "disputed";
@@ -186,7 +187,16 @@ export function salesOf(db: DB, who: string, limit = 50): Sale[] {
 
 /** Sales the chain still has to move (linked to the escrow, not finished). */
 export function linkedOpenSales(db: DB): Sale[] {
-  return (db.prepare("SELECT * FROM toman_sales WHERE escrow_id IS NOT NULL AND state IN ('funded','sent','disputed')").all() as Row[]).map(rowToSale);
+  return (db.prepare("SELECT * FROM toman_sales WHERE escrow_id IS NOT NULL AND (state IN ('funded','sent','disputed') OR (state = 'returned' AND parts LIKE '%\"state\":\"waiting\"%'))").all() as Row[]).map(rowToSale);
+}
+
+/** Accepted sales of `customer` for this much that no deal is linked to: the one still open first, then the newest. */
+const UNFUNDED = "customer = ? AND usdt = ? AND escrow_id IS NULL AND (state = 'accepted' OR (state = 'expired' AND answer_by IS NULL))";
+export const hasUnfundedSale = (db: DB, customer: string, usdt: bigint): boolean =>
+  !!db.prepare(`SELECT 1 FROM toman_sales WHERE ${UNFUNDED}`).get(lc(customer), usdt.toString());
+/** Those made since `since`, newest first. */
+export function unfundedSales(db: DB, customer: string, usdt: bigint, since: number): Sale[] {
+  return (db.prepare(`SELECT * FROM toman_sales WHERE ${UNFUNDED} AND created_at >= ? ORDER BY created_at DESC`).all(lc(customer), usdt.toString(), since) as Row[]).map(rowToSale);
 }
 
 export function saleByEscrowId(db: DB, escrowId: bigint): Sale | undefined {
@@ -391,18 +401,8 @@ export interface ReceiptRow {
 /**
  * Keep the receipt for `sale` (replacing one not yet sent on chain, e.g. a
  * fingerprint the representative cancelled). "used" if the image or the code
- * belongs to another sale.
+ * already serves another payment (toman-evidence-use.ts).
  */
-/** Evidence one of flow 2's receipts or a handover already uses (one use in the whole system). */
-function usedElsewhere(db: DB, hash: string): boolean {
-  if (heldAsEvidence(db, hash)) return true;
-  for (const t of ["toman_purchase_receipts", "toman_handovers", "toman_order_receipts"]) {
-    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t)) continue;
-    if (db.prepare(`SELECT 1 FROM ${t} WHERE receipt_hash = ? OR code_hash = ?`).get(hash, hash)) return true;
-  }
-  return false;
-}
-
 export function storeReceipt(
   db: DB,
   key: DataKey | null,
@@ -413,10 +413,10 @@ export function storeReceipt(
   const receiptHash = receiptHashOf(r.bytes);
   const codeHash = codeHashOf(key, r.code);
   return db.transaction(() => {
-    const clash = db
-      .prepare("SELECT sale FROM toman_receipts WHERE (receipt_hash = ? OR code_hash = ?) AND sale <> ?")
-      .get(receiptHash, codeHash, sale) as { sale: string } | undefined;
-    if (clash || usedElsewhere(db, receiptHash) || usedElsewhere(db, codeHash)) return { ok: false as const };
+    const payer = getSale(db, sale)?.rep ?? "";
+    if ([receiptHash, codeHash].some((h) => evidenceBarred(db, h, { sale }, payer))) return { ok: false as const };
+    const own = db.prepare("SELECT rowid AS n FROM toman_receipts WHERE sale = ?").get(sale) as { n: number } | undefined;
+    stepAside(db, "toman_receipts", [receiptHash, codeHash], own?.n ?? null);
     db.prepare(
       `INSERT INTO toman_receipts (sale, mime, image_blob, receipt_hash, code_hash, code_label, code_blob, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -438,7 +438,7 @@ export function storeReceipt(
 
 export function receiptOf(db: DB, sale: string): ReceiptRow | undefined {
   const x = db.prepare("SELECT mime, receipt_hash, code_hash, code_label FROM toman_receipts WHERE sale = ?").get(sale) as Row | undefined;
-  return x && { mime: x.mime as string, receiptHash: x.receipt_hash as string, codeHash: x.code_hash as string, codeLabel: x.code_label as string };
+  return x && { mime: x.mime as string, receiptHash: plainHash(x.receipt_hash)!, codeHash: plainHash(x.code_hash)!, codeLabel: x.code_label as string };
 }
 
 /** The decrypted code (null: none, or it does not open). Callers decide who sees it. */

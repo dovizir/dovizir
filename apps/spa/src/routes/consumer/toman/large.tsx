@@ -16,11 +16,12 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAccount } from "wagmi";
 import { formatIou, iouTokenAbi, parseIou, tomanEscrowAbi } from "@dovizir/sdk";
 import { Card, Field, Msg, TxStatus, btn2Cls, btnCls, inputCls } from "@/components/v1d-ui";
-import { Countdown, Toman, Usdt, useNow, useTomanErrorText } from "@/components/toman/ui";
+import { Countdown, FinishReport, Toman, Usdt, useNow, useTomanErrorText } from "@/components/toman/ui";
 import { ConfirmPart, PartLine, PayPart, Until, syncOrder, useOrderRun } from "@/components/toman/order-part";
 import { BeforeFunding } from "@/components/toman/answer";
 import { useAddresses, useIouBalance } from "@/lib/hooks";
 import { useTx } from "@/lib/v1d/use-v1d";
+import { useReportedTx } from "@/lib/v1d/use-reported-tx";
 import { tomanCall, tomanFor, tomanToPayFor, useOrder, useOrders, useOrderTerms, OPEN_ORDER, TomanError, type OrderDirection, type OrderView } from "@/lib/toman/api";
 import { cardTitle, useSavedCards } from "@/lib/toman/cards";
 import { TOMAN_ESCROW_ADDRESS } from "@/lib/toman/flag";
@@ -76,22 +77,19 @@ function CustomerOrder({ o }: { o: OrderView }) {
   const tx = useTx();
   const now = useNow();
   const { busy, error, run, refresh } = useOrderRun();
+  const funding = useReportedTx(`toman.order.${o.id}`, async (hash) => (await syncOrder(o.id, hash), await refresh()));
   const usdt = BigInt(o.usdt);
   const tranche = byTranche.find((x) => x.balance >= usdt);
   const sells = o.direction === "sell";
 
   async function fund() {
     if (!o.fund || !tranche || !address) return;
-    const hash = await tx.send({
+    await funding.send({
       address: addresses.iouToken,
       abi: iouTokenAbi,
       functionName: "safeTransferFrom",
       args: [address, o.fund.escrow, tranche.id, BigInt(o.fund.usdt), o.fund.data],
     });
-    if (hash) {
-      await syncOrder(o.id, hash);
-      await refresh();
-    }
   }
   async function takeBack() {
     if (!o.escrow) return;
@@ -172,7 +170,7 @@ function CustomerOrder({ o }: { o: OrderView }) {
                 <p className="text-xs text-muted">{t("escrowNote")}</p>
                 <BeforeFunding />
                 {!tranche ? <Msg tone="danger">{t("notEnough")}</Msg> : null}
-                <button type="button" className={btnCls} data-testid="order-accept" disabled={busy || !tranche || !o.fund || tx.state.status === "pending"} onClick={() => run(fund)}>
+                <button type="button" className={btnCls} data-testid="order-accept" disabled={busy || !tranche || !o.fund || funding.locked || funding.unreported} onClick={() => run(fund)}>
                   {t("acceptPrice")}
                 </button>
               </>
@@ -217,7 +215,9 @@ function CustomerOrder({ o }: { o: OrderView }) {
         {o.state === "done" ? <Msg tone="success">{t("done")}</Msg> : null}
         {o.state === "returned" ? <Msg>{t("returned")}</Msg> : null}
         {o.state === "cancelled" ? <Msg>{t("cancelled")}</Msg> : null}
-        {o.state === "expired" ? <Msg tone="danger">{t("expired")}</Msg> : null}
+        {o.state === "expired" ? <Msg tone="danger">{t(o.searching || funding.unreported || funding.locked ? "searching" : "expired")}</Msg> : null}
+        <FinishReport unreported={funding.unreported} busy={busy} onFinish={() => run(funding.again)} />
+        {funding.state.status === "error" || (funding.state.status === "pending" && o.state !== "funded") ? <TxStatus state={funding.state} /> : null}
         {o.state === "declined" ? <Msg tone="danger">{t("declined")}</Msg> : null}
         {tx.state.status === "error" || tx.state.status === "pending" ? <TxStatus state={tx.state} /> : null}
         {error ? <Msg tone="danger">{error}</Msg> : null}
@@ -231,7 +231,7 @@ function OrderById({ id }: { id: string }) {
   const q = useOrder(id);
   if (q.isError) return <Msg tone="danger">{t("noSuchOrder")}</Msg>;
   if (!q.data) return <p className="text-sm text-muted">…</p>;
-  return <CustomerOrder o={q.data} />;
+  return <CustomerOrder key={q.data.id} o={q.data} />;
 }
 
 export default function LargeTomanPage() {

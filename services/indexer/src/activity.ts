@@ -184,13 +184,13 @@ export function holderActivity(events: IndexedEvent[], holder: string, limit = 2
  * newest first. A customer who sent their hawala but whose app lost the hash
  * reports "sent" without one: members never handle transaction hashes.
  */
-export function findTransfers(db: DB, q: { from: string; to: string; amount: bigint; since: number }): string[] {
+export function findTransfers(db: DB, q: { from: string; to: string; amount: bigint; since: number; until: number }): string[] {
   const rows = db
     .prepare(
       `SELECT tx_hash, args FROM events WHERE contract = 'iouToken' AND event = 'TransferSingle'
-       AND block_time >= ? ORDER BY block_number DESC, log_index DESC`,
+       AND block_time BETWEEN ? AND ? ORDER BY block_number DESC, log_index DESC`,
     )
-    .all(q.since) as { tx_hash: string; args: string }[];
+    .all(q.since, q.until) as { tx_hash: string; args: string }[];
   return rows
     .filter((r) => {
       const a = JSON.parse(r.args) as Record<string, string>;

@@ -24,6 +24,7 @@ import { loadDataKey } from "../src/toman-crypto.js";
 import { registerTomanRoutes } from "../src/toman-routes.js";
 import type { EscrowChain, FundedDeal, PartNow } from "../src/toman-escrow-chain.js";
 import { tomanToPay } from "../src/toman-purchases.js";
+import { storeReceipt } from "../src/toman-sales.js";
 
 const CHAIN = 31337;
 const GUARD = "0x3333333333333333333333333333333333333333";
@@ -421,17 +422,20 @@ describe("cash, کارتخوان and transfer", () => {
     ]);
   });
 
-  it("a transfer from another name goes back: its کد پیگیری recorded, the payment out counted, nothing confirmed after", async () => {
+  it("a transfer from another name goes back: its receipt and کد پیگیری recorded, the payment out counted, nothing confirmed after", async () => {
     const s = setup();
     await s.nameCheck();
     const { code } = await s.ready();
     const { id, deal } = await s.held(code, "10000000", "transfer");
     expect((await s.post(`/toman/purchases/${id}/sent-back`, cust, { code: "556677", codeLabel: "کد پیگیری" })).statusCode).toBe(403);
-    const back = await s.post(`/toman/purchases/${id}/sent-back`, shop, { code: "556677", codeLabel: "کد پیگیری" });
+    // A number alone is not enough: the return's picture goes with it, for the customer and the judges.
+    expect((await s.post(`/toman/purchases/${id}/sent-back`, shop, { code: "556677", codeLabel: "کد پیگیری" })).json().code).toBe("no-receipt");
+    const back = await s.post(`/toman/purchases/${id}/sent-back`, shop, { image: png("return"), code: "556677", codeLabel: "کد پیگیری" });
     expect(back.statusCode).toBe(200);
-    expect(back.json().purchase.sentBack).toMatchObject({ code: "556677", codeLabel: "کد پیگیری" });
+    expect(back.json().purchase.sentBack).toMatchObject({ hasImage: true, code: "556677", codeLabel: "کد پیگیری" });
+    expect((await s.get(`/toman/purchases/${id}/receipt/back`, cust)).statusCode).toBe(200);
+    expect((await s.get(`/toman/purchases/${id}/receipt/back`, custB)).statusCode).toBe(404);
     expect((await s.post(`/toman/purchases/${id}/received`, shop, { nameMatches: true })).json().code).toBe("sent-back");
-    expect((await s.post(`/toman/purchases/${id}/paid`, cust, { code: "1112223", codeLabel: "کد پیگیری" })).json().code).toBe("sent-back");
     // The returned 2,920,000 left the account today: it uses that account's (card) limit.
     expect((await s.figures()).accounts[0].sentToday).toBe("2920000");
     // The 15 minutes pass: the escrow gives the hawala back to the float.
@@ -442,6 +446,26 @@ describe("cash, کارتخوان and transfer", () => {
     // Only a transfer is sent back.
     const cash = await s.held(code, "1000000");
     expect((await s.post(`/toman/purchases/${cash.id}/sent-back`, shop, { code: "556678", codeLabel: "کد پیگیری" })).json().code).toBe("not-a-transfer");
+  });
+
+  it("a false return does not stop a customer who paid: I paid is taken, and the representative must answer", async () => {
+    const s = setup();
+    await s.nameCheck();
+    const { code } = await s.ready();
+    const { id, deal } = await s.held(code, "10000000", "transfer");
+    // It even writes the customer's own tracking number, which its bank shows.
+    expect((await s.post(`/toman/purchases/${id}/sent-back`, shop, { image: png("made up"), code: "998877", codeLabel: "کد پیگیری" })).statusCode).toBe(200);
+    const paid = await s.post(`/toman/purchases/${id}/paid`, cust, { image: png("real receipt"), code: "998877", codeLabel: "کد پیگیری" });
+    expect(paid.statusCode).toBe(200);
+    expect(paid.json()).toMatchObject({ dealId: String(deal), partId: 0 });
+    s.setPart(deal, { state: "sent" });
+    const sent = (await s.post(`/toman/purchases/${id}/sync`, cust)).json().purchase;
+    expect(sent).toMatchObject({ state: "sent", sentBack: { code: "998877" }, receipts: [{ by: "customer", hasImage: true, code: "998877" }] });
+    // Paid again from the right account after a true return: the representative can confirm it.
+    expect((await s.post(`/toman/purchases/${id}/received`, shop, { nameMatches: true })).statusCode).toBe(200);
+    // Another purchase still cannot use that number.
+    const next = await s.held(code, "10000000", "transfer");
+    expect((await s.post(`/toman/purchases/${next.id}/paid`, cust, { code: "998877", codeLabel: "کد پیگیری" })).json().code).toBe("evidence-used");
   });
 });
 
@@ -609,6 +633,28 @@ describe("settling with the sarraf", () => {
     expect(e).toMatchObject({ kind: "buy-with-hawala", onChain: true, signedBy: { representative: true, sarraf: false } });
   });
 
+  it("hawala that left within the quote's 15 minutes counts, however late it is reported; sent later it does not", async () => {
+    const s = setup();
+    await s.nameCheck();
+    const { account } = await s.ready();
+    await s.post(`/toman/reps/${shop.address}/ledger`, shop, { entries: [{ kind: "receive", amount: "29100000", account, method: "transfer", ref: "from-sarraf" }] });
+    await s.signAll(shop);
+    await s.signAll(sarraf);
+    expect((await s.post(`/toman/reps/${shop.address}/settle`, sarraf, {})).statusCode).toBe(201);
+    const quote = (await s.post(`/toman/reps/${shop.address}/hawala/quote`, shop, { amount: "29100000" })).json().quote as string;
+    const claim = (b: string) => s.post(`/toman/reps/${shop.address}/hawala`, shop, { txHash: `0x${b.repeat(32)}`, quote });
+    s.clock.t += 7_200;
+    // Landed an hour ago: an hour after the quote.
+    s.chain.hawala.set(`0x${"b1".repeat(32)}`, { from: lo(shop), to: lo(sarraf), amount: 100n * M, age: 3_600 });
+    expect((await claim("b1")).json().code).toBe("quote-ended");
+    // Landed ten minutes after the quote.
+    s.chain.hawala.set(`0x${"b2".repeat(32)}`, { from: lo(shop), to: lo(sarraf), amount: 100n * M, age: 6_600 });
+    expect((await claim("b2")).statusCode).toBe(201);
+    // The answer was lost: asked again, the server says that it has it.
+    expect((await claim("b2")).json()).toMatchObject({ code: "recorded", reported: true });
+    expect((await claim("b1")).json().reported).toBeUndefined();
+  });
+
   it("the float: the shop sees how much is set aside, the sarraf by tranche", async () => {
     const s = setup();
     await s.nameCheck();
@@ -691,6 +737,34 @@ describe("what the reviewer found", () => {
     expect((await s.get("/toman/purchases", shop)).json().purchases.filter((x: any) => x.unrequested)).toHaveLength(1);
   });
 
+  it("a stored rate that is not a number counts as none, and the scan records every sarraf's holds", async () => {
+    const s = setup();
+    await s.nameCheck();
+    await s.ready(100n * M);
+    await s.appoint({}, shop2);
+    s.db.prepare("UPDATE toman_reps SET sarraf = ? WHERE rep = ?").run(lo(other), lo(shop2));
+    s.db.prepare(
+      `INSERT INTO indicative_rates (sarraf, fiat, buy_rate, sell_rate, min_usdt, max_usdt, effective_from, nonce, signature, updated_at)
+       VALUES (?, 'IRR', '2,900,000', '2,920,000', '1', '1000', 0, 1, '0x', 0)`,
+    ).run(lo(other));
+    for (const [dealId, by, rep, block] of [[81n, other, shop2, 50], [82n, sarraf, shop, 51]] as const) {
+      s.chain.floatDeals.push({
+        dealId, owner: lo(by), sarraf: lo(by), customer: lo(cust), trancheId: BigInt(by.address), amount: 20n * M,
+        payBy: T + 900, customerPays: true, floatRep: lo(rep), block, blockTime: T,
+      });
+      s.chain.parts.set(dealId, [{ id: 0, state: "waiting", amount: 20n * M, toPayee: 0n, paid: false, drawBlock: 0n, judge1: ZERO }]);
+    }
+    await s.toman.syncSales();
+    expect(s.linked).toEqual([[81n, 1], [82n, 1]]);
+    expect((await s.get("/toman/purchases", shop)).json().purchases[0]).toMatchObject({ state: "held", toman: "5840000", unrequested: true });
+    // The screens that read the rate answer as if there were none.
+    expect((await s.get("/toman/purchase/terms", custB)).statusCode).toBe(200);
+    expect((await s.get("/toman/sale/terms", custB)).statusCode).toBe(200);
+    s.db.prepare("UPDATE indicative_rates SET buy_rate = 'x', sell_rate = '0x2c8e40' WHERE sarraf = ?").run(lo(sarraf));
+    const q = await s.post(`/toman/reps/${shop.address}/hawala/quote`, shop, { amount: "1" });
+    expect([q.statusCode, q.json().code]).toEqual([409, "no-rate"]);
+  });
+
   it("a hold landing after the request lapsed is checked again", async () => {
     const s = setup();
     await s.nameCheck();
@@ -706,6 +780,45 @@ describe("what the reviewer found", () => {
     expect((await s.post(`/toman/purchases/${a.id}/sync`, shop, { txHash: h.tx })).json().code).toBe("lapsed");
     await s.post("/toman/rep/self", shop, { open: true });
     expect((await s.post(`/toman/purchases/${a.id}/sync`, shop, { txHash: h.tx })).json().purchase.state).toBe("held");
+  });
+
+  it("a late link that is refused keeps the server's record of the hold, so its toman is still booked", async () => {
+    const s = setup();
+    await s.nameCheck();
+    const { code } = await s.ready(100n * M);
+    const a = (await s.buy(code, "50000000")).json().purchase;
+    s.clock.t += 301;
+    expect((await s.get(`/toman/purchases/${a.id}`, cust)).json().state).toBe("expired");
+    // The hold lands late and the scan records it before the shop links it.
+    const h = s.hold({ usdt: "50000000", way: "cash" });
+    const { parts: _, ...deal } = s.chain.funded.get(h.tx)![0]!;
+    s.chain.floatDeals.push(deal);
+    await s.toman.syncSales();
+    const unrequested = async () => (await s.get("/toman/purchases", sarraf)).json().purchases.filter((x: any) => x.unrequested);
+    expect(await unrequested()).toHaveLength(1);
+    await s.post("/toman/rep/self", shop, { open: false });
+    expect((await s.post(`/toman/purchases/${a.id}/sync`, shop, { txHash: h.tx })).json().code).toBe("lapsed");
+    expect(await unrequested()).toMatchObject([{ state: "held", usdt: "50000000" }]);
+    expect((await s.get(`/toman/purchases/${a.id}`, cust)).json().state).toBe("expired");
+    s.setPart(h.id, { state: "closed", paid: true, toPayee: 50n * M });
+    await s.toman.syncSales();
+    expect((await s.figures()).held).toBe(String(14_600_000 - 14_600));
+  });
+
+  it("a late link that passes the check takes over the server's record, which does not count twice", async () => {
+    const s = setup();
+    await s.nameCheck();
+    // Room for this hold once, not twice.
+    const { code } = await s.ready(100n * M, { ceiling: "20000000" });
+    const a = (await s.buy(code, "50000000")).json().purchase;
+    s.clock.t += 301;
+    expect((await s.get(`/toman/purchases/${a.id}`, cust)).json().state).toBe("expired");
+    const h = s.hold({ usdt: "50000000", way: "cash" });
+    const { parts: _, ...deal } = s.chain.funded.get(h.tx)![0]!;
+    s.chain.floatDeals.push(deal);
+    await s.toman.syncSales();
+    expect((await s.post(`/toman/purchases/${a.id}/sync`, shop, { txHash: h.tx })).json().purchase).toMatchObject({ state: "held", id: a.id });
+    expect((await s.get("/toman/purchases", shop)).json().purchases).toHaveLength(1);
   });
 
   it("a divided deal books the toman for the part the customer got", async () => {
@@ -728,6 +841,8 @@ describe("what the reviewer found", () => {
     const { storeReceipt } = await import("../src/toman-sales.js");
     const { loadDataKey: ldk } = await import("../src/toman-crypto.js");
     const k = ldk({ TOMAN_DATA_KEY: "ab".repeat(32) });
+    s.setPart(deal, { state: "sent" });
+    await s.toman.syncSales();
     expect(storeReceipt(s.db, k, "some-sale", { mime: "image/png", bytes: Buffer.from("x"), code: "424242", codeLabel: "x" }, T).ok).toBe(false);
     s.setPart(deal, { state: "closed", paid: true, toPayee: 1_000_000n });
     await s.post(`/toman/purchases/${id}/received`, shop, { nameMatches: true });
@@ -759,3 +874,220 @@ describe("what the reviewer found", () => {
   });
 });
 
+const CODE = { code: "998877665544", codeLabel: "کد پیگیری" };
+describe("toman purchases: a number somebody only wrote down never bars the customer's receipt", () => {
+  const paid = (s: any, id: string, img = "mine") => s.post(`/toman/purchases/${id}/paid`, cust, { image: png(img), ...CODE });
+  it("the representative typed it first: on the same purchase, or as a handover nobody confirmed", async () => {
+    const s = setup();
+    await s.nameCheck();
+    const { code, account } = await s.ready();
+    const p = await s.held(code, "5000000", "transfer");
+    expect((await s.post(`/toman/purchases/${p.id}/received`, shop, { nameMatches: true, ...CODE })).statusCode).toBe(200);
+    expect((await paid(s, p.id)).statusCode).toBe(200);
+    // The representative's record stays readable.
+    const mine = (await s.get(`/toman/purchases/${p.id}`, shop)).json();
+    expect(JSON.stringify(mine)).toContain("998877665544");
+
+    const s2 = setup();
+    await s2.nameCheck();
+    const r2 = await s2.ready();
+    const c = await s2.held(r2.code, "5000000", "cash");
+    s2.setPart(c.deal, { state: "closed", paid: true });
+    await s2.toman.syncSales();
+    const q = await s2.held(r2.code, "5000000", "transfer");
+    const h = await s2.post(`/toman/reps/${shop.address}/handovers`, shop, { amount: "1", account: r2.account, method: "card", to: "sarraf", image: png("x"), ...CODE });
+    expect(h.statusCode, h.body).toBe(201);
+    expect((await paid(s2, q.id)).statusCode).toBe(200);
+    expect(account).toBeTruthy();
+  });
+
+  it("کارتخوان: one slip, one number, given by both sides; used on chain by the customer", async () => {
+    const s = setup();
+    await s.nameCheck();
+    const { code } = await s.ready();
+    await s.acceptPos();
+    const p = await s.held(code, "5000000", "pos");
+    const r = (await paid(s, p.id)).json();
+    s.chain.used.add(r.codeHash);
+    s.setPart(p.deal, { state: "sent" });
+    await s.toman.syncSales();
+    const got = await s.post(`/toman/purchases/${p.id}/received`, shop, { nameMatches: true, ...CODE });
+    expect(got.statusCode, got.body).toBe(200);
+  });
+
+  it("a purchase never marked paid on chain gives its number back; a confirmed one does not", async () => {
+    const s = setup();
+    await s.nameCheck();
+    const { code } = await s.ready();
+    const p = await s.held(code, "5000000", "transfer");
+    expect((await paid(s, p.id, "a")).statusCode).toBe(200);
+    s.clock.t += 901;
+    s.setPart(p.deal, { state: "closed", toPayee: 0n });
+    await s.toman.syncSales();
+    const q = await s.held(code, "5000000", "transfer");
+    expect((await paid(s, q.id, "a")).statusCode).toBe(200);
+    expect((await s.post(`/toman/purchases/${q.id}/received`, shop, { nameMatches: true, ...CODE })).statusCode).toBe(200);
+    s.setPart(q.deal, { state: "closed", paid: true, toPayee: 5n * M });
+    await s.toman.syncSales();
+    const z = await s.held(code, "5000000", "transfer");
+    expect((await paid(s, z.id, "b")).json().code).toBe("evidence-used");
+  });
+});
+
+describe("toman purchases: one receipt proves one payment, and helpers bar nobody", () => {
+  const R = { image: png("R"), ...CODE };
+  const start = async () => {
+    const s = setup();
+    await s.nameCheck();
+    s.home.set(lo(key(7)), lo(sarraf));
+    await s.nameCheck(key(7));
+    return { s, code: (await s.ready()).code };
+  };
+  const heldBy = async (s: any, code: string, who: PrivateKeyAccount, way: string, usdt = "5000000") => {
+    const b = await s.buy(code, usdt, way, {}, who);
+    expect(b.statusCode, b.body).toBe(201);
+    const id = b.json().purchase.id as string;
+    const h = s.hold((await s.get(`/toman/purchases/${id}`, shop)).json());
+    expect((await s.post(`/toman/purchases/${id}/sync`, shop, { txHash: h.tx })).statusCode).toBe(200);
+    return { id, deal: h.id as bigint };
+  };
+  const paid = (s: any, id: string, body: object = R, who = cust) => s.post(`/toman/purchases/${id}/paid`, who, body);
+
+  it("the same customer cannot use it twice: while the first purchase is open, or once it was confirmed", async () => {
+    const { s, code } = await start();
+    const [a, b] = [await s.held(code, "5000000", "transfer"), await s.held(code, "5000000", "transfer")];
+    expect((await paid(s, a.id)).statusCode).toBe(200);
+    expect((await paid(s, b.id)).json().code).toBe("evidence-used");
+    // Confirmed straight on chain, never marked sent: the escrow did not see the receipt, the server did.
+    s.setPart(a.deal, { state: "closed", paid: true, toPayee: 5n * M });
+    expect((await paid(s, b.id)).json().code).toBe("evidence-used");
+    await s.toman.syncSales();
+    expect((await paid(s, b.id)).json().code).toBe("evidence-used");
+  });
+
+  it("a hash held aside still counts for the one who used it", async () => {
+    const { s, code } = await start();
+    const a = await s.held(code, "5000000", "transfer");
+    expect((await paid(s, a.id)).statusCode).toBe(200);
+    // A helper claims the same slip; the first record steps aside, then its purchase is confirmed.
+    const h = await heldBy(s, code, key(7), "transfer");
+    expect((await paid(s, h.id, R, key(7))).statusCode).toBe(200);
+    s.setPart(a.deal, { state: "closed", paid: true, toPayee: 5n * M });
+    await s.toman.syncSales();
+    const c = await s.held(code, "5000000", "transfer");
+    expect((await paid(s, c.id)).json().code).toBe("evidence-used");
+  });
+
+  it("the representative cannot bar it through a helper: sent back, or confirmed on the helper's purchase", async () => {
+    for (const how of ["sent-back", "received"]) {
+      const { s, code } = await start();
+      const p = await s.held(code, "5000000", "transfer");
+      const q = await heldBy(s, code, key(7), how === "sent-back" ? "transfer" : "cash", "1000000");
+      const r = await s.post(`/toman/purchases/${q.id}/${how}`, shop, how === "sent-back" ? { image: png("zz"), ...CODE } : { nameMatches: true, ...CODE });
+      expect(r.statusCode, r.body).toBe(200);
+      if (how === "received") {
+        s.setPart(q.deal, { state: "closed", paid: true, toPayee: M });
+        await s.toman.syncSales();
+      }
+      expect((await paid(s, p.id, { image: png("mine"), ...CODE })).statusCode).toBe(200);
+    }
+  });
+
+  it("the customer cannot bar the shop's receipt for a sale with its own purchase", async () => {
+    const { s, code } = await start();
+    const p = await s.held(code, "1000000", "transfer");
+    expect((await paid(s, p.id, CODE)).statusCode).toBe(200);
+    const dataKey = loadDataKey({ TOMAN_DATA_KEY: "ab".repeat(32) });
+    const r = { mime: "image/png", bytes: Buffer.from("theirs"), ...CODE };
+    expect(storeReceipt(s.db, dataKey, "sale-1", r, s.clock.t).ok).toBe(true);
+    // Marked paid on chain: the escrow would refuse the number, so the shop is told at once.
+    s.setPart(p.deal, { state: "sent" });
+    await s.toman.syncSales();
+    expect(storeReceipt(s.db, dataKey, "sale-2", r, s.clock.t).ok).toBe(false);
+    expect(storeReceipt(s.db, dataKey, "sale-1", r, s.clock.t).ok).toBe(false);
+  });
+});
+
+describe("toman purchases: holds seen on chain", () => {
+  const deal = (s: any, over: object = {}) => ({ dealId: 77n, owner: lo(sarraf), sarraf: lo(sarraf), customer: lo(cust), trancheId: BigInt(sarraf.address), amount: 5n * M, payBy: s.clock.t + 900, customerPays: true, floatRep: lo(shop), block: 30, blockTime: s.clock.t, ...over });
+  it("one a node behind the others did not show at first is still recorded", async () => {
+    const s = setup();
+    await s.nameCheck();
+    await s.ready();
+    s.chain.floatDeals.push(deal(s, { dealId: 78n, block: 31 }) as never);
+    await s.toman.syncSales();
+    s.chain.floatDeals.push(deal(s) as never);
+    await s.toman.syncSales();
+    expect([s.toman.knownDeal(78n), s.toman.knownDeal(77n)]).toEqual([true, true]);
+  });
+
+  it("an unreported hold goes to the one request it fits, also just after it lapsed; else it is recorded with its own way", async () => {
+    for (const wait of [0, 301]) {
+      const s = setup();
+      await s.nameCheck();
+      const { code } = await s.ready();
+      const id = (await s.buy(code, "5000000", "transfer")).json().purchase.id;
+      s.clock.t += wait;
+      const h = s.hold({ usdt: "5000000", way: "transfer" });
+      const { parts: _, ...d } = s.chain.funded.get(h.tx)![0]!;
+      s.chain.floatDeals.push({ ...d, txHash: h.tx } as never);
+      await s.toman.syncSales();
+      expect((await s.get("/toman/purchases", cust)).json().purchases).toMatchObject([{ id, state: "held", way: "transfer" }]);
+    }
+    const s = setup();
+    await s.nameCheck();
+    const { code } = await s.ready();
+    await s.buy(code, "5000000", "cash");
+    const h = s.hold({ usdt: "5000000", way: "transfer" });
+    const { parts: _, ...d } = s.chain.funded.get(h.tx)![0]!;
+    s.chain.floatDeals.push({ ...d, txHash: h.tx } as never);
+    await s.toman.syncSales();
+    const held = (await s.get("/toman/purchases", shop)).json().purchases.filter((x: any) => x.state === "held");
+    expect(held).toMatchObject([{ way: "transfer", unrequested: true }]);
+  });
+
+  it("a hold made before the request existed, or for one cancelled since, is not given to it", async () => {
+    const s = setup();
+    await s.nameCheck();
+    const { code } = await s.ready();
+    await s.acceptPos();
+    const seen = (h: any, over: object = {}) => {
+      const { parts: _, ...d } = s.chain.funded.get(h.tx)![0]!;
+      s.chain.floatDeals.push({ ...d, txHash: h.tx, ...over } as never);
+    };
+    const old = s.hold({ usdt: "5000000", way: "transfer" });
+    s.clock.t += 86_400;
+    seen(old, { headTime: s.clock.t });
+    const id = (await s.buy(code, "5000000", "transfer")).json().purchase.id;
+    await s.toman.syncSales();
+    expect((await s.get(`/toman/purchases/${id}`, cust)).json().state).toBe("requested");
+    const h = s.hold((await s.get(`/toman/purchases/${id}`, shop)).json());
+    expect((await s.post(`/toman/purchases/${id}/cancel`, cust)).statusCode).toBe(200);
+    s.clock.t += 5;
+    seen(h, { headTime: s.clock.t });
+    const b = (await s.buy(code, "5000000", "pos")).json().purchase.id;
+    await s.toman.syncSales();
+    expect((await s.get(`/toman/purchases/${b}`, cust)).json().state).toBe("requested");
+  });
+
+  it("a late report does not take a hold over once something was written or booked on it", async () => {
+    for (const booked of [false, true]) {
+      const s = setup();
+      await s.nameCheck();
+      const { code } = await s.ready();
+      const a = (await s.buy(code, "5000000", "transfer")).json().purchase.id;
+      await s.buy(code, "5000000", "transfer");
+      const h = s.hold((await s.get(`/toman/purchases/${a}`, shop)).json());
+      const { parts: _, ...d } = s.chain.funded.get(h.tx)![0]!;
+      s.chain.floatDeals.push({ ...d, txHash: h.tx } as never);
+      // Two requests fit it: recorded on its own.
+      await s.toman.syncSales();
+      const own = `float-${h.id}`;
+      if (booked) s.setPart(h.id, { state: "closed", paid: true, toPayee: 5n * M });
+      else expect((await s.post(`/toman/purchases/${own}/paid`, cust, { image: png("mine"), ...CODE })).statusCode).toBe(200);
+      await s.toman.syncSales();
+      expect((await s.post(`/toman/purchases/${a}/sync`, shop, { txHash: h.tx })).statusCode).toBe(409);
+      expect((await s.get(`/toman/purchases/${own}`, cust)).json().receipts).toHaveLength(booked ? 0 : 1);
+    }
+  });
+});

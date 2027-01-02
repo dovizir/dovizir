@@ -113,10 +113,19 @@ export function parseLadder(s) {
   return v.length && v.every((x) => Number.isFinite(x) && x > 0) ? v : DEFAULTS.ladderMin;
 }
 
+/** What `op` asks of DovizirPaymaster: "sponsored" (its address and a 6-byte end
+ *  time), "topup" (its address and a token authorization), or null (self-paid,
+ *  or something the guard does not admit). */
+export function paymasterUse(op, paymaster) {
+  const pmd = lower(op?.paymasterAndData);
+  if (pmd.slice(0, 42) !== lower(paymaster)) return null;
+  return /^[0-9a-f]{12}$/.test(pmd.slice(42)) ? "sponsored" : pmd.length > 54 ? "topup" : null;
+}
+
 /**
  * The verdict of EntryPoint.simulateValidation (its revert data, a hex string)
  * → { blame: true|false, why }. Only the sender's own validation is blamed.
- * `op` tells a USDT top-up (paymasterAndData longer than an address) apart.
+ * `op` tells a USDT top-up (paymasterAndData longer than an address and an end time) apart.
  */
 export function attributeRevert(data, op) {
   if (typeof data !== "string" || !/^0x[0-9a-fA-F]{8}/.test(data)) return { blame: false, why: "no revert data" };
@@ -124,7 +133,7 @@ export function attributeRevert(data, op) {
   try { e = decodeErrorResult({ abi: EP_ABI, data }); } catch { return { blame: false, why: "unknown revert" }; }
   if (e.errorName === "FailedOp") {
     const reason = String(e.args[1]);
-    const topUp = lower(op?.paymasterAndData).length > 42 && /^AA33\b/.test(reason) && !reason.includes("Paymaster:");
+    const topUp = lower(op?.paymasterAndData).length > 54 && /^AA33\b/.test(reason) && !reason.includes("Paymaster:");
     return /^AA2\d\b/.test(reason) || topUp ? { blame: true, why: reason } : { blame: false, why: reason };
   }
   if (e.errorName === "ValidationResult") {
@@ -238,7 +247,7 @@ export function makeBook({ state = emptyBook(), paymaster, now = () => Date.now(
       const left = book.opPenaltyLeft(op);
       if (left) return `this account is paused on this bundler for ${Math.ceil(left / MIN)} more minute(s) after an operation of it failed validation at bundling`;
       if (book.inflight(s, ip) >= c.maxInflight) return `too many pending operations for this account (max ${c.maxInflight}); wait for one to complete`;
-      if (book.breakerOpen() && lower(op?.paymasterAndData) !== pm && !book.isGood(s)) {
+      if (book.breakerOpen() && paymasterUse(op, pm) !== "sponsored" && !book.isGood(s)) {
         return "this bundler is in protective mode (too many failed bundles); only sponsored operations and known accounts are accepted for now";
       }
       return null;
@@ -263,7 +272,7 @@ export function makeBook({ state = emptyBook(), paymaster, now = () => Date.now(
       if (typeof hash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(hash)) return;
       const ids = Object.keys(state.tracked);
       if (ids.length >= c.maxTracked) delete state.tracked[ids[0]];
-      state.tracked[lower(hash)] = { s: lower(op.sender), sp: lower(op.paymasterAndData) === pm, at: now(), seen: now(), op };
+      state.tracked[lower(hash)] = { s: lower(op.sender), sp: paymasterUse(op, pm) === "sponsored", at: now(), seen: now(), op };
       book.dirty = true;
     },
 

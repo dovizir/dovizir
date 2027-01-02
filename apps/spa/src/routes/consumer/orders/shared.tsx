@@ -7,10 +7,12 @@ import { useEffect, useState } from "react";
 import { indexer } from "@/lib/indexer";
 import { useRampSession } from "@/lib/ramp-auth";
 import { formatLocaleNumber, ramp, type OrderRecord, type FirmQuoteRecord } from "@/lib/ramp";
+import { Countdown } from "@/components/toman/ui";
 import { SarrafAvatar } from "@/components/sarraf-avatar";
 import {
   ageParts,
   isUnauthorized,
+  orderExpired,
   type RfqEntry,
   type TimelineStep,
 } from "@/lib/order-timeline";
@@ -120,6 +122,18 @@ export function Age({ at, now }: { at: number; now: number }) {
   const locale = useLocale();
   const { unit, n } = ageParts(at, now);
   return <span>{t(`age_${unit}`, { n: formatLocaleNumber(n, locale) })}</span>;
+}
+
+/** The time left to pay at the accepted price, or that it is over. */
+export function PayBy({ order, now }: { order: OrderRecord; now: number }) {
+  const t = useTranslations("v1orders");
+  const tp = useTranslations("market");
+  if (order.status !== "QUOTED" || !order.payBy) return null;
+  return (
+    <p data-testid="order-pay-by" className="text-xs text-muted">
+      {orderExpired(order, now) ? t("status_rfqExpired") : <>{tp("payWithin")} <Countdown until={order.payBy} /></>}
+    </p>
+  );
 }
 
 export function useFormatTime() {

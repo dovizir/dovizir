@@ -11,7 +11,8 @@
  *  - Handles are unique, one per account, and RETIRED forever on release or
  *    revocation: a printed sticker may stop working, but can never start
  *    paying someone else.
- *  - Lookups are rate-limited per account and per IP, and misses count.
+ *  - Lookups are rate-limited per account and per IP, and misses count. So are
+ *    a sarraf's registrations, refusals included.
  *  - Anybody can become a sarraf and add members. Until a sarraf has been
  *    certified once, it and its members ("newcomers") get small limits of their
  *    own on lookups and new handles.
@@ -33,6 +34,11 @@ export const NEWCOMER_LOOKUPS = {
   /** Phone numbers and emails, all newcomers together. */
   contacts: { day: 1_000 },
 };
+/**
+ * Phone numbers and emails one certified sarraf registers. The answer tells
+ * whether somebody has the number already, so refusals count too.
+ */
+export const REGISTRATIONS = { minute: 10, day: 50 };
 /** New handles. A handle is gone for good once used, so nobody may use up many. */
 export const HANDLE_CLAIMS = {
   accountYear: 3,
@@ -52,7 +58,7 @@ export function initDirectorySchema(db: DB): void {
       updated_at INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS directory_lookups (
-      requester  TEXT NOT NULL,      -- whose limit (also counts newcomers' handles); kept a day
+      requester  TEXT NOT NULL,      -- whose limit (also counts newcomers' handles, and registrations); kept a day
       at         INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS directory_lookups_by_requester
@@ -214,6 +220,19 @@ function count(db: DB, uses: Use[], now: number): void {
   for (const [whose] of uses) add.run(whose, now);
 }
 
+function spend(db: DB, uses: Use[], now: number): boolean {
+  return db.transaction(() => {
+    if (!hasRoom(db, uses, now)) return false;
+    count(db, uses, now);
+    return true;
+  })();
+}
+
+/** Spend one registration of a contact by `sarraf`; false once a window is used up. */
+export function spendRegistration(db: DB, sarraf: string, now: number): boolean {
+  return spend(db, [[`r:${sarraf.toLowerCase()}`, REGISTRATIONS]], now);
+}
+
 /**
  * Spend one lookup for (account, ip); false once any window is used up.
  * `newcomer`: for a guessable lookup by a newcomer, its sarraf and whether it
@@ -235,9 +254,5 @@ export function spendLookup(
     uses.push([`s:${sarraf}`, NEWCOMER_LOOKUPS.sarraf]);
     if (newcomer.contact) uses.push(["s:contacts", NEWCOMER_LOOKUPS.contacts]);
   }
-  return db.transaction(() => {
-    if (!hasRoom(db, uses, now)) return false;
-    count(db, uses, now);
-    return true;
-  })();
+  return spend(db, uses, now);
 }

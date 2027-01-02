@@ -31,7 +31,7 @@ import type { Hex } from "@dovizir/sdk";
 import type { DB } from "./db.js";
 import { consumeOnce, iouSentTxKey, wasUsed } from "./auth.js";
 import { open, seal, type DataKey } from "./toman-crypto.js";
-import { getIndicativeRate } from "./ramp-store.js";
+import { getIndicativeRate, rialRateToToman } from "./ramp-store.js";
 import { loadTomanSettings, midRate, usdtForTomanAtMid } from "./toman-settings.js";
 import {
   accountsOf,
@@ -49,7 +49,8 @@ import {
 } from "./toman-store.js";
 import type { EscrowChain } from "./toman-escrow-chain.js";
 import { codeHashOf, normalizeCode, parseImage, receiptHashOf, repCode, repOfCode } from "./toman-sales.js";
-import { evidenceTaken, floatPromised, floatTranches, rememberFloatTranche } from "./toman-purchases.js";
+import { evidenceBarred, stepAside } from "./toman-evidence-use.js";
+import { floatPromised, floatTranches, rememberFloatTranche } from "./toman-purchases.js";
 
 export interface TomanSettleDeps {
   db: DB;
@@ -163,8 +164,8 @@ const str = (x: bigint) => x.toString();
 function ratesOf(db: DB, sarraf: string): { buy: bigint; sell: bigint } | null {
   const r = getIndicativeRate(db, sarraf, "IRR");
   if (!r) return null;
-  const buy = BigInt(r.buyRate.split(".")[0]!) / 10n;
-  const sell = BigInt(r.sellRate.split(".")[0]!) / 10n;
+  const buy = rialRateToToman(r.buyRate);
+  const sell = rialRateToToman(r.sellRate);
   return buy > 0n && sell > 0n ? { buy, sell } : null;
 }
 
@@ -257,7 +258,8 @@ export function registerTomanSettleRoutes(app: FastifyInstance, deps: TomanSettl
     const t = now();
     try {
       const out = db.transaction(() => {
-        if (evidenceTaken(db, receiptHash, "", "back") || evidenceTaken(db, codeHash, "", "back")) return null;
+        if ([receiptHash, codeHash].some((h) => evidenceBarred(db, h, { handover: true }, s.r.rep))) return null;
+        stepAside(db, "toman_handovers", [receiptHash, codeHash], null);
         db.prepare(
           `INSERT INTO toman_handovers (id, from_rep, sarraf, to_rep, amount, account, method, state, mime, image_blob, receipt_hash, code_hash, code_label, code_blob, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, 'sent', ?, ?, ?, ?, ?, ?, ?)`,
@@ -409,14 +411,18 @@ export function registerTomanSettleRoutes(app: FastifyInstance, deps: TomanSettl
     if (!b.success) return reply.code(400).send({ error: b.error.issues[0]?.message ?? "bad request" });
     const tx = b.data.txHash.toLowerCase();
     if (db.prepare("SELECT 1 FROM toman_hawala_payments WHERE tx_hash = ?").get(tx) || wasUsed(db, iouSentTxKey(tx)))
-      return reply.code(409).send({ error: "this transfer is recorded already", code: "recorded" });
+      return reply.code(409).send({
+        error: "this transfer is recorded already",
+        code: "recorded",
+        // Recorded for this representative: the first answer was lost on the way, and there is nothing left to report.
+        reported: !!db.prepare("SELECT 1 FROM toman_hawala_payments WHERE tx_hash = ? AND rep = ?").get(tx, s.r.rep),
+      });
     const q = db.prepare("SELECT * FROM toman_hawala_quotes WHERE id = ? AND rep = ?").get(b.data.quote, s.r.rep) as
       | { id: string; sarraf: string; toman: string; usdt: string; rate: string; created_at: number; used_tx: string | null }
       | undefined;
     if (!q || q.sarraf !== s.r.sarraf) return reply.code(404).send({ error: "no such quote", code: "no-quote" });
     if (q.used_tx) return reply.code(409).send({ error: "this quote was used already", code: "recorded" });
     const t0 = now();
-    if (t0 > q.created_at + QUOTE_SECONDS) return reply.code(409).send({ error: "the quote ended: ask for a new one", code: "quote-ended" });
     let sent: Awaited<ReturnType<EscrowChain["hawalaSent"]>>;
     try {
       sent = await deps.escrow.hawalaSent(tx as Hex, s.r.rep, s.r.sarraf);
@@ -427,6 +433,9 @@ export function registerTomanSettleRoutes(app: FastifyInstance, deps: TomanSettl
     // Sent after the quote (by the chain's own clock: how long ago it landed against how long ago the quote was made).
     if (sent.headTime - sent.blockTime > t0 - q.created_at + 120)
       return reply.code(409).send({ error: "that transfer is older than the quote", code: "no-hawala" });
+    // The 15 minutes are for sending it. Hawala that left in time counts, however late the report comes.
+    if (t0 - (sent.headTime - sent.blockTime) > q.created_at + QUOTE_SECONDS)
+      return reply.code(409).send({ error: "the quote ended: ask for a new one", code: "quote-ended" });
     // Only hawala the sarraf takes: its own, or a certified sarraf's.
     const issuer = (id: bigint) => `0x${id.toString(16).padStart(40, "0")}`;
     const taken = sent.byTranche.filter((x) => issuer(x.trancheId) === s.r.sarraf || deps.isSarraf(issuer(x.trancheId))).reduce((a, x) => a + x.amount, 0n);

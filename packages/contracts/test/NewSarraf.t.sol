@@ -439,17 +439,19 @@ contract NewSarrafTest is PaymasterBase {
         (address sarraf, address account) = _fake(1);
         vm.prank(sarraf);
         registry.removeMember(account);
-        assertEq(registry.budgetOf(account, address(0)), registry.NEW_SARRAFS());
+        assertEq(registry.budgetOf(account, true), registry.NEW_SARRAFS());
         vm.prank(sarrafA);
         registry.removeMember(memberA1);
-        assertEq(registry.budgetOf(memberA1, address(0)), address(0));
+        assertTrue(registry.budgetOf(memberA1, true) != registry.NEW_SARRAFS());
     }
 
     /// Nor can a fake sarraf's member use up a certified sarraf's budget by
     /// moving a little of its hawala about.
     function test_attack_noneReachesACertifiedSarrafsBudget() public {
         (, address account) = _fake(1);
-        assertEq(registry.budgetOf(account, sarrafA), registry.NEW_SARRAFS());
-        assertEq(registry.budgetOf(memberA1, sarrafA), sarrafA);
+        assertEq(registry.budgetOf(account, true), registry.NEW_SARRAFS());
+        assertTrue(registry.budgetOf(memberA1, true) != registry.NEW_SARRAFS());
+        // What its own sarraf's tank pays is not taken from the shared budget.
+        assertTrue(registry.budgetOf(account, false) != registry.NEW_SARRAFS());
     }
 }

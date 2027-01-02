@@ -91,7 +91,7 @@ contract PaymasterForkTest is ArmBase {
         op.preVerificationGas = 60_000;
         op.maxPriorityFeePerGas = 0.001 gwei; // within the paymaster's fee caps
         op.maxFeePerGas = block.basefee + 0.001 gwei;
-        op.paymasterAndData = abi.encodePacked(address(pm));
+        op.paymasterAndData = abi.encodePacked(address(pm), uint48(block.timestamp + 10 minutes));
     }
 
     function test_fork_zeroEthMember_firstOp_isSponsored() public {
