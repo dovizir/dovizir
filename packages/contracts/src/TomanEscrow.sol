@@ -69,7 +69,7 @@ interface IERC1271 {
 ///
 /// The maintainer has NO power over a deal. The protocol pause only delays:
 /// it stops the silence clock and payouts. A payout the recipient cannot take
-/// (paused, recovery words needed, a wallet cap) is booked in {owed} and
+/// (paused, recovery words needed) is booked in {owed} and
 /// claimed later; it never reverts the step and never goes to the other side.
 ///
 /// Stored: amounts, times, parties and hashes of evidence. Never names, card

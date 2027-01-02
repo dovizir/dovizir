@@ -20,7 +20,9 @@ import {SarrafRegistry} from "./SarrafRegistry.sol";
 ///  - certified sarrafs are exempt from the wallet cap (they hold float);
 ///    their supply is bounded by the sarraf cap instead, if one is set. A
 ///    deposit is never blocked by a wallet cap (see IouToken.mint). Nor is a
-///    protocol contract on the token's holding list (the shop escrow).
+///    protocol contract on the token's holding list (the escrows, the sealed
+///    payments), nor what such a contract pays out (see IouToken._guardInflow):
+///    a payment made through one can take a wallet above its cap.
 ///
 /// Deposit charge RATE (it pays network fees and running costs, see
 /// {CostTreasury}). The ReservePool takes it from the first deposit. It starts
@@ -129,7 +131,8 @@ contract ProtocolGuard {
 
     // ------------------------------------------------------------ hook checks
 
-    /// Called by IouToken whenever `to`'s balance increases (mint or transfer).
+    /// Called by IouToken whenever `to`'s balance increases (mint or transfer),
+    /// except by a payout from a contract on its holding list.
     /// `newTotal` is `to`'s balance summed across all tranches, after the move.
     function checkInflow(address to, uint256 newTotal) external view {
         require(!paused(), "Guard: paused");

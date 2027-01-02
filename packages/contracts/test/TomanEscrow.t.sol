@@ -936,6 +936,19 @@ contract TomanEscrowTest is TomanBase {
         assertEq(escrow.owed(sA, tidB), 0, "never to the other side");
     }
 
+    /// A cap bounds what comes into a wallet from others; it must not keep
+    /// hawala that already belongs to the payee in the escrow.
+    function test_walletCap_doesNotHoldBackAPayout() public {
+        uint256 id = _purchase(1_500e6, rep1, 1 days);
+        _sent(id, 0, custA);
+        vm.prank(maintainer);
+        guard.setWalletCap(custA, 1);
+        vm.prank(rep1);
+        escrow.confirm(id, 0);
+        assertEq(_bal(custA, tidA), 1_500e6);
+        assertEq(escrow.owed(custA, tidA), 0);
+    }
+
     function test_holdingGate_payeeWithoutWords_owed() public {
         gate.set(custA, false);
         uint256 id = _purchase(1_500e6, rep1, 0);

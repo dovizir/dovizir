@@ -259,30 +259,29 @@ contract ShopReviewEscrowTest is ShopBase {
         assertEq(iou.balanceOf(shop, tid), 100e6);
     }
 
-    function test_owedAboveAWalletCap_isClaimedInParts() public {
+    function test_owedAboveTheNoWordsLimit_isClaimedInParts() public {
         gate.set(buyer, true);
-        vm.prank(maintainer);
-        guard.setDefaultWalletCap(1_000e6);
         uint256 a = _pay(900e6);
         vm.prank(sarrafA);
         pool.issue(buyer, 900e6);
         uint256 b = _pay(900e6);
         vm.prank(sarrafA);
         pool.issue(buyer, 900e6);
+        gate.set(buyer, false);
         vm.startPrank(buyer);
         escrow.cancel(a);
         escrow.cancel(b);
         assertEq(escrow.owed(buyer, tid), 1_800e6);
         iou.safeTransferFrom(buyer, outsider, tid, _bal(buyer), "");
-        vm.expectRevert("Guard: wallet cap");
+        vm.expectRevert("IouToken: recovery words needed");
         escrow.claim(tid, 1_800e6);
         vm.expectRevert("Shop: nothing to claim");
         escrow.claim(tid, 1_801e6);
-        escrow.claim(tid, 1_000e6);
-        assertEq(escrow.owed(buyer, tid), 800e6);
+        escrow.claim(tid, 999e6);
+        assertEq(escrow.owed(buyer, tid), 801e6);
         iou.safeTransferFrom(buyer, recipient2, tid, _bal(buyer) - 500e6, "");
         iou.safeTransferFrom(buyer, recipient1, tid, _bal(buyer), "");
-        escrow.claim(tid, 800e6);
+        escrow.claim(tid, 801e6);
         assertEq(_bal(address(escrow)), 0);
     }
 }

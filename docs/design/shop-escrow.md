@@ -37,7 +37,7 @@ the network fee, or ask the maintainer to suspend the sarraf.
 ## Money
 
 - The escrow is on the IouToken's holding-gate exempt list, set once at deploy,
-  and the ProtocolGuard's wallet cap does not apply to it.
+  and the ProtocolGuard's wallet cap does not apply to it or to what it pays out.
 - A wallet without recovery words holds under 1,000. A shop cannot accept an
   order that could take it to 1,000 or more without them.
 - A payout the recipient cannot take (that rule, or a pause) is booked in
