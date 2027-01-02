@@ -730,7 +730,7 @@ export function registerTomanRoutes(
     limited,
     answers,
     onLinked: deps.onLinked,
-    searching: (until) => opened.searching(until),
+    searching: (...x) => opened.searching(...x),
   });
 
   const purchases = registerTomanPurchaseRoutes(app, {
@@ -764,7 +764,7 @@ export function registerTomanRoutes(
     limited,
     answers,
     onLinked: deps.onLinked,
-    searching: (until) => opened.searching(until),
+    searching: (...x) => opened.searching(...x),
   });
   registerTomanSettleRoutes(app, {
     db,
@@ -786,7 +786,7 @@ export function registerTomanRoutes(
     from: deps.floatScanFrom ?? 0n,
     now,
     known: (id) => !!saleByEscrowId(db, id) || orders.known(id) || purchases.known(id),
-    take: [sales.take, orders.take],
+    flows: [sales.scanFlow, orders.scanFlow],
   });
   const syncDeal = async (dealId?: bigint) => {
     if (dealId === undefined)

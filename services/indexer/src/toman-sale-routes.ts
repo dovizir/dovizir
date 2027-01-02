@@ -54,8 +54,8 @@ import {
   type Figures,
   type Rep,
 } from "./toman-store.js";
-import type { EscrowChain, OnLinked, PartNow } from "./toman-escrow-chain.js";
-import type { OpenedDeal } from "./toman-scan.js";
+import type { EscrowChain, FundedDeal, OnLinked, PartNow } from "./toman-escrow-chain.js";
+import { fundedInTime, type ScanFlow } from "./toman-scan.js";
 import { soonest, type TomanAnswers } from "./toman-answers.js";
 import {
   codeFromScan,
@@ -73,6 +73,7 @@ import {
   repCode,
   repOfCode,
   saleByEscrowId,
+  hasUnfundedSale,
   unfundedSales,
   salesOf,
   splitHawala,
@@ -105,7 +106,7 @@ export interface TomanSaleDeps {
   answers?: TomanAnswers;
   onLinked?: OnLinked;
   /** A request that lapsed at this moment may still turn out to be funded (toman-scan.ts). */
-  searching?: (until: number | null) => boolean;
+  searching?: (until: number | null, owner: string, amount: bigint) => boolean;
 }
 
 const ZERO = "0x0000000000000000000000000000000000000000";
@@ -113,6 +114,8 @@ const ZERO = "0x0000000000000000000000000000000000000000";
 const RESERVE_ON_THE_WAY_S = 30 * 86_400;
 /** How long after the time to confirm a funding is still paid: the escrow's own 15 minutes, in which one made in time has to be paid. */
 const LATE_LINK_S = 15 * 60;
+/** How long the escrow locks a sale (TomanEscrow: finish 0 = 15 minutes). */
+const SALE_LOCK_S = 15 * 60;
 const usdtStr = z.string().regex(/^\d{1,15}$/, "USDT base units, digits only").transform(BigInt);
 const holder = z
   .string()
@@ -243,7 +246,7 @@ export function registerTomanSaleRoutes(app: FastifyInstance, deps: TomanSaleDep
           ? null
           : { dealId: str(s.escrowId), parts: s.parts.map((p, i) => ({ id: p.id, usdt: str(p.usdt), toRep: p.toRep, state: p.state ?? "waiting", ...(open[i]?.counted ? { counted: true } : {}) })) },
       silence: soonest(open),
-      ...(s.state === "expired" && s.escrowId === null && s.answerBy === null && deps.searching?.(s.fundBy) ? { searching: true } : {}),
+      ...(s.state === "expired" && s.escrowId === null && s.answerBy === null && deps.searching?.(s.fundBy, s.customer, s.usdt) ? { searching: true } : {}),
     };
     if (role === "customer") {
       const fund =
@@ -299,26 +302,30 @@ export function registerTomanSaleRoutes(app: FastifyInstance, deps: TomanSaleDep
     }
   };
 
-  /** Link the customer's funding transaction to the sale, from its own events. */
-  async function link(s: Sale, txHash: Hex, createdAt?: number): Promise<string | null> {
-    if (!deps.escrow) return "the toman escrow is not deployed here";
-    const deals = await deps.escrow.fundedIn(txHash);
+  /** Is this escrow deal what the sale's own funding call opens? */
+  const opens = (s: Sale, x: FundedDeal): boolean => {
     const want = expectedParts(s);
-    const hit = deals.find(
-      (x) =>
-        x.owner === s.customer &&
-        x.customer === s.customer &&
-        x.sarraf === s.sarraf &&
-        !x.customerPays &&
-        x.floatRep === ZERO &&
-        x.amount === s.usdt &&
-        x.parts.length === want.length &&
-        x.parts.every((p, i) => p.who === s.rep && p.amount === want[i]!.amount && p.toWho === want[i]!.toRep),
+    return (
+      x.owner === s.customer &&
+      x.customer === s.customer &&
+      x.sarraf === s.sarraf &&
+      !x.customerPays &&
+      x.floatRep === ZERO &&
+      x.amount === s.usdt &&
+      x.parts.length === want.length &&
+      x.parts.every((p, i) => p.who === s.rep && p.amount === want[i]!.amount && p.toWho === want[i]!.toRep)
     );
-    if (!hit) return "that transaction did not open this sale in the escrow";
-    // Found by the scan: a deal opened before the request existed is not its funding (by the chain's own clock).
-    if (createdAt !== undefined && (hit.headTime ?? hit.blockTime) - hit.blockTime > now() - createdAt + 120) return "that escrow deal is older than the request";
-    // Re-read after the await: the sale may have moved meanwhile.
+  };
+
+  /** Link the customer's funding transaction to the sale, from its own events. */
+  async function link(s: Sale, txHash: Hex): Promise<string | null> {
+    if (!deps.escrow) return "the toman escrow is not deployed here";
+    const hit = (await deps.escrow.fundedIn(txHash)).find((x) => opens(s, x));
+    return hit ? attach(s, hit, false) : "that transaction did not open this sale in the escrow";
+  }
+
+  function attach(s: Sale, hit: FundedDeal, giveBack: boolean): string | null {
+    // Re-read: the sale may have moved meanwhile.
     const fresh = getSale(db, s.id)!;
     if (fresh.escrowId !== null) return fresh.escrowId === hit.dealId ? null : "this sale is already linked";
     // Late confirmation is for a sale the representative did accept: one that lapsed while still
@@ -328,7 +335,7 @@ export function registerTomanSaleRoutes(app: FastifyInstance, deps: TomanSaleDep
     if (saleByEscrowId(db, hit.dealId)) return "that escrow deal belongs to another sale";
     if (orderByEscrowId(db, hit.dealId)) return "that escrow deal belongs to a large order";
     const t = now();
-    const late = fresh.state === "expired" && !stillFits(fresh, t);
+    const late = giveBack || (fresh.state === "expired" && !stillFits(fresh, t));
     db.transaction(() => {
       const parts = hit.parts.map((p) => ({ id: p.id, usdt: p.amount, toRep: p.toWho, state: "waiting" as const }));
       if (late) {
@@ -364,14 +371,17 @@ export function registerTomanSaleRoutes(app: FastifyInstance, deps: TomanSaleDep
     return late ? "lapsed" : null;
   }
 
-  /** A deal the scan found in the escrow (toman-scan.ts): is it the funding of one of its owner's sales? */
-  async function take(d: OpenedDeal): Promise<boolean> {
-    for (const s of unfundedSales(db, d.owner, d.amount)) {
-      await link(lapse(s), d.txHash, s.createdAt);
-      if (saleByEscrowId(db, d.dealId)) return true;
-    }
-    return false;
-  }
+  /** For a deal the scan found in the escrow (toman-scan.ts): the sales it can be the funding of. */
+  const scanFlow: ScanFlow = {
+    asked: (owner, amount) => hasUnfundedSale(db, owner, amount),
+    fits: (x, fundedAt) =>
+      // A sale's lock is always the escrow's shortest; a large order's is longer.
+      x.payBy - x.blockTime !== SALE_LOCK_S
+        ? []
+        : unfundedSales(db, x.owner, x.amount, fundedAt - 86_400)
+            .filter((s) => opens(s, x) && fundedInTime(fundedAt, s.createdAt, s.fundBy))
+            .map((s) => ({ link: (giveBack) => void attach(lapse(s), { ...x, headTime: x.blockTime + Math.max(0, now() - fundedAt) }, giveBack) })),
+  };
 
   /** Nothing can move any more. A late funding shows as returned at once, but is followed until the escrow really gave it back:
    * the representative could still mark it sent there, and the customer must then be able to answer. */
@@ -677,5 +687,5 @@ export function registerTomanSaleRoutes(app: FastifyInstance, deps: TomanSaleDep
     return reply.send(img.bytes);
   });
 
-  return { syncAll, take };
+  return { syncAll, scanFlow };
 }

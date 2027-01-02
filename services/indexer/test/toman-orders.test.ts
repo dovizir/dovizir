@@ -667,6 +667,8 @@ describe("what the reviewer found", () => {
     const a = await quoted(s);
     s.fund(a, a.fund, `0x${"d1".repeat(32)}`);
     await s.routes.syncSales();
+    s.clock.t += 60;
+    await s.routes.syncSales();
     expect((await s.get(`/toman/orders/${a.id}`, cust)).json()).toMatchObject({ state: "funded" });
     expect(s.linked).toHaveLength(1);
 
@@ -676,7 +678,37 @@ describe("what the reviewer found", () => {
     expect((await s2.get(`/toman/orders/${b.id}`, cust)).json()).toMatchObject({ state: "expired", searching: true });
     s2.fund(b, b.fund, `0x${"d2".repeat(32)}`);
     await s2.routes.syncSales();
+    s2.clock.t += 60;
+    await s2.routes.syncSales();
     expect((await s2.get(`/toman/orders/${b.id}`, cust)).json()).toMatchObject({ state: "funded", late: true });
+  });
+
+  it("a large sale never reported is not taken for an old QR sale of the same amount at the same shop", async () => {
+    for (const wait of [700, 3 * 86_400]) {
+      const s = setup();
+      await s.nameCheck();
+      const acc = await sellers(s);
+      await s.post("/toman/rep/self", shop1, { open: true });
+      const code = (await s.get("/toman/rep/code", shop1)).json().code;
+      const sale = (await s.post("/toman/sales", cust, { rep: code, usdt: "500000000", method: "pol", card: { sheba: SHEBA, holder: "Sara Karimi" } })).json().sale;
+      expect(sale.state).toBe("accepted");
+      s.clock.t += wait;
+      await s.routes.syncSales();
+      const o = (await ask(s, 500n * USDT)).json().order;
+      const q = await s.post(`/toman/orders/${o.id}/quote`, sarraf, {
+        rate: "290000",
+        workingDays: 3,
+        parts: [{ rep: lo(shop1), method: "pol", toman: "145000000", account: acc.shop1, customerAccount: "sheba", day: 0 }],
+      });
+      expect(q.statusCode, q.body).toBe(201);
+      const mine = (await s.get(`/toman/orders/${o.id}`, cust)).json();
+      s.fund(mine, mine.fund, `0x${"5a".repeat(32)}`);
+      await s.routes.syncSales();
+      s.clock.t += 61;
+      await s.routes.syncSales();
+      expect((await s.get(`/toman/orders/${o.id}`, cust)).json().state).toBe("funded");
+      expect((await s.get(`/toman/sales/${sale.id}`, cust)).json().state).toBe("expired");
+    }
   });
 
   it("a firm price is not changed once given", async () => {

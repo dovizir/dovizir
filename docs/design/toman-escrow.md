@@ -323,7 +323,10 @@ and keep their own budget.
 
 Stored: amounts, times, parties and evidence hashes. Never names, card numbers
 or toman balances. An evidence hash is accepted once in the whole contract, so
-a receipt or tracking code cannot be used twice. The app must hash a tracking
+a receipt or tracking code cannot be used twice. On the server, a record
+that nobody proved (a handover not confirmed, a purchase never marked paid, what
+the representative typed for this same purchase) never stops the customer's own
+receipt; both sides of one purchase may give the same slip. The app must hash a tracking
 code with one fixed, secret key (not per deal), or the short code could be
 guessed from its hash while reuse stays detectable. The indexer derives that
 key from `TOMAN_DATA_KEY` (HMAC-SHA256 of the normalised code: any digit
@@ -338,10 +341,15 @@ connection). So:
 
 - The app keeps the hash until the server took it (`use-reported-tx.ts`). While
   it is kept, the button only reports and never sends again.
-- The server also looks at every deal the escrow opens (`toman-scan.ts`). A deal
-  it does not know is linked if it fits an open or just ended QR sale or large
-  order of the same owner, with the same checks as a reported hash. Linked too
-  late, it is only given back.
+- The server also looks at every deal the escrow opens (`toman-scan.ts`). It
+  waits a minute for the app's own report. Then a deal it does not know is linked
+  if exactly one QR sale or large order of the same owner fits it: the same
+  people, amount, parts and length of the lock, and funded while that request
+  could be. While two fit, it waits for the report. Once the deal's time to be
+  paid has passed it is recorded only to be given back. Each deal is read once,
+  with a few reads a pass and per owner.
+- A representative's hold that was not reported is linked to the one request of
+  that customer it fits, or else recorded on its own.
 - A request that ran out of time is shown as "still checking" until that search
   has passed its time. Only then does the app say that nothing was locked.
 - A representative's hawala to its sarraf counts when it was sent within the

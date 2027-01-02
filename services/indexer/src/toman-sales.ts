@@ -190,15 +190,12 @@ export function linkedOpenSales(db: DB): Sale[] {
 }
 
 /** Accepted sales of `customer` for this much that no deal is linked to: the one still open first, then the newest. */
-export function unfundedSales(db: DB, customer: string, usdt: bigint): Sale[] {
-  return (
-    db
-      .prepare(
-        `SELECT * FROM toman_sales WHERE customer = ? AND usdt = ? AND escrow_id IS NULL AND (state = 'accepted' OR (state = 'expired' AND answer_by IS NULL))
-         ORDER BY state = 'accepted' DESC, created_at DESC LIMIT 10`,
-      )
-      .all(lc(customer), usdt.toString()) as Row[]
-  ).map(rowToSale);
+const UNFUNDED = "customer = ? AND usdt = ? AND escrow_id IS NULL AND (state = 'accepted' OR (state = 'expired' AND answer_by IS NULL))";
+export const hasUnfundedSale = (db: DB, customer: string, usdt: bigint): boolean =>
+  !!db.prepare(`SELECT 1 FROM toman_sales WHERE ${UNFUNDED}`).get(lc(customer), usdt.toString());
+/** Those made since `since`, newest first. */
+export function unfundedSales(db: DB, customer: string, usdt: bigint, since: number): Sale[] {
+  return (db.prepare(`SELECT * FROM toman_sales WHERE ${UNFUNDED} AND created_at >= ? ORDER BY created_at DESC`).all(lc(customer), usdt.toString(), since) as Row[]).map(rowToSale);
 }
 
 export function saleByEscrowId(db: DB, escrowId: bigint): Sale | undefined {

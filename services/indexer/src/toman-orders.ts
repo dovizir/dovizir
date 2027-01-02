@@ -256,15 +256,14 @@ export function openOrderOf(db: DB, customer: string): Order | undefined {
 }
 
 /** Priced orders whose hawala comes from `funder`, for this much, that no deal is linked to: the one still open first, then the newest. */
-export function unfundedOrders(db: DB, funder: string, usdt: bigint): Order[] {
+const UNFUNDED = `((direction = 'sell' AND customer = ?) OR (direction = 'buy' AND sarraf = ?)) AND usdt = ? AND escrow_id IS NULL
+  AND quoted_at IS NOT NULL AND state IN ('quoted','expired','cancelled','declined')`;
+export const hasUnfundedOrder = (db: DB, funder: string, usdt: bigint): boolean =>
+  !!db.prepare(`SELECT 1 FROM toman_orders WHERE ${UNFUNDED}`).get(lc(funder), lc(funder), usdt.toString());
+/** Those of `customer` quoted since `since`, newest first. */
+export function unfundedOrders(db: DB, funder: string, customer: string, usdt: bigint, since: number): Order[] {
   return (
-    db
-      .prepare(
-        `SELECT * FROM toman_orders WHERE ((direction = 'sell' AND customer = ?) OR (direction = 'buy' AND sarraf = ?)) AND usdt = ? AND escrow_id IS NULL
-           AND quoted_at IS NOT NULL AND state IN ('quoted','expired','cancelled','declined')
-         ORDER BY state = 'quoted' DESC, created_at DESC LIMIT 10`,
-      )
-      .all(lc(funder), lc(funder), usdt.toString()) as Row[]
+    db.prepare(`SELECT * FROM toman_orders WHERE ${UNFUNDED} AND customer = ? AND quoted_at >= ? ORDER BY created_at DESC`).all(lc(funder), lc(funder), usdt.toString(), lc(customer), since) as Row[]
   ).map(rowToOrder);
 }
 

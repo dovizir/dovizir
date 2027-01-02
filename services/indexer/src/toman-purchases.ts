@@ -356,24 +356,44 @@ const codeAad = (p: string, by: ReceiptBy) => `pcode|${p}|${by}`;
 
 /**
  * A hash already serves another payment: a flow-1 receipt, another purchase's, or a handover's.
- * What the representative wrote as its return never bars the customer's receipt for the same
- * purchase: it could write the customer's own tracking number there, which its bank shows it.
+ *
+ * The customer's "I paid" is never barred by what somebody only wrote down: the representative's bank
+ * shows it the customer's tracking number, and it could type that number first, here or in another
+ * record. So for the customer only a proven use counts (a payment marked on chain, a confirmed purchase
+ * or handover); the escrow itself refuses a hash that was used there. And both sides of one purchase
+ * may hold the same slip.
  */
 export function evidenceTaken(db: DB, hash: string, purchase: string, by: ReceiptBy): boolean {
   if (heldAsEvidence(db, hash)) return true;
-  if (db.prepare("SELECT 1 FROM toman_receipts WHERE receipt_hash = ? OR code_hash = ?").get(hash, hash)) return true;
-  if (db.prepare("SELECT 1 FROM toman_purchase_receipts WHERE (receipt_hash = ? OR code_hash = ?) AND NOT (purchase = ? AND (by = ? OR (by = 'back' AND ? = 'customer')))").get(hash, hash, purchase, by, by))
-    return true;
-  const handovers = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'toman_handovers'").get();
-  if (handovers && db.prepare("SELECT 1 FROM toman_handovers WHERE receipt_hash = ? OR code_hash = ?").get(hash, hash)) return true;
+  const claim = by === "customer";
+  const has = (sql: string, ...x: string[]) => !!db.prepare(`SELECT 1 FROM ${sql}`).get(hash, hash, ...x);
+  const table = (name: string) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
+  const HASH = "(r.receipt_hash = ? OR r.code_hash = ?)";
+  if (has(`toman_receipts r LEFT JOIN toman_sales s ON s.id = r.sale WHERE ${HASH}${claim ? " AND s.sent_at IS NOT NULL" : ""}`)) return true;
+  const rows = db
+    .prepare(`SELECT r.purchase, r.by, p.state, p.paid_at FROM toman_purchase_receipts r LEFT JOIN toman_purchases p ON p.id = r.purchase WHERE ${HASH}`)
+    .all(hash, hash) as { purchase: string; by: ReceiptBy; state: string | null; paid_at: number | null }[];
+  for (const r of rows) {
+    if (r.purchase === purchase) {
+      if (r.by === by || claim || (by === "representative" && r.by === "customer")) continue;
+      return true;
+    }
+    if (!claim || r.by === "back" || r.state === "done" || (r.by === "customer" && r.paid_at !== null)) return true;
+  }
+  if (table("toman_handovers") && has(`toman_handovers r WHERE ${HASH}${claim ? " AND r.state = 'confirmed'" : ""}`)) return true;
   // A large order's part receipts (toman-orders.ts): every flow shares one use per receipt.
-  const orders = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'toman_order_receipts'").get();
-  return !!orders && !!db.prepare("SELECT 1 FROM toman_order_receipts WHERE receipt_hash = ? OR code_hash = ?").get(hash, hash);
+  return (
+    table("toman_order_receipts") &&
+    has(`toman_order_receipts r LEFT JOIN toman_order_parts o ON o.order_id = r.order_id AND o.idx = r.idx WHERE ${HASH}${claim ? " AND o.sent_at IS NOT NULL" : ""}`)
+  );
 }
 
-/** Before a return's hash that the customer's own receipt holds too. */
-const ASIDE = "back:";
-const hashOf = (v: unknown) => nstr(v)?.replace(ASIDE, "") ?? null;
+/**
+ * The columns are UNIQUE. Where two records may hold one hash, one holds it "aside": out of the
+ * uniqueness, still readable. Before the hash: "<purchase>|<by>:" (older rows: "back:").
+ */
+const aside = (purchase: string, by: ReceiptBy, hash: string) => `${purchase}|${by}:${hash}`;
+const hashOf = (v: unknown) => nstr(v)?.replace(/^.*:/, "") ?? null;
 
 export interface PurchaseReceipt {
   by: ReceiptBy;
@@ -400,11 +420,15 @@ export function storePurchaseReceipt(
   const codeHash = r.code ? codeHashOf(key, r.code) : null;
   return db.transaction(() => {
     for (const h of [receiptHash, codeHash]) if (h && evidenceTaken(db, h, purchase, by)) return { ok: false as const };
-    // The columns are UNIQUE: the return of this purchase that holds the same hash steps aside, still readable.
-    if (by === "customer")
-      for (const c of ["receipt_hash", "code_hash"] as const)
-        for (const h of [receiptHash, codeHash])
-          if (h) db.prepare(`UPDATE toman_purchase_receipts SET ${c} = ? WHERE purchase = ? AND by = 'back' AND ${c} = ?`).run(ASIDE + h, purchase, h);
+    // Every record the check let pass steps aside for the customer's; the representative's own steps aside for the customer's.
+    const mine: Record<"receipt_hash" | "code_hash", string | null> = { receipt_hash: receiptHash, code_hash: codeHash };
+    for (const c of ["receipt_hash", "code_hash"] as const)
+      for (const h of [receiptHash, codeHash]) {
+        const other = h && (db.prepare(`SELECT purchase, by FROM toman_purchase_receipts WHERE ${c} = ? AND NOT (purchase = ? AND by = ?)`).get(h, purchase, by) as { purchase: string; by: ReceiptBy } | undefined);
+        if (!other) continue;
+        if (by === "customer") db.prepare(`UPDATE toman_purchase_receipts SET ${c} = ? WHERE purchase = ? AND by = ?`).run(aside(other.purchase, other.by, h), other.purchase, other.by);
+        else if (mine[c] === h) mine[c] = aside(purchase, by, h);
+      }
     db.prepare(
       `INSERT INTO toman_purchase_receipts (purchase, by, mime, image_blob, receipt_hash, code_hash, code_label, code_blob, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -415,8 +439,8 @@ export function storePurchaseReceipt(
       by,
       r.image?.mime ?? null,
       r.image ? seal(key, r.image.bytes.toString("base64"), imgAad(purchase, by)) : null,
-      receiptHash,
-      codeHash,
+      mine.receipt_hash,
+      mine.code_hash,
       r.code ? (r.codeLabel ?? null) : null,
       r.code ? seal(key, normalizeCode(r.code), codeAad(purchase, by)) : null,
       now,
@@ -507,6 +531,22 @@ export function setFloatScanCursor(db: DB, b: bigint): void {
   db.prepare("INSERT INTO toman_float_scan (id, block) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET block = excluded.block").run(b.toString());
 }
 
+/** A hold may be seen this long after its request lapsed. */
+const HOLD_LATE_S = 15 * 60;
+/** Requests the hold `x` can belong to: the same people, amount and way, and not long over. */
+export function unheldRequests(db: DB, x: { sarraf: string; customer: string; floatRep: string; amount: bigint; cash?: boolean }, now: number): Purchase[] {
+  return (
+    db
+      .prepare(
+        `SELECT * FROM toman_purchases WHERE customer = ? AND rep = ? AND sarraf = ? AND usdt = ? AND escrow_id IS NULL
+           AND (state = 'requested' OR (state = 'expired' AND COALESCE(done_at, updated_at) >= ?))`,
+      )
+      .all(lc(x.customer), lc(x.floatRep), lc(x.sarraf), x.amount.toString(), now - HOLD_LATE_S) as Row[]
+  )
+    .map(rowToPurchase)
+    .filter((p) => x.cash === undefined || x.cash === (p.way === "cash"));
+}
+
 /**
  * A float deal on chain that no purchase links (the representative held the
  * float without a request, or before linking it): recorded as a held cash
@@ -515,7 +555,7 @@ export function setFloatScanCursor(db: DB, b: bigint): void {
  */
 export function adoptFloatDeal(
   db: DB,
-  x: { dealId: bigint; sarraf: string; customer: string; floatRep: string; trancheId: bigint; amount: bigint; payBy: number; block: number },
+  x: { dealId: bigint; sarraf: string; customer: string; floatRep: string; trancheId: bigint; amount: bigint; cash?: boolean; payBy: number; block: number },
   rate: bigint,
   account: string | null,
   now: number,
@@ -525,8 +565,8 @@ export function adoptFloatDeal(
   db.prepare(
     `INSERT OR IGNORE INTO toman_purchases (id, customer, rep, sarraf, way, transfer_by, usdt, toman, rate, account, tranche, state,
        escrow_id, escrow_block, part_state, pay_by, adopted, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 'cash', NULL, ?, ?, ?, ?, ?, 'held', ?, ?, 'waiting', ?, 1, ?, ?)`,
-  ).run(id, lc(x.customer), lc(x.floatRep), lc(x.sarraf), x.amount.toString(), tomanToPay(x.amount, rate).toString(), rate.toString(), account, x.trancheId.toString(),
+     VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, 'held', ?, ?, 'waiting', ?, 1, ?, ?)`,
+  ).run(id, lc(x.customer), lc(x.floatRep), lc(x.sarraf), x.cash === false ? "transfer" : "cash", x.amount.toString(), tomanToPay(x.amount, rate).toString(), rate.toString(), account, x.trancheId.toString(),
     x.dealId.toString(), x.block, x.payBy, now, now);
   return id;
 }

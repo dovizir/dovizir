@@ -63,10 +63,11 @@ function setup(answers?: AnswerChain) {
   const app = Fastify({ bodyLimit: 12 * 1024 * 1024 });
   const dataKey = loadDataKey({ TOMAN_DATA_KEY: "ab".repeat(32) });
   // The fake escrow: deals opened by "transactions", parts moved by the test.
-  const chain = { funded: new Map<string, FundedDeal[]>(), parts: new Map<bigint, PartNow[]>(), used: new Set<string>(), next: 1n, opened: [] as { dealId: bigint; owner: string; amount: bigint; txHash: `0x${string}` }[], down: false };
+  const chain = { funded: new Map<string, FundedDeal[]>(), parts: new Map<bigint, PartNow[]>(), used: new Set<string>(), next: 1n, opened: [] as { dealId: bigint; owner: string; amount: bigint; txHash: `0x${string}` }[], down: false, reads: 0 };
   const escrow: EscrowChain = {
     address: ESCROW,
-    fundedIn: async (h) => chain.funded.get(h) ?? [],
+    // The chain's clock runs 7 days ahead of the server's, and moves with it.
+    fundedIn: async (h) => (chain.reads++, (chain.funded.get(h) ?? []).map((d) => ({ headTime: clock.t + 7 * 86_400, ...d }))),
     partsOf: async (id) => chain.parts.get(id)!.map((p) => ({ ...p })),
     evidenceUsed: async (h) => chain.used.has(h),
     floatOf: async () => 0n,
@@ -465,11 +466,16 @@ describe("escrow, card, receipt, confirmation, ledger", () => {
     const { code } = await s.ready("20000000");
     const sale = (await sell(s, code, "5000000")).json().sale;
     const view = async (id: string) => (await s.get(`/toman/sales/${id}`, cust)).json();
-    // A stranger's deal of the same size says nothing about this sale.
+    // A stranger's deal of the same size says nothing about this sale, and is not even read.
     s.fund(sale, `0x${"c1".repeat(32)}`, (d) => void (d.owner = lo(key(77))));
     await s.routes.syncSales();
     expect((await view(sale.id)).state).toBe("accepted");
+    expect(s.chain.reads).toBe(0);
     const { id } = s.fund(sale, `0x${"c2".repeat(32)}`);
+    // The app's own report comes first: for a minute the deal only waits.
+    await s.routes.syncSales();
+    expect((await view(sale.id)).state).toBe("accepted");
+    s.clock.t += 60;
     await s.routes.syncSales();
     expect(await view(sale.id)).toMatchObject({ state: "funded", escrow: { dealId: String(id) } });
     expect(s.linked).toContainEqual([id, 1]);
@@ -478,9 +484,10 @@ describe("escrow, card, receipt, confirmation, ledger", () => {
     s.clock.t += 86_400;
     const two = (await sell(s, code, "4000000")).json().sale;
     expect(two.state).toBe("accepted");
+    s.clock.t += 500;
     s.fund(two, `0x${"c3".repeat(32)}`);
     s.chain.down = true;
-    s.clock.t += 1_200;
+    s.clock.t += 200;
     await s.routes.syncSales();
     // "Nothing was locked" is not said before the search has passed its time.
     expect(await view(two.id)).toMatchObject({ state: "expired", searching: true });
@@ -493,9 +500,80 @@ describe("escrow, card, receipt, confirmation, ledger", () => {
     const three = (await sell(s, code, "3000000")).json().sale;
     s.clock.t += 601;
     expect(await view(three.id)).toMatchObject({ state: "expired", searching: true });
-    s.clock.t += 60;
+    s.clock.t += 360;
     await s.routes.syncSales();
     expect((await view(three.id)).searching).toBeUndefined();
+  });
+
+  it("two sales one deal fits: it waits for the app's report, and nobody is shown the wrong card", async () => {
+    const s = setup();
+    s.rate(sarrafB, "2900000");
+    await s.nameCheck();
+    const { code } = await s.ready("50000000");
+    const two = async () => {
+      const a = (await sell(s, code, "5000000")).json().sale;
+      s.clock.t += 30;
+      const b = (await sell(s, code, "5000000")).json().sale;
+      if (b.state === "asking") await s.post(`/toman/sales/${b.id}/answer`, shop, { accept: true });
+      s.clock.t += 30;
+      return [a, b];
+    };
+    const view = async (id: string) => (await s.get(`/toman/sales/${id}`, cust)).json();
+    const [a, b] = await two();
+    const f = s.fund(a, `0x${"e1".repeat(32)}`);
+    for (let i = 0; i < 3; i++) {
+      s.clock.t += 61;
+      await s.routes.syncSales();
+    }
+    expect([(await view(a.id)).state, (await view(b.id)).state]).toEqual(["accepted", "accepted"]);
+    expect(s.chain.reads).toBe(1);
+    expect((await s.post(`/toman/sales/${a.id}/sync`, cust, { txHash: f.tx })).json().sale.state).toBe("funded");
+    expect((await view(b.id)).state).toBe("accepted");
+
+    // Never reported: once its time to be paid has passed it is recorded, only to be given back.
+    s.clock.t += 2 * 86_400;
+    const [c, d] = await two();
+    const g = s.fund(c, `0x${"e2".repeat(32)}`);
+    await s.routes.syncSales();
+    s.clock.t += 800;
+    await s.routes.syncSales();
+    expect(await view(c.id)).toMatchObject({ state: "expired", searching: true });
+    s.clock.t += 101;
+    await s.routes.syncSales();
+    expect([(await view(c.id)).state, (await view(d.id)).state].sort()).toEqual(["expired", "returned"]);
+    expect(s.routes.knownDeal(g.id)).toBe(true);
+  });
+
+  it("the search leaves other deals of that amount alone: a large order's lock, a sale long over", async () => {
+    const s = setup();
+    s.rate(sarrafB, "2900000");
+    await s.nameCheck();
+    const { code } = await s.ready("50000000");
+    const sale = (await sell(s, code, "5000000")).json().sale;
+    const long = s.fund(sale, `0x${"e3".repeat(32)}`, (d) => void (d.payBy = d.blockTime + 3 * 86_400));
+    s.clock.t += 61;
+    await s.routes.syncSales();
+    s.clock.t += 86_400;
+    const late = s.fund(sale, `0x${"e4".repeat(32)}`);
+    await s.routes.syncSales();
+    s.clock.t += 61;
+    await s.routes.syncSales();
+    expect((await s.get(`/toman/sales/${sale.id}`, cust)).json().state).toBe("expired");
+    expect([s.routes.knownDeal(long.id), s.routes.knownDeal(late.id)]).toEqual([false, false]);
+  });
+
+  it("one person's many deals do not hold up another's: a few reads a pass, each deal read once", async () => {
+    const s = setup();
+    s.rate(sarrafB, "2900000");
+    await s.nameCheck();
+    const { code } = await s.ready("50000000");
+    const sale = (await sell(s, code, "1000000")).json().sale;
+    for (let i = 0; i < 9; i++) s.fund(sale, `0x${(i + 1).toString(16).padStart(64, "0")}`, (d) => void (d.parts[0]!.who = lo(key(77))));
+    for (let i = 1; i <= 7; i++) {
+      await s.routes.syncSales();
+      expect(s.chain.reads).toBe(Math.min(9, 2 * i));
+      s.clock.t += 61;
+    }
   });
 
   it("a deal older than the request is not taken for its funding", async () => {
@@ -505,6 +583,8 @@ describe("escrow, card, receipt, confirmation, ledger", () => {
     const { code } = await s.ready("20000000");
     const sale = (await sell(s, code, "5000000")).json().sale;
     s.fund(sale, `0x${"c4".repeat(32)}`, (d) => void (d.headTime = d.blockTime + 7_200));
+    await s.routes.syncSales();
+    s.clock.t += 61;
     await s.routes.syncSales();
     expect((await s.get(`/toman/sales/${sale.id}`, cust)).json().state).toBe("accepted");
   });

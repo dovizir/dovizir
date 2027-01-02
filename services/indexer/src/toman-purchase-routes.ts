@@ -58,10 +58,12 @@ import {
   type Rep,
 } from "./toman-store.js";
 import type { EscrowChain, OnLinked } from "./toman-escrow-chain.js";
+import { SCAN_OVERLAP } from "./toman-scan.js";
 import type { TomanAnswers } from "./toman-answers.js";
 import { codeFromScan, normalizeCode, parseImage, repOfCode, usdtForToman } from "./toman-sales.js";
 import {
   adoptFloatDeal,
+  unheldRequests,
   completePurchase,
   floatScanCursor,
   setFloatScanCursor,
@@ -416,9 +418,22 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
   /** Record every float deal on chain that no request linked, so none escapes the ledger. */
   async function scanFloatDeals(): Promise<void> {
     if (!deps.escrow) return;
-    let from = floatScanCursor(db) ?? deps.floatScanFrom ?? 0n;
+    const first = deps.floatScanFrom ?? 0n;
+    let from = floatScanCursor(db) ?? first;
+    // Nodes behind one address can be some blocks apart: the newest blocks are read again.
+    from = from > first + SCAN_OVERLAP ? from - SCAN_OVERLAP : first;
     for (let i = 0; i < 20; i++) {
       const { deals, next } = await deps.escrow.floatDealsFrom(from);
+      for (const x of deals) {
+        if (purchaseByEscrowId(db, x.dealId)) continue;
+        const rep = getRep(db, x.floatRep);
+        if (!rep || rep.sarraf !== x.sarraf || !x.txHash) continue;
+        // The hold of a request whose report was lost: linked to it, if only one request fits.
+        const asked = unheldRequests(db, x, now());
+        if (asked.length !== 1) continue;
+        // Not linked (an error, or the request no longer fits): recorded on its own below; a report can still take it over.
+        await link(lapse(asked[0]!), x.txHash).catch(() => null);
+      }
       const t = now();
       db.transaction(() => {
         for (const x of deals) {
@@ -793,7 +808,10 @@ export function registerTomanPurchaseRoutes(app: FastifyInstance, deps: TomanPur
       const r = storePurchaseReceipt(db, key, p.p.id, "representative", ev, now());
       if (!r.ok) return reply.code(409).send({ error: "this receipt or tracking number was already used", code: "evidence-used" });
       try {
-        if (await usedOnChain([r.receiptHash, r.codeHash])) return reply.code(409).send({ error: "this receipt or tracking number was already used", code: "evidence-used" });
+        // One slip, one number: what the customer marked this same purchase paid with is not used elsewhere.
+        const theirs = purchaseReceipts(db, p.p.id).find((x) => x.by === "customer");
+        const own = [r.receiptHash, r.codeHash].filter((h) => h !== theirs?.receiptHash && h !== theirs?.codeHash);
+        if (await usedOnChain(own)) return reply.code(409).send({ error: "this receipt or tracking number was already used", code: "evidence-used" });
       } catch {
         return reply.code(503).send({ error: "the chain could not be read; try again" });
       }
