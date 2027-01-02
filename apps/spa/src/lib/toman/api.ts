@@ -132,7 +132,7 @@ export interface PurchaseView {
   representative: { handle: string | null; kind: TomanRepKind } | null;
   account: { bank: string; kind: "personal" | "business" } | null;
   receipts: PurchaseReceipt[];
-  sentBack: { at: number; codeLabel: string | null; code: string | null } | null;
+  sentBack: { at: number; hasImage?: boolean; codeLabel: string | null; code: string | null } | null;
   escrow: { dealId: string; part: PartState } | null;
   /** While it waits for the representative's answer. */
   silence?: Silence | null;

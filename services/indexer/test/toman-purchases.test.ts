@@ -421,17 +421,20 @@ describe("cash, کارتخوان and transfer", () => {
     ]);
   });
 
-  it("a transfer from another name goes back: its کد پیگیری recorded, the payment out counted, nothing confirmed after", async () => {
+  it("a transfer from another name goes back: its receipt and کد پیگیری recorded, the payment out counted, nothing confirmed after", async () => {
     const s = setup();
     await s.nameCheck();
     const { code } = await s.ready();
     const { id, deal } = await s.held(code, "10000000", "transfer");
     expect((await s.post(`/toman/purchases/${id}/sent-back`, cust, { code: "556677", codeLabel: "کد پیگیری" })).statusCode).toBe(403);
-    const back = await s.post(`/toman/purchases/${id}/sent-back`, shop, { code: "556677", codeLabel: "کد پیگیری" });
+    // A number alone is not enough: the return's picture goes with it, for the customer and the judges.
+    expect((await s.post(`/toman/purchases/${id}/sent-back`, shop, { code: "556677", codeLabel: "کد پیگیری" })).json().code).toBe("no-receipt");
+    const back = await s.post(`/toman/purchases/${id}/sent-back`, shop, { image: png("return"), code: "556677", codeLabel: "کد پیگیری" });
     expect(back.statusCode).toBe(200);
-    expect(back.json().purchase.sentBack).toMatchObject({ code: "556677", codeLabel: "کد پیگیری" });
+    expect(back.json().purchase.sentBack).toMatchObject({ hasImage: true, code: "556677", codeLabel: "کد پیگیری" });
+    expect((await s.get(`/toman/purchases/${id}/receipt/back`, cust)).statusCode).toBe(200);
+    expect((await s.get(`/toman/purchases/${id}/receipt/back`, custB)).statusCode).toBe(404);
     expect((await s.post(`/toman/purchases/${id}/received`, shop, { nameMatches: true })).json().code).toBe("sent-back");
-    expect((await s.post(`/toman/purchases/${id}/paid`, cust, { code: "1112223", codeLabel: "کد پیگیری" })).json().code).toBe("sent-back");
     // The returned 2,920,000 left the account today: it uses that account's (card) limit.
     expect((await s.figures()).accounts[0].sentToday).toBe("2920000");
     // The 15 minutes pass: the escrow gives the hawala back to the float.
@@ -442,6 +445,26 @@ describe("cash, کارتخوان and transfer", () => {
     // Only a transfer is sent back.
     const cash = await s.held(code, "1000000");
     expect((await s.post(`/toman/purchases/${cash.id}/sent-back`, shop, { code: "556678", codeLabel: "کد پیگیری" })).json().code).toBe("not-a-transfer");
+  });
+
+  it("a false return does not stop a customer who paid: I paid is taken, and the representative must answer", async () => {
+    const s = setup();
+    await s.nameCheck();
+    const { code } = await s.ready();
+    const { id, deal } = await s.held(code, "10000000", "transfer");
+    // It even writes the customer's own tracking number, which its bank shows.
+    expect((await s.post(`/toman/purchases/${id}/sent-back`, shop, { image: png("made up"), code: "998877", codeLabel: "کد پیگیری" })).statusCode).toBe(200);
+    const paid = await s.post(`/toman/purchases/${id}/paid`, cust, { image: png("real receipt"), code: "998877", codeLabel: "کد پیگیری" });
+    expect(paid.statusCode).toBe(200);
+    expect(paid.json()).toMatchObject({ dealId: String(deal), partId: 0 });
+    s.setPart(deal, { state: "sent" });
+    const sent = (await s.post(`/toman/purchases/${id}/sync`, cust)).json().purchase;
+    expect(sent).toMatchObject({ state: "sent", sentBack: { code: "998877" }, receipts: [{ by: "customer", hasImage: true, code: "998877" }] });
+    // Paid again from the right account after a true return: the representative can confirm it.
+    expect((await s.post(`/toman/purchases/${id}/received`, shop, { nameMatches: true })).statusCode).toBe(200);
+    // Another purchase still cannot use that number.
+    const next = await s.held(code, "10000000", "transfer");
+    expect((await s.post(`/toman/purchases/${next.id}/paid`, cust, { code: "998877", codeLabel: "کد پیگیری" })).json().code).toBe("evidence-used");
   });
 });
 

@@ -53,9 +53,13 @@ hashes; the app asks for both for a کارتخوان slip or transfer, and for n
 with cash); the representative
 ticks that the payer's name is the customer's checked name and confirms
 (`confirm`, allowed before or after "I paid"). A transfer from another name is
-sent back with its کد پیگیری recorded; the customer then lets the hawala go
-(`returnToOwner`), or the 15 minutes run out and `settle` returns it to the
-float. Every receipt into a representative's account counts toward that
+sent back, and the representative records the return with its receipt's picture
+and کد پیگیری. That record is only the representative's word. The customer's app
+shows it and asks them to look in their bank: if the money is back they let the
+hawala go (`returnToOwner`); if it is not, "I paid" still works, and the
+representative must then answer "received" or "not received" (judges decide a
+dispute, with both records in front of them). If the customer does neither, the
+15 minutes run out and `settle` returns the hawala to the float. Every receipt into a representative's account counts toward that
 account's receive limits; every payment out (a transfer sent back, a handover)
 toward its send limits.
 
