@@ -43,7 +43,7 @@ const {
 } = require("viem");
 const { privateKeyToAccount } = require("viem/accounts");
 const { toCoinbaseSmartAccount, createBundlerClient } = require("viem/account-abstraction");
-const { sponsoredGasFields, readPaymasterCaps } = await import("../../packages/sdk/src/sponsor.ts");
+const { operationEnd, sponsoredGasFields, readPaymasterCaps } = await import("../../packages/sdk/src/sponsor.ts");
 const { formatUserOperationRequest } = require("viem/account-abstraction");
 
 const dep = JSON.parse(readFileSync(process.env.DEP, "utf8"));
@@ -126,7 +126,7 @@ async function signedOp(m, calls, feeOverride) {
     estCache = await bc.estimateUserOperationGas({ ...draft, account: m.account, paymasterAndData: "0x", stateOverride: [{ address: m.account.address, balance: 10n ** 18n }] });
     estCache.callGasLimit = estCache.callGasLimit < 120_000n ? 120_000n : estCache.callGasLimit;
   }
-  const op = { ...draft, ...estCache, ...sponsoredGasFields({ ...estCache }, f, dep.paymaster, caps) };
+  const op = { ...draft, ...estCache, ...sponsoredGasFields({ ...estCache }, f, dep.paymaster, caps, await operationEnd(pub)) };
   op.signature = await m.account.signUserOperation(op);
   return op;
 }
@@ -603,7 +603,7 @@ async function scenarioFlood() {
       const draft = await bc.prepareUserOperation({ account: member.account, calls: harmlessCall(), paymasterAndData: "0x", nonce, ...f, parameters: ["factory", "fees", "signature"] });
       const est = await bc.estimateUserOperationGas({ ...draft, account: member.account, paymasterAndData: "0x", stateOverride: [{ address: hAddr, balance: 10n ** 18n }] });
       est.callGasLimit = est.callGasLimit < 120_000n ? 120_000n : est.callGasLimit;
-      const op = { ...draft, ...est, ...sponsoredGasFields({ ...est }, f, dep.paymaster, caps) };
+      const op = { ...draft, ...est, ...sponsoredGasFields({ ...est }, f, dep.paymaster, caps, await operationEnd(pub)) };
       op.signature = await member.account.signUserOperation(op);
       const h = await bc.request({ method: "eth_sendUserOperation", params: [formatUserOperationRequest(op), EP] });
       for (let i = 0; i < 60; i++) {

@@ -1,6 +1,6 @@
 // Run: npx vitest run packages/sdk/test/sponsor.test.ts   (from repo root)
 import { describe, expect, it } from "vitest";
-import { sponsoredGasFields, DEFAULT_PAYMASTER_CAPS as C, PAYMASTER_VALIDATION_OVERHEAD, SponsorshipError } from "../src/sponsor";
+import { OP_LIFETIME_S, OP_NONCE_KEY, sendSponsoredUserOperation, sponsoredGasFields, sponsoredPaymasterAndData, type SignedOperation, DEFAULT_PAYMASTER_CAPS as C, PAYMASTER_VALIDATION_OVERHEAD, SponsorshipError } from "../src/sponsor";
 
 const PM = "0x610178dA211FEF7D417bC0e6FeD39F05609AD788" as const;
 const est = { preVerificationGas: 60_000n, verificationGasLimit: 400_000n, callGasLimit: 120_000n };
@@ -8,11 +8,16 @@ const fees = { maxFeePerGas: 20_000_000n, maxPriorityFeePerGas: 1_000_000n };
 
 describe("sponsored gas fields", () => {
   it("pads the unsponsored estimate and adds the paymaster's validation overhead", () => {
-    const f = sponsoredGasFields(est, fees, PM);
+    const f = sponsoredGasFields(est, fees, PM, undefined, 0x6b49d200n);
     expect(f.preVerificationGas).toBe(69_000n);
     expect(f.verificationGasLimit).toBe(460_000n + PAYMASTER_VALIDATION_OVERHEAD);
     expect(f.callGasLimit).toBe(138_000n);
-    expect(f.paymasterAndData).toBe(PM);
+    expect(f.paymasterAndData).toBe(PM + "00006b49d200"); // the paymaster, then the end time
+  });
+
+  it("without an end time from the caller still gives one", () => {
+    const end = BigInt("0x" + sponsoredGasFields(est, fees, PM).paymasterAndData.slice(42));
+    expect(Number(end)).toBeGreaterThan(Date.now() / 1000 + Number(OP_LIFETIME_S) - 5);
   });
 
   it("clamps fees to the paymaster's caps (a fee spike can't make ops unsponsorable)", () => {
@@ -76,5 +81,47 @@ describe("recovery veto sponsorship (Celo caps)", () => {
     expect(f.callGasLimit <= CANCEL_CALL_GAS).toBe(true);
     const gas = f.callGasLimit + 3n * f.verificationGasLimit + f.preVerificationGas;
     expect(gas * f.maxFeePerGas <= celo.maxCostPerOp).toBe(true);
+  });
+});
+
+describe("sending", () => {
+  const SENDER = "0x1111111111111111111111111111111111111111" as const;
+  const EP = "0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789" as const;
+  const NOW = 1_900_000_000n; // the chain's clock, far from this machine's
+
+  function setup(answer: () => Promise<string>) {
+    const sent: any[] = [];
+    const keys: unknown[] = [];
+    const account = {
+      address: SENDER,
+      entryPoint: { address: EP, version: "0.6" },
+      getNonce: async (p?: { key?: bigint }) => { keys.push(p?.key); return 7n; },
+      signUserOperation: async () => "0x1234",
+    };
+    const bundler = {
+      client: { chain: { id: 42220 }, getBlock: async () => ({ timestamp: NOW }) },
+      prepareUserOperation: async (p: any) => ({ sender: SENDER, nonce: p.nonce, initCode: "0x", callData: "0x", signature: "0x" }),
+      estimateUserOperationGas: async () => est,
+      request: async (r: any) => { sent.push(r.params[0]); return answer(); },
+    };
+    const go = (onSigned?: (op: SignedOperation) => void) =>
+      sendSponsoredUserOperation({ bundler, account, calls: [], paymaster: PM, fees: async () => fees, onSigned });
+    return { sent, keys, go };
+  }
+
+  it("ends the operation five minutes ahead by the chain's clock, on the one nonce key", async () => {
+    const { sent, keys, go } = setup(async () => "0xhash");
+    expect(await go()).toBe("0xhash");
+    expect(sent[0].paymasterAndData).toBe(sponsoredPaymasterAndData(PM, NOW + OP_LIFETIME_S));
+    expect(keys).toEqual([OP_NONCE_KEY]);
+    expect(sent[0].nonce).toBe("0x7");
+  });
+
+  it("names the operation before it is sent, so a lost answer can be followed up", async () => {
+    const { go } = setup(async () => { throw new Error("connection lost"); });
+    let op: SignedOperation | undefined;
+    await expect(go((o) => { op = o; })).rejects.toThrow("connection lost");
+    expect(op).toMatchObject({ nonce: 7n, validUntil: NOW + OP_LIFETIME_S });
+    expect(op!.hash).toMatch(/^0x[0-9a-f]{64}$/);
   });
 });

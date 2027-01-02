@@ -30,8 +30,8 @@ interface IMembership {
     function sarrafOf(address account) external view returns (address);
     function membershipEpochOf(address account) external view returns (uint256);
     function memberCount(address sarraf) external view returns (uint256);
-    /// Whose daily budget the account's maintainer-paid ops use.
-    function budgetOf(address account, address sarraf) external view returns (address);
+    /// Which daily budget the account's ops outside the ordinary path use.
+    function budgetOf(address account, bool maintainerPays) external view returns (address);
 }
 
 interface ICertification {
@@ -111,22 +111,32 @@ interface ITankSwap {
 ///   - other account-security calls ({_isSecurityCall}: owner keys, recovery
 ///     opt-in/out, backup keys, leaving the sarraf), ONLY when the sarraf's
 ///     tank cannot cover them (or the sarraf removed the member), so that a
-///     sarraf cannot block them by running dry. Bounded per account for good
-///     (SECURITY_OPS_PER_ACCOUNT) and per sarraf per day
-///     (SECURITY_OPS_PER_DAY; all removed members share one such budget);
+///     sarraf cannot block them by running dry. When only a daily quota is
+///     spent they do not wait either, and the tank pays. Bounded per account
+///     for good (SECURITY_OPS_PER_ACCOUNT) and per group of a sarraf's members
+///     per day (SECURITY_OPS_PER_DAY);
 ///   - a MOVE to another sarraf (one {ReservePool.migrate}, nothing else in
 ///     the op) that the ordinary path cannot pay: tank short, a daily quota
 ///     spent, or the account no longer a member. Checked before it is paid (the
 ///     hawala is there, the target takes it). A member's from its sarraf's tank
 ///     if that holds enough (locked reserve included), else the maintainer.
-///     One per account per MOVE_COOLDOWN, MOVES_PER_DAY per sarraf, and
-///     MAINTAINER_MOVES_PER_ACCOUNT for good when the maintainer pays. Anyone
-///     may always pay their own gas.
-/// Anybody can become an uncertified sarraf, so "per sarraf" would be no bound
-/// at all: whatever the maintainer pays for accounts of sarrafs that were never
-/// certified comes out of ONE daily budget for all of them together
-/// ({MemberRegistry.budgetOf}). What a sarraf's own tank pays is counted
-/// against that sarraf alone.
+///     One per account per MOVE_COOLDOWN; when the maintainer pays also
+///     MOVES_PER_DAY per group and MAINTAINER_MOVES_PER_ACCOUNT for good.
+///     Anyone may always pay their own gas.
+/// Groups ({MemberRegistry.budgetOf}): a sarraf can add accounts of its own for
+/// nothing, so one budget for all its members is one it can use up on purpose.
+/// Members are therefore grouped by the order in which they came (1, 2-3, 4-7,
+/// 8-15, ...), also after they left, and each group has budgets of its own.
+/// Anybody can become an uncertified sarraf, so that would be no bound at all
+/// there: whatever the maintainer pays for accounts of sarrafs that were never
+/// certified comes out of ONE daily budget for all of them together. What a
+/// sarraf's own tank pays never touches that one.
+///
+/// Every sponsored op ENDS. `paymasterAndData` = this address followed by the
+/// op's end time (6 bytes, unix seconds, signed by the account with the rest of
+/// the op) and nothing else; without one it is refused. The EntryPoint refuses
+/// the op after that time, so a copy left in the calldata of a reverted bundle
+/// cannot be run later.
 ///
 /// Top-up with USDT ("fuel"). `paymasterAndData` = this address followed by
 /// abi.encode({Fuel}), with an empty executeBatch as callData. Validation takes
@@ -180,8 +190,8 @@ contract DovizirPaymaster {
     uint256 public constant CANCEL_CALL_GAS = 150_000;
     /// Maintainer-paid security ops (tank cannot pay): per account, for good.
     uint256 public constant SECURITY_OPS_PER_ACCOUNT = 6;
-    /// ...and per sarraf per day (removed members share the zero address, all
-    /// sarrafs never certified share address(1)).
+    /// ...and per group per day ({MemberRegistry.budgetOf}; all sarrafs never
+    /// certified share address(1)).
     uint256 public constant SECURITY_OPS_PER_DAY = 20;
     uint256 public constant SECURITY_CALL_GAS = 300_000;
     /// A top-up runs no calls: nothing for a sender's own code to burn.
@@ -205,7 +215,7 @@ contract DovizirPaymaster {
     uint256 internal constant SETTLE_GAS = 160_000;
 
     /// A move paid outside the ordinary budgets: once per account in this time,
-    /// and at most this many per sarraf per day (removed members share one).
+    /// and when the maintainer pays at most this many per group per day.
     uint256 public constant MOVE_COOLDOWN = 1 days;
     uint256 public constant MOVES_PER_DAY = 20;
     /// Maintainer-paid moves per account, for good.
@@ -264,7 +274,7 @@ contract DovizirPaymaster {
         uint256 usdtAmount;
         uint256 minCeloOut;
         bool move; // PAY_SECURITY / PAY_RESERVE on the move budget
-        address bucket; // whose daily move or security budget
+        address bucket; // which daily move or security budget
     }
 
     IEntryPointV06 public immutable entryPoint;
@@ -314,9 +324,9 @@ contract DovizirPaymaster {
     }
     mapping(address => Usage) public usageOf; // per sender
     mapping(address => Usage) public sarrafUsageOf; // per sarraf
-    mapping(address => Usage) public securityUsageOf; // maintainer-paid, per sarraf
-    mapping(address => uint256) public securityOpsUsed; // maintainer-paid, per account
-    mapping(address => Usage) public moveUsageOf; // moves, per sarraf
+    mapping(address => Usage) public securityUsageOf; // per group
+    mapping(address => uint256) public securityOpsUsed; // per account, for good
+    mapping(address => Usage) public moveUsageOf; // maintainer-paid, per group
     /// From when an account may have its next move paid outside its budgets.
     mapping(address => uint256) public nextMoveAt;
     mapping(address => uint256) public maintainerMovesUsed; // per account
@@ -394,10 +404,13 @@ contract DovizirPaymaster {
         c.maxFeePerGas = op.maxFeePerGas;
         c.maxPriorityFeePerGas = op.maxPriorityFeePerGas;
 
-        if (op.paymasterAndData.length > 20) {
+        bytes calldata extra = op.paymasterAndData[20:];
+        if (extra.length > 6) {
             validationData = _takeFuel(op, c);
         } else {
-            validationData = _sponsor(op, c);
+            uint256 validUntil = uint48(bytes6(extra));
+            require(validUntil != 0, "Paymaster: no end time");
+            validationData = _sponsor(op, c) | validUntil << 160;
         }
         context = abi.encode(c);
     }
@@ -435,28 +448,32 @@ contract DovizirPaymaster {
         // A desk pays for itself; a member's sarraf pays for the member.
         c.payer = member ? members.sarrafOf(op.sender) : op.sender;
         bool short = spendable(c.payer) < c.reserved;
-        // A member's move must not wait for a tank or a quota a sarraf can use up.
+        // A member's move, and its account security, must not wait for a tank or
+        // a quota that others (or a thief with its phone) can use up.
         if (
             member
                 && (short || usageOf[op.sender].count >= opsPerDay || sarrafUsageOf[c.payer].count >= sarrafOpsPerDay)
-                && _onlyMoves(op.callData)
-        ) return _move(op, c, c.payer);
-        if (short) {
-            require(member, "Paymaster: tank empty");
-            return _security(op, c, c.payer, true);
+        ) {
+            if (_onlyMoves(op.callData)) return _move(op, c, c.payer);
+            // With a tank that can pay, an account that has used up its security
+            // ops still has the ordinary path, from midnight.
+            if (
+                short
+                    || (
+                        securityOpsUsed[op.sender] < SECURITY_OPS_PER_ACCOUNT
+                            && _onlySecurityCalls(op.sender, op.callData, true)
+                    )
+            ) return _security(op, c, c.payer, true);
         }
+        require(!short, "Paymaster: tank empty");
         tankOf[c.payer] -= c.reserved;
         c.kind = PAY_TANK;
 
         // A desk's own ops count once, against its sarraf budget; a member's
         // count against its own budget AND its sarraf's (bounds Sybil members).
-        (bool deferA, uint64 dayA) = member ? _reserve(usageOf[op.sender], opsPerDay) : (false, uint64(0));
-        (bool deferB, uint64 dayB) = _reserve(sarrafUsageOf[c.payer], sarrafOpsPerDay);
-        if (deferA || deferB) {
-            uint256 day = deferA && deferB ? (dayA > dayB ? dayA : dayB) : (deferA ? dayA : dayB);
-            return _notBefore(day);
-        }
-        return 0;
+        uint256 dueA = member ? _reserve(usageOf[op.sender], opsPerDay) : 0;
+        uint256 dueB = _reserve(sarrafUsageOf[c.payer], sarrafOpsPerDay);
+        return (dueA > dueB ? dueA : dueB) << 208;
     }
 
     /// Account security the ordinary tank cannot pay: from the sarraf's locked
@@ -473,9 +490,8 @@ contract DovizirPaymaster {
         require(securityOpsUsed[op.sender] < SECURITY_OPS_PER_ACCOUNT, "Paymaster: tank empty");
         securityOpsUsed[op.sender] += 1;
         _fallbackPay(c, sarraf);
-        _setBucket(c, sarraf);
-        (bool deferred, uint64 day) = _reserve(securityUsageOf[c.bucket], SECURITY_OPS_PER_DAY);
-        return deferred ? _notBefore(day) : 0;
+        c.bucket = members.budgetOf(op.sender, c.kind == PAY_SECURITY);
+        return _reserve(securityUsageOf[c.bucket], SECURITY_OPS_PER_DAY) << 208;
     }
 
     /// Whether the op does nothing but one move to another sarraf.
@@ -493,9 +509,10 @@ contract DovizirPaymaster {
     /// the target takes moves. No clock is read (ERC-7562), so backing and a
     /// suspension in force are left to the call; one announced, like
     /// an announced end of the business approval, is refused here.
-    function _checkMove(address sender, bytes calldata callData) internal view returns (address from) {
+    function _checkMove(address sender, bytes calldata callData) internal view {
         Call memory call_ = _calls(callData)[0];
         bytes memory d = call_.data;
+        address from;
         address to;
         uint256 amount;
         assembly {
@@ -517,19 +534,20 @@ contract DovizirPaymaster {
         require(op.callGasLimit <= MOVE_CALL_GAS, "Paymaster: gas over cap");
         require(op.verificationGasLimit >= MIN_MOVE_VERIFICATION_GAS, "Paymaster: verification gas too low");
         require(!_movePending[op.sender], "Paymaster: move pending");
-        address from = _checkMove(op.sender, op.callData);
+        _checkMove(op.sender, op.callData);
         _movePending[op.sender] = true;
         _fallbackPay(c, sarraf);
+        c.move = true;
+        uint256 after_ = nextMoveAt[op.sender];
+        // What a sarraf's own tank pays is bounded by the cooldown alone: it
+        // must not use up the budget of the moves the maintainer pays.
         if (c.kind == PAY_SECURITY) {
             require(maintainerMovesUsed[op.sender] < MAINTAINER_MOVES_PER_ACCOUNT, "Paymaster: move limit");
             maintainerMovesUsed[op.sender] += 1;
+            c.bucket = members.budgetOf(op.sender, true);
+            uint256 due = _reserve(moveUsageOf[c.bucket], MOVES_PER_DAY);
+            if (due > after_) after_ = due;
         }
-        c.move = true;
-        // Accounts that are nobody's member count against the sarraf they leave.
-        _setBucket(c, sarraf != address(0) ? sarraf : from);
-        (bool deferred, uint64 day) = _reserve(moveUsageOf[c.bucket], MOVES_PER_DAY);
-        uint256 after_ = nextMoveAt[op.sender];
-        if (deferred && (day + uint256(1)) * 1 days > after_) after_ = (day + uint256(1)) * 1 days;
         return after_ << 208;
     }
 
@@ -543,12 +561,6 @@ contract DovizirPaymaster {
             c.kind = PAY_SECURITY;
         }
         c.payer = sarraf;
-    }
-
-    /// The daily budget of a {_fallbackPay} op: `sarraf`'s, or when the
-    /// maintainer pays, the one {MemberRegistry.budgetOf} names.
-    function _setBucket(Context memory c, address sarraf) internal view {
-        c.bucket = c.kind == PAY_SECURITY ? members.budgetOf(c.sender, sarraf) : sarraf;
     }
 
     /// A shop-escrow buyer must be able to report, dispute and appeal in time
@@ -579,12 +591,6 @@ contract DovizirPaymaster {
         _fallbackPay(c, judge);
         c.bucket = judge;
         return true;
-    }
-
-    /// validAfter = next midnight after the budget's day; validUntil 0 = no
-    /// expiry. v0.6 layout: aggregator | validUntil<<160 | validAfter<<208.
-    function _notBefore(uint256 day) internal pure returns (uint256) {
-        return ((day + 1) * 1 days) << 208;
     }
 
     function _reserveFund(uint256 amount) internal {
@@ -639,7 +645,7 @@ contract DovizirPaymaster {
             if (c.sender != c.payer) _roll(usageOf[c.sender], today);
             _roll(sarrafUsageOf[c.payer], today);
         } else if (c.move) {
-            _roll(moveUsageOf[c.bucket], today);
+            if (c.kind == PAY_SECURITY) _roll(moveUsageOf[c.bucket], today);
             nextMoveAt[c.sender] = block.timestamp + MOVE_COOLDOWN;
             _movePending[c.sender] = false;
         } else if (c.kind == PAY_SECURITY || c.kind == PAY_RESERVE) {
@@ -736,20 +742,22 @@ contract DovizirPaymaster {
         if (!ok || (ret.length != 0 && !abi.decode(ret, (bool)))) usdtOwed[to] += amount;
     }
 
-    /// Reserve one op. Returns (deferred, budgetDay). Reverts when both
-    /// today's and tomorrow's budgets are spent.
-    function _reserve(Usage storage u, uint256 limit) internal returns (bool, uint64) {
+    /// Reserve one op. Returns from when it may run (the op's validAfter): 0 =
+    /// now, else the midnight after the budget's day. Reverts when both today's
+    /// and tomorrow's budgets are spent. v0.6 validationData is
+    /// aggregator | validUntil<<160 | validAfter<<208.
+    function _reserve(Usage storage u, uint256 limit) internal returns (uint256) {
         if (u.count < limit) {
             unchecked {
                 u.count += 1;
             }
-            return (false, u.day);
+            return 0;
         }
         require(u.ahead < limit, "Paymaster: daily quota");
         unchecked {
             u.ahead += 1;
+            return (uint256(u.day) + 1) * 1 days;
         }
-        return (true, u.day);
     }
 
     /// First op seen on a new day: "ahead" reservations become today's. A

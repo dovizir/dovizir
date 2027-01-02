@@ -17,6 +17,7 @@ const require = createRequire(new URL("../../services/indexer/package.json", imp
 const { decodeFunctionData, encodeErrorResult } = require("viem");
 
 const PM = "0xa4e00cb342b36ec9fdc4b50b3d527c3643d4c49e";
+const END = "00006b49d200";
 const A = "0x1111111111111111111111111111111111111111";
 const B = "0x2222222222222222222222222222222222222222";
 const C = "0x3333333333333333333333333333333333333333";
@@ -46,7 +47,7 @@ test("attribution: only the sender's own validation is blamed", () => {
   for (const r of ["AA33 reverted: Paymaster: maintainer fund empty", "AA33 reverted: Paymaster: top-up off", "AA31 paymaster deposit too low"]) {
     assert.equal(attributeRevert(failedOp(r), fuel).blame, false, r);
   }
-  assert.equal(attributeRevert(failedOp("AA33 reverted (or OOG)"), op(A, { paymasterAndData: PM })).blame, false);
+  assert.equal(attributeRevert(failedOp("AA33 reverted (or OOG)"), op(A, { paymasterAndData: PM + END })).blame, false);
   assert.deepEqual(attributeRevert(validation(true)), { blame: true, why: "AA24 signature error" });
   assert.equal(attributeRevert(validation(false)).blame, false); // validates again: an Alto fault or an undone flip
   assert.equal(attributeRevert(null).blame, false);
@@ -55,9 +56,9 @@ test("attribution: only the sender's own validation is blamed", () => {
   assert.equal(revertData({ data: { data: "0xcd" } }), "0xcd");
   assert.equal(revertData({ message: "x" }), null);
   // the calldata round-trips the op as Alto's JSON gives it
-  const d = decodeFunctionData({ abi: EP_ABI, data: simulateCalldata(op(A, { nonce: "0x2a", paymasterAndData: PM })) });
+  const d = decodeFunctionData({ abi: EP_ABI, data: simulateCalldata(op(A, { nonce: "0x2a", paymasterAndData: PM + END })) });
   assert.equal(d.args[0].nonce, 42n);
-  assert.equal(d.args[0].paymasterAndData.toLowerCase(), PM);
+  assert.equal(d.args[0].paymasterAndData.toLowerCase(), PM + END);
 });
 
 test("penalty escalates 10 min → 1 h → 24 h, merges a burst, and is forgotten after 7 days", () => {
@@ -109,7 +110,7 @@ test("breaker: 5 reverts in 30 min admit only sponsored ops and known senders, t
   assert.equal(b.breakerOpen(), true);
   assert.ok(logs.some((m) => m.startsWith("BREAKER OPEN")));
   assert.match(b.admit(op(C)), /protective mode/); // a first-time self-paid stranger waits
-  assert.equal(b.admit(op(C, { paymasterAndData: PM })), null); // a sponsored op (a member) still goes
+  assert.equal(b.admit(op(C, { paymasterAndData: PM + END })), null); // a sponsored op (a member) still goes
   assert.equal(b.admit(op(B)), null); // a known sender still goes
   c.t += 31 * MIN;
   assert.equal(b.breakerOpen(), false);
@@ -120,7 +121,7 @@ test("tracker: the culprit of a reverted bundle is penalised, the resubmitted by
   const c = clock();
   const b = makeBook({ paymaster: PM, now: c.now });
   const attacker = op(A, { nonce: "0x5" });
-  const bystander = op(B, { paymasterAndData: PM });
+  const bystander = op(B, { paymasterAndData: PM + END });
   b.track(h(1), attacker);
   b.track(h(2), bystander);
   const st = { [h(1)]: { status: "submitted", transactionHash: h(77) }, [h(2)]: { status: "submitted", transactionHash: h(77) } };

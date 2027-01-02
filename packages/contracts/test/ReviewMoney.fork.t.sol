@@ -93,7 +93,7 @@ contract ReviewMoneyForkTest is Test {
         op.preVerificationGas = pvg;
         op.maxFeePerGas = dep.maxFeePerGas(); // at the paymaster's caps
         op.maxPriorityFeePerGas = dep.maxPriorityFeePerGas();
-        op.paymasterAndData = abi.encodePacked(address(v.paymaster));
+        op.paymasterAndData = abi.encodePacked(address(v.paymaster), uint48(block.timestamp + 10 minutes));
         (uint8 vv, bytes32 r, bytes32 s) = vm.sign(pk, EP.getUserOpHash(op));
         op.signature = abi.encode(SignatureWrapper(0, abi.encodePacked(r, s, vv)));
     }
@@ -200,12 +200,13 @@ contract ReviewMoneyForkTest is Test {
         UserOperation memory op;
         op.sender = acct;
         op.verificationGasLimit = 150_000;
+        op.paymasterAndData = abi.encodePacked(address(v.paymaster), uint48(block.timestamp + 10 minutes));
         op.callData = abi.encodeWithSelector(
             EXECUTE, address(v.recoveryModule), 0, abi.encodeCall(RecoveryModule.cancel, (acct))
         );
         vm.prank(address(EP));
         (, uint256 vd) = v.paymaster.validatePaymasterUserOp(op, bytes32(0), 0.001 ether);
-        assertEq(vd, 0, "veto sponsored");
+        assertEq(vd >> 208, 0, "veto sponsored");
         // ...and once it lands (the account itself calls cancel), there is nothing to execute.
         vm.prank(acct);
         v.recoveryModule.cancel(acct);

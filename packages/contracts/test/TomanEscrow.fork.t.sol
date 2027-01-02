@@ -97,7 +97,7 @@ contract TomanEscrowForkTest is Test {
         op.preVerificationGas = 60_000;
         op.maxFeePerGas = dep.maxFeePerGas();
         op.maxPriorityFeePerGas = dep.maxPriorityFeePerGas();
-        op.paymasterAndData = abi.encodePacked(address(v.paymaster));
+        op.paymasterAndData = abi.encodePacked(address(v.paymaster), uint48(block.timestamp + 10 minutes));
         (uint8 vv, bytes32 r, bytes32 s) = vm.sign(pk, EP.getUserOpHash(op));
         op.signature = abi.encode(SignatureWrapper(0, abi.encodePacked(r, s, vv)));
         ops = new UserOperation[](1);
