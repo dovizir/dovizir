@@ -27,6 +27,7 @@ const CONTRACTS = {
   ShopEscrow: "shopEscrowAbi",
   PurchaseInsurance: "purchaseInsuranceAbi",
   TomanEscrow: "tomanEscrowAbi",
+  SealedPay: "sealedPayAbi",
 };
 
 mkdirSync(abiDir, { recursive: true });

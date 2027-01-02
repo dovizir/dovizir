@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslations } from "next-intl";
 import { useAccount, useWriteContract } from "wagmi";
-import { formatIou, iouTokenAbi, parseIou, trancheId } from "@dovizir/sdk";
+import { formatIou, iouTokenAbi, MIN_SEALED_AMOUNT, parseIou, trancheId } from "@dovizir/sdk";
 import { AmountField } from "@/components/amount-field";
 import { RecipientBlockedNote } from "@/components/recovery/holding-note";
 import { useRecipientBlocked } from "@/lib/recovery/state";
@@ -13,9 +13,13 @@ import { V1hConfirmPayment } from "@/components/v1h-confirm-payment";
 import { useAddresses } from "@/lib/hooks/use-addresses";
 import { useIouBalance } from "@/lib/hooks/use-iou-balance";
 import { useMySarraf } from "@/lib/v1c/hooks";
-import { classifyRecipient, DirectoryError, useResolve, type DirectoryProblem, type Recipient } from "@/lib/directory";
+import { classifyRecipient, DirectoryError, useResolve, useSeal, type DirectoryProblem, type Recipient } from "@/lib/directory";
 import { parsePayInput } from "@/lib/v1c/pay-link";
 import { rememberPaid, type Paid } from "@/lib/v1h/recipient";
+import { SEALED_PAY, SEALED_PAY_ADDRESS } from "@/lib/sealed/flag";
+import { addSealed, type SealedItem } from "@/lib/sealed/pending";
+import { useSealed } from "@/lib/sealed/use-sealed";
+import { SealedPayments } from "@/components/sealed-payment";
 
 const HAS_ADDRESS = /0x[0-9a-fA-F]{40}/;
 
@@ -33,14 +37,17 @@ export function V1cPay({ initial }: { initial: { to: string; amount: string; mem
   const [amount, setAmount] = useState(initial.amount);
   const [memo, setMemo] = useState(initial.memo);
   const [scanning, setScanning] = useState(false);
-  const [status, setStatus] = useState<"idle" | "looking" | "busy" | "done" | "error">("idle");
+  const [status, setStatus] = useState<"idle" | "looking" | "busy" | "sealed" | "done" | "error">("idle");
   const resolve = useResolve();
+  const askSeal = useSeal();
+  const sealed = useSealed();
+  const [sent, setSent] = useState<SealedItem | null>(null);
   const target = classifyRecipient(to);
-  const [problem, setProblem] = useState<DirectoryProblem | null>(null);
+  const [problem, setProblem] = useState<DirectoryProblem | "tooSmall" | null>(null);
   const [paidTo, setPaidTo] = useState("");
-  // What the person is being asked to confirm, frozen: a later change of the
-  // handle cannot change where the money goes.
-  const [confirming, setConfirming] = useState<{ recipient: Recipient; amount: bigint } | null>(null);
+  // What the person is being asked to confirm, frozen. If the handle moves
+  // before the payment is sealed, its `ref` no longer fits and nothing is sent.
+  const [confirming, setConfirming] = useState<{ q: string; recipient: Recipient; amount: bigint } | null>(null);
 
   const amt = (() => {
     try {
@@ -76,7 +83,9 @@ export function V1cPay({ initial }: { initial: { to: string; amount: string; mem
     setProblem(null);
     try {
       const recipient = await resolve(target.q);
-      setConfirming({ recipient, amount: amt });
+      if (!recipient.account && !SEALED_PAY) setProblem("unavailable");
+      else if (!recipient.account && amt < MIN_SEALED_AMOUNT) setProblem("tooSmall");
+      else setConfirming({ q: target.q, recipient, amount: amt });
       setStatus("idle");
     } catch (e) {
       setProblem(e instanceof DirectoryError ? e.problem : "unavailable");
@@ -86,28 +95,51 @@ export function V1cPay({ initial }: { initial: { to: string; amount: string; mem
 
   async function pay(recipient: Paid) {
     if (!confirming || !address) return;
-    const { amount: value } = confirming;
-    const dest = confirming.recipient.account;
+    const { q, recipient: to, amount: value } = confirming;
     setConfirming(null);
     setStatus("busy");
     try {
       // v1: one sarraf, so the user's tranche is their sarraf's; fall back to the largest held tranche.
       const id = sarraf ? trancheId(sarraf) : byTranche[0]?.id;
       if (id === undefined) throw new Error("no tranche");
-      await writeContractAsync({
-        address: addresses.iouToken,
-        abi: iouTokenAbi,
-        functionName: "safeTransferFrom",
-        args: [address, dest, id, value, "0x"],
-      });
-      rememberPaid(address, recipient);
       setPaidTo(recipient.handle ? `@${recipient.handle}` : "");
-      setStatus("done");
-    } catch {
-      setStatus("error");
+      const transfer = (dest: `0x${string}`, data: `0x${string}`) =>
+        writeContractAsync({ address: addresses.iouToken, abi: iouTokenAbi, functionName: "safeTransferFrom", args: [address, dest, id, value, data] });
+      if (to.account) {
+        await transfer(to.account, "0x");
+        rememberPaid(address, recipient);
+        setStatus("done");
+        return;
+      }
+      const seal = await askSeal({ q, ref: to.ref, id, amount: value });
+      const item: SealedItem = { seal, id: id.toString(), amount: value.toString(), ...recipient, at: Math.floor(Date.now() / 1000) };
+      // Kept before the money leaves: whatever happens next, it can be taken back.
+      addSealed(address, item);
+      await transfer(SEALED_PAY_ADDRESS, seal);
+      setSent(item);
+      setStatus("sealed");
+      void sealed.refetch();
+    } catch (e) {
+      if (e instanceof DirectoryError) {
+        setProblem(e.problem);
+        setStatus("idle");
+      } else setStatus("error");
     }
   }
 
+  // Arrived = the contract said so, and it is off this phone's list.
+  const arrived = status === "sealed" && !!sent && sealed.rows.some((r) => r.item.seal === sent.seal && r.status.kind === "delivered");
+  useEffect(() => {
+    if (arrived) setStatus("done");
+  }, [arrived]);
+  if (status === "sealed") {
+    return (
+      <div className="flex flex-col gap-md">
+        <SealedPayments sending />
+        <Link to="/" className="text-center text-sm text-primary">{t("backHome")}</Link>
+      </div>
+    );
+  }
   if (status === "done") {
     return (
       <section className="flex flex-col gap-md rounded-lg bg-surface p-xl text-center shadow-card">
@@ -138,7 +170,7 @@ export function V1cPay({ initial }: { initial: { to: string; amount: string; mem
           placeholder={t("payToPlaceholder")}
           className="w-full rounded-md border border-border bg-surface-alt px-lg py-md text-sm text-foreground outline-none placeholder:text-muted focus:border-focus"
         />
-        {problem && <p className="mt-xs text-xs text-danger">{t(`lookup_${problem}`)}</p>}
+        {problem && <p role="alert" className="mt-xs text-xs text-danger">{t(`lookup_${problem}`)}</p>}
         {(target.kind === "invalid" || oldLink) && <p className="mt-xs text-xs text-danger">{t("badRecipient")}</p>}
       </div>
       {scanning ? (

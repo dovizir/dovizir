@@ -43,6 +43,7 @@ else
   # The qa sarraf and seed personas are plain keys (never any recovery words):
   # exempt from the no-words limit on this dev chain only.
   (cd "$C" && PRIVATE_KEY="$DEPLOYER_KEY" MAINTAINER="$MAINTAINER" \
+     SEAL_OPENER="$(RPC_URL="$RPC" node "$REPO/ops/prod/seal-opener.mjs")" \
      RECOVERY_SIGNER="$(cast wallet address --private-key "$RECOVERY_KEY")" DEV_WORDS_EXEMPT="$SARRAF,$PERSONAS" \
      forge script script/DeployV1.s.sol:DeployV1 --rpc-url "$RPC" --broadcast \
      >"$QA_LOGS/deploy.log" 2>&1) || { tail -20 "$QA_LOGS/deploy.log"; exit 1; }

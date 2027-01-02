@@ -96,6 +96,7 @@ function RepRow({ r }: { r: SarrafRep }) {
 
 export default function DeskRepresentativesPage() {
   const t = useTranslations("toman.desk");
+  const tv = useTranslations("v1d");
   const tu = useTranslations("v1ui");
   const errorText = useTomanErrorText();
   const signer = useTomanSigner();
@@ -144,6 +145,7 @@ export default function DeskRepresentativesPage() {
             <input dir="ltr" data-testid="reps-appoint-who" className={inputCls} value={who} onChange={(e) => setWho(e.target.value)} placeholder={tu("handleOrAddress")} />
           </Field>
           {target.state === "notFound" || target.state === "invalid" ? <p className="text-xs text-danger">{t("noSuch")}</p> : null}
+          {target.state === "notYours" ? <p className="text-xs text-danger">{tv("notYourMember")}</p> : null}
           <Field label={t("kindLabel")}>
             <select data-testid="reps-kind" className={inputCls} value={kind} onChange={(e) => setKind(e.target.value as TomanRepKind)}>
               <option value="shop">{t("kind.shop")}</option>

@@ -18,7 +18,7 @@ access are not available to automation.
 ## 0. What you need
 | Item | Notes |
 |---|---|
-| Deployer wallet (Ledger or `cast wallet import deployer`) | hold about 10 CELO (the script refuses under 5); used once: about 14M gas, about 2.8 CELO at 200 gwei; forge's own estimate, with its gas and fee headroom, is about 7.2 CELO |
+| Deployer wallet (Ledger or `cast wallet import deployer`) | hold about 15 CELO (the script refuses under 10); used once: about 37M gas, about 7.5 CELO at 200 gwei; forge's own estimate has 30% gas and twice the fee as headroom |
 | Maintainer wallet (Ledger / Safe) | owns caps, pause, its own paymaster balance, the top-up swap, treasury payouts; ≠ deployer |
 | Business approver wallet | approves checked businesses, which certification needs; ≠ maintainer, deployer and recovery signer ("Account recovery" below) |
 | Paid Celo RPC | for Alto + the indexer (forno.celo.org works for reads; Alto runs unsafe mode, so `debug_traceCall` is not needed) |
@@ -80,6 +80,14 @@ the USDT, less 0.50 if the tank cannot pay the gas; `withdrawUsdt(to)` collects 
 - **From Tron.** The desk's "Add from Tron" builds Tether's Legacy Mesh send (Tron `TFG4wBaDQ8sHWWP1ACeSGnoNR6RRzevLPt`
   to Celo `0xf10E161027410128E63E75D0200Fb6d34b2db243`) for the sarraf's own Tron wallet. The CSP allows
   `https://api.trongrid.io` for it. **Before announcing it, send a small real amount once** and see it arrive.
+
+### Sealed payments
+Members pay each other through `SealedPay` (`docs/design/sealed-pay.md`); the indexer opens each payment.
+- **Key.** `ops/prod/env.sh` generates `SEAL_OPENER_KEY` once into `indexer-secrets.env`. It holds no money and can only deliver a payment to its sealed account or return it. Back it up with the other secrets.
+- **Address.** Before the deploy, print the key's account and pass it on as `SEAL_OPENER`:
+  `( set -a; . ~/.dovizir-prod/indexer-secrets.env; set +a; RPC_URL=… node ops/prod/seal-opener.mjs )`. If it was unset at deploy, members cannot pay each other until the maintainer calls `SealedPay.setOpener(address)`.
+- **Check.** The indexer compares the two when it starts and while it runs. Its log says `[sealed-pay] on, opening from …`, or `[sealed-pay] OFF` with both addresses; until they match it hands out no seals.
+- **Lost or stolen key.** Delete its line, source `env.sh` again, call `setOpener` with the new address and restart the indexer.
 
 ### Account recovery
 - **Business approver.** `BUSINESS_APPROVER=0x… ops/prod/deploy-mainnet.sh` names the wallet that approves checked businesses (`SarrafRegistry.approveBusiness`): never the maintainer's, the deployer's or the recovery signer's. The deployment does not start without it on any public chain, and `verify-deployment.mjs` fails if it is unset, the maintainer or the deployer. The maintainer replaces a lost or stolen key with `setBusinessApprover(address)`. It can approve and withdraw approvals, nothing else.

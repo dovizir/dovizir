@@ -4,13 +4,13 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { useAccount, usePublicClient } from "wagmi";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { iouTokenAbi, parseIou, shopEscrowAbi, shopOrderData } from "@dovizir/sdk";
+import { useAccount } from "wagmi";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { iouTokenAbi, parseIou, shopOrderData } from "@dovizir/sdk";
 import { Card, Field, Msg, btnCls, inputCls } from "@/components/v1d-ui";
 import { Amount, ShopTxStatus } from "@/components/shop/ui";
 import { useAddresses, useIouBalance } from "@/lib/hooks";
-import { useAccountInput } from "@/lib/v1d/use-account-input";
+import { useShopTarget } from "@/lib/shop/target";
 import { useTx } from "@/lib/v1d/use-v1d";
 import { indexer } from "@/lib/indexer";
 import { sarrafLabel } from "@/lib/directory";
@@ -24,7 +24,6 @@ export default function NewShopOrderPage() {
   const qc = useQueryClient();
   const { address } = useAccount();
   const { addresses } = useAddresses();
-  const pc = usePublicClient();
   const note = useShopNote();
   const tx = useTx();
   const { byTranche } = useIouBalance();
@@ -34,19 +33,7 @@ export default function NewShopOrderPage() {
   const [pick, setPick] = useState(0);
   const [failed, setFailed] = useState(false);
 
-  const target = useAccountInput(who, { addresses: false });
-  const shop = useQuery({
-    queryKey: ["shop-open", target.address],
-    enabled: !!pc && !!target.address,
-    queryFn: async () => {
-      const c = { address: SHOP_ESCROW_ADDRESS, abi: shopEscrowAbi } as const;
-      const [open, record] = await Promise.all([
-        pc!.readContract({ ...c, functionName: "isOpen", args: [target.address!] }),
-        pc!.readContract({ ...c, functionName: "shops", args: [target.address!] }),
-      ]);
-      return { open, shipDays: Number(record[1]) };
-    },
-  });
+  const { shop, notFound } = useShopTarget(who);
   const names = useQueries({
     queries: byTranche.map((tr) => ({
       queryKey: ["sarraf-profile", tr.sarraf],
@@ -65,8 +52,8 @@ export default function NewShopOrderPage() {
   })();
   const tranche = byTranche[pick] ?? byTranche[0];
   const enough = !!tranche && value > 0n && value <= tranche.balance;
-  const self = !!target.address && target.address.toLowerCase() === address?.toLowerCase();
-  const ready = !!shop.data?.open && !self && enough && details.trim() !== "" && tx.state.status !== "pending";
+  const self = !!shop?.self;
+  const ready = !!shop?.open && !self && enough && details.trim() !== "" && tx.state.status !== "pending";
 
   async function pay() {
     setFailed(false);
@@ -81,7 +68,7 @@ export default function NewShopOrderPage() {
       address: addresses.iouToken,
       abi: iouTokenAbi,
       functionName: "safeTransferFrom",
-      args: [address!, SHOP_ESCROW_ADDRESS, BigInt(tranche!.sarraf), value, shopOrderData(target.address!, ref, shop.data!.shipDays)],
+      args: [address!, SHOP_ESCROW_ADDRESS, BigInt(tranche!.sarraf), value, shopOrderData(shop!.account!, ref, shop!.shipDays!)],
     });
     if (hash) {
       void qc.invalidateQueries({ queryKey: ["shop-me"] });
@@ -98,10 +85,10 @@ export default function NewShopOrderPage() {
           <Field label={t("shopHandle")}>
             <input dir="ltr" autoCapitalize="none" data-testid="shop-who" className={inputCls} value={who} onChange={(e) => setWho(e.target.value)} />
           </Field>
-          {target.state === "notFound" ? <Msg tone="danger">{t("noSuchShop")}</Msg> : null}
-          {shop.data && !shop.data.open ? <Msg tone="danger">{t("errNotShop")}</Msg> : null}
+          {notFound ? <Msg tone="danger">{t("noSuchShop")}</Msg> : null}
+          {shop && !shop.open && !self ? <Msg tone="danger">{t("errNotShop")}</Msg> : null}
           {self ? <Msg tone="danger">{t("ownShop")}</Msg> : null}
-          {shop.data?.open && !self ? <Msg tone="success">{t("shipsWithin", { days: shop.data.shipDays })}</Msg> : null}
+          {shop?.open && !self ? <Msg tone="success">{t("shipsWithin", { days: shop.shipDays! })}</Msg> : null}
           {byTranche.length > 1 ? (
             <Field label={t("fromSarraf")}>
               <select className={inputCls} value={pick} onChange={(e) => setPick(Number(e.target.value))}>

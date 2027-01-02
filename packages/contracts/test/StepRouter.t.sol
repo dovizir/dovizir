@@ -363,6 +363,28 @@ contract StepRouterTest is PaymasterBase {
         assertEq(router.maintainerStepsOn(sarrafA, block.timestamp / 1 days), 0);
     }
 
+    /// A step the tank covers is charged like any op; what is held back for
+    /// account security is used only when nothing else is left.
+    function test_toman_coveredStep_leavesTheReserve() public {
+        uint256 held = pm.RESERVE_PER_MEMBER();
+        pm.depositLocked{value: held}(sarrafA);
+        uint256 id = _sentSale();
+        vm.prank(sarrafA);
+        registry.removeMember(cust); // one member left
+        uint256 free = pm.withdrawable(sarrafA);
+        uint256 cost = _run(_op(cust, _disputeCall(id)));
+        assertEq(pm.lockedOf(sarrafA), held);
+        assertLe(pm.withdrawable(sarrafA), free - cost);
+
+        vm.prank(sarrafA);
+        pm.withdraw(payable(sarrafA), type(uint256).max);
+        uint256 fund = pm.maintainerFund();
+        cost = _run(_op(cust, _disputeCall(id)));
+        assertLe(pm.lockedOf(sarrafA), held - cost);
+        assertEq(pm.maintainerFund(), fund);
+        assertEq(router.maintainerStepsOn(sarrafA, block.timestamp / 1 days), 1, "counted for the sarraf");
+    }
+
     // ----------------------------------------------------------------- shop
 
     function _falselyDelivered() internal returns (uint256 id) {

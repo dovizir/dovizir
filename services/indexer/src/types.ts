@@ -24,6 +24,7 @@ export type ContractName =
   | "recoveryModule"
   | "costTreasury"
   | "shopEscrow"
+  | "sealedPay"
   | "protocolGuard"
   | "paymaster"
   | "entryPoint";

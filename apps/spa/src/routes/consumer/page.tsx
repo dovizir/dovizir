@@ -25,6 +25,7 @@ import { V1hRecoveryOnboarding } from "@/components/v1h-recovery-onboarding";
 import { MigrateBanner } from "@/components/v1ef-migrate";
 import { useIsMember, useSponsorCheck } from "@/lib/v1c/hooks";
 import { SHOP_ESCROW } from "@/lib/shop/flag";
+import { SealedPayments } from "@/components/sealed-payment";
 import { TOMAN } from "@/lib/toman/flag";
 import { TomanHomeLinks } from "@/components/toman/home-links";
 import { AwaitingAnswers } from "@/components/toman/answer";
@@ -216,6 +217,8 @@ export default function HomePage() {
 
       {/* v1: every transfer is sponsored — no daily "friendly transfer" quota card. */}
 
+      <SealedPayments />
+
       <section>
         <h2 className="mb-md text-lg font-medium text-foreground">
           {t("activityTitle")}
@@ -247,6 +250,8 @@ export default function HomePage() {
                       {item.party.kind === "protocol" ||
                       (item.direction === "in" && item.party.kind === "sarraf" && backer && item.party.slug === sarrafSlug(backer as Hex)) ? (
                         item.direction === "in" ? t("activityIssued") : t("activityRedeemed")
+                      ) : item.party.kind === "waiting" ? (
+                        t("activityWaiting")
                       ) : item.party.kind === "sarraf" ? (
                         item.party.name ?? <span dir="ltr">{item.party.handle ? `@${item.party.handle}` : item.party.slug}</span>
                       ) : item.party.handle ? (

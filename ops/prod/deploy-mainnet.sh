@@ -13,6 +13,8 @@
 # Optional: RECOVERY_SIGNER (the dedicated wallet that signs Dovizir's phone + email
 #           recoveries; NOT the maintainer or deployer. Unset = that recovery is off
 #           until the maintainer calls RecoveryModule.setDovizirRecoverer),
+#           SEAL_OPENER (the server's account that opens sealed payments, printed by
+#           ops/prod/seal-opener.mjs; unset = none until SealedPay.setOpener),
 #           USDT (default: Tether's USDT on Celo / Base; REQUIRED on testnets — a 6-dp
 #           test token), ETHERSCAN_API_KEY (Celoscan/Basescan; verifies sources).
 #
@@ -38,7 +40,7 @@ OVERRIDES=(TWAB_WINDOW ENTRYPOINT CB_FACTORY WALLET_CAP SARRAF_CAP OPS_PER_DAY M
 CHAIN=$(cast chain-id --rpc-url "$RPC_URL")
 case "$CHAIN" in
   42220)    NAME="Celo MAINNET"; SYM=CELO; MAINNET=1; USDT="${USDT:-0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e}"
-            MIN_BAL=5000000000000000000; STAKE=100; DEPOSIT=100;;   # ~14M gas at 200 gwei ≈ 2.8 CELO; hold ~10
+            MIN_BAL=10000000000000000000; STAKE=100; DEPOSIT=100;;   # 37M gas at 200 gwei ≈ 7.5 CELO; hold ~15
   11142220) NAME="Celo Sepolia"; SYM=CELO; MAINNET=0; MIN_BAL=5000000000000000000; STAKE=10; DEPOSIT=20;;
   8453)     NAME="Base MAINNET"; SYM=ETH; MAINNET=1; USDT="${USDT:-0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2}"
             MIN_BAL=3000000000000000; STAKE=0.05; DEPOSIT=0.2;;
@@ -63,6 +65,12 @@ fail() { echo "  ✗ $*"; exit 1; }
 echo "  ✓ USDT $USDT: $(cast call "$USDT" "symbol()(string)" --rpc-url "$RPC_URL"), 6 decimals"
 DEPLOYER_ADDR=$(cd "$C" && cast wallet address $DEPLOYER)
 [ "${DEPLOYER_ADDR,,}" != "${MAINTAINER,,}" ] || fail "MAINTAINER must differ from the deployer"
+if [ -n "${SEAL_OPENER:-}" ]; then
+  export SEAL_OPENER
+  echo "  ✓ sealed payments are opened by $SEAL_OPENER"
+else
+  echo "  ! SEAL_OPENER unset (ops/prod/seal-opener.mjs prints it): members cannot pay each other until the maintainer calls SealedPay.setOpener"
+fi
 if [ -n "${RECOVERY_SIGNER:-}" ]; then
   [ "${RECOVERY_SIGNER,,}" != "${MAINTAINER,,}" ] && [ "${RECOVERY_SIGNER,,}" != "${DEPLOYER_ADDR,,}" ] \
     || fail "RECOVERY_SIGNER must be its own wallet (not the maintainer or deployer)"
@@ -80,7 +88,7 @@ BAL=$(cast balance "$DEPLOYER_ADDR" --rpc-url "$RPC_URL")
 echo "  ✓ deployer $DEPLOYER_ADDR balance $(cast from-wei "$BAL") $SYM; maintainer $MAINTAINER"
 # Wei amounts overflow bash integers above ~9.2 CELO: compare them as decimal strings.
 gt() { [ ${#1} -gt ${#2} ] || { [ ${#1} -eq ${#2} ] && [[ "$1" > "$2" ]]; }; }
-gt "$BAL" "$MIN_BAL" || fail "deployer needs ≥ $(cast from-wei $MIN_BAL) $SYM (≈14M gas)"
+gt "$BAL" "$MIN_BAL" || fail "deployer needs ≥ $(cast from-wei $MIN_BAL) $SYM (≈37M gas)"
 
 echo "== simulation against live $NAME state (nothing is sent)"
 (cd "$C" && MAINTAINER="$MAINTAINER" USDT="$USDT" forge script script/DeployV1.s.sol:DeployV1 \

@@ -12,10 +12,12 @@ const wallet = { write: vi.fn(), sign: vi.fn() };
 vi.mock("wagmi", async (orig) => ({
   ...(await orig<object>()),
   useAccount: () => ({ address: ME, isConnected: true }),
+  useConfig: () => ({}),
   usePublicClient: () => ({ waitForTransactionReceipt: async () => ({ status: "success" }) }),
   useWriteContract: () => ({ writeContractAsync: wallet.write }),
   useSignTypedData: () => ({ signTypedDataAsync: wallet.sign }),
 }));
+vi.mock("@/lib/connected", () => ({ whenConnected: async () => {} }));
 vi.mock("next-intl", () => ({ useTranslations: () => (k: string, v?: object) => (v ? `${k} ${JSON.stringify(v)}` : k), useLocale: () => "en" }));
 vi.mock("@tanstack/react-query", async (orig) => ({
   ...(await orig<object>()),

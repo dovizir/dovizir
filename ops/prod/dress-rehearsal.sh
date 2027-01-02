@@ -93,7 +93,9 @@ trap cleanup EXIT
 fail() { echo "   ✗ $*"; exit 1; }
 
 echo "== 1. fork Celo mainnet → $RPC (block time 1 s, base fee held at 200 gwei)"
-anvil --fork-url "$FORK_URL" --port "$APORT" --block-time 1 --base-fee "$BASE_FEE" --silent > "$T/anvil.log" 2>&1 & ANVIL_PID=$!
+# A few blocks back: the public node is several servers, and not all have the newest block yet.
+FORK_BLOCK=$(( $(cast block-number --rpc-url "$FORK_URL") - 10 ))
+anvil --fork-url "$FORK_URL" --fork-block-number "$FORK_BLOCK" --port "$APORT" --block-time 1 --base-fee "$BASE_FEE" --silent > "$T/anvil.log" 2>&1 & ANVIL_PID=$!
 for _ in $(seq 90); do cast chain-id --rpc-url "$RPC" >/dev/null 2>&1 && break; sleep 1; done
 [ "$(cast chain-id --rpc-url "$RPC")" = 42220 ] || fail "fork is not chain 42220"
 # Celo's base fee does not decay on empty blocks the way anvil's EIP-1559 does.
@@ -113,7 +115,11 @@ done
 echo "== 2. deploy-mainnet.sh (throwaway keystore; typed confirmation piped in)"
 PW="$T/keystore/password"; ( umask 077; openssl rand -hex 16 > "$PW" )
 cast wallet import deployer --private-key "$DEPLOYER_KEY" --keystore-dir "$T/keystore" --unsafe-password "$(cat "$PW")" >/dev/null
-echo "DEPLOY 42220" | RPC_URL="$RPC" MAINTAINER="$MAINTAINER" BUSINESS_APPROVER="$APPROVER" \
+# README "Sealed payments": env.sh generates the opener's key (throwaway here), and
+# the deployment names its account.
+SEAL_OPENER=$(bash -c 'source "$1/ops/prod/env.sh"; set -a; source "$PROD_SECRETS/indexer-secrets.env"; RPC_URL="$2" node "$1/ops/prod/seal-opener.mjs"' _ "$REPO" "$RPC") \
+  || fail "seal-opener.mjs"
+echo "DEPLOY 42220" | RPC_URL="$RPC" MAINTAINER="$MAINTAINER" BUSINESS_APPROVER="$APPROVER" SEAL_OPENER="$SEAL_OPENER" \
   DEPLOYER="--keystore $T/keystore/deployer --password-file $PW" \
   "$REPO/ops/prod/deploy-mainnet.sh" > "$T/deploy.log" 2>&1 || { tail -40 "$T/deploy.log"; fail "deploy-mainnet.sh failed"; }
 grep -E "^  [✓!✗]|deploy block|wrote" "$T/deploy.log" | sed 's/^/   /' | tail -12
@@ -164,6 +170,9 @@ jrpc() { "${CURL[@]}" -X POST -H 'content-type: application/json' -d "{\"jsonrpc
 for _ in $(seq 120); do jrpc "$ROOT/_bundler/rpc" eth_supportedEntryPoints >/dev/null 2>&1 && break; sleep 1; done
 for _ in $(seq 60); do "${CURL[@]}" "$ROOT/_indexer/health" >/dev/null 2>&1 && break; sleep 1; done
 "$REPO/ops/prod/stack.sh" status | sed 's/^/   /'
+for _ in $(seq 30); do grep -iq "^\[sealed-pay\] on, opening from $SEAL_OPENER" "$PROD_HOME/logs/indexer.log" && break; sleep 1; done
+grep -iq "^\[sealed-pay\] on, opening from $SEAL_OPENER" "$PROD_HOME/logs/indexer.log" || fail "sealed payments are off: $(grep -m1 'sealed-pay' "$PROD_HOME/logs/indexer.log")"
+echo "   ✓ sealed payments on, opened by $SEAL_OPENER"
 
 echo "== 5b. the bundler is production's: guard public, Alto private, stack.sh's flags"
 APID=$(cat "$PROD_HOME/state/bundler.pid"); GPID=$(cat "$PROD_HOME/state/guard.pid")

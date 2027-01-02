@@ -63,7 +63,8 @@
     "balanceHintNamed": "{name} havalesi, kilitli USDT ile 1:1 teminatlı",
     "activityIssued": "Sarrafınızda nakit yatırma",
     "activityRedeemed": "Sarrafınızda bozduruldu",
-    "activityMember": "Bir Dovizir üyesi"
+    "activityMember": "Bir Dovizir üyesi",
+    "activityWaiting": "Yolda"
   },
   "deposit": {
     "title": "Yatır",
@@ -667,6 +668,10 @@
     "lookup_forbidden": "Yalnızca onaylı üyeler kişi arayabilir.",
     "lookup_taken": "Zaten kullanılıyor.",
     "lookup_unavailable": "Sunucuya ulaşılamıyor. Bağlantınızı kontrol edip tekrar deneyin.",
+    "lookup_changed": "Bu ad artık başka bir hesaba ait. Kişiye sorun ve baştan başlayın.",
+    "lookup_dayLimit": "Bir günde yapılabilecek ödeme sayısına ulaştınız. Yarın tekrar deneyin.",
+    "lookup_tooSmall": "Başka birine en küçük ödeme 0.10 USDT'dir.",
+    "showCheckCode": "Kontrol kodumu göster",
     "showCode": "Kodumu göster",
     "showCodeHint": "Alma kodunuzu göstermek için parmak izi veya yüzünüzle onaylayın.",
     "yourCheckCode": "Kontrol kodunuz",
@@ -728,6 +733,7 @@
     "notChosen": "Bu hesap sizi kurtarıcı olarak seçmedi, bu yüzden onu kurtaramazsınız.",
     "notYetEligible": "7 günlük ortalamanız henüz tabanın altında.",
     "notYourMember": "Bu hesap üyelerinizden biri değil.",
+    "addNotYours": "Bu kişi başka bir sarrafta. O sarraftan ayrıldıktan sonra ekleyebilirsiniz.",
     "orTwoFields": "Ya da iki parçayı ayrı ayrı girin:",
     "overrideCap": "Özel limit (USDT)",
     "overrides": "Hesaba özel limit",
@@ -1323,7 +1329,7 @@
       "pay": {
         "title": "Ödeme yapmak ve almak",
         "summary": "@kullanıcı adı veya QR koduyla para gönderin.",
-        "body": "**Ödemek için:** **Öde** düğmesine dokunun, kişinin @kullanıcı adını girin veya QR kodunu tarayın, tutarı yazın ve **Şimdi öde** düğmesine dokunun. Parmak izinizle veya yüzünüzle onaylayın.\n\n**Almak için:** **Al** düğmesine dokunup kodunuzu gösterin ya da kişiye @kullanıcı adınızı söyleyin. Dükkânlar kodlarını çıkartma olarak yazdırabilir.\n\nPara göndermek ve ödemek ücretsizdir: ağ ücreti ödemek için hiçbir şey satın almanız gerekmez. Bir hesabın günde yapabileceği işlem sayısının bir sınırı vardır; sınıra ulaşırsanız ertesi gün tekrar deneyin.\n\n**Ödemeden önce @kullanıcı adını kontrol edin.** Yapılan ödeme geri alınamaz."
+        "body": "**Ödemek için:** **Öde** düğmesine dokunun, kişinin @kullanıcı adını girin veya QR kodunu tarayın, tutarı yazın ve **Şimdi öde** düğmesine dokunun. Parmak izinizle veya yüzünüzle onaylayın.\n\n**Almak için:** **Al** düğmesine dokunup kodunuzu gösterin ya da kişiye @kullanıcı adınızı söyleyin. Dükkânlar kodlarını çıkartma olarak yazdırabilir.\n\nPara göndermek ve ödemek ücretsizdir: ağ ücreti ödemek için hiçbir şey satın almanız gerekmez. Bir hesabın günde yapabileceği işlem sayısının bir sınırı vardır; sınıra ulaşırsanız ertesi gün tekrar deneyin.\n\n**Ödemeden önce @kullanıcı adını kontrol edin.** Yapılan ödeme geri alınamaz.\n\nÖdeme 10 dakika içinde ulaşmazsa parayı ana ekrandan geri alabilirsiniz.\n\nSiz ödemeden önce uygulama karşıdaki kişinin hesap adresini almaz. Ödedikten sonra ödeme herkese açık ağda görünür ve teknik bilgisi olan biri adresi orada bulabilir."
       },
       "cash": {
         "title": "Para yatırma ve para çekme",
@@ -3594,5 +3600,15 @@
         "traffic": "Son 24 saatteki ücretsiz işlemler: {n}. Başarısız: {failed}."
       }
     }
+  },
+  "sealed": {
+    "sending": "Gönderiliyor…",
+    "waiting": "Yolda. Genellikle birkaç saniye sürer. {time} saatine kadar ulaşmazsa parayı buradan geri alabilirsiniz.",
+    "due": "Ulaşmadı. Parayı şimdi geri alabilirsiniz.",
+    "delivered": "Ulaştı.",
+    "returned": "Ulaşmadı ve para hesabınıza geri döndü.",
+    "takeBack": "Parayı geri al",
+    "takeBackFailed": "Şu anda olmadı. Paranız güvende. Bir dakika sonra tekrar deneyin.",
+    "seen": "Tamam"
   }
 }

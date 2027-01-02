@@ -93,16 +93,19 @@ export interface MemberView {
     counterparty: string;
     trancheId: string;
     amount: string;
+    /** Came through a seal (sealed-activity.ts). */
+    sealed?: boolean;
   }>;
 }
 
-export function memberView(events: IndexedEvent[], member: string): MemberView {
+/** `told`: the events as the history should tell them (sealed-activity.ts). */
+export function memberView(events: IndexedEvent[], member: string, told = events): MemberView {
   const m = member.toLowerCase();
   const balances = d.memberBalances(events, member);
   let total = 0n;
   for (const v of Object.values(balances)) total += BigInt(v);
   const history: MemberView["history"] = [];
-  for (const e of events) {
+  for (const e of told) {
     if (e.contract !== "iouToken" || e.event !== "TransferSingle") continue;
     const from = (e.args.from ?? "").toLowerCase();
     const to = (e.args.to ?? "").toLowerCase();
@@ -115,6 +118,7 @@ export function memberView(events: IndexedEvent[], member: string): MemberView {
       counterparty: to === m ? from : to,
       trancheId: e.args.id,
       amount: e.args.value,
+      ...(e.args.sealed ? { sealed: true } : {}),
     });
   }
   return {

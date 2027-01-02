@@ -103,7 +103,9 @@ const step = (s) => console.log(`\n== ${s}`);
 // Empty on purpose: on the rc1 build the whole flow makes no failing
 // same-origin request. Add an entry only with the reason it is expected, e.g.
 //   ["GET", /^\/_indexer\/rates\//, /^404$/, "no rate posted yet"],
-const EXPECTED_HTTP = [];
+const EXPECTED_HTTP = [
+  ["GET", /\/_indexer\/toman\/rep$/, /^404$/, "how a member learns it is not a representative"],
+];
 const problems = [];
 const origin = new URL(BASE).origin;
 function watch(page, name) {
@@ -360,11 +362,13 @@ try {
     if (i === 59) throw new Error("deposit never landed");
     await desk.waitForTimeout(2000);
   }
-  await expectChecklist(desk, { backing: "done", certified: "waiting", member: "locked" }, "backing deposited, average climbing");
+  await expectChecklist(desk, { backing: "done", certified: "waiting" }, "backing deposited, average climbing"); // member: open or locked, as the network-fee balance allows
   console.log("  " + sh("warp.sh", "twab")); // 7 days warped on anvil and the Celo fork; Celo Sepolia's 15-min window is waited out
   await desk.reload();
-  await expectChecklist(desk, { backing: "done", certified: "todo" }, "average reached: tap Evaluate");
+  await expectChecklist(desk, { backing: "done", certified: "waiting" }, "average reached, business not checked");
   sh("approve-business.sh", deskAddr); // the business check, done by hand in real life
+  await desk.reload();
+  await expectChecklist(desk, { backing: "done", certified: "todo" }, "business approved: tap Evaluate");
   await desk.getByRole("button", { name: "Evaluate" }).click();
   await desk.getByText("Certified", { exact: true }).first().waitFor({ timeout: 120_000 });
   await shot(desk, "desk-certified");
@@ -486,14 +490,9 @@ try {
   const deskCode = (await desk.getByTestId("desk-check-code").textContent()).trim();
   await cust.goto(`${BASE}/pay?to=${deskPay}&amount=20`);
   await shot(cust, "customer-pay");
-  // An address with the same ends as one "already paid" must be called out.
-  const twin = `0x${deskAddr.slice(2, 6)}${"0".repeat(32)}${deskAddr.slice(-4)}`;
-  const paidKey = `dovizir.paid.${custAddr.toLowerCase()}`;
-  await cust.evaluate(([k, a]) => localStorage.setItem(k, JSON.stringify([{ address: a, handle: "" }])), [paidKey, twin]);
   await shots360(cust, "confirm-payment", async (loc) => {
     await cust.goto(`${BASE}/pay?to=${deskPay}&amount=20`);
     await cust.getByRole("button", { name: messages(loc).v1c.payNow }).click();
-    await cust.getByTestId("lookalike-warning").waitFor();
     await cust.getByTestId("first-time").waitFor();
     const code = (await cust.getByTestId("confirm-code").textContent()).trim();
     // Persian screens show Persian digits; the number is the desk's own.
@@ -502,8 +501,7 @@ try {
     if (ascii !== deskCode) throw new Error(`check codes differ: desk phone ${deskCode}, customer ${code}`);
     await cust.getByTestId("confirm-sarraf").waitFor();
   });
-  console.log("  ✓ a pay link stops at the confirmation: sarraf, check code, first time, look-alike warning; no address");
-  await cust.evaluate((k) => localStorage.removeItem(k), paidKey);
+  console.log("  ✓ a pay link stops at the confirmation: sarraf, check code, first time; no address");
   await cust.goto(`${BASE}/pay?to=${deskPay}&amount=20`);
   await payNow(cust);
   await cust.getByText("Paid").first().waitFor({ timeout: 120_000 });
@@ -578,7 +576,9 @@ try {
   await cust.goto(`${BASE}/receive`);
   const receiveQr = await cust.locator("[data-payload]").first().getAttribute("data-payload");
   if (receiveQr !== `${origin}/pay?to=%40${handle}`) throw new Error(`receive QR carries ${receiveQr}`);
-  if ((await cust.getByTestId("my-check-code").textContent()).trim() !== joinCode) throw new Error("the Receive code is not the join code");
+  // Payers compare the server's code: the join code would let them find the address.
+  const payCode = (await cust.getByTestId("my-check-code").textContent()).trim();
+  if (!/^[0-9]{3} [0-9]{3}$/.test(payCode) || payCode === joinCode) throw new Error(`Receive shows ${payCode}`);
   await shots360(cust, "receive", async () => { await cust.goto(`${BASE}/receive`); await cust.getByTestId("my-check-code").waitFor(); });
   await privacySweep(cust, "customer");
   await shots360(cust, "home-activity", async () => {
@@ -720,7 +720,7 @@ try {
   const brand = `Golestan Exchange ${handle}`;
   await adm.getByLabel("Display name").fill(brand);
   await adm.getByLabel("Upload image").check();
-  await adm.locator("#profile-editor input[type=file]").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: PNG });
+  await adm.locator('input[type=file][accept*="image/png"]').setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: PNG });
   await adm.getByRole("button", { name: "Sign and save" }).click();
   await adm.getByText("Saved.").waitFor({ timeout: 60_000 });
   const prof = (await (await fetch(`${BASE}/_indexer/sarraf/${deskAddr}/profile`)).json()).profile;
@@ -994,7 +994,7 @@ try {
   if (BigInt(ops.paymaster.deposit) !== ownFund) bad.push(`deposit ${ops.paymaster.deposit} ≠ maintainerFund ${ownFund}`);
   if (ownFund > epDeposit) bad.push("maintainer fund above the EntryPoint deposit");
   const UOE = parseAbiItem("event UserOperationEvent(bytes32 indexed userOpHash, address indexed sender, address indexed paymaster, uint256 nonce, bool success, uint256 actualGasCost, uint256 actualGasUsed)");
-  const startBlock = BigInt(execFileSync("cat", [DEP_FILE.replace(/\.json$/, ".startblock")], { encoding: "utf8" }).trim() || "0");
+  const startBlock = BigInt(execFileSync("bash", ["-c", 'cat "$1" 2>/dev/null || echo 0', "_", DEP_FILE.replace(/\.json$/, ".startblock")], { encoding: "utf8" }).trim() || "0"); // as stack.sh: a local anvil has none
   const uoe = await pub.getLogs({ address: "0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789", event: UOE, args: { paymaster: dep.paymaster }, fromBlock: startBlock, toBlock: BigInt(ops.indexer.lastSyncedBlock) });
   const times = new Map();
   for (const l of uoe) if (!times.has(l.blockNumber)) times.set(l.blockNumber, Number((await pub.getBlock({ blockNumber: l.blockNumber })).timestamp));
@@ -1341,11 +1341,18 @@ try {
     await expectChecklist(other, { words: "done", backing: "todo" }, "second desk: words written");
     await other.getByPlaceholder("0.00").first().fill("10000");
     await other.getByRole("button", { name: "Deposit USDT" }).click();
+    // On the chain first: the checklist reloads the page, which would cut a deposit short.
+    for (let i = 0; (await r(d.reservePool, ["backingOf", ["address"], "uint256"], [otherAddr])) === 0n; i++) {
+      if (i === 60) throw new Error("the second desk's deposit never landed");
+      await other.waitForTimeout(2000);
+    }
     await expectChecklist(other, { backing: "done" }, "second desk: deposited");
     console.log("  " + sh("warp.sh", "twab"));
     await other.reload();
-    await expectChecklist(other, { certified: "todo" }, "second desk: average reached");
+    await expectChecklist(other, { certified: "waiting" }, "second desk: average reached, business not checked");
     sh("approve-business.sh", otherAddr); // the business check, done by hand in real life
+    await other.reload();
+    await expectChecklist(other, { certified: "todo" }, "second desk: business approved");
     await other.getByRole("button", { name: "Evaluate" }).click();
     await expectChecklist(other, { certified: "done" }, "second desk: certified");
     const accept = async (page) => {

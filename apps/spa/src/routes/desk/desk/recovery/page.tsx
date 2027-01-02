@@ -113,6 +113,7 @@ export default function RecoveryPage() {
           </div>
           {target.state === "invalid" ? <p className="text-xs text-danger">{t("badAddress")}</p> : null}
           {target.state === "notFound" ? <p className="text-xs text-danger">{tg("handleNotFound")}</p> : null}
+          {target.state === "notYours" ? <p className="text-xs text-danger">{t("notYourMember")}</p> : null}
           {account && target.handle ? (
             <p className="text-xs text-muted" data-testid="recovery-resolved">{tg("resolvesTo")}: <span dir="ltr" className="font-mono">{short(account)}</span></p>
           ) : null}

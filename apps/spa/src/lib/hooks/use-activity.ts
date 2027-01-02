@@ -12,6 +12,8 @@ import { loadActivity } from "./activity-source";
 /** The other side, by name (indexer labels.ts). Never an address. */
 export type ActivityParty =
   | { kind: "protocol" }
+  /** A sealed payment that has not arrived yet. */
+  | { kind: "waiting" }
   | { kind: "sarraf"; name: string | null; slug: string; handle: string | null }
   | { kind: "member"; handle: string | null };
 

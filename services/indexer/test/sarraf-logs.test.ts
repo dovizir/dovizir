@@ -1,7 +1,7 @@
 // The log sorted by sarraf gives the same answers as the whole log, sarraf by
 // sarraf; and a thousand sarrafs cost one reading, not a thousand.
 import { describe, expect, it } from "vitest";
-import { openDb, upsertEvents } from "../src/db.js";
+import { eventsWithoutPayments, openDb, upsertEvents } from "../src/db.js";
 import * as d from "../src/derive.js";
 import { businessRules } from "../src/maintainer-decisions.js";
 import { suspiciousInput } from "../src/maintainer-suspicious.js";
@@ -120,4 +120,16 @@ describe("a great many sarrafs", () => {
     expect(small([put("1000000"), took])).toBe(false); // it had the money once
     expect(small([put("2"), ev("sarrafRegistry", "BusinessApproved", { sarraf: s, at: "1" }, 2)])).toBe(false);
   });
+});
+
+it("what payments leave in the log, sealed ones included, is not read for the rules", () => {
+  const db = openDb(":memory:");
+  const at = (i: number, contract: IndexedEvent["contract"], event: string): IndexedEvent =>
+    ({ contract, event, blockNumber: i, blockTime: T + i, logIndex: 0, txHash: `0x${i}`, args: {} });
+  upsertEvents(db, [
+    at(1, "iouToken", "TransferSingle"), at(2, "sealedPay", "Paid"), at(3, "sealedPay", "Delivered"), at(4, "sealedPay", "Returned"),
+    at(5, "paymaster", "Sponsored"), at(6, "sarrafRegistry", "Certified"), at(7, "paymaster", "Sponsored"),
+  ]);
+  expect(eventsWithoutPayments(db).map((e) => e.blockNumber)).toEqual([6]);
+  expect(eventsWithoutPayments(db, T + 5).map((e) => e.blockNumber)).toEqual([6, 7]);
 });
